@@ -20,7 +20,7 @@ import type { ArrEndpoint } from '../arr/arrstatus';
 import { createHash } from 'node:crypto';
 import { itemKeyOf, type LedgerHistoryRow, type ReleaseLedger } from './release-ledger';
 import { sharedIndexerBudget } from './indexer-budget';
-import { triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
+import { titleRes, triageSig, type ReleaseTriage, type SelectResult, type TriageCandidate } from './release-triage';
 import type { AuditSink } from '../state';
 import type { ReleaseRanker } from './release-rank';
 
@@ -331,6 +331,8 @@ export interface PrefilterDeps {
    * An empty search then means "could not ask", not "not found", and the status says so.
    */
   indexersDown?: () => Promise<string[] | null>;
+  /** some usenet indexers are out right now while others answer (hedged-search.ts indexersPaused): their names, else null */
+  indexersPaused?: () => Promise<string[] | null>;
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
@@ -349,8 +351,19 @@ export interface SearchLadderHook {
 const LEDGER_MS = 15 * 60_000;
 /** the rung a not-found record carries when every indexer was down during the search (status-notify.ts words it differently) */
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
+/** the triage shelf's key for a request: `movie:<tmdb>` / `tv:<tmdb>:<s>:<e>` (the resolve-ahead key), undefined when the title has no TMDB id */
+export function shelfKeyOf(req: Pick<PrefilterRequest, 'kind' | 'resolveKey' | 'ids' | 'season' | 'episode'>): string | undefined {
+  if (req.resolveKey) return req.resolveKey;
+  const tmdb = req.ids?.tmdbId;
+  if (!tmdb) return undefined;
+  if (req.kind === 'radarr') return `movie:${tmdb}`;
+  return req.season !== undefined && req.episode !== undefined ? `tv:${tmdb}:${req.season}:${req.episode}` : undefined;
+}
+
 /** every copy that was looked at (the normal pass and the deep scan) is gone from the provider: a takedown, not a missing title */
 export const TAKEN_DOWN_RUNG = 'taken-down';
+/** some indexers were out (daily limit, disabled) during the search: what the others listed may be gone, but that is not "taken down" */
+export const INDEXERS_PAUSED_RUNG = 'indexers-paused';
 /** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
 export const LQ_SKIPPED_RUNG = 'lq-skipped';
 /** a copy was found and grabbed but failed to download / unpack, and nothing else usable is left (13 Dec 2026, The Terror: its one copy is
@@ -392,7 +405,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'ranker' | 'gaps'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'indexersPaused' | 'ranker' | 'gaps'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -623,6 +636,11 @@ export class ReleasePrefilter {
     return this.reqs.get(noteKey);
   }
 
+  /** the full request a Preparing key belongs to (the Spotnet re-post watch matches new listings against its names) */
+  requestFull(noteKey: string): PrefilterRequest | undefined {
+    return this.reqs.get(noteKey);
+  }
+
   /** know a request without searching for it (a copy is already on its way): a failure of that copy can then fail over (failover / retry) */
   remember(req: PrefilterRequest): void {
     if (!req.noteKey) return;
@@ -647,6 +665,12 @@ export class ReleasePrefilter {
   wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /** every usenet indexer is unreachable / over its limit right now (the takedown watch waits for them before searching again) */
+  /** some indexer is paused right now (the watch re-searches a paused-indexer not-found as soon as none is) */
+  async indexersPausedNow(): Promise<boolean> {
+    const p = await this.d.indexersPaused?.().catch(() => null);
+    return !!p?.length;
+  }
+
   async indexersDownNow(): Promise<boolean> {
     const down = await this.d.indexersDown?.().catch(() => null);
     return !!down?.length;
@@ -722,29 +746,55 @@ export class ReleasePrefilter {
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
     let order = cands;
     let sel: SelectResult | undefined;
+    const shelfKey = shelfKeyOf(req);
+    if (tri && shelfKey) {
+      // copies of this title checked healthy earlier (resolve-ahead, Can't get re-check, an earlier round) that this list lacks: the arr's
+      // own search may not see their indexer at all (14 Dec 2026, Clayface). Each goes at the end of its own resolution, so the arr's
+      // ranking still decides within a resolution and a known-live copy is never passed over for a lower resolution or an unchecked one
+      const known = tri.shelved(shelfKey).filter((k) => !cands.some((c) => c.sig === k.sig) && !this.grabbedBefore(itemKey, { guid: k.guid, title: k.title, size: k.size }));
+      if (known.length) {
+        const merged = [...cands];
+        for (const k of known) {
+          const r = titleRes(k.title);
+          const at = merged.findIndex((c) => titleRes(c.title) < r);
+          const pos = at < 0 ? merged.length : at;
+          const rank = (merged[pos]?.rank ?? (merged.length ? merged[merged.length - 1]!.rank + 1 : 0)) - 0.5;
+          merged.splice(pos, 0, { ...k, rank, source: 'prowlarr' });
+        }
+        cands = merged;
+        this.audit('release.prefilter.shelf', req.label, true, { app: req.app, added: known.length, titles: known.slice(0, 4).map((k) => k.title.slice(0, 100)) });
+      }
+    }
     if (tri) {
       // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
       // its slots on copies the arr can actually fetch, in the same rank order otherwise
       if (cands.some((c) => tri.refuses(c))) cands = [...cands.filter((c) => !tri.refuses(c)), ...cands.filter((c) => tri.refuses(c))];
       tri.book.put(itemKey, cands.slice(0, 12));
-      try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user' }); } catch { sel = undefined; }
+      try { sel = await tri.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'user', ...(shelfKey ? { shelfKey } : {}) }); } catch { sel = undefined; }
       // a takedown: every candidate the normal pass looked at is gone. Look further down the list, newest upload first (re-posts come after
-      // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61)
-      if (sel && tri.cfg.mode === 'on' && sel.allDead && tri.cfg.deepMax > 0) {
+      // the DMCA notices), before calling it not found (Dune: Part Two, 10 Dec 2026: the live copy was the 41st of 61).
+      // Also when nothing was healthy, some copies were dead and the rest only unknown (an indexer answering 429, a parked indexer, timeouts):
+      // the unknowns are probably gone too, so look for a live one before grabbing one blind (14 Dec 2026, Clayface: 4 dead + 5 unknown in
+      // each round, the deep scan never ran, 4 unchecked copies grabbed one after another, all taken down)
+      if (sel && tri.cfg.mode === 'on' && !sel.pick && sel.deadCount > 0 && tri.cfg.deepMax > 0) {
         const seen = sel.results;
         const rest = cands.filter((c) => !seen.has(c.sig)).sort((a, b) => pubMs(b) - pubMs(a)).slice(0, tri.cfg.deepMax)
           // within the scanned set, higher resolution first (newest first within one resolution): the window then waits for a live 2160p
           // instead of racing it against a live 1080p, so the result never depends on which NZB download answered first
           .map((c, i) => ({ c, i, res: releaseRes({ title: c.title }) })).sort((a, b) => b.res - a.res || a.i - b.i).map((x) => x.c);
         if (rest.length) {
-          const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true }).catch(() => undefined);
+          const deep = await tri.select(rest, { itemKey: req.label, consumer: req.consumer ?? 'user', deep: true, ...(shelfKey ? { shelfKey } : {}) }).catch(() => undefined);
           if (deep) {
             for (const [k, v] of deep.results) seen.set(k, v);
             // the best healthy one in the candidates' own order (quality first), not in the newest-first scan order
             const pos = new Map(cands.map((c, i) => [c.sig, i]));
             const healthy = rest.filter((c) => deep.results.get(c.sig)?.verdict === 'healthy').sort((a, b) => pos.get(a.sig)! - pos.get(b.sig)!);
             const pick = healthy[0] ?? deep.pick;
-            sel = { ...sel, ...(pick ? { pick } : {}), ...(!pick && deep.fallback ? { fallback: deep.fallback } : {}), triaged: sel.triaged + deep.triaged, deadCount: sel.deadCount + deep.deadCount, unknownCount: sel.unknownCount + deep.unknownCount, ms: sel.ms + deep.ms, allDead: !pick && !deep.fallback, deep: { scanned: deep.triaged, dead: deep.deadCount } };
+            // nothing live found: the normal pass's unknown copy (best ranked) stays the fallback, else the deep scan's
+            const fb = pick ? undefined : sel.fallback ?? deep.fallback;
+            const { fallback: _f, ...base } = sel;
+            void _f;
+            sel = { ...base, ...(pick ? { pick } : {}), ...(fb ? { fallback: fb } : {}), triaged: sel.triaged + deep.triaged, deadCount: sel.deadCount + deep.deadCount, unknownCount: sel.unknownCount + deep.unknownCount, ms: sel.ms + deep.ms, allDead: !pick && !fb, deep: { scanned: deep.triaged, dead: deep.deadCount } };
             this.audit('release.prefilter.deep-scan', req.label, !!(pick ?? deep.fallback), { app: req.app, scanned: deep.triaged, dead: deep.deadCount, ...(pick ? { picked: pick.title.slice(0, 140), rank: pick.rank } : {}) });
           }
         }
@@ -765,7 +815,7 @@ export class ReleasePrefilter {
       // a copy the check never looked at is checked before it is grabbed, never grabbed blind (10 Dec 2026, Gladiator II: the takedown scan
       // verified a 1080p, its grab was refused, and an unchecked 2160p that turned out empty went next, costing a 38 s failover)
       if (tri && tri.cfg.mode === 'on' && sel && !sel.results.has(c.sig)) {
-        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user' }).catch(() => undefined);
+        const one = await tri.select([c], { itemKey: req.label, consumer: req.consumer ?? 'user', ...(shelfKey ? { shelfKey } : {}) }).catch(() => undefined);
         const v = one?.results.get(c.sig);
         if (v) sel.results.set(c.sig, v);
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
@@ -1050,26 +1100,28 @@ export class ReleasePrefilter {
       let usedRung: string | undefined;
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
       const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
-      const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null): PrefilterOutcome => {
+      const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null, paused?: string[] | null): PrefilterOutcome => {
         this.counters.notFound++;
         // every indexer was down: nothing was really searched; the status tells the person that, not "not found" (9 Dec, Wildwood)
         // every copy triage looked at was gone (none unknown): a takedown. The status says so and the watch keeps looking for a re-post
         const takenDown = !down?.length && isTakenDown();
         // every dead copy was damaged rather than gone: "damaged", never "taken down" (13 Dec 2026, Burning's junk first volume)
         const allBroken = takenDown && broken >= (triInfo?.dead ?? 0);
-        const rungsNoted = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
+        const base = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
+        // an indexer was out: the status says so (not "taken down") and the watch searches again as soon as it is back
+        const rungsNoted = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
         this.d.notFound?.note(nfKey, rungsNoted);
         if (!down?.length) {
           // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
           const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
-          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = allBroken
+          const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = paused?.length ? {} : allBroken
             ? { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all damaged` }
             : takenDown
             ? lq ? { cause: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { cause: 'provider', detail: `${triInfo?.dead ?? 0} ${triInfo?.dead === 1 ? 'copy' : 'copies'} listed, all taken down` }
             : !list.length && !triInfo ? { cause: 'indexer', detail: 'No indexer lists a copy' } : lq && !triInfo ? { cause: 'lq-only', detail: 'Only low-quality copies are listed' } : {};
           try { this.d.gaps?.notFound(req, why); } catch { /* best effort */ }
         }
-        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}) });
+        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}), ...(paused?.length ? { indexersPaused: paused } : {}) });
         return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: rungsNoted, ...(triInfo ? { triage: triInfo } : {}) };
       };
       const grabbedOutcome = (): PrefilterOutcome => {
@@ -1117,7 +1169,8 @@ export class ReleasePrefilter {
           // three good Frieren releases a minute after our "not found"; nothing was grabbed). With every indexer down there is nothing to ask.
           // Not after a takedown: every copy triage saw is gone, and the arr's own search would only grab one of them again (Dune, 10 Dec 2026)
           if (req.background && !down?.length && !isTakenDown() && this.cfg.mode === 'on') void this.arrAutoSearch(req).catch(() => undefined);
-          return notFoundOutcome(lr, down);
+          const paused = down?.length ? null : await this.d.indexersPaused?.().catch(() => null);
+          return notFoundOutcome(lr, down, paused);
         };
         if (req.background) {
           // the person's request returns now; the ladder keeps going inside its 30 s and reports through onLadderDone (status shows "searching" until then)

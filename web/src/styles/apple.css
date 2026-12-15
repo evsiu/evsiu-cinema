@@ -234,7 +234,9 @@ html.glass-lite .pb-layer.on {
   padding: 0 var(--gutter) 10.5rem;
   overflow: hidden;
 }
-.hero-art {
+.hero-pan {
+  position: absolute;
+  inset: 0;
   will-change: transform;
 }
 .hero-img.kenburns {
@@ -1712,6 +1714,10 @@ html.kbd .profile.editing.is-focused .edit-veil,
 .live-actions [data-testid='live-chup'] svg {
   transform: rotate(180deg);
 }
+/* the channel's star on the play bar: a round button beside channel up / down, gold when the channel is a favourite (14 Dec 2026) */
+.live-actions .live-fav { border-radius: 50%; }
+.live-actions .live-fav .live-fav-star { font-size: 1.2rem; line-height: 1; color: rgba(255, 255, 255, 0.85); }
+.live-actions .live-fav.on .live-fav-star { color: #ffd66b; }
 .rec-dot {
   display: inline-block;
   width: 0.62em;
@@ -1724,10 +1730,6 @@ html.kbd .profile.editing.is-focused .edit-veil,
 .rec-dot.series {
   box-shadow: 0.42em 0 0 var(--err);
   margin-right: 0.75em;
-}
-.vp.is-live .vp-scrub-row,
-.vp.is-live .vp-times {
-  display: none;
 }
 .live-link {
   color: var(--ink1);

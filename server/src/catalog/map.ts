@@ -6,6 +6,7 @@ import { ticksToSec } from '../../../shared/resume';
 import { soundName } from '../../../shared/quality/audio';
 import { variantLabel } from '../../../shared/langvariant';
 import { trackVariant } from '../../../shared/langdetect';
+import { langRank } from '../../../shared/trailer-lang';
 import type { Credit, Episode, ImageRef, MediaSegment, Profile, TitleKind, TitleSummary, Track } from '../../../shared/types';
 import type { SeerrCredit, SeerrMediaInfo, SeerrMovieResult, SeerrTvResult } from '../upstream/seerr';
 import { recSource } from '../live/recstills';
@@ -36,29 +37,77 @@ export function parsePersonId(id: string): { src: 'tmdb'; tmdbId: number } | { s
 }
 
 // ---------- images (always via the BFF proxy) ----------
+/** a video as TMDB lists it (Seerr's relatedVideos carry only key / name / type / site / size; TMDB's own /videos adds the rest) */
+export interface TrailerVideo { key?: string; name?: string; type?: string; site?: string; size?: number; official?: boolean; iso_639_1?: string | null; published_at?: string }
+
+/** a name that says the video is not the film's main trailer, whatever TMDB typed it (TV spots, dubs, reactions … are often typed "Trailer") */
+const NOT_MAIN = /\b(teaser|tv[\s-]*spot|spot|clip|featurette|sneak|first look|reaction|recap|review|explained|breakdown|behind|interview|promo|announce|reveal|vignette|preview|fan[\s-]*made|concept|parody|dub(bed)?|doblad[oa]|subtitulad[oa]|legendad[oa]|sub(titled)?|espa[ñn]ol|latino|castellano|hindi|tamil|telugu|french|fran[cç]ais|german|deutsch|italian|italiano|japanese|korean|portugu[eê]s|russian|chinese|mandarin|cantonese|asl|audio described|imax|dolby|screenx|4dx)\b/i;
+/** what is left of a trailer's name once the quality / "official" words are gone: two uploads of one trailer share it */
+export const trailerCore = (name?: string): string => (name ?? '').toLowerCase()
+  .replace(/\b(official|main|hd|uhd|hdr|4k|8k|2160p|1440p|1080p|60fps|remastered|full)\b/g, ' ')
+  .replace(/\(.*?\)|\[.*?\]/g, ' ')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+/** the film's own name in a trailer title ("Spider-Man: Brand New Day | Official Trailer") says nothing about which trailer it is */
+const ownName = (name: string | undefined, title?: string) => {
+  let n = name ?? '';
+  if (title) {
+    const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const part of [title, ...title.split(/\s*[:|–—]\s*/)]) {
+      const t = part.trim();
+      if (t.length >= 4) n = n.replace(new RegExp(esc(t), 'gi'), ' ');
+    }
+  }
+  return n;
+};
+/** 0 = the plain main trailer ("Official Trailer", "Trailer", "Main Trailer"); 1 = numbered or "final" (a later cut); 2 = anything else */
+const mainness = (core: string) => (/^(trailer|us trailer|international trailer)$/.test(core) ? (core === 'trailer' ? 0 : 1) : /^(final trailer|trailer\s*(#?\s*\d+|ii|iii)|(new|second|third|2nd|3rd) trailer)$/.test(core) ? 1 : 2);
+
 /**
- * The trailer among TMDB's videos (as Seerr passes them on): YouTube only; a Trailer before a Teaser; then a name that
- * says "Official", then the largest size. Seerr drops TMDB's language / official / published_at fields and asks TMDB in
- * the user's language (falling back to English), so "official, English, newest" can only be approximated by name and
- * TMDB's own order (which lists newest first within a type).
+ * The title's MAIN trailer (Edison, 14 Dec: "it should be showing the main trailer, best quality, for all titles"), the same pick
+ * every time for the same list: a Trailer before a Teaser before anything else; not one TMDB marks unofficial; English (or untagged)
+ * first; then the plain "Official Trailer" before a numbered / final / international cut and before anything whose name says it is a
+ * spot, a dub, a reaction or a format version (IMAX); then an official upload, a 1080p+ one, the oldest (the original, not a
+ * re-upload) and TMDB's order.
+ * Quality never changes WHICH trailer: `peers` are only other uploads of that same trailer (same name once "official / 4K / HD" are
+ * dropped), from which the preview takes the sharpest. `alts` are the next picks, used only when the main one can't be played.
  */
-export function pickTrailer(videos: { key?: string; name?: string; type?: string; site?: string; size?: number }[] | undefined): { kind: 'youtube'; key: string; name?: string; alts?: string[]; peers?: string[] } | undefined {
+export function pickTrailer(videos: TrailerVideo[] | undefined, title?: string, lang?: { want?: string; original?: string }): { kind: 'youtube'; key: string; name?: string; alts?: string[]; peers?: string[] } | undefined {
   const yt = (videos ?? []).filter((v) => v.site === 'YouTube' && !!v.key && /^[A-Za-z0-9_-]{6,20}$/.test(v.key));
   // a Trailer, else a Teaser, else whatever TMDB has (Clip, Featurette, Behind the Scenes, Opening Credits, Bloopers, untyped)
   const TYPE: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, 'Opening Credits': 5, Bloopers: 6 };
-  const rank = (v: (typeof yt)[number]) => (TYPE[v.type ?? ''] ?? 7) * 10 + (/official/i.test(v.name ?? '') ? 0 : 1) * 2 + ((v.size ?? 0) >= 1080 ? 0 : 1);
+  const core = (v: TrailerVideo) => trailerCore(ownName(v.name, title));
+  const rank = (v: TrailerVideo): number[] => {
+    const nm = ownName(v.name, title);
+    const c = trailerCore(nm);
+    const type = TYPE[v.type ?? ''] ?? 7;
+    return [
+      // with a wanted language (shared/trailer-lang.ts, Edison 14 Dec: previews follow the language rule), a trailer or teaser heard in
+      // it comes first, then one in the original language, before any main-trailer rule: an anime's Japanese PV (often typed Teaser)
+      // beats the English-market "Official Trailer [Subtitled]" (burned-in text) and the English dub
+      // a known sub-720p upload never wins on language alone (One Piece's only Japanese PV is 480p, 14 Dec): no quality loss for language
+      ...(lang ? [type <= 1 ? 0 : type, v.size && v.size < 720 ? 1 : 0, langRank(v, lang.want, lang.original)] : []),
+      type,
+      v.official === false ? 1 : 0, // TMDB's own flag (only its /videos list has it)
+      !lang && v.iso_639_1 && v.iso_639_1 !== 'en' ? 1 : 0,
+      NOT_MAIN.test(nm) ? 3 : mainness(c),
+      v.official === true || /official/i.test(v.name ?? '') ? 0 : 1, // Seerr's list has no flag: the name says it
+      (v.size ?? 0) >= 1080 ? 0 : 1,
+      v.published_at ? Date.parse(v.published_at) || 0 : 0,
+    ];
+  };
   const seen = new Set<string>();
   const sorted = yt
-    .map((v, i) => ({ v, r: rank(v) * 100 + i }))
-    .sort((a, b) => a.r - b.r)
+    .map((v, i) => ({ v, r: [...rank(v), i] }))
+    .sort((a, b) => { for (let k = 0; k < a.r.length; k++) if (a.r[k] !== b.r[k]) return a.r[k]! - b.r[k]!; return 0; })
     .map((x) => x.v)
     .filter((v) => (seen.has(v.key!) ? false : (seen.add(v.key!), true)));
   const best = sorted[0];
   if (!best) return undefined;
   const alts = sorted.slice(1, 4).map((v) => v.key!);
-  // the other videos of the same type (other Trailers): a title often has a 4K "Final Trailer" next to a 1080p "Official Trailer"
-  // (Spider-Man: Brand New Day, 11 Dec), and the banner preview takes the sharpest
-  const peers = sorted.slice(1).filter((v) => (v.type ?? '') === (best.type ?? '')).slice(0, 3).map((v) => v.key!);
+  // other uploads of the very same trailer ("Official Trailer" + "Official 4K Trailer"): the preview may take the sharpest of them,
+  // never a different trailer (before 14 Dec it took any 4K Trailer, so the banner switched trailers once a 4K one had been looked up)
+  const bc = core(best);
+  const peers = bc ? sorted.slice(1).filter((v) => (v.type ?? '') === (best.type ?? '') && core(v) === bc && !(v.iso_639_1 && v.iso_639_1 !== (best.iso_639_1 ?? 'en'))).slice(0, 3).map((v) => v.key!) : [];
   return { kind: 'youtube', key: best.key!, name: best.name || undefined, ...(alts.length ? { alts } : {}), ...(peers.length ? { peers } : {}) };
 }
 

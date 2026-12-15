@@ -4,6 +4,8 @@
 // D-pad: Left/Right on a row changes its value; on touch and mouse the − and + beside it do.
 import { useEffect, useMemo, useState } from 'react';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { WorkBar } from '../components/WorkBar';
+import type { JobProgress } from '../../../shared/progress';
 import { estimate, KNOBS, type Estimate, type Knob, type Machine, type Plan } from '../../../shared/storage-plan';
 
 export type StorageView = {
@@ -12,6 +14,8 @@ export type StorageView = {
   current?: Plan;
   pending?: { plan: Plan; stuck?: boolean };
   result?: { ok: boolean; detail?: string };
+  /** the updater is switching over right now */
+  progress?: JobProgress;
   canApply: boolean;
 };
 export type StorageApi = {
@@ -113,6 +117,7 @@ export function StorageForm({ v, api, onView, toast }: { v: StorageView; api: St
           {v.pending.stuck ? 'Not applied yet: on the server, run once: sudo docker restart evsiu-updater' : 'Saved. It switches over when nothing is playing.'}
         </p>
       )}
+      {busy && <WorkBar label={busy === 'measure' ? 'Measuring the line' : 'Saving'} testId="storage-busy" />}
       <FocusSection focusKey="SETUP-storage-actions" className="setup-actions" row>
         {v.canApply && (
           <Focusable

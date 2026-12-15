@@ -175,7 +175,7 @@ test('the power rating is labelled an estimate and only shows when win probabili
   await expect(page.getByTestId('tp-rank')).toBeVisible();
   // off by default: no rating
   await expect(page.getByTestId('tp-elo')).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-sportsWinProb').click();
   await go(page, '/sports/league/nba', DESK);
   await page.getByTestId('league-tab-standings').click();

@@ -14,6 +14,7 @@
 // streaming (FAST) playlist (e.g. FastChannels' M3U + XMLTV). ATSC 3.0 channels with DRM can't be tuned by anything
 // Jellyfin talks to, so the antenna lineup is the unencrypted ATSC 1.0 simulcast.
 import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
 import { linkSportsToGuide, tidyPrograms } from '../../../shared/live/guide';
@@ -21,6 +22,7 @@ import type { SwrCache } from '../../../shared/swr';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import { jfChannelLogo, jfImg, recStillImg } from '../catalog/map';
 import { HttpError } from '../errors';
+import type { GuideDiskCopy } from './guidedisk';
 
 export interface LiveSession {
   token: string;
@@ -45,6 +47,15 @@ const shortTime = (t: string | null | undefined): string => (t ?? '').replace(/\
  * is optional and read as truthy) and `overview` is left out unless asked for: it was a third of the bytes and is only
  * shown for the one focused / opened programme, which fetches it on demand (GET /api/live/program/:id).
  */
+/** guide genres that mean "not a live game" even under Sports (seen in Edison's real guide, 15 Dec 2026) */
+const SPORT_TALK = new Set(['sports talk', 'talk show', 'classic sport event', 'documentary', 'anthology', 'news']);
+/** what the guide's genres say about a sports programme (see LiveProgram.sportKind) */
+export function sportKindOf(genres: readonly (string | null | undefined)[] | null | undefined): LiveProgram['sportKind'] {
+  const g = (genres ?? []).map((x) => (x ?? '').toLowerCase());
+  if (g.some((x) => SPORT_TALK.has(x))) return 'talk';
+  return g.includes('sports') ? 'event' : undefined;
+}
+
 export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
   const ep = p.EpisodeTitle ? `${p.ParentIndexNumber && p.IndexNumber ? `S${p.ParentIndexNumber} · E${p.IndexNumber} · ` : ''}${p.EpisodeTitle}` : undefined;
   return {
@@ -52,6 +63,9 @@ export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
     ...(withOverview && p.Overview ? { overview: p.Overview } : {}),
     ...(p.IsSports ? { isSports: true } : {}), ...(p.IsNews ? { isNews: true } : {}), ...(p.IsKids ? { isKids: true } : {}), ...(p.IsMovie ? { isMovie: true } : {}),
     ...(p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false) ? { isNew: true } : {}),
+    ...(p.IsRepeat ? { isRepeat: true } : {}), ...(p.IsPremiere ? { isPremiere: true } : {}),
+    // sports listings only (news and talk channels would otherwise all carry it: the guide payload is the page-load cost)
+    ...(p.IsSports && sportKindOf(p.Genres) ? { sportKind: sportKindOf(p.Genres) } : {}),
     seriesId: p.SeriesId ?? undefined, timerId: p.TimerId ?? undefined, seriesTimerId: p.SeriesTimerId ?? undefined,
   };
 }
@@ -93,15 +107,30 @@ export function mergeDuplicateChannels(channels: BaseItemDto[], byChannel: Map<s
 // a favourite toggled here invalidates it at once.
 export const PROGRAMMES_TTL_MS = 30 * 60_000;
 export const CHANNELS_TTL_MS = 5 * 60_000;
-/** at a half-hour rollover the new window gets this long before the last window's programmes answer instead */
-export const ROLLOVER_WAIT_MS = 1500;
+/** how long a star / unstar press outranks what Jellyfin's channel list says (a list fetched before the press can land after it) */
+export const FAV_INTENT_MS = 2 * CHANNELS_TTL_MS;
+/**
+ * at a half-hour rollover the new window gets this long before the last window's programmes answer instead. 0: the query is never
+ * that fast (live NAS: 10-13 s quiet, 20 s+ busy), so any wait was only added to every Live open at the half hour (was 1.5 s).
+ */
+export const ROLLOVER_WAIT_MS = 0;
+/**
+ * The programme query's own time limit. Jellyfin's shared 20 s (JELLYFIN_TIMEOUT_MS) was too short for it: 15 Dec 2026 on the live
+ * NAS it was ~30k programmes, 26 MB and 12.8 s when quiet, and right after a restart (Jellyfin busy) it ran past 20 s, so /api/live
+ * answered 502 "Live TV unavailable". Nobody waits on it any more once an earlier guide exists (that one answers), so it may take longer.
+ */
+export const GUIDE_QUERY_TIMEOUT_MS = 90_000;
+/** an earlier guide still answers while it reaches at least this far past the window's start (now - 30 min .. +1 h: what the page opens on) */
+const STALE_MIN_AHEAD_MS = 90 * 60_000;
 
 export class LiveTvService {
   /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
   private overviews = new Map<string, string>();
   private assembled = new Map<string, { channels: unknown; progs: unknown; out: LiveChannel[] }>();
   /** per user: the newest window's programmes that loaded, and a programme query still running (see guide(): the half-hour rollover) */
-  private progsLast = new Map<string, { start: number; end: number; items: BaseItemDto[] }>();
+  private progsLast = new Map<string, { start: number; end: number; items: BaseItemDto[]; disk?: true }>();
+  /** users whose guide copy on disk was already read (once per process) */
+  private diskRead = new Map<string, Promise<void>>();
   private progsPending = new Map<string, { start: number; end: number; p: Promise<BaseItemDto[]> }>();
 
   private loadProgs(uid: string, start: number, end: number, load: () => Promise<BaseItemDto[]>): Promise<BaseItemDto[]> {
@@ -109,17 +138,36 @@ export class LiveTvService {
     if (pend && pend.start === start && pend.end === end) return pend.p;
     const p = load().then((items) => {
       const l = this.progsLast.get(uid);
-      if (!l || l.start <= start) this.progsLast.set(uid, { start, end, items });
+      if (!l || l.start <= start) {
+        this.progsLast.set(uid, { start, end, items });
+        // the copy a restart starts from (a restart used to wait 13-20 s+ for the first guide, and could fail outright)
+        if (this.disk && (!l || l.start !== start || l.disk)) void this.disk.write(uid, { start, end, items }).catch(() => undefined);
+      }
       return items;
     }).finally(() => { if (this.progsPending.get(uid)?.p === p) this.progsPending.delete(uid); });
     this.progsPending.set(uid, { start, end, p });
     return p;
   }
 
-  constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now, private favs?: { get(user: string): Map<string, string>; set(user: string, key: string, name: string, on: boolean): void }) {}
+  constructor(private jf: JellyfinAdapter, private cache: SwrCache, private now: () => number = Date.now, private favs?: { get(user: string): Map<string, string>; set(user: string, key: string, name: string, on: boolean): void }, private disk?: GuideDiskCopy) {}
+
+  /** after a restart: the user's last guide from disk, so the first guide answers at once (read once; never newer than what loaded) */
+  private fromDisk(uid: string): Promise<void> {
+    if (!this.disk) return Promise.resolve();
+    let p = this.diskRead.get(uid);
+    if (!p) {
+      p = this.disk.read(uid).then((v) => {
+        if (v && !this.progsLast.has(uid)) this.progsLast.set(uid, { ...v, disk: true });
+      }).catch(() => undefined);
+      this.diskRead.set(uid, p);
+    }
+    return p;
+  }
 
   /** a channel's stable identity for favourites: its name, lower-cased, letters and digits only (Jellyfin's channel ids change when the list is rebuilt) */
   private chNames = new Map<string, Map<string, string>>();
+  /** the profile's latest star / unstar presses by favKey: they win over a channel list that was read before them */
+  private favIntent = new Map<string, Map<string, { on: boolean; at: number }>>();
   // ("+" counts: "News12+ New York" is another channel than "News12 New York", 13 Dec 2026; they were merged into one row)
   private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9+]+/g, '');
   /** the channel's real name from the lineup (IptvOrg.realName): Jellyfin drops a leading number from a name. Set by app.ts. */
@@ -130,6 +178,8 @@ export class LiveTvService {
     const hit = this.overviews.get(programId);
     if (hit !== undefined) return hit;
     await this.guide(s, 24).catch(() => []);
+    // (an earlier guide answered while the new one loads: the disk copy carries no synopses, the running query does)
+    if (!this.overviews.has(programId)) await this.progsPending.get(s.userId)?.p.catch(() => undefined);
     return this.overviews.get(programId) ?? '';
   }
 
@@ -144,7 +194,7 @@ export class LiveTvService {
     const cut = start + want * 3600_000;
     // hours <= 0: just the channel list (search, the channel picker): no programme query at all
     let channels = await this.cache.get(`live:ch:${s.userId}`, CHANNELS_TTL_MS, async () =>
-      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
+      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
     );
     const pgKey = `live:pg:${s.userId}:${start}:${end}`;
     // a new half-hour window: the user's older windows (16 MB of programmes each on the NAS) are dropped, not left to age out of the cache
@@ -156,7 +206,7 @@ export class LiveTvService {
           UserId: s.userId, ChannelIds: channels.map((c) => c.Id!).filter(Boolean), MinEndDate: new Date(start).toISOString(), MaxStartDate: new Date(end).toISOString(),
           SortBy: [ItemSortBy.StartDate], SortOrder: [SortOrder.Ascending], Fields: [ItemFields.Overview, ItemFields.Genres], EnableImages: false, Limit: 60_000, EnableTotalRecordCount: false,
         },
-      })).data.Items ?? [],
+      }, { timeout: GUIDE_QUERY_TIMEOUT_MS })).data.Items ?? [],
     );
     let progs: BaseItemDto[];
     if (hours <= 0) progs = [];
@@ -165,19 +215,32 @@ export class LiveTvService {
       // one (it starts 30 min earlier and runs 36 h), so they answer at once while the new query runs, and a query still running for the
       // last window is waited on instead of a second one started beside it (13 Dec 2026: right after a restart, at the half hour, a
       // guide asked during the first build failed with "Live TV unavailable" four times in 20 s).
+      //
+      // An earlier guide answers even when it stops short of this request's end (15 Dec 2026, live: the Sports dock and the keep-warm
+      // ask 36 h, the last window ends 30 min before that, so it was never used and every half hour waited on Jellyfin's 13 s+ query;
+      // when that ran past its time limit /api/live was a 502 "Bad Gateway" on the Live page). Its last half hour is simply missing
+      // for a few seconds, 36 h out. After a restart the copy on disk is that earlier guide.
       const uid = s.userId;
+      if (!this.progsLast.has(uid)) await this.fromDisk(uid);
       const last = this.progsLast.get(uid);
       const pend = this.progsPending.get(uid);
+      const ahead = start + STALE_MIN_AHEAD_MS;
       const older = this.cache.peek(pgKey) ? null
-        : last && last.start < start && last.end >= cut ? Promise.resolve<BaseItemDto[] | null>(last.items)
-          : pend && pend.start < start && pend.end >= cut ? pend.p.catch(() => null) : null;
-      if (!older) progs = await this.loadProgs(uid, start, end, load);
+        : last && (last.start < start || last.disk) && last.end >= ahead ? Promise.resolve<BaseItemDto[] | null>(last.items)
+          : pend && pend.start < start && pend.end >= ahead ? pend.p.catch(() => null) : null;
+      // the new window's query failed (Jellyfin slow or restarting): any earlier guide still covering now answers instead of a 502
+      const orLast = (e: unknown): BaseItemDto[] => {
+        const l = this.progsLast.get(uid);
+        if (l && l.end >= ahead) return l.items;
+        throw e;
+      };
+      if (!older) progs = await this.loadProgs(uid, start, end, load).catch(orLast);
       else {
         const before = pend && pend.start < start ? pend.p.catch(() => undefined) : Promise.resolve(undefined);
         const fresh = before.then(() => this.loadProgs(uid, start, end, load));
         void fresh.catch(() => undefined);
         const quick = await Promise.race([fresh.catch(() => null), older.then(() => new Promise<null>((r) => setTimeout(() => r(null), ROLLOVER_WAIT_MS)))]);
-        progs = quick ?? (await older) ?? (await fresh);
+        progs = quick ?? (await older) ?? (await fresh.catch(orLast));
       }
     }
     // same inputs (the SWR cache hands back the same arrays) -> the same assembled guide, so everything downstream that
@@ -205,38 +268,76 @@ export class LiveTvService {
     // favourites survive a rebuilt channel list: ours (by stable name) OR Jellyfin's; Jellyfin-only ones are copied here, ours missing on Jellyfin are re-applied there
     this.chNames.set(s.userId, new Map(channels.filter((c) => c.Id).map((c) => [c.Id!, c.Name ?? ''])));
     const mine = this.favs?.get(s.userId);
+    const intent = this.freshIntents(s.userId);
     if (this.favs && mine) {
       for (const c of channels) {
         const k = this.favKey(c.Name);
-        if (!k) continue;
+        if (!k || intent?.has(k)) continue;
         const jfFav = !!c.UserData?.IsFavorite;
         if (jfFav && !mine.has(k)) { this.favs.set(s.userId, k, c.Name ?? '', true); mine.set(k, c.Name ?? ''); }
         else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
       }
     }
-    const out = mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
+    // by channel number and nothing else (shared/live/channelOrder.ts): favourites, channels without a guide and channels that are down stay at their number
+    const out = orderByNumber(mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
       id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
-      source: channelSource(c.ChannelNumber), favorite: !!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name))), hd: !!c.IsHD, programs,
+      source: channelSource(c.ChannelNumber), favorite: intent?.get(this.favKey(c.Name))?.on ?? (!!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name)))), hd: !!c.IsHD, programs,
       ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
-    }));
+    })));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
     this.assembled.set(memoKey, { channels: raw, progs, out });
     return out;
   }
 
+  /** the presses still inside FAV_INTENT_MS (older ones are dropped); undefined when there are none */
+  private freshIntents(user: string): Map<string, { on: boolean; at: number }> | undefined {
+    const m = this.favIntent.get(user);
+    if (!m) return undefined;
+    const t = this.now();
+    for (const [k, v] of m) if (t - v.at > FAV_INTENT_MS) m.delete(k);
+    if (!m.size) this.favIntent.delete(user);
+    return m.size ? m : undefined;
+  }
+
+  /** the user's assembled guides: rebuilt on the next ask (a star changes them even when Jellyfin's arrays are the same objects) */
+  private dropAssembled(user: string): void {
+    for (const k of [...this.assembled.keys()]) if (k.startsWith(`${user}:`)) this.assembled.delete(k);
+  }
+
+  /**
+   * Star / unstar a channel, so that it holds every time (Edison, 14 Dec 2026: "the favorite system needs to work every time"):
+   *  - the channel's name is looked up even when no guide was built since a restart (the press came from the player first),
+   *  - the press is remembered for FAV_INTENT_MS and wins over a channel list read before it (an in-flight Jellyfin read that lands
+   *    after the press used to re-star an unstarred channel through the "Jellyfin-only favourite" copy below),
+   *  - our stored favourite is the truth: when it was written, a Jellyfin write that fails is put right by the next guide build.
+   */
   async favorite(s: LiveSession, channelId: string, on: boolean): Promise<void> {
+    const jid = jfId(channelId);
+    if (!this.chNames.get(s.userId)?.has(jid)) await this.guide(s, 0).catch(() => []);
     const names = this.chNames.get(s.userId);
-    const name = names?.get(jfId(channelId)) ?? '';
-    if (this.favs && name) this.favs.set(s.userId, this.favKey(name), name, on);
-    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const name = names?.get(jid) ?? '';
     const key = this.favKey(name);
-    const ids = new Set<string>([jfId(channelId)]);
-    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
-    for (const id of ids) {
-      if (id === jfId(channelId)) await this.jf.setFavorite(s.token, s.userId, id, on);
-      else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
+    if (key) {
+      const m = this.favIntent.get(s.userId) ?? new Map<string, { on: boolean; at: number }>();
+      m.set(key, { on, at: this.now() });
+      this.favIntent.set(s.userId, m);
     }
+    const stored = !!(this.favs && name);
+    if (stored) this.favs!.set(s.userId, key, name, on);
     this.cache.invalidate(`live:ch:${s.userId}`);
+    this.dropAssembled(s.userId);
+    // a channel listed twice (same name) is one channel: star / unstar every copy, so none of them contradicts the stored favourite
+    const ids = new Set<string>([jid]);
+    if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
+    try {
+      for (const id of ids) {
+        if (id === jid && !stored) await this.jf.setFavorite(s.token, s.userId, id, on);
+        else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
+      }
+    } finally {
+      this.cache.invalidate(`live:ch:${s.userId}`);
+      this.dropAssembled(s.userId);
+    }
   }
 
   /** Record one airing (POST /LiveTv/Timers) or its series (POST /LiveTv/SeriesTimers), from Jellyfin's defaults. */
@@ -327,12 +428,13 @@ export class LiveTvService {
   /** what the player overlay needs for a channel: now / next, and a recording of the current programme (Start over) */
   async liveInfo(s: LiveSession, channelItemId: string): Promise<LiveInfo> {
     const [guide, rec] = await Promise.all([this.guide(s, 4).catch(() => [] as LiveChannel[]), this.recordings(s).catch(() => null)]);
-    const ch = guide.find((c) => c.id === `jf-${channelItemId}`);
+    // (a channel listed twice plays from either copy: its other ids are altIds)
+    const ch = guide.find((c) => c.id === `jf-${channelItemId}` || !!c.altIds?.includes(`jf-${channelItemId}`));
     const t = this.now();
     const idx = ch ? ch.programs.findIndex((p) => Date.parse(p.start) <= t && Date.parse(p.end) > t) : -1;
     const now = idx >= 0 ? ch!.programs[idx] : undefined;
     const startOver = now && rec ? rec.recordings.find((r) => r.channelId === `jf-${channelItemId}` && (r.programId === now.id || (Date.parse(r.start) <= Date.parse(now.start) + 60_000 && Date.parse(r.end) >= Date.parse(now.end) - 60_000))) : undefined;
-    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id };
+    return { channelId: `jf-${channelItemId}`, number: ch?.number ?? '', name: ch?.name ?? '', ...(ch?.logo ? { logo: ch.logo } : {}), now, next: idx >= 0 ? ch!.programs[idx + 1] : undefined, startOverId: startOver?.id, ...(ch?.favorite ? { favorite: true } : {}) };
   }
 
   /** Sportarr events (library) → the live channel airing them */

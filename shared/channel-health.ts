@@ -16,6 +16,9 @@ import type { LiveChannel } from './types';
 /** what the player shows for a channel that is down (play answered 5xx twice, or its first segment was 404 twice) */
 export const CHANNEL_DOWN_MESSAGE = 'This channel is unavailable right now. Try another channel, or try again in a few minutes.';
 
+/** what the player shows for a channel the picture check hid (its source shows no picture, or only a "not available" card) */
+export const offAirMessage = (name: string): string => `${name.trim() || 'This channel'} isn’t on air right now. Try another channel, or try again later.`;
+
 export type ChannelFault = 'play-500' | 'segment-404' | 'all-down';
 
 export interface ChannelHealthOptions {
@@ -158,13 +161,19 @@ export function hideCheckedChannels(channels: LiveChannel[], hidden: { isHidden(
 }
 
 /**
- * Playing channels with a guide first, then playing channels with no guide (nothing to show but "Live"), then dead ones. A favourite
- * stays where it is (the person put it there); the original order is kept inside each band.
+ * Channels this device cannot play leave the list (a favourite stays, greyed, where the person put it): today the HEVC-only ones on a device
+ * whose player shows no picture for HEVC in MPEG-TS (every browser; the TV app plays them). Antenna channels are never touched.
  */
-export function orderByHealth<T extends { dead?: boolean; favorite?: boolean; programs?: { length: number } }>(channels: T[]): T[] {
-  const band = (c: T) => (c.favorite ? 0 : c.dead ? 2 : c.programs && c.programs.length === 0 ? 1 : 0);
-  if (!channels.some((c) => band(c) > 0)) return channels;
-  return [0, 1, 2].flatMap((b) => channels.filter((c) => band(c) === b));
+export function hideUnplayable(channels: LiveChannel[], p: { hevcOnly(name: string): boolean } | undefined, playsHevc: boolean): LiveChannel[] {
+  if (!p || playsHevc) return channels;
+  let any = false;
+  const out: LiveChannel[] = [];
+  for (const c of channels) {
+    if (c.source === 'antenna' || !p.hevcOnly(c.name)) { out.push(c); continue; }
+    any = true;
+    if (c.favorite) out.push(c.dead ? c : { ...c, dead: true });
+  }
+  return any ? out : channels;
 }
 
 /** marks the channels that play only through a VPN (re-streams of paid channels) with whether one is up now */

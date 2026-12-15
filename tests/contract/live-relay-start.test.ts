@@ -18,6 +18,8 @@ import { gzipSync } from 'node:zlib';
 import { relayPath } from '../../server/src/live/livehls';
 
 process.env.NODE_ENV = 'test';
+// the plain relay (what remote plays and LIVE_REWIND=off use); the rewind store's start-up is tests/contract/live-rewind-relay.test.ts
+process.env.LIVE_REWIND = 'off';
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let origin: FakeOrigin;
 let app: FastifyInstance;
@@ -238,6 +240,25 @@ describe('live relay start-up (real BFF, fake origin)', () => {
       expect(upOf((await play(tv, { h264: true, hevc: true, uhd: false, aac: true })).url)).toBe(avc);
     } finally {
       catalog.liveDirect = saved.d; catalog.liveAlts = saved.a; catalog.liveAvc = saved.v; catalog.liveUhd = saved.u;
+    }
+  });
+
+  it('HEVC-only channel: the TV app (Media3 decodes HEVC in MPEG-TS) plays its HEVC stream instead of failing over to a Jellyfin transcode', async () => {
+    const hevc = 'http://uhd.origin.test/master.m3u8';
+    const saved = { d: catalog.liveDirect, a: catalog.liveAlts, v: catalog.liveAvc, u: catalog.liveUhd, h: catalog.liveHevc };
+    try {
+      catalog.liveDirect = () => hevc;
+      catalog.liveAlts = () => [];
+      catalog.liveAvc = async () => undefined;
+      catalog.liveUhd = async () => undefined;
+      catalog.liveHevc = () => hevc;
+      const upOf = (url: string) => Buffer.from(/\/livehls\/[^/]+\/([^/.]+)\./.exec(url)![1]!, 'base64url').toString();
+      const tv = 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633; wv) Chrome/130 Mobile Safari/537.36 evsiuCinemaTV/0.1.0';
+      const r = (await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: { ...H(), 'user-agent': tv }, payload: { caps: { h264: true, hevc: true, uhd: false, aac: true } } })).json() as PlaybackSession;
+      expect(upOf(r.url)).toBe(hevc);
+      expect(r.live).toBeTruthy();
+    } finally {
+      catalog.liveDirect = saved.d; catalog.liveAlts = saved.a; catalog.liveAvc = saved.v; catalog.liveUhd = saved.u; catalog.liveHevc = saved.h;
     }
   });
 

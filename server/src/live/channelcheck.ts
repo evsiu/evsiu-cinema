@@ -17,7 +17,7 @@ import { dirname } from 'node:path';
 import { parseMaster } from './streamrank';
 
 type Fetch = typeof fetch;
-export type Verdict = 'ok' | 'still' | 'black' | 'dead';
+export type Verdict = 'ok' | 'still' | 'black' | 'dead' | 'slow';
 
 export interface FrameStat { yavg: number; yhigh: number; ydif: number }
 
@@ -169,6 +169,10 @@ export interface ChannelCheckOptions {
   /** a retired channel's state is forgotten this long after it retired, so the next lineup refresh gives it one fresh chance */
   retireForMs?: number;
   timeoutMs?: number;
+  /** a stream whose playlist -> rendition -> one segment took longer than this is too slow to start (verdict 'slow'); 0 = off */
+  slowMs?: number;
+  /** a press on a hidden channel re-checks it at most this often */
+  recheckEveryMs?: number;
 }
 
 export class ChannelCheck {
@@ -184,7 +188,7 @@ export class ChannelCheck {
   constructor(o: ChannelCheckOptions) {
     this.o = {
       run: spawnCheckRunner(), now: Date.now, log: () => undefined,
-      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000, retireMs: 7 * 24 * 3600_000, retireForMs: 30 * 24 * 3600_000,
+      okEveryMs: 12 * 3600_000, confirmMs: 30 * 60_000, backoffMs: 2 * 3600_000, maxBackoffMs: 24 * 3600_000, gapMs: 3000, timeoutMs: 20_000, slowMs: Number(process.env.LIVE_CHECK_SLOW_MS ?? 12_000), retireMs: 7 * 24 * 3600_000, retireForMs: 30 * 24 * 3600_000, recheckEveryMs: 10 * 60_000,
       ...o,
     };
     try {
@@ -229,8 +233,9 @@ export class ChannelCheck {
     } else {
       const bad = (prev?.bad ?? 0) + 1;
       const firstBadAt = prev && prev.bad > 0 ? prev.firstBadAt ?? t : t;
-      // a frozen picture can be a quiet moment (a music channel's cover art, a long still shot): it needs a third look before it hides
-      const hidden = !!prev?.hidden || (bad >= (v === 'still' ? 3 : 2) && t - firstBadAt >= this.o.confirmMs);
+      // a frozen picture can be a quiet moment (a music channel's cover art, a long still shot), and a slow origin can have a bad half hour:
+      // both need a third look before they hide
+      const hidden = !!prev?.hidden || (bad >= (v === 'still' || v === 'slow' ? 3 : 2) && t - firstBadAt >= this.o.confirmMs);
       const next = hidden ? t + Math.min(this.o.maxBackoffMs, this.o.backoffMs * 2 ** Math.max(0, bad - 2)) : t + this.o.confirmMs;
       s = { verdict: v, at: t, bad, firstBadAt, hidden, next };
     }
@@ -247,16 +252,45 @@ export class ChannelCheck {
   async checkOne(name: string, urls: string[]): Promise<ChannelState> {
     let worst: Verdict = 'dead';
     for (const u of urls.slice(0, 4)) {
+      const t0 = performance.now();
       const sample = await fetchSample(u, this.o.fetch);
-      if (sample === 'encrypted') return this.record(name, 'ok', u === urls[0] ? undefined : u);
+      // 14 Dec 2026, every channel timed the way a player starts it: a few origins (30A's channels) need 10-15 s for one segment, which
+      // reads as "loads forever". Such a stream plays, but too slowly to start: another stream of the channel is tried, and a channel with
+      // nothing faster is hidden like a still one (three slow looks, half an hour apart)
+      const slow = !!this.o.slowMs && performance.now() - t0 > this.o.slowMs;
+      if (sample === 'encrypted') {
+        if (!slow) return this.record(name, 'ok', u === urls[0] ? undefined : u);
+        if (worst === 'dead') worst = 'slow';
+        continue;
+      }
       if (!sample) continue;
       const out = await this.o.run(ffmpegCheckArgs(), sample, this.o.timeoutMs);
       if (out === null) throw new RunnerUnavailable();
       const v = judgeFrames(parseSignalStats(out));
-      if (v === 'ok') return this.record(name, 'ok', u === urls[0] ? undefined : u);
-      if (worst === 'dead') worst = v;
+      if (v === 'ok' && !slow) return this.record(name, 'ok', u === urls[0] ? undefined : u);
+      if (worst === 'dead' || (worst === 'slow' && v !== 'ok')) worst = v === 'ok' ? 'slow' : v;
     }
     return this.record(name, worst, undefined);
+  }
+
+  private rechecked = new Map<string, number>();
+  /**
+   * Somebody pressed a hidden channel: look at it again now (in the background, at most once per `recheckEveryMs` per channel), so a
+   * channel whose source came back plays on the next press instead of waiting hours for its backed-off check. During a sweep it is only
+   * moved to the front of the queue (one ffmpeg at a time).
+   */
+  recheck(name: string): void {
+    const k = this.key(name);
+    const s = this.st.get(k);
+    const t = this.o.now();
+    if (!s?.hidden || t - (this.rechecked.get(k) ?? 0) < this.o.recheckEveryMs) return;
+    this.rechecked.set(k, t);
+    if (this.rechecked.size > 500) this.rechecked.delete(this.rechecked.keys().next().value as string);
+    if (this.running) { s.next = t; this.dirty = true; return; }
+    const c = this.o.channels().find((x) => this.key(x.name) === k);
+    if (!c?.urls.length) return;
+    this.running = true;
+    void this.checkOne(c.name, c.urls).catch(() => undefined).finally(() => { this.running = false; this.save(); });
   }
 
   /** one pass over the channels that are due (never-checked first), stopping when `budgetMs` is spent */

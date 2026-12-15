@@ -140,7 +140,7 @@ test('Settings > About says what the app thinks: last sent position, what the se
   await playTo(page, 30);
   await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
-  await page.goto('/settings');
+  await page.goto('/settings/about');
   await page.getByTestId('settings-details').click(); // diagnostics sit behind About > Device details
   const line = page.getByTestId('resume-diag');
   await expect(line).toContainText('this app sent');

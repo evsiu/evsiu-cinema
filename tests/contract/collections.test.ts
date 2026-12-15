@@ -279,10 +279,10 @@ describe('GET /api/seasonal-filled: the same answer on every install, cold or wa
     expect(later.pending).toEqual([]);
     expect([...later.ids].sort()).toEqual([...warm.ids].sort());
   });
-  it('20 Nov 2026: the collections behind the shelf\'s "Coming up" cards are checked too (Christmas next to Thanksgiving)', async () => {
-    // live 13 Dec: only in-season ids came back, so the shelf dropped its New Year "Coming up" card (it keeps only cards the server lists)
+  it('20 Nov 2026: Christmas is not listed before its collections open (no card before its content)', async () => {
     const r = await (await install({ keywordDown: false })).filled('2026-11-20');
-    for (const id of XMAS) expect(r.ids, id).toContain(id);
+    for (const id of XMAS) expect(r.ids, id).not.toContain(id);
+    expect(r.ids).toContain('thanksgiving');
     expect(r.pending).toEqual([]);
   });
   it('out of season the holiday is gone on every install (a real "no", not a pending one)', async () => {

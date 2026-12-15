@@ -10,7 +10,7 @@
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
 import { addedCollection, parseTileId, type AddedTile } from './tile-scout';
-import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, seasonalNow, seasonPriority, type CollectionDef, type SeasonTheme } from './collections';
+import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 import { entityById, homeTile, validateOwners } from './owners';
 
@@ -199,7 +199,7 @@ export interface SeasonTile {
   collections: string[];
   /** a short line under the label */
   line: string;
-  /** days until it starts (coming up) */
+  /** days until the occasion's own day (Christmas: the 25th), on a live card too; absent on the day itself and on season / month-long cards */
   inDays?: number;
 }
 
@@ -211,53 +211,49 @@ export function daysUntilWindow(def: CollectionDef, at: Date): number {
 const slug = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const holidayLabel = (c: CollectionDef): string => c.label ?? THEME_LABEL[c.theme!];
 
+/** at most this many holiday cards at once (a busy week: Valentine's, Game Day, Lunar New Year, Black History Month ...) */
+export const SHELF_HOLIDAYS_MAX = 6;
+/** an occasion this many days long or more is a long one (it ranks after the dated holidays once under way) */
+const LONG_OCCASION_DAYS = 7;
+
 /**
- * The season cards, in shelf order: the season-wide card first (Fall, Winter, Spring or Summer: always on, its own page of
- * collections), then one card per holiday or observance that is on right now (the more specific the earlier, at most four).
- * With no holiday on, the next one that starts follows as a "Coming up" card, so the shelf is never empty or stale.
- * A Kids profile only gets what has a family collection; `only` is what the server says really has titles.
+ * The season cards, in shelf order. One rule for every holiday and observance (Edison, 13-14 Dec: consistent rules; "if the tile is up it
+ * should be showing the content, if it's too early then it shouldn't be showing the tile at all"):
+ * 1. The season card (Fall, Winter, Spring or Summer) is always first.
+ * 2. A holiday's card is on the shelf exactly while its collections are open: from the day they open (Christmas: 25 Nov) through the
+ *    holiday's last day (the 25th). Opening a card always shows its titles. No "coming up" cards.
+ * 3. A card counts down to its own day ("In 12 days", "Tomorrow"); no count on the day itself or while a long one is on.
+ * 4. Soonest day first; a long observance already under way (a heritage month, Pride, Ramadan, Hanukkah's eight days) after the dated
+ *    ones. At most SHELF_HOLIDAYS_MAX.
+ * All on the viewer's own calendar day. A Kids profile only gets what has a family collection; `only` is what the server says has titles.
  */
 export function seasonTiles(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile[] {
-  const live = seasonalNow(at, { kids: o.kids }).filter((c) => !o.only || o.only.has(c.id));
   const tiles: SeasonTile[] = [];
-  const wide = live.filter((c) => c.season);
+  const wide = seasonalNow(at, { kids: o.kids }).filter((c) => c.season && (!o.only || o.only.has(c.id)));
   if (wide.length) {
     const lead = wide[0]!;
     tiles.push({ key: 'season', kind: 'season', live: true, theme: lead.theme!, label: lead.label ?? THEME_LABEL[lead.theme!], collections: wide.map((c) => c.id), line: 'This season' });
   }
-  const groups = new Map<string, CollectionDef[]>();
-  for (const c of live) if (!c.season && c.theme) groups.set(holidayLabel(c), [...(groups.get(holidayLabel(c)) ?? []), c]);
-  const ranked = [...groups.entries()]
-    .map(([label, cols]) => ({ label, cols, p: Math.max(...cols.map(seasonPriority)) }))
-    .sort((a, b) => b.p - a.p);
-  for (const g of ranked.slice(0, 4)) {
-    tiles.push({ key: `season-${slug(g.label)}`, kind: 'holiday', live: true, theme: leadTheme(g.cols)!, label: g.label, collections: g.cols.map((c) => c.id), line: 'In season now' });
+  const groups = new Map<string, { c: CollectionDef; t: OccasionTiming }[]>();
+  for (const c of COLLECTIONS) {
+    if (c.group !== 'seasonal' || c.season || !c.theme || !c.window || (o.kids && !c.kids) || (o.only && !o.only.has(c.id))) continue;
+    const t = occasionTiming(c, at);
+    // only collections open today (a card is only up while it has something to open), and never once the occasion is over
+    if (!t || !t.live || t.passed) continue;
+    groups.set(holidayLabel(c), [...(groups.get(holidayLabel(c)) ?? []), { c, t }]);
   }
-  // the next MAJOR holiday (priority ≥ 45: Thanksgiving, Christmas, Halloween, Valentine's …) is shown as a "Coming up" card within 45 days, even while
-  // smaller observances are live — so Fall + Veterans Day also tells you Thanksgiving is round the corner
-  const shown = new Set(tiles.map((t) => t.key));
-  const majors = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && seasonPriority(c) >= 45 && (!o.kids || c.kids) && (!o.only || o.only.has(c.id)))
-    .map((c) => ({ c, in: daysUntilWindow(c, at) }))
-    .filter((x) => x.in > 0 && x.in <= 45 && !shown.has(`season-${slug(holidayLabel(x.c))}`))
-    .sort((a, b) => a.in - b.in);
-  // up to two (the soonest to start, one per holiday): Veterans Day in 4 days AND Thanksgiving in 11 both belong on the row
-  const seen = new Set<string>();
-  for (const m of majors) {
-    const k = slug(holidayLabel(m.c));
-    if (seen.has(k) || tiles.length >= 6) continue;
-    seen.add(k);
-    const t = upcomingHoliday(at, o, k);
-    if (t) tiles.push(t);
-    if (seen.size >= 2) break;
-  }
-  if (!ranked.length) {
-    const next = upcomingHoliday(at, o);
-    if (next && !tiles.some((t) => t.key === next.key)) tiles.push(next);
-  }
-  if (!tiles.length) {
-    const next = upcomingHoliday(at, o);
-    if (next) tiles.push(next);
-  }
+  const cards = [...groups.entries()].map(([label, xs]) => {
+    const until = Math.min(...xs.map((x) => x.t.until));
+    const cols = xs.map((x) => x.c);
+    const card: SeasonTile = {
+      key: `season-${slug(label)}`, kind: 'holiday', live: true, theme: leadTheme(cols) ?? cols[0]!.theme!, label, collections: cols.map((c) => c.id),
+      line: untilLine(until, 'In season now'), ...(until > 0 ? { inDays: until } : {}),
+    };
+    // a long occasion already under way ranks after the dated ones (it has been on for days and stays on for days)
+    const underway = until === 0 && Math.max(...xs.map((x) => x.t.span)) >= LONG_OCCASION_DAYS;
+    return { card, rank: underway ? Infinity : until, p: Math.max(...cols.map(seasonPriority)) };
+  }).sort((a, b) => a.rank - b.rank || b.p - a.p || a.card.label.localeCompare(b.card.label));
+  tiles.push(...cards.slice(0, SHELF_HOLIDAYS_MAX).map((x) => x.card));
   return tiles;
 }
 
@@ -271,27 +267,12 @@ export function seasonShelfCollections(at: Date, o: { kids?: boolean } = {}): Co
   return COLLECTIONS.filter((c) => ids.has(c.id));
 }
 
-/** the next holiday or observance that starts (optionally a given one), as a "Coming up" card */
-function upcomingHoliday(at: Date, o: { kids?: boolean; only?: ReadonlySet<string> }, only?: string): SeasonTile | undefined {
-  const pool = COLLECTIONS.filter((c) => c.group === 'seasonal' && !c.season && c.theme && c.window && (!o.kids || c.kids) && (!only || slug(holidayLabel(c)) === only));
-  const up = pool.map((c) => ({ c, in: daysUntilWindow(c, at) })).filter((x) => only || !o.only || x.in > 0 || o.only.has(x.c.id)).sort((a, b) => a.in - b.in || COLLECTIONS.indexOf(a.c) - COLLECTIONS.indexOf(b.c))[0];
-  if (!up) return undefined;
-  const label = holidayLabel(up.c);
-  const cols = pool.filter((c) => holidayLabel(c) === label && (!o.only || o.only.has(c.id)));
-  if (!cols.length) return undefined; // nothing behind it yet (the server says which collections have titles)
-  return {
-    key: `season-${slug(label)}`, kind: 'holiday', live: up.in === 0, theme: leadTheme(cols) ?? up.c.theme!, label, collections: cols.map((c) => c.id),
-    line: up.in === 0 ? 'In season now' : up.in === 1 ? 'Starts tomorrow' : `Coming up · in ${up.in} days`, inDays: up.in,
-  };
-}
+/** the card's line: how far its occasion's day is ("In 12 days", "Tomorrow"), or `on` on the day itself */
+const untilLine = (n: number, on: string): string => (n <= 0 ? on : n === 1 ? 'Tomorrow' : `In ${n} days`);
 
-/** one card by its route id ("season", "season-diwali" …): live, or coming up when its window is closed */
+/** one card by its route id ("season", "season-diwali" …): only a card that is on the shelf that day (an out-of-season holiday has no page) */
 export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?: ReadonlySet<string> } = {}): SeasonTile | undefined {
-  const hit = seasonTiles(at, o).find((t) => t.key === id);
-  if (hit) return hit;
-  if (id === 'season') return undefined;
-  const m = /^season-(.+)$/.exec(id);
-  return m ? upcomingHoliday(at, o, m[1]) : undefined;
+  return seasonTiles(at, o).find((t) => t.key === id);
 }
 
 

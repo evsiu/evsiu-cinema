@@ -53,7 +53,47 @@ export function usableVariants(text: string, base: string): Variant[] {
 export function pruneDominated(text: string, base: string): string {
   if (!text.includes('#EXT-X-STREAM-INF')) return text;
   const bad = dominatedRungs(parseMaster(text, base));
-  if (!bad.size) return text;
+  return bad.size ? dropRungs(text, bad) : text;
+}
+
+/**
+ * Settings → Streaming quality at a fixed step (shared/quality/caps.ts): a live channel's master keeps only the renditions within the step's
+ * picture height and bitrate, so every player (hls.js, Safari's native HLS, the Fire TV app's Media3) stays at or under it without a
+ * transcode. A rung without a RESOLUTION is judged by its bandwidth (see `fits`). When nothing fits, the smallest rung stays (the channel still
+ * plays). A master with one rung, or a media playlist, comes back untouched: there is nothing smaller to pick.
+ */
+export function capMaster(text: string, base: string, maxHeight: number, maxBw: number): string {
+  if (!text.includes('#EXT-X-STREAM-INF')) return text;
+  const vs = parseMaster(text, base);
+  if (vs.length < 2) return text;
+  const labelledFit = (v: Variant) => v.height > 0 && v.height <= maxHeight && (!(v.bw > 0) || v.bw <= maxBw);
+  // a rung with no RESOLUTION is judged by bandwidth, and more strictly beside labelled rungs: it may not claim more than the biggest
+  // labelled rung that fits (anything more is very likely taller than the step; 15 Dec 2026, ABC News Live played 576p at 480p)
+  const ceiling = Math.max(0, ...vs.filter(labelledFit).map((v) => v.bw || 0));
+  const anyLabelled = vs.some((v) => v.height > 0);
+  // with no labelled rung at all, an unlabelled one must also stay under what a live ladder typically spends on the step's height
+  // (15 Dec 2026, Pluto's ABC News Live: five unlabelled rungs, 2.29 Mbit/s fit the 480p step's 3 Mbit/s but was 576p)
+  const typical = unlabelledCeiling(maxHeight);
+  const fits = (v: Variant) => (v.height > 0 ? labelledFit(v) : v.bw > 0 && v.bw <= maxBw && (anyLabelled ? v.bw <= ceiling : v.bw <= typical));
+  const keep = new Set(vs.map((v, i) => (fits(v) ? i : -1)).filter((i) => i >= 0));
+  if (!keep.size) {
+    const size = (v: Variant) => (v.height > 0 ? v.height : Infinity) * 1e9 + (v.bw > 0 ? v.bw : 0);
+    keep.add(vs.reduce((b, v, i) => (size(v) < size(vs[b]!) ? i : b), 0));
+  }
+  if (keep.size === vs.length) return text;
+  return dropRungs(text, new Set(vs.map((_, i) => i).filter((i) => !keep.has(i))));
+}
+
+/** the most an UNLABELLED live rung may claim for a picture this tall: a little above common H.264 live ladders (Apple HLS authoring
+ *  spec, Pluto/Samsung/Xumo masters measured 12-15 Dec: 432p ~0.8-1.2, 480p ~1.0-1.6, 576p ~2.0-2.3, 720p ~2.5-4.5, 1080p ~4.5-8 Mbit/s) */
+export function unlabelledCeiling(maxHeight: number): number {
+  const steps: [number, number][] = [[360, 1.1e6], [480, 1.7e6], [720, 4.6e6], [1080, 8.5e6], [1440, 14e6], [2160, 25e6]];
+  for (const [h, bw] of steps) if (maxHeight <= h) return bw;
+  return Infinity;
+}
+
+/** the master without the nth STREAM-INF rungs in `drop` (parseMaster order); everything else (rendition groups, tags) stays */
+function dropRungs(text: string, drop: Set<number>): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   let n = -1;
@@ -63,7 +103,7 @@ export function pruneDominated(text: string, base: string): string {
       const uriIdx = lines.findIndex((x, j) => j > k && x && !x.startsWith('#'));
       if (uriIdx < 0) { out.push(l); continue; }
       n++;
-      if (!bad.has(n)) out.push(...lines.slice(k, uriIdx + 1));
+      if (!drop.has(n)) out.push(...lines.slice(k, uriIdx + 1));
       k = uriIdx;
       continue;
     }

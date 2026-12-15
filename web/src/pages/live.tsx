@@ -10,7 +10,7 @@ import { keepHop } from '../nav/tabs';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
-import { orderByHealth } from '../../../shared/channel-health';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { loadPage, peekPage } from '../data/pages';
@@ -23,6 +23,7 @@ import { Art, EmptyState, ErrorNote, Modal, Spinner } from '../components/ui';
 import { arrowPressFresh, Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 import { VpnMark } from '../components/VpnMark';
+import { useChannelFav } from '../components/useChannelFav';
 import { useFocusFollowsItem } from '../nav/followFocus';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
@@ -114,11 +115,14 @@ export function LivePage() {
     t.setMinutes(0, 0, 0);
     const start = new Date(t.getTime() - 3600_000).toISOString();
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
-    // ordered before the placeholder blocks go in: a channel with no guide of its own sorts after the ones that have one
-    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
+    // by channel number only (Edison 15 Dec 2026: "keep them ordered by channel number"): a channel with no guide stays at its number
+    return orderByNumber(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
   }, [data]);
   const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
-  useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);
+  // a remembered filter or find that matches nothing (back on Live from another tab) draws no guide and no tiles: the view's own tab
+  // takes the focus then, so the remote never starts on a control that is not there
+  const none = channels.length === 0;
+  useInitialFocus(data ? (tab === 'guide' && !none ? 'GUIDE' : tab === 'channels' && !none ? 'CHT-0' : `LIVE-TAB-${tab}`) : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
   const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
   const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
@@ -414,14 +418,16 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
               const r = rows.first + i;
               return (
                 <div key={c.id} className={`guide2-ch${r === focus.row && active ? ' row-on' : ''}${c.dead ? ' dead' : ''}`} title={c.dead ? `${c.name}: unavailable right now` : c.name} style={{ transform: `translateY(${r * g.rowH}px)` }} data-testid={`guide-ch-${c.id}`}>
-                  {/* the marks sit ON the logo (VPN along its foot, the star in its corner), so the narrow column never grows past the
-                      programmes (13 Dec 2026, Edison: the VPN tag overlapped the guide) */}
+                  {/* the VPN mark sits ON the logo (along its foot), so the narrow column never grows past the programmes (13 Dec 2026,
+                      Edison: the VPN tag overlapped the guide). The star sits after the channel number, where it was, as a round button
+                      that favourites / un-favourites the channel (14 Dec 2026, Edison: "i liked the star where it was before but it should
+                      be in a circle as a button"); a remote holds OK on the row for the same, so TV shows it on favourites only */}
                   <span className="g-logo-box">
                     <GuideLogo c={c} />
                     {c.vpn && <VpnMark c={c} />}
-                    {tvLayout ? c.favorite && <span className="ch-fav" aria-label="Favorite">★</span> : <FavStar c={c} small />}
                   </span>
                   <span className="ch-num mono">{c.number}</span>
+                  {tvLayout ? c.favorite && <span className="ch-fav g-fav" aria-label="Favorite">★</span> : <FavStar c={c} small />}
                 </div>
               );
             })}
@@ -603,26 +609,23 @@ function ProgramSheet({ sel, onClose, onChanged }: { sel: { ch: LiveChannel; p: 
 
 /** a star on a channel: tap / click to favorite (a remote holds Enter on the channel for the same in its sheet). Memoised: the guide
  *  re-renders on every D-pad move, and each visible row's star used to re-render with it (about 15 per press) for an unchanged star. */
-const FavStar = memo(function FavStar({ c, small = false }: { c: LiveChannel; /** the guide's column: a small star on the logo's corner (an empty one shows on a pointer hover only) */ small?: boolean }) {
-  const { source, bump, toast } = useApp();
+const FavStar = memo(function FavStar({ c, small = false }: { c: LiveChannel; /** the guide's column: a round star button after the channel number */ small?: boolean }) {
+  const { on, toggle } = useChannelFav(c.id, c.name, c.favorite);
   return (
     <button
       type="button"
       tabIndex={-1}
-      className={`ch-star${small ? ' g-star' : ''}${c.favorite ? ' on' : ''}`}
-      aria-label={c.favorite ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
-      aria-pressed={!!c.favorite}
+      className={`ch-star${small ? ' g-star' : ''}${on ? ' on' : ''}`}
+      aria-label={on ? `Remove ${c.name} from favorites` : `Add ${c.name} to favorites`}
+      aria-pressed={on}
       data-testid={`fav-${c.id}`}
       onClick={(e) => {
         e.stopPropagation();
-        void source
-          .setChannelFavorite(c.id, !c.favorite)
-          .then(bump)
-          .catch(() => toast('Couldn’t change favorites', 'err'));
+        toggle();
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
-      {c.favorite ? '★' : '☆'}
+      {on ? '★' : '☆'}
     </button>
   );
 }, (a, b) => a.c.id === b.c.id && a.c.favorite === b.c.favorite && a.c.name === b.c.name && a.small === b.small);
@@ -693,7 +696,9 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
           const k = programIndexAt(c.programs, now);
           const p = k >= 0 ? c.programs[k] : undefined;
           const n = k >= 0 ? c.programs[k + 1] : undefined;
-          return <ChannelTile key={c.id} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
+          // keyed by place, like its focus key: a reorder (a star moves a channel to the top) must not hand the focused instance a new
+          // key while another instance takes CHT-i over with a stale ring (two tiles showed the ring after a Hold star, 14 Dec 2026)
+          return <ChannelTile key={`slot-${i}`} c={c} i={i} now={now} p={p} n={n} warm={warm} />;
         })}
       </FocusSection>
       {shown < channels.length && <div ref={end} className="ct-more" aria-hidden="true" data-testid="channel-tiles-more" />}

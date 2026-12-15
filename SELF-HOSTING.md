@@ -1,6 +1,6 @@
 # Host your own evsiu Media
 
-Your own copy, on your own computer or NAS. About 30 minutes from nothing, most of it waiting.
+Your own copy, on your own computer. About 30 minutes from nothing, most of it waiting.
 
 **Start to finish, in short:**
 
@@ -173,6 +173,8 @@ It asks, in this order, and says where to find each one as it goes:
 7. The playback storage plan: worked out from your free disk, memory, internet speed (measured, 6 s) and Usenet
    connections, shown with the times it gives. Enter keeps it; a number changes one value and the times update.
 
+8. Away from home (optional): `y` sets up Tailscale ([more](docs/setup/away-from-home.md)).
+
 Then it does everything else by itself: generates every other password and key, starts the services, adds your
 indexer, connects it all, and prints the address to open. When it ends with "Everything is set up", it is.
 
@@ -181,6 +183,12 @@ command again later and it asks only for what's missing (Enter keeps everything 
 
 Sports replays come with it: Sportarr is set up too, so finished games on the Sports tab show **Watch replay**
 (it fetches that one game when you press it; nothing to follow or record by hand).
+
+So do the other languages: a title's **...** menu › **More** can add an audio language your copy lacks (a second copy's sound,
+lined up with yours) and subtitles in any language (Bazarr, set up for you, finds a real track; until then you get a
+translated one). Watch parties with other homes work right away too: every install uses evsiu's party relay unless
+you set another one on Settings › Setup › Watch party. Installs that update from an older version get all of this
+with the update: after it, the updater connects anything new by itself.
 
 ### Invited to a private copy
 
@@ -253,6 +261,16 @@ never while someone is watching. **Settings › Setup** (and its row in Settings
 release is out. With a GitHub key, the app image must carry a valid signature from this repository's release build;
 without one, the release is built on your computer. If the new version doesn't start properly, it goes back to the
 previous one by itself. Your keys, profiles and watch history are never touched.
+
+A new release is cut by itself each week whenever something changed, so every fix reaches you within about a week.
+After an update, the updater finishes the setup with the new version (it connects anything new, once per version).
+
+**On 0.18.3?** Its updater has a bug that stops it updating with a GitHub key. Run this once; later updates work on
+their own again:
+
+```bash
+sudo docker exec -e GITHUB_TOKEN= evsiu-updater sh updater.sh now
+```
 
 - Turn it off: **Settings › Setup › Automatic updates**.
 - Update now: **Settings › Setup › Update now** (or `sudo docker exec evsiu-updater sh updater.sh now`)

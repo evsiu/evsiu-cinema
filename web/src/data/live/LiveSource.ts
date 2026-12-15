@@ -21,7 +21,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { AdInfo } from '../../../../shared/types';
+import type { AdInfo, AudioRequestState, LanguagesFound } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
@@ -375,6 +375,22 @@ export class LiveSource implements CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
   }
+  requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
+  }
+  audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
+  }
+  subtitleRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  languagesFound(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound> {
+    const qs = new URLSearchParams({ q: q.query, kind: q.kind, ...(q.year ? { year: String(q.year) } : {}), ...(q.itemId ? { item: q.itemId } : {}), ...(q.part ? { part: q.part } : {}) });
+    return this.call<LanguagesFound>(`/api/languages-found?${qs}`);
+  }
   /** round 9: trailer for a preview (cached 7 days by the BFF) */
   async getTrailer(kind: TitleKind, id: string): Promise<TrailerRef | null> {
     const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
@@ -610,8 +626,9 @@ export class LiveSource implements CinemaSource {
     return URL.createObjectURL(await res.blob());
   }
   // Settings > Setup (admin): write-only keys, Test buttons, restart, automatic updates (server/src/routes/setup.ts)
-  setupView<T = unknown>(): Promise<T> {
-    return this.call('/api/admin/setup');
+  /** quiet: a poll while a bar is on screen (never asks to sign in again by itself) */
+  setupView<T = unknown>(quiet = false): Promise<T> {
+    return this.call('/api/admin/setup', quiet ? { background: true } : undefined);
   }
   setupSave<T = unknown>(values: Record<string, string | null>): Promise<T> {
     return this.call('/api/admin/setup', { method: 'PUT', body: JSON.stringify({ values }) });
@@ -851,7 +868,8 @@ export class LiveSource implements CinemaSource {
 
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
-    // Settings → Streaming quality (1080p / 720p) caps its picture size and the max bitrate (trailer previews keep theirs)
+    // Settings → Streaming quality (4K ... 360p) caps its picture size and the max bitrate, live channels' renditions too; Original lifts the
+    // remote bitrate cap (trailer previews keep theirs)
     // the profile's defaults, or what this title was set to on its page (shared/title-prefs.ts)
     const eff = effectivePrefs(this.getSettings(), titleId);
     // 'orig' goes as is: the BFF plays the title's original language (TMDB) and reports it back
@@ -867,7 +885,7 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, maxBitrateMbps: q.maxBitrateMbps, rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
         return s;

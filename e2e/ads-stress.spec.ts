@@ -11,7 +11,7 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 async function adsOn(page: Page) {
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   await page.getByTestId('setting-ads').click();
   await expect(page.getByTestId('setting-ads')).toContainText('On');
   await page.waitForTimeout(800); // the debounced save
@@ -209,17 +209,18 @@ test('TV: turn ads off, step down and back up, turn them on again: Down goes int
   await page.goto('/profiles?mockSpeed=6&layout=tv');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
-  await page.evaluate(() => { history.pushState(null, '', '/settings'); dispatchEvent(new PopStateEvent('popstate')); });
-  await expect(page.getByTestId('setting-quality')).toBeVisible();
+  await page.evaluate(() => { history.pushState(null, '', '/settings/ads'); dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByTestId('setting-ads')).toBeVisible();
+  await expect.poll(() => focusedId(page)).toBe('settings-nav-ads');
+  await press(page, 'ArrowRight'); // from the side list into the Ads pane
   for (let k = 0; k < 60 && (await focusedId(page)) !== 'setting-ads'; k++) await press(page, 'ArrowDown');
   expect(await focusedId(page)).toBe('setting-ads');
   await press(page, 'Enter'); // on
   await expect(page.getByTestId('setting-ads')).toContainText('On');
   await press(page, 'Enter'); // off: the options close
   await expect(page.getByTestId('setting-adsPre')).toHaveCount(0);
-  const below = await press(page, 'ArrowDown');
-  expect(below).not.toBe('setting-ads');
-  expect(await press(page, 'ArrowUp')).toBe('setting-ads');
+  // with the options closed it is the Ads pane's last row: Down stays in the pane (never drops into the side list)
+  expect(await press(page, 'ArrowDown')).toBe('setting-ads');
   await press(page, 'Enter'); // on again: the options open under it
   await expect(page.getByTestId('setting-adsOverLive')).toBeVisible();
   expect(await press(page, 'ArrowDown')).toBe('setting-adsOverLive');

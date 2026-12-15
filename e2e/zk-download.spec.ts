@@ -126,7 +126,7 @@ test('out of space: a smaller size that fits is offered, and only used when chos
 test('Settings › Downloads sets the expiry the Download panel shows', async ({ page }) => {
   await disk(page, 5e9, 500e9);
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/downloads');
   const row = page.getByTestId('setting-downloadKeepDays');
   await expect(row).toBeVisible();
   await row.click();

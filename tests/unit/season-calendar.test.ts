@@ -67,11 +67,11 @@ describe('seasonal calendar through the year', () => {
   it('event windows open and close around their holiday', () => {
     const easterDef = COLLECTIONS.find((c) => c.id === 'easter')!.window!;
     expect(isEventWindow(easterDef)).toBe(true);
-    expect(inWindow(easterDef, at('2026-03-25'))).toBe(false); // opens 10 days ahead (Mar 26)
-    expect(inWindow(easterDef, at('2026-03-26'))).toBe(true);
-    expect(inWindow(easterDef, at('2026-03-20'))).toBe(false);
-    expect(inWindow(easterDef, at('2026-04-06'))).toBe(true);
-    expect(inWindow(easterDef, at('2026-04-07'))).toBe(false);
+    expect(inWindow(easterDef, at('2026-03-21'))).toBe(false); // opens 14 days ahead (Mar 22)
+    expect(inWindow(easterDef, at('2026-03-22'))).toBe(true);
+    expect(inWindow(easterDef, at('2026-03-15'))).toBe(false);
+    expect(inWindow(easterDef, at('2026-04-05'))).toBe(true); // Easter Sunday
+    expect(inWindow(easterDef, at('2026-04-06'))).toBe(false); // gone the day after, with its card
     const hanukkahDef = COLLECTIONS.find((c) => c.id === 'hanukkah')!.window!;
     expect(inWindow(hanukkahDef, at('2026-12-03'))).toBe(true);
     expect(inWindow(hanukkahDef, at('2027-01-04'))).toBe(false);
@@ -101,7 +101,7 @@ describe('seasonal calendar through the year', () => {
   });
   it('daysUntilWindowOpens counts to the next opening, across years', () => {
     const easterDef = COLLECTIONS.find((c) => c.id === 'easter')!.window!;
-    expect(daysUntilWindowOpens(easterDef, at('2026-03-18'))).toBe(8); // opens Mar 26
+    expect(daysUntilWindowOpens(easterDef, at('2026-03-18'))).toBe(4); // opens Mar 22
     expect(daysUntilWindowOpens(easterDef, at('2026-04-10'))).toBeGreaterThan(300); // next year's
   });
   it('every day of 2026–2028 has a season tile, a lead theme, and a kid-safe one for Kids', () => {
@@ -119,7 +119,7 @@ describe('seasonal calendar through the year', () => {
     expect(leadTheme(seasonalNow(at('2026-05-08')))).toBe('family'); // Mother's Day week over spring, AAPI and Cinco
     expect(leadTheme(seasonalNow(at('2026-07-04')))).toBe('patriotic');
     expect(seasonTiles(at('2026-03-17')).find((t) => t.kind === 'holiday')!.label).toBe('St. Patrick’s Day');
-    expect(seasonTiles(at('2028-01-27')).find((t) => t.kind === 'holiday')!.label).toBe('Lunar New Year');
+    expect(seasonTiles(at('2028-01-27')).map((t) => t.label)).toContain('Lunar New Year'); // after Ramadan (starts tomorrow: soonest first)
     expect(seasonalNow(at('2026-11-08')).map((c) => c.id)).toContain('diwali');
   });
   it('Kids see Easter, winter and Halloween rows but never a horror or romance-only one', () => {
@@ -140,10 +140,11 @@ describe('Black Friday stay-home window', () => {
       expect(b - a).toBe(3);
     }
   });
-  it('the tile is live exactly Fri-Mon (2026: Nov 27-30) and nowhere else', () => {
+  it('the tile is live from 14 days before Black Friday through Cyber Monday (2026: Nov 13-30) and nowhere else', () => {
     const def = COLLECTIONS.find((c) => c.id === 'black-friday-stay-home')!;
     expect(def.window && isEventWindow(def.window)).toBe(true);
-    expect(inWindow(def.window!, at('2026-11-26'))).toBe(false); // Thanksgiving itself
+    expect(inWindow(def.window!, at('2026-11-12'))).toBe(false);
+    expect(inWindow(def.window!, at('2026-11-13'))).toBe(true);
     expect(inWindow(def.window!, at('2026-11-27'))).toBe(true);
     expect(inWindow(def.window!, at('2026-11-30'))).toBe(true);
     expect(inWindow(def.window!, at('2026-12-01'))).toBe(false);

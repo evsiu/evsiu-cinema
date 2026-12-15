@@ -243,6 +243,8 @@ export class PlayTokenStore<T extends StoredPlayToken> {
   private m = new Map<string, { v: T; exp: number; written: number }>();
   private seal: TokenSeal;
   hydrate: (t: StoredPlayToken) => T = (t) => t as T;
+  /** the details a play needs from the start that a restart must keep (a live play's channel: catalog.ts playExtraOf), written with the row */
+  extraOf: ((v: T) => unknown) | null = null;
   constructor(private db: DatabaseSync, installSecret: Buffer, private ttlMs: number, private now: () => number = Date.now) {
     this.db.exec(SCHEMA);
     // added 10 Dec 2026: an older state DB lacks the column (a duplicate-column error means it is there already)
@@ -258,7 +260,9 @@ export class PlayTokenStore<T extends StoredPlayToken> {
     const t = randomBytes(18).toString('base64url');
     const exp = this.now() + ttlMs;
     this.m.set(t, { v, exp, written: this.now() });
-    this.db.prepare('INSERT OR REPLACE INTO play_tokens (tok_hash, sid_hash, sid_enc, item_id, play_session_id, head, exp) VALUES (?,?,?,?,?,?,?)').run(sha(t), sha(v.sid), this.seal.seal(v.sid, t), v.itemId, v.playSessionId, v.head ?? null, exp);
+    const x = this.extraOf?.(v);
+    const extra = x && typeof x === 'object' && Object.keys(x).length ? this.sealExtra(x, t) : null;
+    this.db.prepare('INSERT OR REPLACE INTO play_tokens (tok_hash, sid_hash, sid_enc, item_id, play_session_id, head, exp, extra) VALUES (?,?,?,?,?,?,?,?)').run(sha(t), sha(v.sid), this.seal.seal(v.sid, t), v.itemId, v.playSessionId, v.head ?? null, exp, extra);
     if (this.m.size > 5000) this.sweep();
     return t;
   }
@@ -275,7 +279,7 @@ export class PlayTokenStore<T extends StoredPlayToken> {
         this.db.prepare('DELETE FROM play_tokens WHERE tok_hash = ?').run(sha(t));
         return undefined;
       }
-      e = { v: this.hydrate({ sid, itemId: String(r.item_id), playSessionId: String(r.play_session_id), head: r.head == null ? undefined : String(r.head), extra: r.extra == null ? undefined : String(r.extra) }), exp: Number(r.exp), written: Number(r.exp) - this.ttlMs };
+      e = { v: this.hydrate({ sid, itemId: String(r.item_id), playSessionId: String(r.play_session_id), head: r.head == null ? undefined : String(r.head), extra: r.extra == null ? undefined : this.openExtra(String(r.extra), t) }), exp: Number(r.exp), written: Number(r.exp) - this.ttlMs };
       this.m.set(t, e);
     }
     const n = this.now();
@@ -296,7 +300,19 @@ export class PlayTokenStore<T extends StoredPlayToken> {
   /** store the per-play details learned after issue (see StoredPlayToken.extra); a token that is gone is left alone */
   persist(t: string, extra: unknown): void {
     if (!this.m.has(t)) return;
-    this.db.prepare('UPDATE play_tokens SET extra = ? WHERE tok_hash = ?').run(JSON.stringify(extra), sha(t));
+    this.db.prepare('UPDATE play_tokens SET extra = ? WHERE tok_hash = ?').run(this.sealExtra(extra, t), sha(t));
+  }
+  /** the extra JSON is sealed under the token like the session id (a live play's upstream URL can carry the source's own key) */
+  private sealExtra(extra: unknown, t: string): string {
+    return 'x1.' + this.seal.seal(JSON.stringify(extra), `extra|${t}`);
+  }
+  private openExtra(stored: string, t: string): string | undefined {
+    if (!stored.startsWith('x1.')) return stored; // written before 15 Dec 2026: plain JSON
+    try {
+      return this.seal.open(stored.slice(3), `extra|${t}`);
+    } catch {
+      return undefined;
+    }
   }
   take(t: string): T | undefined {
     const v = this.get(t);

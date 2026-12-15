@@ -155,7 +155,8 @@ describe('themes', () => {
     expect(ids(11, 10)).not.toContain('christmas');
     expect(ids(10, 20)).toContain('halloween');
     expect(ids(12, 28)).toContain('new-year');
-    expect(ids(1, 3)).toContain('new-year');
+    expect(ids(1, 1)).toContain('new-year');
+    expect(ids(1, 2)).not.toContain('new-year'); // leaves with its card, the day after
     expect(ids(7, 3)).toContain('fourth-of-july');
     expect(themesInSeason(new Date(Date.UTC(2026, 9, 20, 19)), { kids: true }).map((t) => t.id)).toContain('halloween');
   });

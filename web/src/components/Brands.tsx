@@ -131,7 +131,8 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
   const nav = useNavigate();
   const hold = useSubtiles('season', { key: tile.key, label: tile.label }, tile.label);
   const fit = fitLabel(tile.label); // font-size as a share of the tile's width, by the name's length and words (seasonal-tiles.css multiplies it by the tile width)
-  const soon = tile.live ? '' : tile.inDays === 1 ? 'Tomorrow' : tile.inDays ? `In ${tile.inDays} days` : 'Soon';
+  // every holiday card counts down to its own day (Christmas: the 25th), whether its collections are open yet or not; none on the day
+  const soon = tile.inDays === 1 ? 'Tomorrow' : tile.inDays ? `In ${tile.inDays} days` : tile.live ? '' : 'Soon';
   /** the picture is read once (per theme) and the label's scrim set to what THIS art needs; until then the scrim is the one that is safe on anything */
   const readTone = (svg: SVGSVGElement) => {
     void readSceneTone(svg, tile.theme).then((t) => {
@@ -154,9 +155,9 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       <SeasonScene theme={tile.theme} className="bt-photo" onReady={readTone} />
       <span className="bt-text">
         <span className="bt-title" data-lines={fit.lines}>{tile.label}</span>
-        {tile.live && <span className="bt-sub visually-hidden" data-testid="season-line">{tile.line}</span>}
+        {tile.live && !soon && <span className="bt-sub visually-hidden" data-testid="season-line">{tile.line}</span>}
       </span>
-      {!tile.live && <span className="bt-soon" data-testid="season-line">{soon}</span>}
+      {soon && <span className="bt-soon" data-testid="season-line">{soon}</span>}
     </Focusable>
   );
 }

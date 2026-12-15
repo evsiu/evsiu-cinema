@@ -1,6 +1,7 @@
 // Round 43: saving / restoring the D-pad cursor and the scroll position on every navigation path (docs/position-restore-audit.md).
 // Each test sets up a position (page scroll, a horizontally scrolled rail, a focused tile, a page's own selection), leaves the page
-// (open something / switch tab / Back key / history Back) and checks that coming back puts all of it back. Each test also prints one
+// (open something / switch tab / Back key / history Back) and checks that coming back with Back puts all of it back, and that a tab
+// press starts the page fresh (15 Dec 2026). Each test also prints one
 // `POS|<name>|<json>` line (before / after) so the audit matrix can be rebuilt from the run output.
 import { expect, test, type Page } from '@playwright/test';
 
@@ -159,7 +160,24 @@ test('home: scroll down, move along a row, open a title, Back restores row offse
   sameState(before, after);
 });
 
-test('tabs: Home (scrolled, rail moved) -> Live -> Home returns to the same state', async ({ page }) => {
+test('tabs: Home (scrolled, rail moved) -> Live -> browser Back returns to the same state', async ({ page }) => {
+  await signIn(page);
+  await page.waitForTimeout(800);
+  await press(page, 'ArrowDown', 3, 140);
+  await press(page, 'ArrowRight', 6, 80);
+  const before = await settled(page);
+  expect(before.y).toBeGreaterThan(50);
+  await page.getByTestId('tab-live').click();
+  await expect(page).toHaveURL(/\/live/);
+  await page.waitForTimeout(1000);
+  await back(page, 'history', /^http:\/\/[^/]+\/$/);
+  const after = await st(page);
+  report('tabs-home-live-back', before, after);
+  sameState(before, after);
+});
+
+// 15 Dec 2026 (Edison): a tab press opens its page fresh; only Back puts a page back the way it was left (web/src/nav/tabs.ts)
+test('tabs: Home (scrolled, rail moved) -> Live -> Home tab starts Home fresh', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
   await press(page, 'ArrowDown', 3, 140);
@@ -174,16 +192,18 @@ test('tabs: Home (scrolled, rail moved) -> Live -> Home returns to the same stat
   await page.waitForTimeout(2300);
   const after = await st(page);
   report('tabs-home-live-home', before, after);
-  sameState(before, after);
+  expect(after.y).toBe(0);
+  expect(after.rails).toEqual({});
 });
 
-test('tabs: Movies -> My List -> Movies via the top bar with the D-pad (focus on the tab) restores the content position', async ({ page }) => {
+test('tabs: Movies -> My List -> Movies via the top bar with the D-pad (focus on the tab) starts Movies fresh', async ({ page }) => {
   await signIn(page);
   await page.goto('/movies');
   await page.waitForTimeout(1200);
   await press(page, 'ArrowDown', 3, 140);
   await press(page, 'ArrowRight', 4, 80);
   const before = await settled(page);
+  expect(before.y).toBeGreaterThan(50);
   await focusTo(page, 'TAB-My List');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/mylist/);
@@ -194,10 +214,11 @@ test('tabs: Movies -> My List -> Movies via the top bar with the D-pad (focus on
   await page.waitForTimeout(2300);
   const after = await st(page);
   report('tabs-movies-mylist-movies', before, after);
-  sameState(before, after);
+  expect(after.y).toBe(0);
+  expect(after.rails).toEqual({});
 });
 
-test('held D-pad: a held Down then a tab round trip keeps the cursor row', async ({ page }) => {
+test('held D-pad: a held Down, a tab hop, then Back keeps the cursor row', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
   for (let i = 0; i < 24; i++) {
@@ -211,8 +232,7 @@ test('held D-pad: a held Down then a tab round trip keeps the cursor row', async
   await page.getByTestId('tab-shows').click();
   await expect(page).toHaveURL(/\/shows/);
   await page.waitForTimeout(800);
-  await page.getByTestId('tab-home').click();
-  await page.waitForTimeout(2300);
+  await back(page, 'history', /^http:\/\/[^/]+\/$/);
   // the cursor may be on a lazily mounted collection lane that only mounts after the scroll is restored (it fetches, then renders):
   // the restore keeps trying while the page is still growing (up to 6 s), so wait for it rather than sampling at a fixed time
   await expect.poll(async () => (await st(page)).focus, { timeout: 6000, intervals: [200] }).toBe(before.focus);
@@ -276,7 +296,7 @@ test('sports hub: scroll, focus a tile, open it, Back restores focus and scroll'
   sameState(before, after);
 });
 
-test('live: channels tab, a lower channel focused, leave to Home and come back through the tab bar', async ({ page }) => {
+test('live: channels tab, a lower channel focused, leave to Home and come back through the tab bar starts Live fresh (Guide, top)', async ({ page }) => {
   await signIn(page);
   await page.goto('/live/channels');
   await page.waitForTimeout(1800);
@@ -292,9 +312,8 @@ test('live: channels tab, a lower channel focused, leave to Home and come back t
   await page.waitForTimeout(2300);
   const after = await st(page);
   report('live-channels-tab-roundtrip', before, after);
-  expect(after.path).toBe(before.path);
-  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
-  sameState(before, after);
+  await expect(page.getByTestId('live-tab-guide')).toHaveClass(/\bon\b/);
+  expect(after.y).toBe(0);
 });
 
 test('brand page: scroll + rail + focus survive opening a title and Back', async ({ page }) => {
@@ -319,9 +338,11 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
 
 test('settings: a lower setting focused (page scrolled), leave and come back with history Back', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  // a short window, so the Appearance pane's Previews rows sit below the fold
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await page.goto('/settings/appearance');
   await page.waitForTimeout(1200);
-  await focusTo(page, 'SET-mockLine');
+  await focusTo(page, 'SET-previewVolumeMode');
   await page.keyboard.press('ArrowUp');
   await page.waitForTimeout(900);
   const before = await st(page);

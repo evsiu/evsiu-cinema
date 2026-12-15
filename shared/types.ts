@@ -1,7 +1,7 @@
 // Domain model shared by the SPA (MockSource / LiveSource) and the BFF.
 // Everything the UI renders is expressed in these types; the BFF maps Jellyfin + Seerr DTOs into them.
 
-import type { MediaCaps } from './quality/caps';
+import type { MediaCaps, StreamingQuality } from './quality/caps';
 import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
@@ -297,6 +297,8 @@ export interface TitleDetail extends TitleSummary {
   subtitleLanguages: string[];
   /** 2-letter codes of the audio / subtitle tracks the library file really carries (absent when unknown, e.g. a show) */
   audioLangCodes?: string[];
+  /** the server can add an audio language this copy lacks ("..." menu > More; AUDIO_REQUESTS=on) */
+  canAddAudio?: boolean;
   subtitleLangCodes?: string[];
   source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
   extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
@@ -668,6 +670,8 @@ export interface Row {
   note?: string;
   /** the service a row speaks for */
   service?: string;
+  /** a season row: the calendar days (YYYY-MM-DD) it is in season; the app shows it only when its viewer's own day is one of them */
+  seasonDays?: string[];
 }
 
 export interface HomeData {
@@ -934,6 +938,12 @@ export interface LiveProgram {
   isMovie?: boolean;
   /** first airing (not a rerun) */
   isNew?: boolean;
+  /** the guide marks it a rerun / a premiere (live sports keeping: a rerun is never kept as a game) */
+  isRepeat?: boolean;
+  isPremiere?: boolean;
+  /** from the guide's genres: 'event' = listed under "Sports" (a game, race, match), 'talk' = a sports talk show, documentary or
+   *  classic replay. Unset when the guide gives no sports genre. */
+  sportKind?: 'event' | 'talk';
   /** recurring series (series recordings) */
   seriesId?: string;
   /** a recording is scheduled / running for this airing */
@@ -1031,6 +1041,8 @@ export interface LiveInfo {
   next?: LiveProgram;
   /** a recording of the current programme exists: Start over plays it from the beginning */
   startOverId?: string;
+  /** the channel is one of the viewer's favourites (the play bar's star) */
+  favorite?: boolean;
   /** the live game this channel is airing right now, when exactly one known game matches (shared/venue-link.ts); drives the play-location overlay */
   game?: { league: string; id: string; until: string };
 }
@@ -1243,11 +1255,11 @@ export type PrepareStage =
 export interface TitlePrefs {
   audioLang?: string;
   subtitleLang?: string;
-  quality?: 'auto' | 'original' | '1080p' | '720p';
+  quality?: StreamingQuality;
 }
 
 export interface Settings {
-  quality: 'auto' | 'original' | '1080p' | '720p';
+  quality: StreamingQuality;
   autoplayNext: boolean;
   /** ask "Resume or start over?" before a started title plays; off = it just carries on from where you were */
   askResume: boolean;
@@ -1321,6 +1333,9 @@ export interface Settings {
   ads?: boolean;
   /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with your ads, back to back, for exactly as long as the real break lasts */
   adsOverLive?: boolean;
+  /** Settings › Sports › Saved games quality: the copy of a starred channel's game kept for Start from beginning (server/src/live/rewind.ts
+   *  saveCap). Unset = best available. Watching live always plays full quality; only the part from before you tuned in uses this. */
+  liveSaveQuality?: 'best' | '1080' | '720' | '540' | '360';
   /** 1 = one ad before a film or episode (never on a live channel); 0 = none. (Older profiles may hold 2 or 3: read as 1) */
   adsPre?: number;
   /** a film or episode: one ad at a planned seam every N minutes (0 = never, -1 = automatic by running time). Not used on live TV */
@@ -1369,6 +1384,16 @@ export interface CinemaSource {
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
+  /** "..." menu > a language the copy doesn't have: get its audio from another copy, lined up with ours (POST /api/audio-request/:id) */
+  requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** where that request stands (GET /api/audio-request/:id?lang=) */
+  audioRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (POST /api/subtitle-request/:id) */
+  requestSubtitle?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** where that request stands (GET /api/subtitle-request/:id?lang=) */
+  subtitleRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** "..." menu > More languages: the audio / subtitle languages copies of the title really carry (GET /api/languages-found) */
+  languagesFound?(q: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<LanguagesFound>;
   /** round 9 (UI): the title's trailer for previews (GET /api/trailer/:kind/:id); optional — absent = none */
   getTrailer?(kind: TitleKind, id: string): Promise<TrailerRef | null>;
   /** round 11 (UI): is the server-direct preview clip ready? (GET /api/preview/:kind/:id/status; asking kicks its resolution) */
@@ -1647,3 +1672,17 @@ export interface BreakSummaryView {
   autoDisable: { n: number; windowH: number };
 }
 
+/** a request for an audio language the copy doesn't have (server/src/pipeline/companions.ts) */
+/** the languages copies / subtitle sites of a title really carry (2-letter codes, most copies first) */
+export interface LanguagesFound {
+  audio: string[];
+  subtitles: string[];
+}
+
+export interface AudioRequestState {
+  status: 'queued' | 'working' | 'ready' | 'failed' | 'none';
+  why?: string;
+  canRetry?: boolean;
+  /** the copy already had it */
+  has?: boolean;
+}

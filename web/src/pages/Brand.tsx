@@ -12,7 +12,8 @@ import { BrandFamily, BrandMark, styleOf, useBrandArt } from '../components/Bran
 import { focusBackdrop } from '../components/PageBackdrop';
 import { SeasonalBackdrop, useCollectionsDate, useSeasonalFilled, useSeasonalOn } from '../components/SeasonalDecor';
 import { SeasonScene } from '../components/SeasonSceneLazy';
-import { FindBand, narrowRows } from '../components/FindBand';
+import { narrowRows } from '../components/FindBand';
+import { CatalogActions } from '../components/CatalogActions';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
@@ -76,8 +77,8 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       }
       if (live) rows.push(...(await loadCollections(source, cols, override)));
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
-      // only the seasonal page says "returns in N days" (it is the one page that is closed between seasons)
-      if (seasonPage && !live && tile?.inDays !== undefined) note = `${tile.label} returns ${tile.inDays === 1 ? 'tomorrow' : `in ${tile.inDays} days`}. The collections open the day it starts.`;
+      // an old link to a holiday that is not in season (its card is only up while its collections are open)
+      if (seasonPage && !tile) note = 'This holiday isn’t in season right now.';
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
       if (rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
@@ -177,6 +178,7 @@ export function BrandPageView() {
   }
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <CatalogSkeleton />;
+  const name = brand ? brand.label : tile?.label ?? '';
   const rootClass = `brand-page${brand ? ` brand-${brand.id} bm-${brand.look.motif} lt-${brand.look.lettering}` : ` season-page season-${tile?.theme}`}`;
   return (
     <div ref={rootRef} className={rootClass} style={brand ? styleOf(brand) : undefined} data-testid="brand-page" data-brand={id} data-motif={brand?.look.motif ?? 'season'}>
@@ -184,7 +186,13 @@ export function BrandPageView() {
       {data.home.rows.length ? (
         <CatalogView data={narrowRows(data.home, find)} shelf={brand && !find.trim() ? <BrandFamily brand={brand} /> : undefined} kicker={brand ? `On ${brand.label}` : tile?.label} heroKey="HERO-brand" testId={`brand-${id}`} enter>
           <Stage brand={brand} tile={tile} art={art} />
-          <FindBand value={find} onChange={setFind} placeholder={`Search ${brand ? brand.label : tile?.label ?? ''}`} focusKey="BRAND-find" testId="brand-find" global={!!find.trim() && !narrowRows(data.home, find).rows.length} />
+          <CatalogActions
+            keyBase="BRAND"
+            browse={`/browse?tile=${encodeURIComponent(id)}`}
+            browseLabel={`Browse all of ${name}`}
+            testIds={{ browse: 'brand-browse-all', lang: 'brand-language' }}
+            find={{ value: find, onChange: setFind, placeholder: `Search ${name}`, testId: 'brand-find', global: !!find.trim() && !narrowRows(data.home, find).rows.length }}
+          />
         </CatalogView>
       ) : (
         <div className="page brand-empty" data-testid={`brand-${id}`}>

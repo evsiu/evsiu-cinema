@@ -668,7 +668,7 @@ html.kbd .chip.is-focused .muted {
   display: flex;
   gap: 1.2rem;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .hero-dots {
   position: absolute;
@@ -2820,7 +2820,8 @@ html.kbd .remote-btn.is-focused {
 .vp-buf { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.28); }
 .vp-track::before { content: ''; position: absolute; left: 0; right: 0; top: -12px; bottom: -12px; } /* a fat touch target */
 @media (hover: none) { .vp-head { opacity: 1; } }
-.vp-golive { font: inherit; font-size: 0.8rem; padding: 0.1rem 0.7rem; border-radius: 999px; border: 0; background: #f5f1ea; color: #14151a; cursor: pointer; }
+/* Watch live (LiveBar): the live dot before the words, the same red as the LIVE pill */
+.live-watchlive .live-dot { display: inline-block; width: 0.5em; height: 0.5em; border-radius: 50%; background: var(--err, #e5332a); margin-right: 0.15em; }
 .vp-livepill { font-size: 0.8rem; color: #ff6b5e; letter-spacing: 0.06em; }
 
 /* a phone-only search button (the top bar's search pill is gone; wider screens have the magnifier tab) */

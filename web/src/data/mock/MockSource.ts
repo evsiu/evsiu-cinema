@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { orderByNumber } from '../../../../shared/live/channelOrder';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { mockSetup } from './setup';
 import { artMode } from '../../components/artMode';
@@ -15,7 +16,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr, withMockBroadcasts } from './sportsHub';
-import type { AdInfo, AdItem, AdJob, AdLibraryApi } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -190,7 +191,7 @@ export class MockSource implements CinemaSource {
   setupStorage = mockSetup.storage;
   setupStorageSave = mockSetup.storageSave;
   setupStorageMeasure = mockSetup.storageMeasure;
-  setupSend = (what: string, body: { auto?: boolean; key?: string }) => (what === 'updates' ? mockSetup.updates(!!body.auto) : what === 'update-now' ? mockSetup.updateNow() : mockSetup.githubKey(body.key ?? ''));
+  setupSend = (what: string, body: { auto?: boolean; key?: string; name?: string; host?: string; user?: string; pass?: string; backup?: boolean }) => (what === 'updates' ? mockSetup.updates(!!body.auto) : what === 'update-now' ? mockSetup.updateNow() : what === 'indexer' ? mockSetup.addIndexer(body.name ?? '', body.key ?? '') : what === 'provider' ? mockSetup.addProvider(body) : mockSetup.githubKey(body.key ?? ''));
   /** the sports art switches to synthetic logos / portraits (components/artMode.ts): nothing may leave the machine in the demo */
   readonly artOn = (artMode.mock = true);
   private catalog = buildCatalog();
@@ -617,7 +618,38 @@ export class MockSource implements CinemaSource {
     const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), collectionId: t.collection ? `col-${t.collection}` : undefined };
     rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
+    // a copy on the server has an item id (the "..." menu's More languages asks for it)
+    if (out.audioLangCodes && !out.jellyfinId) Object.assign(out, { jellyfinId: `jf-${t.id}`, canAddAudio: true });
     return nasLeaves ? { ...out, nasLeaves } : out;
+  }
+
+  /** "..." menu > More: a language request is queued, then ready on the next read (the real one lines up another copy's audio) */
+  private audioReqs = new Map<string, number>();
+  async requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
+    await this.lat();
+    this.audioReqs.set(`${itemId}|${lang}`, 0);
+    return { status: 'queued' };
+  }
+  async audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    const k = `${itemId}|${lang}`;
+    const n = this.audioReqs.get(k);
+    if (n === undefined) return { status: 'none' };
+    this.audioReqs.set(k, n + 1);
+    return { status: n >= 1 ? 'ready' : 'working' };
+  }
+
+  async requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
+    await this.lat();
+    this.audioReqs.set(`sub|${itemId}|${lang}`, 0);
+    return { status: 'working' };
+  }
+  async subtitleRequest(itemId: string, lang: string): Promise<AudioRequestState> {
+    return this.audioRequest(`sub|${itemId}`, lang);
+  }
+  /** mock: what copies of a title carry (Spanish, French, Hindi, plus the original) */
+  async languagesFound(): Promise<LanguagesFound> {
+    await this.lat();
+    return { audio: ['es', 'fr', 'hi', 'de'], subtitles: ['es', 'fr', 'ar', 'pl', 'tr'] };
   }
 
   async getMoreLikeThis(_kind: TitleKind, id: string): Promise<TitleSummary[]> {
@@ -911,11 +943,11 @@ export class MockSource implements CinemaSource {
   private guide(): LiveChannel[] {
     const fav = this.profile ? this.dvr.favorites(this.profile.id) : new Set<string>();
     const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id), group: /kids|bolt|puzzle/i.test(c.name) ? 'Kids' : /news|weather|desert|valley|sonoran|canyon/i.test(c.name) ? 'News' : /sport|racing|football|league/i.test(c.name) ? 'Sports' : 'Entertainment' }));
-    // like the live server: Jellyfin lists favourites first, and a re-stream of a paid channel carries the VPN mark (one sports
-    // channel each way: a VPN up, and none on)
+    // like the live server: by channel number only (a favourite stays at its number), and a re-stream of a paid channel carries the VPN
+    // mark (one sports channel each way: a VPN up, and none on)
     let sports = 0;
     const marked = g.map((c) => (c.group === 'Sports' && sports < 2 ? { ...c, vpn: (sports++ === 0 ? 'on' : 'off') as 'on' | 'off' } : c));
-    const ordered = [...marked.filter((c) => c.favorite), ...marked.filter((c) => !c.favorite)];
+    const ordered = orderByNumber(marked);
     return this.profile?.isKids ? ordered.filter((c) => KIDS_CHANNELS.has(c.name)) : ordered;
   }
 
@@ -1018,7 +1050,7 @@ export class MockSource implements CinemaSource {
     const i = programIndexAt(ch.programs, Date.now());
     const now = i >= 0 ? ch.programs[i] : undefined;
     const rec = now ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.programId === now.id) : undefined;
-    return { channelId: ch.id, number: ch.number, name: ch.name, now, next: i >= 0 ? ch.programs[i + 1] : undefined, startOverId: rec?.id };
+    return { channelId: ch.id, number: ch.number, name: ch.name, ...(ch.favorite ? { favorite: true } : {}), now, next: i >= 0 ? ch.programs[i + 1] : undefined, startOverId: rec?.id };
   }
 
   // ---------- my list, ratings ----------

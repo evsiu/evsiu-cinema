@@ -55,8 +55,11 @@
     <string name="party_react">React</string>
     <string name="live_pill">LIVE</string>
     <string name="live_pill_dot">\u25CF LIVE</string>
-    <string name="go_live">Go live</string>
+    <string name="go_live">Watch live</string>
     <string name="channel_up">Channel up</string>
+    <string name="favorite_add">Add to favorites</string>
+    <string name="favorite_remove">Remove from favorites</string>
+    <string name="favorite_failed">Couldn’t change favorites</string>
     <string name="channel_down">Channel down</string>
     <string name="tuning">Tuning…</string>
     <string name="next_programme">Next %1$s · %2$s</string>
@@ -98,11 +101,10 @@
     <string name="update_blocked">Android blocked the install. Allow installs from this app (Open settings), then try again.</string>
     <string name="update_signature">The new build is signed with a different key, so Android won’t replace this app. Uninstall it once and install again from the server’s /get/firetv link.</string>
     <string name="update_no_installer">This device has no screen that can install apps.</string>
-    <string name="live_start_over">Start over</string>
+    <string name="live_start_over">Start from beginning</string>
     <string name="record">Record</string>
     <string name="stop_recording">Stop recording</string>
     <string name="starting_over">Starting over…</string>
-    <string name="start_over_window">Back to the start of what\u2019s saved (%1$s)</string>
     <string name="record_failed">Couldn\u2019t change the recording</string>
     <string name="captions_off">Captions off</string>
     <string name="captions">Captions</string>

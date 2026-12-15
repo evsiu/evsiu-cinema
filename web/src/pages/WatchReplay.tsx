@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable } from '../nav/spatial';
 import { Icon } from '../components/Icon';
+import { WorkBar } from '../components/WorkBar';
 import type { ReplayRequest, ReplayState } from '../../../shared/replay';
 
 // short: the server notices each step within about a second, so the player opens as soon as the game can play
@@ -66,9 +67,18 @@ export function WatchReplay({ req, className = '' }: { req: ReplayRequest; class
     }
   };
   const text = st.state === 'finding' ? 'Finding the game…' : st.state === 'fetching' ? 'Getting it ready…' : st.state === 'none' ? 'Try the replay again' : 'Watch replay';
-  return (
+  const chip = (
     <Focusable className={`chip sm gp-replay${busy ? ' busy' : ''} ${className}`.trim()} onEnter={() => void press()} testId="game-replay" label={busy ? text : 'Watch the full game'} extraProps={{ 'aria-busy': busy ? 'true' : undefined }}>
       <Icon name="play" size={16} /> {text}
     </Focusable>
+  );
+  if (!busy) return chip;
+  // where the fetch is: finding the game, looking for copies, getting it, adding it to Sports (no time estimate, no percentages it can't measure)
+  const step = 'step' in st && st.step ? { step: st.step, steps: st.steps ?? 1, label: text.replace(/…$/, '') } : undefined;
+  return (
+    <span className="gp-replay-wrap">
+      {chip}
+      <WorkBar progress={step} label={text.replace(/…$/, '')} testId="game-replay-bar" />
+    </span>
   );
 }

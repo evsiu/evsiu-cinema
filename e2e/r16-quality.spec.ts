@@ -46,7 +46,7 @@ test('title page: no per-title Quality chips (Auto + the player menu cover it); 
 
 test('title page: audio / subtitles are per title; the profile plays everything in its original language', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/language');
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
   await expect(page.getByTestId('setting-originalLanguage')).toContainText('On');
   // the rule decides subtitles while it is on: no separate Subtitles row
@@ -74,7 +74,7 @@ test('title page: audio / subtitles are per title; the profile plays everything 
 
 test('with "Play in original language" off, Your language moves every title without an override', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/language');
   await page.getByTestId('setting-originalLanguage').click(); // On → Off
   await expect(page.getByTestId('setting-originalLanguage')).toContainText('Off');
   await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
@@ -110,14 +110,39 @@ test('title menu offers only languages we can get: the file\'s tracks on the NAS
   // on the NAS: the file's own languages, nothing more
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip')).toHaveCount(3); // English, Spanish, Original
+  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(3); // English, Spanish, Original
   await expect(page.getByTestId('title-audioLang-fr')).toHaveCount(0);
-  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(3); // Off, English, Spanish
+  // any other language is behind "More": it adds that audio from another copy (14 Dec), so it is never offered as if the file had it
+  await expect(page.getByTestId('audio-more')).toBeVisible();
+  await expect(page.getByTestId('audio-add-fr')).toHaveCount(0);
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(3); // Off, English, Spanish
+  await expect(page.getByTestId('sub-more')).toBeVisible(); // every other subtitle language is behind "More" (14 Dec)
   // not on the NAS yet: no release has been picked, so only what the fetch aims for (an English original: just English + Original)
   await page.goto('/title/movie/m-ashfall');
   await page.getByTestId('title-actions-more').click();
-  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip')).toHaveCount(2);
+  await expect(page.getByTestId('pref-audioLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(2);
   await expect(page.getByTestId('title-audioLang-en')).toBeVisible();
   await expect(page.getByTestId('title-audioLang-es')).toHaveCount(0);
-  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip')).toHaveCount(2); // Off, English
+  await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(2); // Off, English
+});
+
+test('Settings › Streaming quality has the whole ladder, and the line under it follows the choice', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings/playback');
+  const row = page.getByTestId('setting-quality');
+  await expect(row).toContainText('Auto');
+  await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Auto plays the best this device handles');
+  const seen: string[] = [];
+  for (const label of ['Original', '4K', '1440p', '1080p', '720p', '480p', '360p', 'Auto']) {
+    await row.click();
+    await expect(row).toContainText(label);
+    seen.push(label);
+  }
+  expect(seen).toHaveLength(8);
+  // a fixed step says about how much data an hour it uses
+  for (const label of ['Original', '4K', '1440p', '1080p', '720p']) {
+    await row.click();
+    await expect(row).toContainText(label);
+  }
+  await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Up to about 3.6 GB an hour');
 });

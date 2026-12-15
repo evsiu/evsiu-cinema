@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ChannelCheck, fetchSample, ffmpegCheckArgs, judgeFrames, mediaSegments, parseSignalStats, spawnCheckRunner, type FrameStat } from '../../server/src/live/channelcheck';
 import { feedFamily, misfiledStreams, selectChannels } from '../../server/src/live/iptvorg';
-import { hideCheckedChannels, orderByHealth } from '../../shared/channel-health';
+import { hideCheckedChannels } from '../../shared/channel-health';
+import { orderByNumber } from '../../shared/live/channelOrder';
 import type { LiveChannel } from '../../shared/types';
 
 // the real iptv-org rows of 8 Dec 2026: Cartoon Network's West feed was filed under CNN, so CNN played Cartoon Network's break card
@@ -135,6 +136,25 @@ describe('ChannelCheck', () => {
     expect(s.verdict).toBe('ok');
     expect(c.workingUrl('News')).toBe('https://b.test/2.m3u8');
   });
+  it('a stream that plays but takes too long to deliver one segment is slow: a faster stream of the channel wins; slow everywhere hides after three looks', async () => {
+    const t = { now: 0 };
+    const files: Record<string, string | Buffer> = {};
+    for (const u of ['https://slow.test/1.m3u8', 'https://fast.test/2.m3u8']) { files[u] = '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n'; files[new URL('a.ts', u).toString()] = Buffer.alloc(5000, 1); }
+    const f = (async (u: string) => {
+      if (u.startsWith('https://slow.test/')) await new Promise((r) => setTimeout(r, 700));
+      return files[u] === undefined ? new Response('', { status: 404 }) : new Response(files[u]! as BodyInit, { status: 200 });
+    }) as unknown as typeof fetch;
+    const run = async () => stats(Array.from({ length: 16 }, () => ({ ydif: 3 })));
+    const c = new ChannelCheck({ channels: () => [], fetch: f, run, file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0, slowMs: 500 });
+    const s = await c.checkOne('Mixed', ['https://slow.test/1.m3u8', 'https://fast.test/2.m3u8']);
+    expect(s.verdict).toBe('ok');
+    expect(c.workingUrl('Mixed')).toBe('https://fast.test/2.m3u8');
+    for (let i = 0; i < 3; i++) {
+      expect((await c.checkOne('30A', ['https://slow.test/1.m3u8'])).verdict).toBe('slow');
+      expect(c.isHidden('30A')).toBe(i === 2);
+      t.now += 31 * 60_000;
+    }
+  });
   it('a channel whose streams do not answer is dead', async () => {
     const c = make({}, { now: 0 });
     expect((await c.checkOne('Gone', ['https://nowhere.test/x.m3u8'])).verdict).toBe('dead');
@@ -164,9 +184,9 @@ describe('guide', () => {
     expect(out.map((c) => [c.name, !!c.dead])).toEqual([['Fav', true], ['KAET', false], ['CNN', false]]);
     expect(hideCheckedChannels(l, hidden([]))).toBe(l);
   });
-  it('channels with no guide sort after the ones with one, dead ones last', () => {
-    const l = [ch('NoGuide', { programs: [] }), ch('Dead', { dead: true }), ch('Guide'), ch('FavNoGuide', { programs: [], favorite: true })];
-    expect(orderByHealth(l).map((c) => c.name)).toEqual(['Guide', 'FavNoGuide', 'NoGuide', 'Dead']);
+  it('no guide, dead or favourite: every channel stays at its number (Edison 15 Dec 2026)', () => {
+    const l = [ch('NoGuide', { programs: [], number: '300' }), ch('Dead', { dead: true, number: '301' }), ch('Guide', { number: '302' }), ch('FavNoGuide', { programs: [], favorite: true, number: '303' })];
+    expect(orderByNumber(l)).toBe(l);
   });
 });
 
@@ -230,5 +250,41 @@ describe('retired channels (dead for a week leave the lineup)', () => {
     await c.sweep();
     expect(c.retired('Gone')).toBe(true);
     expect(c.state('Hidden only')).toBeUndefined();
+  });
+});
+
+describe('a press on a hidden channel looks at it again (14 Dec 2026: ESPN showed its source\'s "not available" card)', () => {
+  const H = 3600_000;
+  it('re-checks at once, at most every 10 minutes, and a channel that plays again is shown', async () => {
+    const t = { now: 1_000 * H };
+    let picture: 'black' | 'ok' = 'black';
+    const files: Record<string, string | Buffer> = { 'http://espn.test/i.m3u8': '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n', 'http://espn.test/a.ts': Buffer.alloc(5000, 1) };
+    const f = (async (u: string) => (files[u] === undefined ? new Response('', { status: 404 }) : new Response(files[u]! as BodyInit, { status: 200 }))) as unknown as typeof fetch;
+    let runs = 0;
+    const run = async () => { runs++; return stats(Array.from({ length: 16 }, () => (picture === 'ok' ? { ydif: 3 } : { yhigh: 16 }))); };
+    const c = new ChannelCheck({ channels: () => [{ name: 'ESPN', urls: ['http://espn.test/i.m3u8'] }], fetch: f, run, file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0 });
+    c.record('ESPN', 'black', undefined);
+    t.now += H;
+    c.record('ESPN', 'black', undefined);
+    expect(c.isHidden('ESPN')).toBe(true);
+    c.recheck('ESPN');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(1);
+    expect(c.isHidden('ESPN')).toBe(true); // still the card
+    picture = 'ok';
+    c.recheck('ESPN'); // a second press a moment later: not again so soon
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(1);
+    t.now += 11 * 60_000;
+    c.recheck('ESPN');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(2);
+    expect(c.isHidden('ESPN')).toBe(false);
+    c.recheck('ESPN'); // a shown channel is never re-checked by a press
+    await new Promise((r) => setTimeout(r, 20));
+    expect(runs).toBe(2);
+  });
+  it('a "not available" card (white words on black, under a tenth of the picture) reads as no picture', () => {
+    expect(judgeFrames(Array.from({ length: 16 }, () => ({ yavg: 22, yhigh: 18, ydif: 0 })))).toBe('black');
   });
 });

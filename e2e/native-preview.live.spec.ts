@@ -60,7 +60,7 @@ test('TV app: the banner trailer plays in the app behind a see-through box, artw
   await expect(page.locator('html')).toHaveClass(/\bnpv\b/);
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   expect(await page.evaluate(() => getComputedStyle(document.getElementById('npv-bg')!).boxShadow)).toMatch(/200vmax|[0-9]{4}px/);
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.hero-art > .art')!).opacity)).toBe('0');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('.hero-pan > .art')!).opacity)).toBe('0');
   // leaving Home: the app is told to stop and the page is opaque again
   // see-through: the box's middle shows what is behind the page (alpha < 1), a row below the banner does not
   const shot = await page.screenshot({ omitBackground: true });

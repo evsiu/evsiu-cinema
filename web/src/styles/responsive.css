@@ -29,7 +29,7 @@
 
 /* Movies / Shows action bar on a phone: ONE line — the page search takes the room, the three tools shrink to icons */
 @media (max-width: 760px) {
-  .catalog .kind-actions { display: flex; flex-wrap: nowrap; overflow: visible; width: auto; align-items: center; gap: 0.4rem; padding: 0.4rem; border-radius: 999px; }
+  .catalog .kind-actions { display: flex; flex-wrap: nowrap; overflow: visible; width: auto; align-items: center; gap: max(6px, 0.45rem); padding: 0.4rem; border-radius: 999px; }
   .kind-actions .seg { flex: 0 0 auto; white-space: nowrap; min-width: 2.6rem; justify-content: center; padding-left: 0.7rem; padding-right: 0.7rem; }
   .kind-actions .seg .seg-label { display: none; }
   .kind-actions .page-find { order: -1; flex: 1 1 0; width: auto; min-width: 0; }
@@ -163,3 +163,8 @@ html.tv .tab, html.tv .tab-chip, html.tv .chip, html.tv .btn, html.tv .icon-btn,
 html.tv .osk-key, html.tv .setting, html.tv .typeahead-item, html.tv .profile-avatar,
 html.tv .prog, html.tv .vp-btn, html.tv .vp-opt { transition: none !important; }
 .rail-unstick { scroll-snap-type: none !important; scroll-behavior: auto !important; }
+/* the banner's buttons stay on one row too once the screen is big enough (Edison, 15 Dec 2026): round buttons keep their size,
+   Play gives up room; on a phone (760 px and under) they may break onto a second line */
+.hero-actions > * { flex: none; }
+@media (min-width: 761px) { .hero-actions > .metal-pill { flex: 0 1 auto; min-width: 0; } }
+@media (max-width: 760px) { .hero .hero-actions { flex-wrap: wrap; row-gap: 0.6rem; } }

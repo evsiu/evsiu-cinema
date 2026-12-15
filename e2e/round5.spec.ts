@@ -79,7 +79,7 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
 
 test('invite: admin creates a one-time code (QR + link) → the link opens one screen (name + picture) → Start watching signs in → home; the code is then used up', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/family');
   await page.getByTestId('invite-open').click();
   await page.getByTestId('invite-label').fill('Grandma');
   await page.getByTestId('invite-create').click();
@@ -161,7 +161,7 @@ test('Live TV: 24 h guide (virtualized, now line) → programme sheet → record
 
 test('admin security: two-factor enrol with the demo code; the activity log records it; the keep-while-watching list opens', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/family');
   await expect(page.getByTestId('2fa-state')).toContainText('Off');
   await page.getByTestId('2fa-toggle').click();
   await expect(page.getByTestId('totp-setup')).toBeVisible();

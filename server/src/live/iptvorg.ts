@@ -20,6 +20,7 @@ const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sh
 import { LiveHistory } from './livestart';
 import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
+import { ChannelNumbers } from './numbering';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -150,8 +151,22 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
 
 export interface IptvChannelRow { id: string; name: string; country: string; categories?: string[]; is_nsfw?: boolean; closed?: string | null; replaced_by?: unknown; network?: string | null }
 export interface IptvStreamRow { channel: string | null; feed?: string | null; title?: string; url: string; quality?: string | null; user_agent?: string | null; referrer?: string | null }
-export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[] }
-export interface IptvLogoRow { channel: string; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+export interface IptvFeedRow { channel: string; id: string; is_main?: boolean; languages?: string[]; alt_names?: string[]; format?: string | null }
+export interface IptvLogoRow { channel: string; feed?: string | null; url: string; in_use?: boolean; tags?: string[]; width?: number; height?: number; format?: string | null }
+
+/** a 4K feed (iptv-org feeds.json: format 2160p, or named / also called 4K or UHD) */
+export const isUhdFeed = (f: Pick<IptvFeedRow, 'id' | 'alt_names' | 'format'> | undefined): boolean =>
+  !!f && (/^(2160|4320)p?$/i.test(f.format ?? '') || [f.id, ...(f.alt_names ?? [])].some((n) => /^(4k|uhd|8k)$/i.test(n.trim())));
+
+/**
+ * The logos that fit the stream we publish. iptv-org files a 4K feed's own logo under the channel (ESPN.us has a feed "UHD" whose logo
+ * reads "ESPN 4K", and it is the largest file, so the size ranking picked it): the tile then promised 4K for a 1080p stream (14 Dec 2026,
+ * Edison: "ESPN 4K live channel"). A logo of a 4K feed is used only when the stream is that feed; when nothing else is listed the channel
+ * shows its name rather than a wrong badge.
+ */
+export function logosForStream(rows: IptvLogoRow[], feeds: Map<string, IptvFeedRow>, streamFeed: string | null | undefined): IptvLogoRow[] {
+  return rows.filter((r) => !r.feed || r.feed === streamFeed || !isUhdFeed(feeds.get(`${r.channel}@${r.feed}`) ?? { id: r.feed }));
+}
 
 /** index of the tv-logo/tv-logos repository (transparent PNG per channel): normalised name -> raw url */
 export function indexTvLogos(paths: string[]): Map<string, string> {
@@ -168,7 +183,7 @@ export function indexTvLogos(paths: string[]): Map<string, string> {
   return m;
 }
 
-export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** best raster stand-in when `logo` is a vector that cannot be rendered */ logoAlt?: string; /** false: `logo` is already as good as a curated tv-logos PNG, so that never replaces it */ logoWeak?: boolean; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
+export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; /** ISO 639-3 language when the source lists one ('eng', 'spa'): picks the number block */ lang?: string; /** the lasting channel number (server/src/live/numbering.ts) */ number?: number; logo?: string; /** best raster stand-in when `logo` is a vector that cannot be rendered */ logoAlt?: string; /** false: `logo` is already as good as a curated tv-logos PNG, so that never replaces it */ logoWeak?: boolean; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
 
 const QUALITY_RANK = (q?: string | null) => {
   const n = Number(/^(\d{3,4})/.exec(q ?? '')?.[1] ?? 0);
@@ -310,8 +325,12 @@ export function misfiledStreams(streams: Pick<IptvStreamRow, 'channel' | 'url'>[
 export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRow[], feeds: IptvFeedRow[], logos: IptvLogoRow[], cfg: Pick<IptvConfig, 'countries' | 'languages' | 'excludeCategories' | 'maxChannels'>, hostHdrs?: HostHeaders): IptvEntry[] {
   const logosOf = new Map<string, IptvLogoRow[]>();
   for (const l of logos) { const a = logosOf.get(l.channel); if (a) a.push(l); else logosOf.set(l.channel, [l]); }
+  const feedOf = new Map(feeds.map((f) => [`${f.channel}@${f.id}`, f]));
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
+  // the language of the channel's main feed (a channel with one language feed only has that one): where its number comes from
+  const mainLang = new Map<string, string>();
+  for (const f of feeds) { const l = f.languages?.[0]?.toLowerCase(); if (l && (f.is_main || !mainLang.has(f.channel))) mainLang.set(f.channel, l); }
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
   const rank = (a: IptvStreamRow, b: IptvStreamRow) => QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality) || Number(b.url.startsWith('https')) - Number(a.url.startsWith('https'));
   const all = new Map<string, IptvStreamRow[]>();
@@ -347,10 +366,11 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     const s = list?.[0];
     if (!list || !s) continue;
     const group = titleCase(GROUP_ORDER.find((g) => cats.includes(g)) ?? 'general');
-    const rows = logosOf.get(c.id) ?? [];
+    const rows = logosForStream(logosOf.get(c.id) ?? [], feedOf, s.feed);
     const lg = pickBestLogo(rows);
     const alt = lg && /svg/i.test(lg.format ?? '') ? bestRaster(rows)?.url : undefined;
-    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
+    const lang = mainLang.get(c.id);
+    out.push({ id: c.id, name: c.name, group, country: c.country, ...(lang ? { lang } : {}), url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
   }
   // best first (HD before SD), stable by name, then trim
   return limitChannels(out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)), cfg.maxChannels);
@@ -358,10 +378,18 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
 
 const byGroup = (a: IptvEntry, b: IptvEntry) => a.group.localeCompare(b.group) || Number(PRIORITY.test(b.name)) - Number(PRIORITY.test(a.name)) || a.name.localeCompare(b.name);
 const esc = (s: string) => s.replace(/"/g, "'").replace(/[\r\n,]+/g, ' ');
+/** the first line of a playlist whose numbers come from the lasting number book (a playlist without it is renumbered at the next start) */
+export const NUMBERED_HEADER = '#EXTM3U x-evsiu-numbers="1"';
+/**
+ * The playlist Jellyfin reads. Entries with a lasting `number` (numbering.ts) are written in number order with that number; without one
+ * (tests, an old caller) they are numbered by place, grouped by category.
+ */
 export function buildM3u(entries: IptvEntry[]): string {
-  const lines = ['#EXTM3U'];
-  [...entries].sort(byGroup).forEach((e, i) => {
-    lines.push(`#EXTINF:-1 tvg-id="${esc(e.id)}" tvg-name="${esc(e.name)}" tvg-chno="${i + 1}"${e.logo ? ` tvg-logo="${esc(e.logo)}"` : ''} group-title="${esc(e.group)}",${esc(e.name)}`, e.url);
+  const numbered = entries.length > 0 && entries.every((e) => Number.isInteger(e.number));
+  const lines = [numbered ? NUMBERED_HEADER : '#EXTM3U'];
+  const list = numbered ? [...entries].sort((a, b) => a.number! - b.number!) : [...entries].sort(byGroup);
+  list.forEach((e, i) => {
+    lines.push(`#EXTINF:-1 tvg-id="${esc(e.id)}" tvg-name="${esc(e.name)}" tvg-chno="${numbered ? e.number : i + 1}"${e.logo ? ` tvg-logo="${esc(e.logo)}"` : ''} group-title="${esc(e.group)}",${esc(e.name)}`, e.url);
   });
   return `${lines.join('\n')}\n`;
 }
@@ -436,7 +464,10 @@ export class IptvOrg {
   private saveRank(): void {
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'rank2.json'), JSON.stringify([...this.rankCache].slice(-4000))); } catch { /* best effort */ }
   }
+  /** the lasting channel -> number book (numbering.ts), kept beside the playlist */
+  private numbers: ChannelNumbers;
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
+    this.numbers = new ChannelNumbers(join(dir, 'channel-numbers.json'), log);
     this.history = new LiveHistory({
       read: () => { try { return readFileSync(join(dir, 'live-history.json'), 'utf8'); } catch { return undefined; } },
       write: (t) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'live-history.json'), t); },
@@ -465,6 +496,8 @@ export class IptvOrg {
     const every = this.cfg.refreshHours * 3600_000;
     const at = this.st.refreshedAt;
     if (!this.m3u || !at || at > now) return 0;
+    // a playlist from before the lasting channel numbers (15 Dec 2026): sweep now, so the guide is renumbered right after the update
+    if (!this.m3u.startsWith(NUMBERED_HEADER)) return 0;
     return Math.max(0, at + every - now);
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
@@ -518,22 +551,26 @@ export class IptvOrg {
     return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
   }
   /**
-   * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno = its place in the
-   * lineup). Jellyfin drops a leading number from a name ("48 Hours" is listed as "Hours"), and two lineup channels can then share the
+   * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno, the channel's
+   * lasting number). Jellyfin drops a leading number from a name ("48 Hours" is listed as "Hours"), and two lineup channels can then share the
    * shortened name ("5 Cops" and "Cops" were both "Cops" on 13 Dec 2026: both rows played Cops). The entry at that place is trusted only
    * when its name is the listed one or shortens to it (Jellyfin's copy of the lineup can be a sweep older, with the places shifted).
    */
   realName(listed: string, number?: string | null): string | undefined {
     const n = Number(number);
     if (!Number.isInteger(n) || n < 1) return undefined;
-    if (this.entries?.src !== this.m3u) this.entries = { src: this.m3u, names: [...this.m3u.matchAll(/^#EXTINF[^,\n]*,(.*)$/gm)].map((m) => m[1]!.trim()) };
-    const e = this.entries.names[n - 1];
+    if (this.entries?.src !== this.m3u) {
+      const names = new Map<number, string>();
+      [...this.m3u.matchAll(/^#EXTINF[^,\n]*,(.*)$/gm)].forEach((m, i) => { const c = /tvg-chno="(\d+)"/.exec(m[0]); names.set(c ? Number(c[1]) : i + 1, m[1]!.trim()); });
+      this.entries = { src: this.m3u, names };
+    }
+    const e = this.entries.names.get(n);
     if (!e) return undefined;
     const want = listed.trim().toLowerCase();
     const k = e.toLowerCase();
     return k === want || k.replace(/^\d[\d./:-]*\s+/, '') === want ? e : undefined;
   }
-  private entries?: { src: string; names: string[] };
+  private entries?: { src: string; names: Map<number, string> };
   /** the lineup's key (lower case) for a channel name as Jellyfin lists it (see the alias note in urlFor) */
   private keyOf(name: string): string {
     const k = name.trim().toLowerCase();
@@ -579,8 +616,10 @@ export class IptvOrg {
     // fetch the same playlist a moment later (one origin round trip, 150-1500 ms on a first tune-in)
     const m = await this.fetchMaster(url);
     const hevc = m ? hevcOfMaster(m.text, m.url) : false;
+    if (hit?.hevc !== hevc) this.playVersion++;
     this.hevcSeen.set(url, { hevc, at: Date.now(), top: m ? topHeightOfMaster(m.text, m.url) : 0 });
-    if (this.hevcSeen.size > 3000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
+    // (every stream of a 2,000+ channel lineup with its alternatives: the hevcOnly() mark below needs them all)
+    if (this.hevcSeen.size > 10_000) this.hevcSeen.delete(this.hevcSeen.keys().next().value as string);
     this.hevcDirty = true;
     return hevc;
   }
@@ -658,6 +697,24 @@ export class IptvOrg {
       if (hevc && (this.hevcSeen.get(u)?.top ?? 0) >= 2160) return u;
     }
     return undefined;
+  }
+  /** bumped whenever what hevcOnly() answers may have changed (a codec check flipped, a new lineup): callers cache against it */
+  playVersion = 0;
+  /**
+   * every stream of this channel is HEVC-only (a codec check saw it; the answer is kept however old, a channel's codec rarely changes). No
+   * browser shows a picture for HEVC in MPEG-TS HLS, so such a channel cannot play on the web app (it used to fall to a Jellyfin transcode
+   * that failed: "This channel is unavailable right now", 14 Dec 2026: Samsung TV Plus channels such as The Try Guys and Mark Rober TV);
+   * the Fire TV / Android TV app plays it (hevcUrlFor)
+   */
+  hevcOnly(name: string): boolean {
+    const u = this.urlFor(name);
+    return !!u && [u, ...this.altsFor(name)].every((x) => this.hevcSeen.get(x)?.hevc === true);
+  }
+  /** the channel's HEVC stream for a player that decodes HEVC in MPEG-TS (the TV app), when it has no H.264 one: the first that didn't fail lately */
+  hevcUrlFor(name: string): string | undefined {
+    const u = this.urlFor(name);
+    const all = [u, ...this.altsFor(name)].filter((x): x is string => !!x);
+    return all.find((x) => this.hevcSeen.get(x)?.hevc === true && !this.history.failedRecently(x)) ?? all.find((x) => this.hevcSeen.get(x)?.hevc === true);
   }
   markBad(name: string, ms = 5 * 60_000): void { this.bad.set(this.keyOf(name), Date.now() + ms); }
   private urls?: { src: string; map: Map<string, string>; alias: Map<string, string | null> };
@@ -927,7 +984,11 @@ export class IptvOrg {
       );
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
-      this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
+      this.playVersion++;
+      // every channel keeps the number it had; new ones take the next free number of their block (numbering.ts)
+      const nums = this.numbers.assign(live);
+      this.numbers.save();
+      this.m3u = buildM3u(live.map((e, i) => ({ ...e, number: nums[i], logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
       writeFileSync(join(this.dir, 'headers.json'), JSON.stringify([...this.hostHdrs]));
@@ -944,13 +1005,13 @@ export class IptvOrg {
   }
   start(after?: () => Promise<void>): void {
     if (!this.cfg.enabled) return;
-    const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).catch(() => undefined);
+    const run = () => void this.refresh().then(() => this.buildGuide()).then(() => after?.()).then(() => this.checkCodecs()).catch(() => undefined);
     // A sweep probes ~3,600 stream URLs, measures segments of multi-stream channels for up to 8 minutes, downloads tens of MB of
     // guide XML and (through `after`) has Jellyfin re-read the lineup. It used to run 20 s after EVERY restart, i.e. after every
     // deploy, several times a day, competing with playback. Now a restart within refreshHours of the last sweep keeps the saved
     // playlist, guide and alternative streams and only re-checks the Jellyfin registration (which kicks nothing when unchanged).
     const due = Math.max(20_000, this.dueIn());
-    if (due > 20_000) setTimeout(() => void after?.().catch(() => undefined), 20_000).unref();
+    if (due > 20_000) setTimeout(() => void after?.().catch(() => undefined).then(() => new Promise((r) => setTimeout(r, 120_000).unref())).then(() => this.checkCodecs()).catch(() => undefined), 20_000).unref();
     this.first = setTimeout(() => {
       run();
       this.timer = setInterval(run, this.cfg.refreshHours * 3600_000);
@@ -962,6 +1023,27 @@ export class IptvOrg {
   }
   private first?: NodeJS.Timeout;
   private learnTimer?: NodeJS.Timeout;
+  private codecRun?: Promise<number>;
+  /**
+   * the codec of every published stream not checked yet (one master playlist each, 2-3 KB, four at a time, through the same egress as
+   * every stream request, so a re-stream waits for the VPN like everything else). hevcOnly() can then leave the HEVC-only channels out
+   * of a browser's list before anyone presses one (14 Dec 2026: only the channels someone had tried were known). Runs after each sweep.
+   */
+  checkCodecs(concurrency = 4): Promise<number> {
+    return (this.codecRun ??= (async () => {
+      const todo = [...new Set(this.channelStreams().flatMap((c) => c.urls))].filter((u) => !this.hevcSeen.has(u));
+      let i = 0;
+      const work = async () => {
+        while (i < todo.length) {
+          const u = todo[i++]!;
+          await this.isHevc(u).catch(() => false);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.max(1, concurrency) }, work));
+      if (todo.length) this.log(`iptv: codecs checked for ${todo.length} streams, ${this.channelStreams().filter((c) => this.hevcOnly(c.name)).length} channels are HEVC-only`);
+      return todo.length;
+    })().finally(() => { this.codecRun = undefined; }));
+  }
   stop(): void { if (this.first) clearTimeout(this.first); if (this.timer) clearInterval(this.timer); if (this.learnTimer) clearInterval(this.learnTimer); this.saveLearned(); }
 
   /** make Jellyfin read the playlist (and the guide): idempotent, by URL */

@@ -13,6 +13,7 @@
 #   updater.sh now         check and install right away
 #   updater.sh check       one automatic check (install only in the install window, nobody watching, updates on)
 #   updater.sh rollback    back to the version before the last update
+#   updater.sh finish      connect the services for the installed version (the loop does it once per version by itself)
 #   updater.sh verify REF  exit 0 if REF (repo@sha256:…) is signed by the release workflow
 # Off: Settings > Setup > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
 set -eu
@@ -26,7 +27,7 @@ EVERY_H=${UPDATE_EVERY_H:-6}
 HOUR=${UPDATE_HOUR:-4}
 WINDOW_H=${UPDATE_WINDOW_H:-4}
 HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-180}
-SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,cleanuparr,maintainerr
 ENVF=.env
 
 # a private repository: the GitHub key signs the release check, git and the registry; a public one needs none.
@@ -60,6 +61,56 @@ envput() {
     && cat "$ENVF.new" > "$ENVF" && rm -f "$ENVF.new"
 }
 
+# What Settings > Setup shows as a bar while a long job runs: progress-JOB.json (step k of n, a label, and the measured
+# share of the step when there is one). Removed when the job ends; the result goes in status.json / *-result.json.
+#   progress JOB STEP STEPS LABEL [FRAC]
+progress() {
+  mkdir -p "$STATUS_DIR"
+  printf '{"job":"%s","step":%s,"steps":%s,"label":"%s","frac":%s,"at":%s}\n' "$1" "$2" "$3" "$4" "${5:-null}" "$(($(date +%s) * 1000))" > "$STATUS_DIR/progress-$1.json.tmp" \
+    && mv "$STATUS_DIR/progress-$1.json.tmp" "$STATUS_DIR/progress-$1.json"
+}
+progress_done() { rm -f "$STATUS_DIR/progress-$1.json"; }
+
+# the share of an image pull that is done: layers pulled (or already here) of the layers the image has. Empty: not known yet
+pull_frac() {
+  awk '/^[0-9a-f]+: / { id = substr($1, 1, length($1) - 1); ids[id] = 1 } /^[0-9a-f]+: (Pull complete|Already exists)/ { id = substr($1, 1, length($1) - 1); d[id] = 1 }
+    END { n = 0; for (i in ids) n++; m = 0; for (i in d) m++; if (n) printf "%.3f", m / n }' "$1" 2>/dev/null || true
+}
+# the share of a build that is done: Dockerfile steps finished (BuildKit's plain log: "#12 [build 3/9] RUN …" … "#12 DONE 4.1s")
+# of the steps of every stage seen so far
+build_frac() {
+  awk 'match($0, /^#[0-9]+ \[[^]]*[0-9]+\/[0-9]+\]/) {
+         s = substr($0, RSTART, RLENGTH); id = substr($1, 2)
+         sub(/^#[0-9]+ \[/, "", s); sub(/\]$/, "", s)
+         k = s; sub(/^.*[^0-9]/, "", k); st = s; sub(/[0-9]+\/[0-9]+$/, "", st)
+         tot[st] = k + 0; step[id] = 1
+       }
+       /^#[0-9]+ (DONE|CACHED)/ { id = substr($1, 2); if (id in step) d[id] = 1 }
+       END { t = 0; for (s in tot) t += tot[s]; m = 0; for (i in d) m++; if (t) printf "%.3f", (m > t ? t : m) / t }' "$1" 2>/dev/null || true
+}
+# the share of a setup run that is done: its "progress k/n" lines (SETUP_PROGRESS=on)
+setup_frac() { sed -n 's/^progress \([0-9]*\)\/\([0-9]*\)$/\1 \2/p' "$1" 2>/dev/null | tail -1 | awk '$2 > 0 { printf "%.3f", $1 / $2 }'; }
+
+# watch_run JOB STEP STEPS LABEL FRACFN LOG CMD…: runs CMD with its output in LOG and keeps the bar up to date every 2 s
+# (the measured share only ever grows); returns CMD's exit status
+watch_run() {
+  w_job=$1 w_step=$2 w_steps=$3 w_label=$4 w_fn=$5 w_log=$6
+  shift 6
+  progress "$w_job" "$w_step" "$w_steps" "$w_label"
+  "$@" > "$w_log" 2>&1 < /dev/null &
+  w_pid=$!
+  w_best=
+  while kill -0 "$w_pid" 2> /dev/null; do
+    w_f=$("$w_fn" "$w_log")
+    if [ -n "$w_f" ]; then
+      w_best=$(awk -v a="${w_best:-0}" -v b="$w_f" 'BEGIN { printf "%.3f", (b > a ? b : a) }')
+      progress "$w_job" "$w_step" "$w_steps" "$w_label" "$w_best"
+    fi
+    sleep "${PROGRESS_TICK_S:-2}"
+  done
+  wait "$w_pid"
+}
+
 # Settings > Setup saved a Usenet provider change (provider.env, mode 600): into .env (so updates and installer
 # re-runs keep it), then the setup tool brings AltMount in line. The result goes back as provider-result.json.
 apply_provider() {
@@ -73,6 +124,7 @@ apply_provider() {
   rm -f "$f"
   [ "$n" -gt 0 ] || return 0
   log "Usenet provider changed on Settings > Setup: updating AltMount"
+  progress provider 2 2 "Updating AltMount"
   if out=$(docker compose --profile setup run --rm -T setup apply --only altmount < /dev/null 2>&1); then
     envput USENET_REPLACED_HOST ""
     ok=true detail="AltMount uses it now"
@@ -82,6 +134,7 @@ apply_provider() {
     detail="AltMount didn't take it: ${detail:-see docker compose logs altmount}"
   fi
   printf '{"at":%s,"ok":%s,"detail":"%s"}\n' "$(($(date +%s) * 1000))" "$ok" "$detail" > "$STATUS_DIR/provider-result.json"
+  progress_done provider
   log "$detail"
 }
 
@@ -103,16 +156,20 @@ apply_storage() {
   [ "$n" -gt 0 ] || return 0
   log "storage plan changed on Settings > Setup: applying it"
   ok=true detail="In use now"
+  progress storage 2 4 "Updating AltMount"
   if ! out=$(docker compose --profile setup run --rm -T setup apply --only altmount < /dev/null 2>&1); then
     ok=false
     detail=$(printf '%s\n' "$out" | grep -iE 'altmount|error' | tail -1 | tr -d '"\\' | cut -c1-140)
     detail="AltMount didn't take it: ${detail:-see docker compose logs altmount}"
   fi
   # AltMount reads its segment cache at start; rclone and the app take the new values when recreated
+  progress storage 3 4 "Restarting AltMount"
   docker compose restart altmount > /dev/null 2>&1 || true
+  progress storage 4 4 "Restarting the streams and the app"
   docker compose up -d rclone app > /dev/null 2>&1 || { ok=false detail="rclone or the app didn't restart: see docker compose ps"; }
   docker compose restart rclone > /dev/null 2>&1 || true
   printf '{"at":%s,"ok":%s,"detail":"%s"}\n' "$(($(date +%s) * 1000))" "$ok" "$detail" > "$STATUS_DIR/storage-result.json"
+  progress_done storage
   log "storage plan: $detail"
 }
 
@@ -217,9 +274,12 @@ install() { # install TAG
   log "installing $tag (from ${cur:-unknown})"
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
+  # the bar: 1 checking, 2 downloading (layers) or getting the release, 3 its signature or the build (steps), 4 switching over,
+  # 5 starting up (no share to measure: it waits for the health checks), 6 connecting the services
   registry_login
   build=0
-  if ! out=$(docker pull -q "$IMAGE:${tag#v}" 2>&1); then
+  if ! watch_run update 2 6 "Downloading" pull_frac "$STATUS_DIR/pull.log" docker pull "$IMAGE:${tag#v}"; then
+    out=$(tail -5 "$STATUS_DIR/pull.log" 2>/dev/null)
     case $out in
       # a private image refuses a pull without a working key. With no key at all (a public copy), build the release here
       # instead, like install.sh does; a key that is set but refused is something the owner must fix: say so on Settings > Setup
@@ -244,6 +304,7 @@ install() { # install TAG
     esac
   fi
   if [ "$build" = 0 ]; then
+    progress update 3 6 "Checking it is genuine"
     ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
     if ! verify "$ref"; then
       log "signature check FAILED for $ref: not installing"
@@ -252,6 +313,7 @@ install() { # install TAG
     fi
   fi
   # 2. the bundle (compose files, setup CLI) at the release tag
+  if [ "$build" = 1 ]; then progress update 2 6 "Getting the release"; fi
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
   if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; then
     log "$tag: couldn't download the release from GitHub"
@@ -263,7 +325,8 @@ install() { # install TAG
     # keep the running build for a rollback: the new one takes the evsiu-cinema:local name
     case $prev_img in evsiu-cinema:local|'') docker tag evsiu-cinema:local evsiu-cinema:prev 2>/dev/null && prev_img=evsiu-cinema:prev ;; esac
     envset EVSIU_IMAGE evsiu-cinema:local
-    if ! docker compose build -q app > "$STATUS_DIR/build.log" 2>&1; then
+    # BuildKit writes its plain step log when the output isn't a terminal: the bar counts the finished steps
+    if ! watch_run update 3 6 "Building" build_frac "$STATUS_DIR/build.log" docker compose build app; then
       log "$tag: the build failed (see $STATUS_DIR/build.log): staying on ${cur:-this version}"
       git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
       envset EVSIU_IMAGE "$prev_img"
@@ -275,24 +338,62 @@ install() { # install TAG
   echo "$prev_ref $prev_img $cur" > "$STATUS_DIR/previous"
   tag_lines "$ENVF" > "$STATUS_DIR/previous-tags"
   # 3. switch (app + every service to the versions this release lists), then make sure it all came up
+  progress update 4 6 "Switching over"
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
-  # a service a release adds (Sportarr, Dec 2026) needs its config folder owned by the stack's user before its first start
-  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
+  new_dirs
   up_stack
+  progress update 5 6 "Starting up"
   if healthy && stack_ok; then
-    docker compose --profile setup run --rm setup apply --skip "$SKIP_SETUP" > /dev/null 2>&1 || true
+    if watch_run update 6 6 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
     # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
     docker compose up -d app > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
+    progress_done update
     recreate_self
     return 0
   fi
   log "$tag did not turn healthy: rolling back"
+  progress update 5 6 "Going back to the version before"
   rollback
   status "$cur" "$tag" false "$cur" "$tag" "rolled back: not healthy"
   return 1
+}
+
+# a service a release adds needs its config folder owned by the stack's user before its first start (Sportarr, Dec 2026:
+# not a linuxserver image, so it can't fix the owner itself)
+new_dirs() {
+  docker compose --profile setup run --rm -T --entrypoint sh setup -c 'for d in sportarr bazarr; do [ -d "/appdata/$d" ] || { mkdir -p "/appdata/$d" && chown "$PUID:$PGID" "/appdata/$d"; }; done' > /dev/null 2>&1 || true
+}
+
+# After an update the release's own updater finishes the job. The update itself ran in the PREVIOUS updater (a running shell keeps
+# the script it started with), which can't know what the new release wires up (Bazarr for subtitle requests: 0.18.4's updater
+# skipped it). So once per version, when the stack is up and nobody is watching, this script runs
+# setup again with its own list and brings the app in line with any key setup wrote. Tried every half hour until it works.
+post_update() {
+  v=$(envget EVSIU_VERSION)
+  [ -n "$v" ] || return 0
+  [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && return 0
+  [ -n "$(docker compose ps -q app 2>/dev/null)" ] || return 0
+  bad=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$1 != "setup" && $1 != "apk-fetch" && ($2 != "running" || $3 == "unhealthy" || $3 == "starting") {print $1}')
+  [ -z "$bad" ] || return 0
+  if playing; then return 0; fi
+  # a step that keeps failing (an indexer key the owner must fix) is left to Settings > Setup after a few tries
+  n=$(cat "$STATUS_DIR/setup-tries" 2>/dev/null || true)
+  case $n in "$v "*) n=${n#"$v "} ;; *) n=0 ;; esac
+  [ "$n" -lt 6 ] || return 0
+  echo "$v $((n + 1))" > "$STATUS_DIR/setup-tries"
+  log "finishing $v: connecting the services"
+  if watch_run finish 1 1 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then
+    progress_done finish
+    docker compose up -d app > /dev/null 2>&1 || true
+    echo "$v" > "$STATUS_DIR/setup-done"
+    log "$v: services connected"
+  else
+    progress_done finish
+    log "$v: some connections didn't finish (see updater/setup.log): trying again later"
+  fi
 }
 
 # bring the updater itself in line with the release's compose file. It can't do that itself: compose stops the old
@@ -318,6 +419,7 @@ rollback() {
 
 check() { # check [force]
   load_token
+  [ "${1:-}" != force ] || progress update 1 6 "Checking for a new version"
   cur=$(envget EVSIU_VERSION)
   # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
   # (v1.2.3-4-gabc → v1.2.3), so only a newer release replaces it, never the same or an older one
@@ -356,12 +458,25 @@ check() { # check [force]
   install "$tag" || true
 }
 
+# one tick of the loop (TICK_S, a minute), cut short when Settings > Setup asks for something (Update now, a provider
+# change), so its bar starts within seconds instead of up to a minute
+tick() {
+  case ${TICK_S:-60} in *[!0-9]*) sleep "$TICK_S"; return 0 ;; esac
+  t=0 s=5
+  [ "${TICK_S:-60}" -ge 5 ] || s=${TICK_S:-60}
+  while [ "$t" -lt "${TICK_S:-60}" ]; do
+    if [ -f "$STATUS_DIR/now" ] || [ -f "$STATUS_DIR/provider.env" ]; then return 0; fi
+    sleep "$s"; t=$((t + s))
+  done
+}
+
 case ${1:-loop} in
   verify) verify "$2" ;;
   rollback) rollback ;;
-  now) command -v git > /dev/null || apk add -q --no-cache git; check force ;;
+  now) command -v git > /dev/null || apk add -q --no-cache git; rc=0; check force || rc=$?; progress_done update; exit "$rc" ;;
   check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
   provider) apply_provider ;;
+  finish) post_update ;;
   storage) apply_storage ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
@@ -370,10 +485,12 @@ case ${1:-loop} in
     # start again from the new one once it changes (the same process, so the container keeps running)
     self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
     while true; do
+      post_update || true
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
       if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || in_window; then
         check || true
+        progress_done update
         last=$now
       fi
       # "Update now" on Settings > Setup leaves a request file: looked for every minute
@@ -383,14 +500,15 @@ case ${1:-loop} in
           rm -f "$STATUS_DIR/now"
           log "update requested on Settings > Setup"
           check force || true
+          progress_done update
           last=$(date +%s)
         fi
         apply_provider || true
         apply_storage || true
-        sleep "${TICK_S:-60}"; i=$((i + 1))
+        tick; i=$((i + 1))
         if [ "$(md5sum < "$0" 2>/dev/null)" != "$self" ]; then log "updater changed: restarting it"; exec /bin/sh "$0" loop; fi
       done
     done
     ;;
-  *) echo "usage: updater.sh [loop|now|check|provider|storage|rollback|verify REF]" >&2; exit 2 ;;
+  *) echo "usage: updater.sh [loop|now|check|provider|storage|finish|rollback|verify REF]" >&2; exit 2 ;;
 esac

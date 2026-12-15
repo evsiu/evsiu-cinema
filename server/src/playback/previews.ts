@@ -1270,7 +1270,7 @@ export class PreviewService {
     this.failedMid.delete(ck);
     return false;
   }
-  constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner, secret: Buffer = randomBytes(32)) {
+  constructor(readonly cfg: PreviewConfig, private catalog: Pick<LiveCatalog, 'trailer'> & Partial<Pick<LiveCatalog, 'trailerLangTag'>>, private log: (msg: string, detail?: Record<string, unknown>) => void = () => undefined, run?: Runner, secret: Buffer = randomBytes(32)) {
     this.tokens = new PreviewTokens(secret);
     this.binary = new YtdlpBinary(cfg.bin, cfg.cachedBin, run);
     this.resolver = new PreviewResolver({ bin: () => this.binary.current, run, maxConcurrent: cfg.maxResolves, perHour: cfg.perHour, cacheDir: join(cfg.cachedBin, '..', '..', 'yt-dlp-cache'), log });
@@ -1396,7 +1396,8 @@ export class PreviewService {
   }
   keyOf(s: Session, kind: string, id: string): Promise<{ kind: 'youtube' | 'local' | 'none'; key?: string }> {
     // per profile kind (kids rules differ); the trailer lookup itself is cached 7 days in the catalog
-    const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${kind}:${id}`;
+    // and per trailer language (the profile's language rule / this title's own audio pick: shared/trailer-lang.ts)
+    const k = `${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}:${this.catalog.trailerLangTag?.(s, id) ?? ''}:${kind}:${id}`;
     const hit = this.keys.get(k);
     if (hit && Date.now() - hit.at < (hit.key && (this.resolver.get(hit.key)?.variants[0]?.height ?? 0) < 2160 ? 60_000 : 10 * 60_000) && !(hit.key && (this.resolver.state(hit.key) === 'failed' || this.looks.get(hit.key)?.subtitles))) return Promise.resolve(hit.key === null ? { kind: 'none' } : hit.key === '' ? { kind: 'local' } : { kind: 'youtube', key: hit.key });
     return this.trailerOf(s, kind, id).then((r) => {

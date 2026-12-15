@@ -16,7 +16,8 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
-import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
+import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
+import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
 import { RecStills } from './live/recstills';
@@ -54,13 +55,14 @@ import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
 import { registerBreakRoutes } from './ads/breakroutes';
 import { AdLibrary } from './ads/library';
 import { registerAdRoutes } from './ads/adroutes';
-import { leagueById } from '../../shared/sports';
+import { LEAGUES, leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes/account';
 import { canSelfRestart, registerSetupRoutes } from './routes/setup';
 import { SetupStore } from './setup/store';
+import { altmountProviders } from './setup/providers';
 import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
@@ -68,15 +70,17 @@ import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { ArticleProbe } from './pipeline/article-probe';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
+import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './pipeline/indexer-keeper';
 import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
+import { SPOTNET_INDEXER, SPOTNET_INDEXER_ID, SpotnetIndex, spotIdOfKey, spotnetConfigFromEnv } from './usenet/spotnet';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv, triageSig, type TriageCandidate } from './pipeline/release-triage';
-import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, queryOf, type Hit } from './pipeline/hedged-search';
 import type { PrefilterRequest } from './pipeline/release-prefilter';
 import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
@@ -104,7 +108,7 @@ import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { directHosts, egressFetch, restreamGuard, splitFetch, VpnCheck } from './live/egress';
 import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
-import { pruneDominated } from './live/streamrank';
+import { capMaster, pruneDominated } from './live/streamrank';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
@@ -112,6 +116,8 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { joinedPlaylist, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
+import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
@@ -239,7 +245,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // security headers: CSP / frame-ancestors on the app shell, nosniff + referrer policy everywhere, HSTS behind HTTPS
   app.addHook('onSend', async (req, reply, payload) => {
     const type = String(reply.getHeader('content-type') ?? '');
-    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP, connect: cfg.partyRelay ? [new URL(cfg.partyRelay).origin.replace(/^http/, 'ws')] : undefined });
+    const h = securityHeaders({ https: req.protocol === 'https', html: /^text\/html/.test(type), api: req.url.startsWith('/api/') && !req.url.startsWith('/api/img') && !req.url.startsWith('/api/stream/') && !req.url.startsWith('/api/livehls/'), csp: process.env.CSP, connect: cfg.partyRelay ? partyConnect(cfg.partyRelay) : undefined });
     for (const [k, v] of Object.entries(h)) if (!reply.hasHeader(k)) reply.header(k, v);
     return payload;
   });
@@ -262,7 +268,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
+    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -276,7 +282,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...((app as unknown as { rewindStatus?: () => unknown }).rewindStatus ? { rewind: (app as unknown as { rewindStatus: () => unknown }).rewindStatus() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
@@ -305,6 +311,17 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
     // extra audio languages set ahead in Settings: a second copy's audio is fetched and lined up in the background (pipeline/companions.ts)
+    // subtitles in any language from the title menu (pipeline/subrequests.ts): Bazarr searches the subtitle sites
+    const subCfg = subReqConfigFromEnv();
+    if (subCfg.bazarr && process.env.NODE_ENV !== 'test') {
+      cat.subRequests = new SubtitleRequests(subCfg, {
+        fetchImpl,
+        refresh: async (id) => {
+          await fetchImpl(`${cfg.jellyfinUrl}/Items/${encodeURIComponent(id)}/Refresh?MetadataRefreshMode=Default&ImageRefreshMode=None&ReplaceAllMetadata=false&ReplaceAllImages=false`, { method: 'POST', headers: { Authorization: `MediaBrowser Token="${cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) });
+        },
+        log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`),
+      });
+    }
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
       cat.companions = new Companions(compCfg, {
@@ -388,6 +405,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveBad = (name) => org.markBad(name);
       catalog.liveAvc = (name, budgetMs) => org.avcUrlFor(name, budgetMs);
       catalog.liveUhd = (name, budgetMs) => org.uhdUrlFor(name, budgetMs);
+      catalog.liveHevc = (name) => org.hevcUrlFor(name);
+      catalog.livePlayable = { hevcOnly: (name) => org.hevcOnly(name), get version() { return org.playVersion; } };
       catalog.liveAlts = (name) => org.altsFor(name);
       catalog.liveStartSafe = (name) => org.history.startSafe(name);
       catalog.liveHeaders = (u) => org.headersFor(u);
@@ -1001,8 +1020,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     setInterval(rescan, 30 * 60_000).unref();
   }
   /** the serialised guide for one profile / length (see liveBody above); null when it was already built from this same guide */
-  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean): string => {
-    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}`;
+  const liveBodyFor = (s: Session, hours: number, sportsOnly: boolean, g: LiveChannel[], fresh: boolean, tvApp = false): string => {
+    const key = `${s.userId}:${hours}${sportsOnly ? ':sports' : ''}${tvApp ? ':tv' : ''}`;
     const hit = liveBody.get(key);
     if (hit && hit.ref === g && (!fresh || Date.now() - hit.at < 30_000)) return hit.body;
     const org = (app as unknown as { iptvOrg?: IptvOrg }).iptvOrg;
@@ -1033,9 +1052,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { hours?: string; sports?: string } }>(API.live, async (req, reply) => {
     const s = session(req);
     const hours = Math.min(48, Math.max(0, Number(req.query.hours ?? 24)));
-    const g = await catalog.live(s, hours);
+    // the TV app (Media3) plays HEVC-only channels; every browser would show no picture, so they are left out there (shared/channel-health.ts)
+    const tvApp = /\bevsiuCinemaTV\//.test(String(req.headers['user-agent'] ?? ''));
+    const g = await catalog.live(s, hours, tvApp);
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
-    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true));
+    return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true, tvApp));
   });
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
@@ -1266,6 +1287,37 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
+  // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
+  const audioLang = (l: unknown) => {
+    const v = String(l ?? '').trim().toLowerCase();
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(v)) throw new HttpError(400, 'bad language');
+    return v;
+  };
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.requestAudio(req.params.id, audioLang(req.body?.lang));
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
+    session(req);
+    return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
+  });
+  // "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (pipeline/subrequests.ts)
+  app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.requestSubtitle(req.params.id, audioLang(req.body?.lang).split('-')[0]!);
+  });
+  app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
+    session(req);
+    return catalog.subtitleRequestState(req.params.id, audioLang(req.query.lang).split('-')[0]!);
+  });
+  // "..." menu > More languages: what copies / subtitle sites of this title really carry (an indexer search + Bazarr, cached a day)
+  app.get<{ Querystring: { q?: string; kind?: string; year?: string; item?: string; part?: string } }>('/api/languages-found', async (req) => {
+    session(req);
+    const query = String(req.query.q ?? '').trim().slice(0, 200);
+    if (!query) throw new HttpError(400, 'q required');
+    const year = Number(req.query.year);
+    return catalog.languagesFound({ query, kind: req.query.kind === 'tv' ? 'tv' : 'movie', ...(year > 1800 && year < 3000 ? { year } : {}), ...(req.query.item ? { itemId: String(req.query.item).slice(0, 64) } : {}), ...(req.query.part === 'audio' || req.query.part === 'subtitles' ? { part: req.query.part } : {}) });
+  });
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
@@ -1469,6 +1521,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const nntpCfg = nntpConfigFromEnv();
     const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
     if (nntp) app.addHook('onClose', async () => nntp.close());
+    // Spotnet listings read from Usenet (spotnet.ts, SPOTNET=off): its own small pool (XOVER of 20,000 spots takes ~7 s)
+    const spotCfg = spotnetConfigFromEnv();
+    let spot: SpotnetIndex | undefined;
+    if (nntpCfg && spotCfg.enabled) {
+      const spotNntp = new NntpClient({ ...nntpCfg, host: spotCfg.host ?? nntpCfg.host, maxConns: spotCfg.parallel, cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      spot = new SpotnetIndex(spotCfg, { src: spotNntp, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      const sp = spot;
+      app.addHook('onReady', async () => sp.start());
+      app.addHook('onClose', async () => { sp.stop(); await spotNntp.close(); });
+      app.decorate('spotnet', spot);
+    }
     // pre-grab triage (release-triage.ts, RELEASE_TRIAGE=off|dry|on): its own small pool with short command timeouts, so a hung provider
     // cannot hold the prober's or AltMount's connections. Fails open everywhere.
     const triCfg = triageConfigFromEnv();
@@ -1482,6 +1545,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
         audit: cat.state.audit,
         log: (msg, detail) => app.log.info(detail ?? {}, msg),
+        ...(spot ? { spot } : {}),
       });
       cat.prefilter.attach({ triage });
       app.decorate('triage', triage);
@@ -1490,13 +1554,61 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const hedgeCfg = hedgeConfigFromEnv();
     if (process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY && hedgeCfg.mode === 'on') {
       const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
+      if (spot) { const sp = spot; hedge.addSource({ name: SPOTNET_INDEXER, id: SPOTNET_INDEXER_ID, search: (q) => sp.search(q) }); }
       cat.prefilter.attach({ search: hedge.hook() });
+      // re-post watch at Spotnet's pace: a new listing whose title matches a taken-down title starts the vetted search now instead of at the
+      // next 6-hourly watch round (no indexer request unless a listing matched)
+      if (spot && (process.env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+        const sp = spot;
+        sp.onNew((rows) => {
+          for (const r of cat.notFound.watched()) {
+            if (!r.rungs.includes('taken-down') && !r.rungs.includes('copies-broken')) continue;
+            const req = cat.prefilter.requestFull(r.key);
+            const q = req ? queryOf(req) : undefined;
+            const hit = q ? sp.matches(q, rows) : [];
+            if (!req || !hit.length || !cat.prefilter.retry(r.key)) continue;
+            void cat.follower.follow({ key: r.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'request.takedown-watch.spotnet', target: r.key, ok: true, detail: { listings: hit.slice(0, 3).map((x) => x.title.slice(0, 100)) } });
+          }
+        });
+      }
+      // re-post watch from the indexers' newest-releases feeds (repost-feed.ts, REPOST_FEED=off): a new listing that matches a taken-down title
+      // starts the vetted search for it now instead of at the next 6-hourly round; nothing is read while no title is watched
+      const feedCfg = repostFeedConfigFromEnv();
+      if (feedCfg.enabled && (process.env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+        const feed = new RepostFeed(feedCfg, {
+          prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY },
+          fetchImpl,
+          indexers: () => hedge.indexers(),
+          take: () => sharedIndexerBudget().take('repost').ok,
+          watched: () => {
+            const out: WatchItem[] = [];
+            for (const r of cat.notFound.watched()) {
+              if (!r.rungs.includes('taken-down') && !r.rungs.includes('copies-broken')) continue;
+              const req = cat.prefilter.requestFull(r.key);
+              const q = req ? queryOf(req) : undefined;
+              if (q) out.push({ key: r.key, kind: q.kind === 'tv' ? 'tv' : 'movie', q, since: r.lastTry });
+            }
+            return out;
+          },
+          onMatch: (w, rows) => {
+            const req = cat.prefilter.requestFull(w.key);
+            if (!req || !cat.prefilter.retry(w.key)) return;
+            void cat.follower.follow({ key: w.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+            cat.state.audit.add({ actor: 'repost-feed', actorName: 'Re-post watch', action: 'request.takedown-watch.feed', target: w.key, ok: true, detail: { listings: rows.slice(0, 3).map((x) => `${x.indexer}: ${x.title.slice(0, 100)}`) } });
+          },
+          log: (m, d) => app.log.info(d ?? {}, m),
+        });
+        app.addHook('onReady', async () => feed.start());
+        app.addHook('onClose', async () => feed.stop());
+        app.decorate('repostFeed', feed);
+      }
       app.decorate('hedge', hedge);
     }
     // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way
     {
       const hedge = (app as unknown as { hedge?: HedgedSearch }).hedge;
-      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown() });
+      if (hedge) cat.prefilter.attach({ indexersDown: () => hedge.indexersDown(), indexersPaused: () => hedge.indexersPaused() });
     }
     // local NZBs (local-nzb.ts, LOCAL_NZB=off): a release AltMount imported once goes back to the arr from its stored NZB, no indexer asked
     {
@@ -1514,6 +1626,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
         });
+        // a Spotnet listing's NZB (spotnet.ts), decoded from Usenet on request: the link a Spotnet hit hands the arr
+        if (spot) {
+          const sp = spot;
+          app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-spot/:file', async (req, reply) => {
+            if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+            const m = /^([A-Za-z0-9_-]+)\.nzb$/.exec(req.params.file);
+            const id = m ? spotIdOfKey(m[1]!) : null;
+            if (!id) return reply.code(400).send({ error: 'bad id' });
+            const xml = await sp.nzb(id);
+            if (!xml) return reply.code(404).send({ error: 'not found' });
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'spotnet.serve', target: id.slice(0, 80), ok: true });
+            return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="spot-${m![1]!.slice(0, 40)}.nzb"`).send(xml);
+          });
+        }
         // the NZB the triage downloaded moments ago (release-triage.ts freshNzb): the grab hands it over instead of the arr fetching it again
         app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-fresh/:file', async (req, reply) => {
           if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
@@ -1560,6 +1686,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and more audio languages first when picture and sound are equal or better
     const ranker = new ReleaseRanker(rankConfigFromEnv(), { fetchImpl, arrs: () => ({ radarr: arrs.find((a) => a.name === 'radarr')?.e, sonarr: arrs.find((a) => a.name === 'sonarr')?.e }), log: (msg, detail) => app.log.info(detail ?? {}, msg) });
     cat.prefilter.attach({ ranker });
+    cat.companions?.setLowQuality((kind, title) => ranker.lowQuality(kind === 'movie' ? 'radarr' : 'sonarr', title));
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {
@@ -1578,7 +1705,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!res.complete) hits = [...hits, ...(await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((ok) => setTimeout(() => ok([]), 25_000).unref())]))];
         if (!hits.length) {
           // nothing listed is only an answer when the indexers were really asked
-          if (!res.perIndexer.some((x) => x.status === 'ok')) return undefined;
+          if (!res.perIndexer.some((x) => x.id > 0 && x.status === 'ok')) return undefined;
           return { result: 'indexer', detail: 'No indexer lists a copy' };
         }
         hits = hits.filter((h) => !hardcodedSubs(h.title)).slice(0, 30);
@@ -1589,7 +1716,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!good.length) return lqN ? { result: 'lq-only', detail: `Only low-quality copies are listed (${lqN})` } : { result: 'indexer', detail: 'No indexer lists a usable copy' };
         const ranked = ranker.enabled && good.length > 1 ? (await ranker.rank(kind, good).catch(() => undefined))?.list ?? good : good;
         const cands: TriageCandidate[] = ranked.slice(0, 12).map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr', publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
-        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true });
+        // a copy found live here is remembered for the title, so the next Play gets it even if the arr's search can't see it (Clayface, 14 Dec 2026)
+        const sel = await triage.select(cands, { itemKey: `cant-get ${r.title}`, consumer: 'gaps', deep: true, ...(r.kind === 'movie' && r.tmdbId ? { shelfKey: `movie:${r.tmdbId}` } : {}) });
         if (sel.pick) return { result: 'available', detail: sel.pick.title.slice(0, 120) };
         if (sel.allDead) return lqN ? { result: 'lq-only', detail: 'Every good copy was taken down; only low-quality copies are left' } : { result: 'provider', detail: `${sel.deadCount} ${sel.deadCount === 1 ? 'copy' : 'copies'} listed, all taken down` };
         return undefined; // provider trouble or budget: no verdict
@@ -1605,7 +1733,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (!Array.isArray(list)) return undefined;
           // the fetch path is Usenet: torrent indexers (all off today) only count once one is turned on
           const indexers = list.filter((i) => i.enable !== false && i.name).map((i) => i.name!);
-          const providers = [nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(',')].map((x) => (x ?? '').trim()).filter(Boolean);
+          if (spot?.ready) indexers.push(SPOTNET_INDEXER);
+          // plus every provider AltMount streams from (evsiu AltMount 0.4.0-evsiu.13+; an older one adds nothing)
+          const amUrl = (process.env.ALTMOUNT_URL ?? '').trim();
+          const amKey = (process.env.ALTMOUNT_API_KEY ?? '').trim();
+          const inAltmount = amUrl && amKey ? ((await altmountProviders(fetchImpl, { url: amUrl, key: amKey })) ?? []).filter((p) => p.enabled).map((p) => p.host) : [];
+          const providers = [...new Set([nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(','), ...inAltmount].map((x) => (x ?? '').trim().toLowerCase()).filter(Boolean))];
           return { indexers, providers };
         },
         store: { load: () => st.kvAll('cant-get'), save: (k, v, at) => st.kvPut('cant-get', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('cant-get', k) },
@@ -2118,12 +2251,23 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (jumpStuckMs() > 0 && last !== undefined && (pieceNo < last || pieceNo - last > JUMP_PIECES)) jumpStuck = new AbortController();
     }
     const started0 = Date.now();
+    // The player left (a jump aborts the piece it was loading, a stop ends the file): stop asking Jellyfin at once. Before,
+    // a piece the player dropped while Jellyfin was still making it stayed open until the 45 s timeout (its 'close'
+    // listener was added too late to fire), and Jellyfin kept serving it into a socket nobody read (14 Dec 01:01Z,
+    // Spider-Man jump to 6300: piece 941 "finished serving" 42 s after the player dropped it; the jump's piece waited 40 s).
+    const gone = new AbortController();
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableFinished) gone.abort();
+    });
     let upstream: Response;
     const stuckTimer = jumpStuck ? setTimeout(() => jumpStuck!.abort(), jumpStuckMs()) : undefined;
     try {
       const timeout = AbortSignal.timeout(45_000);
-      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, ...(isHls ? { signal: jumpStuck ? AbortSignal.any([timeout, jumpStuck.signal]) : timeout } : {}) });
+      const signal = isHls ? AbortSignal.any(jumpStuck ? [timeout, jumpStuck.signal, gone.signal] : [timeout, gone.signal]) : gone.signal;
+      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, signal });
     } catch (e) {
+      // the player left before Jellyfin answered: nothing to send, and nothing is wrong upstream
+      if (gone.signal.aborted) return reply.code(499).send();
       if (jumpStuck?.signal.aborted) {
         req.log.warn({ piece: pieceNo, waitedMs: Date.now() - started0 }, 'jump stuck in Jellyfin: the player starts a fresh play here');
         return reply.code(410).send({ error: 'This part of the video is stuck; starting it again', code: 'jump_stuck' });
@@ -2141,79 +2285,85 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // and picture together (fmp4.ts). Gapless audio: the picture goes out alone (its audio is cut; the BFF serves the languages).
     const piece = upstream.ok && req.method === 'GET' ? /\/hls1\/main\/(-?\d+)\.mp4$/.exec(rest) : null;
     if (piece) {
-      const av = (pt.av ??= {});
-      av.kind = 'fmp4';
-      const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
-      av.initUrl = initUrl;
-      const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
-      const learn = (init: Buffer) => {
-        av.edits = trackEdits(init) ?? undefined;
-        if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
-        if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
-      };
-      let out: Buffer | null = null;
-      let raw0: Buffer | null = null;
-      if (piece[1] !== '-1') {
-        // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
-        // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
-        // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
-        // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
-        // the whole piece is here (the order that always worked).
-        if (!known()) await new Promise<void>((res) => {
-          const t = setTimeout(res, PIECE_INIT_WAIT_MS);
-          (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
-        });
-        // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
-        // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
-        // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
-        const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
-        if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
-          const streamed = await streamPiece(upstream, opts);
-          if (streamed.body) {
-            const body = streamed.body;
-            let done = false;
-            const finish = (err?: Error & { code?: string }) => {
-              if (done) return;
-              done = true;
-              if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
-              else if (err.code === 'PIECE_LAYOUT') {
-                av.noStream = true;
-                req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
-              } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
-            };
-            body.on('end', () => finish());
-            body.on('error', finish);
-            reply.raw.on('close', () => {
-              if (!body.destroyed) body.destroy();
-            });
-            return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
-          }
-          raw0 = streamed.raw ?? null;
-        }
-      }
-      const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
-      if (piece[1] === '-1') {
-        learn(raw);
-        const base = pt.multi ? stripAudioInit(raw) : raw;
-        out = base && (av.edits ? dropEdits(base) : base);
-      } else {
-        if (!known()) {
-          const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
-          if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
-        }
-        if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
-        else {
-          const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
-          out = shifts.size ? shiftTracks(raw, shifts) : raw;
-          if (!out) {
-            req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
-            out = raw;
+      try {
+        const av = (pt.av ??= {});
+        av.kind = 'fmp4';
+        const initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
+        av.initUrl = initUrl;
+        const known = () => !!av.edits && (!pt.multi || !!pt.multi.audioIds);
+        const learn = (init: Buffer) => {
+          av.edits = trackEdits(init) ?? undefined;
+          if (pt.multi) pt.multi.audioIds = audioIdsOfInit(init) ?? undefined;
+          if (known()) for (const f of av.onLearn?.splice(0) ?? []) f();
+        };
+        let out: Buffer | null = null;
+        let raw0: Buffer | null = null;
+        if (piece[1] !== '-1') {
+          // The first piece of a play arrives beside the player's own init request. Never ask Jellyfin for the init a second
+          // time while that one is still being made: on a cold title the two -1 requests plus the piece raced in Jellyfin and
+          // the player's init never came back (13 Dec 04:24Z, Wildwood: stalled 17 s, fine on the retry). Wait a moment for the
+          // player's init to teach us the layout; if it doesn't, take the buffered path, which asks for the init only after
+          // the whole piece is here (the order that always worked).
+          if (!known()) await new Promise<void>((res) => {
+            const t = setTimeout(res, PIECE_INIT_WAIT_MS);
+            (av.onLearn ??= []).push(() => (clearTimeout(t), res()));
+          });
+          // Send the piece as it arrives (fmp4.ts FragmentRewriter): a 4K piece is 20-60 MB and the player can start on its
+          // first frames long before the last byte is here. Anything not understood before the first byte goes out takes the
+          // buffered path below; a piece that turns odd half-way is cut, and this play's later pieces go buffered.
+          const opts = pt.multi ? (pt.multi.audioIds ? { audioIds: pt.multi.audioIds } : null) : { shift: av.edits ? alignToVideo(av.edits) : new Map<number, number>() };
+          if (known() && opts && !av.noStream && upstream.body && process.env.STREAM_PIECES !== 'off') {
+            const streamed = await streamPiece(upstream, opts);
+            if (streamed.body) {
+              const body = streamed.body;
+              let done = false;
+              const finish = (err?: Error & { code?: string }) => {
+                if (done) return;
+                done = true;
+                if (!err) pt.est.add(streamed.rw.out, Math.max(1, Date.now() - started0));
+                else if (err.code === 'PIECE_LAYOUT') {
+                  av.noStream = true;
+                  req.log.warn({ piece: piece[1], sent: streamed.rw.out }, 'piece stream: layout changed half-way, later pieces buffered');
+                } else req.log.warn({ piece: piece[1], sent: streamed.rw.out, err: err.message }, 'piece stream cut');
+              };
+              body.on('end', () => finish());
+              body.on('error', finish);
+              reply.raw.on('close', () => {
+                if (!body.destroyed) body.destroy();
+              });
+              return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').send(body);
+            }
+            raw0 = streamed.raw ?? null;
           }
         }
+        const raw = raw0 ?? Buffer.from(await upstream.arrayBuffer());
+        if (piece[1] === '-1') {
+          learn(raw);
+          const base = pt.multi ? stripAudioInit(raw) : raw;
+          out = base && (av.edits ? dropEdits(base) : base);
+        } else {
+          if (!known()) {
+            const ir = await fetchImpl(initUrl, { headers }).catch(() => null);
+            if (ir?.ok) learn(Buffer.from(await ir.arrayBuffer()));
+          }
+          if (pt.multi) out = pt.multi.audioIds ? stripAudioSegment(raw, pt.multi.audioIds) : null;
+          else {
+            const shifts = av.edits ? alignToVideo(av.edits) : new Map<number, number>();
+            out = shifts.size ? shiftTracks(raw, shifts) : raw;
+            if (!out) {
+              req.log.warn({ piece: piece[1] }, 'a/v sync: fragment times not understood, served as is');
+              out = raw;
+            }
+          }
+        }
+        if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
+        pt.est.add(out.length, Math.max(1, Date.now() - started0));
+        return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
+      } catch (e) {
+        // the player dropped the piece while it was still arriving (a jump): stop, nothing is wrong upstream
+        if (gone.signal.aborted) return reply.code(499).send();
+        throw e;
       }
-      if (!out) return reply.code(502).send({ error: 'Unexpected video segment layout', code: 'segment_layout' });
-      pt.est.add(out.length, Math.max(1, Date.now() - started0));
-      return reply.code(200).header('content-type', 'video/mp4').header('cache-control', upstream.headers.get('cache-control') ?? 'private, max-age=300').header('content-length', String(out.length)).send(out);
     }
     // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
     if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
@@ -2371,6 +2521,112 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     },
     now: () => Date.now(),
   };
+  // ---- live rewind (server/src/live/rewind.ts): the rendition a home play watches is kept on disk, so the bar can go back far past the channel's
+  //      own window (median 60 s). LIVE_REWIND=off turns it off; plays with your own ads over live keep the channel's playlist (their break
+  //      reading works on it).
+  const rewindCfg = rewindConfigFromEnv(cfg.cacheDir);
+  const rewind = rewindCfg
+    ? new RewindStore(rewindCfg, {
+        fetchText: async (u) => {
+          const got = await liveFetchText(u, 10_000, AbortSignal.timeout(10_000));
+          // never the newest entry while the origin is still writing it; the channel's own ad markers ride along as tags
+          return got ? { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url } : null;
+        },
+        fetchBytes: async (u) => {
+          segCache.prefetch(u);
+          const h = await segCache.get(u);
+          return h?.buf ?? null;
+        },
+        log: (m) => app.log.info(m),
+      })
+    : null;
+  if (rewind) app.addHook('onClose', async () => { await rewind.close(); });
+  // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
+  // Settings > Sports > Saved games quality: the copy kept with nobody watching may be smaller (role 's'); a watch still plays the full
+  // quality live (role 'v') and the saved copy is stitched in front of it (stitchedPlaylist)
+  const keepChannel = async (name: string, maxHeight?: number, hold?: { from: number; until: number }): Promise<boolean> => {
+    if (!rewind) return false;
+    const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
+    if (!url || !allowedUpstream(url)) return false;
+    const got = await liveFetchText(url, 10_000, AbortSignal.timeout(10_000));
+    if (!got || !looksLikePlaylist(null, got.text)) return false;
+    if (got.text.includes('#EXT-X-STREAM-INF')) {
+      const pruned = pruneDominated(got.text, got.url);
+      const best = pickMaster(pruned, got.url, (r) => r);
+      if (!best) return false;
+      const pick = maxHeight ? (pickMaster(pruned, got.url, (r) => r, false, maxHeight) ?? best) : best;
+      const v = rewind.track(name, pick.video === best.video ? 'v' : 's', pick.video);
+      const audio = pick.audio.map((a, i) => rewind.track(name, `a${i}`, a.uri));
+      if (hold) for (const t of [v, ...audio]) t.hold(hold.from, hold.until);
+      return !v.unusable;
+    }
+    const t = rewind.track(name, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+    if (hold) t.hold(hold.from, hold.until);
+    return !t.unusable;
+  };
+  if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
+    const keeper = new GameKeeper(
+      {
+        profiles: () => catalog.state.liveFavProfiles(),
+        guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
+        keep: keepChannel,
+        // the Sports tab's own ESPN scoreboards (cached 20 s), read only for a kept game near or past its listed end
+        stillLive: async (name, start, end) => {
+          // the board of the game's own day (ESPN days run on US Eastern): a game that started at 10:30 PM is still on that board after midnight
+          const day = new Date(start - 5 * 3_600_000).toISOString().slice(0, 10);
+          const boards = await Promise.all(LEAGUES.map((l) => espn.scoreboard(l.id, day).catch(() => undefined)));
+          return stillOnByScores(name, start, end, boards.flatMap((b) => b?.games ?? []));
+        },
+        cap: (profile) => {
+          const r = catalog.state.getSettings(profile);
+          try { return r ? saveCap((JSON.parse(r.json) as { liveSaveQuality?: unknown }).liveSaveQuality) : undefined; } catch { return undefined; }
+        },
+        log: (m) => app.log.info(m),
+      },
+      Math.max(1, Number(process.env.LIVE_KEEP_MAX ?? 3) || 3),
+    );
+    app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+    (app as unknown as { gameKeeper?: GameKeeper }).gameKeeper = keeper;
+    (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => ({ ...rewind.stats(), games: Object.fromEntries(keeper.kept) });
+  } else if (rewind) (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => rewind.stats();
+  /** the rewind tracks of a play, by role ('v', 'a0', ...) */
+  const rewindRoles = new Map<string, Map<string, RewindTrack>>();
+  const rwLink = (tok: string, channel: string, role: string) => `${API.liveHls}/${tok}/rw/${trackId(`${channel.toLowerCase()}|${role}`)}/index.m3u8`;
+  /**
+   * A play's kept rendition after a restart (deploy, a friend's auto-update): the rewind store starts empty, but the player still polls the
+   * /rw/<track>/ links of the master it was handed. The track id is the channel and role (not the URL), so the play's main playlist is read
+   * again and the same roles are kept afresh; the player carries on from the channel's current window (a starred game picks up its saved
+   * copy: RewindStore restored). One rebuild per play at a time; a play whose main playlist is down gets the usual 404 (its player re-sessions).
+   */
+  const rewindRebuilds = new Map<string, Promise<void>>();
+  const rebuildRewind = (tok: string, pt: PlayToken): Promise<void> => {
+    const running = rewindRebuilds.get(tok);
+    if (running) return running;
+    const job = (async () => {
+      if (!rewind || !pt.liveUrl || !pt.liveRewind || pt.livePreview) return;
+      await rewind.loaded;
+      const ch = pt.liveName || pt.liveUrl;
+      const got = await liveFetchText(catalog.liveChosen.get(tok) ?? pt.liveUrl, 8_000, AbortSignal.timeout(8_000));
+      if (!got || !looksLikePlaylist(null, got.text)) return;
+      if (got.text.includes('#EXT-X-STREAM-INF')) {
+        const clean = pruneDominated(got.text, got.url);
+        const text = dropIncompleteTail(pt.liveCap ? capMaster(clean, got.url, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
+        const pick = pickMaster(text, got.url, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+        if (!pick) return;
+        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, 'v', pick.video)]]);
+        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+        rewindRoles.set(tok, roles);
+      } else {
+        const t = rewind.track(ch, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+        rewindRoles.set(tok, new Map([['v', t]]));
+      }
+      if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
+    })().catch(() => undefined).finally(() => rewindRebuilds.delete(tok));
+    rewindRebuilds.set(tok, job);
+    return job;
+  };
+
   /**
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
    * and the first segment. Used by the first playlist request of a play and by prewarm.
@@ -2403,7 +2659,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
    * the player loads hls.js. The relay's first playlist request of that play then joins this promise. A fresh prewarm is used first.
    */
   const begun = new Map<string, Promise<{ url: string; value: Resolved; full: boolean; ms: number } | undefined>>();
-  catalog.liveBegin = (tok, name, first, preview) => {
+  catalog.liveBegin = (tok, name, first, preview, capBw) => {
     if (!first) return;
     const order = [first, ...(catalog.liveAlts?.(name) ?? [])].filter((u, i, a) => a.indexOf(u) === i);
     const store = preview ? previewPrimes : primes;
@@ -2412,7 +2668,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const pr = store.takeMain(c);
         if (pr) return { url: c, value: pr, full: true, ms: 0 };
       }
-      return startChannel(name, order, true, 12_000, preview ? PREVIEW_MAX_BW : undefined);
+      return startChannel(name, order, true, 12_000, preview ? PREVIEW_MAX_BW : capBw ? Math.min(19_000_000, capBw) : undefined);
     })().catch(() => undefined);
     begun.set(tok, p);
     if (begun.size > 200) begun.delete(begun.keys().next().value as string);
@@ -2489,7 +2745,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
         if (!got && !early) {
-          const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : undefined);
+          const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : pt.liveCap ? Math.min(19_000_000, pt.liveCap.maxBw) : undefined);
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
         if (got) racedTokens.add(req.params.tok);
@@ -2562,7 +2818,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       // a tile preview's master is cut to the one tile rendition: a native-HLS player (Safari, Tizen, webOS) cannot cap its own level
       // a rung that is smaller than another yet claims more bandwidth goes first: every player ranks by bandwidth and would take it as the best
       const clean = pruneDominated(raw, finalUrl);
-      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : clean);
+      // Settings → Streaming quality at a fixed step: only the renditions within it (live/streamrank.ts capMaster)
+      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : pt.liveCap ? capMaster(clean, finalUrl, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = breakDetect.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl);
@@ -2575,7 +2832,34 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (startPrefetched.size > 4000) startPrefetched.delete(startPrefetched.values().next().value as string);
         for (const su of startSegmentUrls(text, finalUrl, 5, 2)) segCache.prefetch(su);
       }
-      const out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      let out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      // live rewind: the main playlist of a home play points at the kept rendition (and its audio) instead of the channel's own ladder
+      if (rewind && isMain && pt.liveRewind && !pt.livePreview && !adsWanted.has(req.params.tok)) {
+        const ch = pt.liveName || pt.liveUrl;
+        const tok = req.params.tok;
+        // one kept copy per Streaming quality step (live/rewind.ts rewindRole): a 480p viewer never shares the full-quality copy
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight);
+        if (text.includes('#EXT-X-STREAM-INF')) {
+          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
+          if (pick) {
+            const roles = new Map<string, RewindTrack>();
+            const seed = pc.takeVariant(pick.video);
+            roles.set('v', rewind.track(ch, rr('v'), pick.video, seed ? { text: markAdSegments(dropIncompleteTail(seed.raw), seed.finalUrl), url: seed.finalUrl } : undefined));
+            pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, rr(`a${i}`), a.uri)));
+            rewindRoles.set(tok, roles);
+            if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
+            out = pick.text;
+          }
+        } else {
+          // the channel's main playlist is itself the one rendition: the kept one is served in its place (seeded with this very answer)
+          const t = rewind.track(ch, rr('v'), finalUrl, { text: tagged, url: finalUrl });
+          await t.ready();
+          if (!t.unusable && t.count) {
+            rewindRoles.set(tok, new Map([['v', t]]));
+            out = t.playlist((name) => `${API.liveHls}/${tok}/rw/${t.id}/${name}`);
+          }
+        }
+      }
       lastGood.set(staleKey, { text: out, at: Date.now() });
       if (lastGood.size > 400) lastGood.delete(lastGood.keys().next().value as string);
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
@@ -2592,6 +2876,60 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.send(Readable.fromWeb(up.body as import('node:stream/web').ReadableStream));
   };
   app.get('/api/livehls/:tok/:u', liveRelay);
+  // live rewind: a kept rendition's playlist and files (server/src/live/rewind.ts)
+  app.get('/api/livehls/:tok/rw/:track/:file', async (req: FastifyRequest<{ Params: { tok: string; track: string; file: string } }>, reply: FastifyReply) => {
+    const pt = catalog.playTokens.get(req.params.tok, true);
+    const s = pt ? catalog.sessions.get(pt.sid) : undefined;
+    if (!pt?.liveUrl || !s) return reply.code(401).send({ error: 'Stream link expired' });
+    if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    catalog.streamActive(s, pt.playSessionId);
+    lastLiveServe = Date.now();
+    const find = () => rewind?.byId(req.params.track) ?? [...(rewindRoles.get(req.params.tok)?.values() ?? [])].find((x) => x.id === req.params.track);
+    let t = find();
+    // not kept (yet): the server restarted under this play, or the copy was let go while nobody watched; keep this play's roles again
+    // (a piece asked for first, mid-download when the restart came: the same numbering is listed again, so it is fetched afresh)
+    if (!t) {
+      await rebuildRewind(req.params.tok, pt);
+      t = find();
+      if (t && req.params.file !== 'index.m3u8') await t.ready();
+    }
+    if (!t) return reply.code(404).send({ error: 'Not kept' });
+    t.touch();
+    if (req.params.file === 'index.m3u8') {
+      await t.ready();
+      if (t.unusable || !t.count) {
+        // this rendition can't be kept (or its first answer failed): hand over the channel's own playlist for it, through the relay as usual
+        const got = await liveFetchText(t.src, 10_000, AbortSignal.timeout(10_000));
+        if (!got || !looksLikePlaylist(null, got.text)) return reply.code(503).header('retry-after', '5').send({ error: CHANNEL_DOWN_MESSAGE, code: 'channel_unavailable' });
+        const raw = markAdSegments(dropIncompleteTail(got.text), got.url);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(rewritePlaylist(raw, got.url, (abs, isPl) => relayPath(API.liveHls, req.params.tok, abs, isPl ? 'm3u8' : 'seg')));
+      }
+      const link = (x: RewindTrack) => (name: string) => `${API.liveHls}/${req.params.tok}/rw/${x.id}/${name}`;
+      // a starred game kept in a smaller saved quality: its saved part goes in front of this full-quality watch
+      // (its audio playlists get the same discontinuity at the same moment: players line audio up with video by that count)
+      const ch = t.key.slice(0, t.key.lastIndexOf('|'));
+      const role = t.key.slice(t.key.lastIndexOf('|') + 1);
+      const saved = role === 'v' || /^a\d+$/.test(role) ? rewind?.peek(ch, 's') : undefined;
+      const watched = role === 'v' ? t : saved ? rewind?.peek(ch, 'v') : undefined;
+      if (saved && watched && !saved.unusable && saved.count) {
+        saved.touch();
+        if (watched !== t) await watched.ready();
+        const out = role === 'v' ? stitchedPlaylist(saved, link(saved), t, link(t)) : joinedPlaylist(t, link(t), watched.count ? stitchPlan(saved, watched) : null);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
+      }
+      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist(link(t)));
+    }
+    const f = await t.file(req.params.file);
+    if (!f) return reply.code(404).send({ error: 'This moment is no longer kept' });
+    reply.header('content-type', f.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=3600');
+    const range = typeof req.headers.range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null;
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, f.buf.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), f.buf.length - 1) : f.buf.length - 1;
+      if (start <= end && start < f.buf.length) return reply.code(206).header('content-range', `bytes ${start}-${end}/${f.buf.length}`).send(f.buf.subarray(start, end + 1));
+    }
+    return reply.send(f.buf);
+  });
   // Prewarm: the guide asks for a channel the viewer has rested on, so its playlist, start rendition and first segment are in RAM when the
   // press comes. Strictly capped (livestart.ts WarmLimiter: one at a time, 1.5 s apart, 10 a minute, a channel once per 8 s) and silent while
   // anything is playing: it must never compete with a picture on screen. Answers at once; the work goes on in the background.
@@ -2653,4 +2991,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
 /** origins Google Cast receiver apps run on (the Default Media Receiver and CAF receivers are served from Google) */
 function castReceiverOrigin(origin: string): boolean {
   return /^https:\/\/([a-z0-9-]+\.)*(gstatic\.com|googleusercontent\.com|google\.com|googleapis\.com)$/i.test(origin);
+}
+
+/** the relay origins pages may reach: its WebSocket (the party) and its https side (short party links) */
+export function partyConnect(relay: string): string[] {
+  const u = new URL(relay);
+  return [`${u.protocol === 'ws:' ? 'ws:' : 'wss:'}//${u.host}`, `${u.protocol === 'ws:' ? 'http:' : 'https:'}//${u.host}`];
 }

@@ -23,12 +23,13 @@ async function signIn(page: Page) {
 
 test('follow-up rows appear only when the switch above them is on; diagnostics stay folded', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   await expect(page.getByTestId('setting-ads')).toContainText('Off');
   await expect(page.getByTestId('setting-adsEvery')).toHaveCount(0);
   await page.getByTestId('setting-ads').click();
   await expect(page.getByTestId('setting-adsEvery')).toBeVisible();
-  await expect(page.getByTestId('this-tv')).toHaveCount(0); // a browser has no TV app
+  await expect(page.getByTestId('settings-nav-this-tv')).toHaveCount(0); // a browser has no TV app
+  await page.getByTestId('settings-nav-about').click();
   await expect(page.getByTestId('perf-diag')).toHaveCount(0);
   await page.getByTestId('settings-details').click();
   await expect(page.getByTestId('perf-diag')).toBeVisible();
@@ -50,7 +51,7 @@ test('Fire TV app: This TV shows Soundbar audio and Check for updates through th
     };
   }, CAPS);
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/this-tv');
   const tv = page.getByTestId('this-tv');
   await expect(tv).toBeVisible();
   const sound = page.getByTestId('setting-sound');
@@ -64,7 +65,7 @@ test('Fire TV app: This TV shows Soundbar audio and Check for updates through th
   await expect(page.getByTestId('setting-update')).toContainText('Version 0.1.0-main.57');
   await page.getByTestId('setting-update').click();
   expect(await page.evaluate(() => (window as unknown as { __tv: { checks: number } }).__tv.checks)).toBe(1);
-  await expect(page.getByTestId('settings-jump-this-tv')).toBeVisible();
+  await expect(page.getByTestId('settings-nav-this-tv')).toBeVisible();
 });
 
 test('Fire TV app: a newer build on the server shows Update available at the top of Settings', async ({ page }) => {
@@ -84,7 +85,7 @@ test('Fire TV app: a newer build on the server shows Update available at the top
     r.fulfill({ json: { versionCode: 58, versionName: '0.1.0-main.58', package: 'com.evsiu.cinema.tv', sha256: '0'.repeat(64), size: 1, url: '/get/x.apk', minSdk: 25 } }),
   );
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/this-tv');
   const top = page.getByTestId('setting-update-top');
   await expect(top).toContainText('Update available');
   await expect(top).toContainText('Version 0.1.0-main.58 is ready');
@@ -101,7 +102,7 @@ test('Fire TV app: no Update available row when the installed build is the newes
   }, CAPS);
   await page.route('**/api/app/android/latest', (r) => r.fulfill({ json: { versionCode: 58, versionName: '0.1.0-main.58', package: 'com.evsiu.cinema.tv' } }));
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/this-tv');
   await expect(page.getByTestId('setting-update')).toContainText('Version 0.1.0-main.58');
   await expect(page.getByTestId('setting-update')).toContainText('Check for updates');
   await expect(page.getByTestId('update-ready')).toHaveCount(0);
@@ -112,11 +113,89 @@ test('an older TV app without the flags: This TV says where its update lives and
     (window as unknown as Record<string, unknown>).evsiuNative = { capabilities: () => caps, play: () => false, version: () => 'old (40)', features: () => 'live:1' };
   }, CAPS);
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/this-tv');
   await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByTestId('setting-sound')).toHaveCount(0);
   const row = page.getByTestId('setting-update');
   await expect(row).toContainText('press Menu');
   await row.click();
   await expect(page).toHaveURL(/\/profiles$/);
+});
+
+test('Settings opens in categories: a side list beside one category on a wide screen, every category reachable', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.getByTestId('settings-page')).toHaveAttribute('data-layout', 'split');
+  await expect(page.getByTestId('settings-pane-profile')).toBeVisible();
+  // every category opens its own pane, and the list never stacks Back entries
+  const before = await page.evaluate(() => history.length);
+  for (const id of ['playback', 'language', 'appearance', 'downloads', 'sports', 'ads', 'together', 'family', 'install', 'server', 'about']) {
+    await page.getByTestId(`settings-nav-${id}`).click();
+    await expect(page.getByTestId(`settings-pane-${id}`)).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/settings/${id}$`));
+  }
+  expect(await page.evaluate(() => history.length)).toBe(before);
+  // old in-page anchors open the category that holds them
+  await page.goto('/settings#notifications');
+  await expect(page).toHaveURL(/\/settings\/notifications$/);
+});
+
+test('phone: Settings is a short list, each category opens its own page and Back returns to the list', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await page.goto('/settings');
+  await expect(page.getByTestId('settings-page')).toHaveAttribute('data-layout', 'list');
+  await expect(page.getByTestId('change-picture')).toBeVisible();
+  await page.getByTestId('settings-nav-playback').click();
+  await expect(page).toHaveURL(/\/settings\/playback$/);
+  await expect(page.getByTestId('setting-quality')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByTestId('settings-page')).toHaveAttribute('data-layout', 'list');
+});
+
+test('Install the app: short steps for every device, with this server’s own address', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings/install');
+  const steps = page.getByTestId('install-steps');
+  await expect(steps).toHaveAttribute('data-device', 'computer');
+  const origin = new URL(page.url()).origin;
+  for (const d of ['firetv', 'googletv', 'iphone', 'android', 'computer', 'lg', 'samsung', 'appletv', 'other']) {
+    await page.getByTestId(`install-${d}`).click();
+    await expect(steps).toHaveAttribute('data-device', d);
+    const n = await steps.locator('li').count();
+    expect(n, d).toBeGreaterThanOrEqual(2);
+    expect(n, d).toBeLessThanOrEqual(5);
+  }
+  await page.getByTestId('install-firetv').click();
+  await expect(steps).toContainText(`${origin}/get/firetv`);
+  await page.getByTestId('install-googletv').click();
+  await expect(steps).toContainText(`${origin}/get/googletv`);
+});
+
+test('TV remote: Right enters the open category, Left from its rows returns to it, Down stays in its column', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings/install?layout=tv');
+  const focused = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-testid') ?? '');
+  await expect.poll(focused).toBe('settings-nav-install');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(focused).toBe('install-firetv');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(focused).toBe('install-googletv');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focused).toBe('install-firetv');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focused).toBe('settings-nav-install');
+  for (let i = 0; i < 12 && (await focused()) !== 'settings-nav-language'; i++) {
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(150);
+  }
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/settings\/language/);
+  await expect(page.getByTestId('setting-defaultAudioLang')).toBeVisible(); // the pane's rows load lazily; Right waits for them
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(focused).toBe('setting-defaultAudioLang');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+  await expect.poll(focused).toMatch(/^setting-/);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(focused).toBe('settings-nav-language');
 });

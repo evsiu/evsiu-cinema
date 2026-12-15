@@ -19,6 +19,18 @@ class LiveBufferTest {
 }
 
 class LiveShiftTest {
+    @Test
+    fun `Start from beginning goes to the programme's real start by the stream's clock, and is not offered when it isn't kept`() {
+        val ws = 1_797_310_792_000L // the window's first moment, 04:59:52Z (ESPN, 15 Dec)
+        val so = LiveShift.startOver(ws + 30_000, ws, 210_000, 155_000, 150_000)
+        assertNotNull(so)
+        assertEquals(30_000L, so.targetMs)
+        assertNull(LiveShift.startOver(ws - 30 * 60_000, ws, 210_000, 155_000, 150_000), "began long before anything was kept")
+        assertNull(LiveShift.startOver(ws + 30_000, null, 210_000, 155_000, 150_000), "no clock: no guess")
+        assertNull(LiveShift.startOver(ws + 30_000, ws, 210_000, 155_000, 31_000), "already there")
+        assertNull(LiveShift.startOver(ws + 200_000, ws, 210_000, 155_000, 10_000), "after the live position")
+    }
+
     private val span = LiveShift.Span(0, 60_000)
 
     @Test

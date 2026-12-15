@@ -239,6 +239,12 @@ describe('indexersDown (9 Dec, Wildwood: NZBgeek unreachable + Usenet-Crawler ov
     expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }, { indexerId: 25, disabledTill: past }]) }).indexersDown()).toBeNull();
     expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake('fail') }).indexersDown()).toBeNull();
   });
+  it('indexersPaused: some out while another answers (14 Dec 2026, Clayface: Usenet-Crawler at its daily limit), else null', async () => {
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 25, disabledTill: soon }]) }).indexersPaused()).toEqual(['Usenet-Crawler']);
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }, { indexerId: 25, disabledTill: soon }]) }).indexersPaused()).toBeNull();
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 25, disabledTill: past }]) }).indexersPaused()).toBeNull();
+    expect(await new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake('fail') }).indexersPaused()).toBeNull();
+  });
   it('an indexer parked here after an error counts as down too', async () => {
     const h = new HedgedSearch(cfg(), { prowlarr: PROWLARR, fetchImpl: fake([{ indexerId: 24, disabledTill: soon }]) });
     h.park(25);

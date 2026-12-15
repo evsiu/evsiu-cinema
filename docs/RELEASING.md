@@ -1,13 +1,14 @@
 # Releasing: how a change reaches every install
 
 ```
-merge to integration ──► CI tests ──► Edison's NAS (as today)
+merge to integration ──► CI tests ──► the creator's own server (as today)
         │
-  npm run release ──► tag vX.Y.Z ──► GitHub Release (notes)
+  Weekly release ──► tag vX.Y.Z ──► GitHub Release (notes)
                                ├──► app image ghcr.io/evsiu/evsiu-cinema:X.Y.Z, signed (Sigstore)
-                               └──► Fire TV / Android TV APK + SHA256SUMS on the release
+                               ├──► AltMount image ghcr.io/evsiu/evsiu-cinema-altmount
+                               └──► TV apps (Fire TV / Android TV APK, Samsung, LG) on the release
                                           │
-              every home install (deploy/home) ◄── updater: nightly, verify, install, health check, roll back
+              every home install (deploy/home) ◄── updater: check, verify, install, health check, roll back, finish setup
 ```
 
 ## Releases happen by themselves
@@ -31,16 +32,20 @@ The release commit (the version in `package.json`) hangs off `integration`'s hea
 |---|---|
 | `release.yml` | the GitHub Release with the changes since the last tag (becomes "latest") |
 | `docker.yml` | the app image `:X.Y.Z`, signed keyless with Sigstore by this workflow at that tag |
+| `altmount.yml` | the patched AltMount image the home install runs |
 | `android.yml` | the release-signed APK + `SHA256SUMS-android`, attached to the release |
+| `tizen-webos.yml` | the Samsung `.wgt` and LG `.ipk` |
+| `updates.yml` | the real updater in Docker: install, update now, wait while watching, roll back |
 
 ## What an install does (deploy/home/updater.sh)
 
 1. Every 6 hours it asks GitHub for the latest release. Nothing happens if it's not newer, or if updates are off.
-2. At 4 AM local time: pulls the image and checks its signature. The certificate must name
+2. Between 4 and 8 AM local time, once nothing is playing (or right away on **Update now**): pulls the image and checks its signature (without a GitHub key it builds the release on the computer instead). The certificate must name
    `github.com/evsiu/evsiu-cinema/.github/workflows/docker.yml@refs/tags/vX.Y.Z`. No valid signature, no update.
 3. Moves its checkout to the tag (compose files, setup tool), pins the image digest in `.env`, recreates the stack.
 4. The app must report healthy within 3 minutes. If not, the previous tag and digest go back by themselves.
-5. Re-runs the setup tool (new defaults), then writes the result to Settings › Setup.
+5. Finishes setup with the new version's setup tool, once per version (connects anything new, such as Bazarr or a new
+   default), then writes the result to Settings › Setup.
 
 The Fire TV app updates through the server: `apk-fetch` takes the APK from the latest release (checksum verified)
 and the TV app offers it in Settings › This TV.

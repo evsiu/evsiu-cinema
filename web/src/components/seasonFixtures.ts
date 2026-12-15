@@ -9,7 +9,7 @@ const T = (label: string, theme: SeasonTile['theme'], live = true): SeasonTile =
   theme,
   label,
   collections: [],
-  line: live ? 'In season now' : 'Coming up · in 11 days',
+  line: live ? 'In season now' : 'In 11 days',
   ...(live ? {} : { inDays: 11 }),
 });
 

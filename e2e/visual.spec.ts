@@ -142,7 +142,7 @@ test.describe('phone 390×844', () => {
 test.describe('day theme (web layout)', () => {
   test('home and title', async ({ page }) => {
     await signIn(page, 'web');
-    await page.goto('/settings');
+    await page.goto('/settings/appearance');
     for (let i = 0; i < 4 && !(await page.getByTestId('setting-theme').textContent())?.includes('Day'); i++) await page.getByTestId('setting-theme').click();
     await page.goto('/');
     await expect(page.getByTestId('home')).toBeVisible();

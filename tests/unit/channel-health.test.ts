@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChannelHealth, DEFAULT_CHANNEL_HEALTH, markDeadChannels, orderByHealth } from '../../shared/channel-health';
+import { ChannelHealth, DEFAULT_CHANNEL_HEALTH, markDeadChannels } from '../../shared/channel-health';
 import { prepareNotice } from '../../shared/prepare-stage';
 import type { LiveChannel } from '../../shared/types';
 
@@ -52,10 +52,6 @@ describe('guide decoration', () => {
     const out = markDeadChannels(list, h);
     expect(out.map((c) => !!c.dead)).toEqual([false, true]);
   });
-  it('orders dead channels last but leaves favourites in place', () => {
-    const l = [ch('A', { dead: true }), ch('B'), ch('C', { dead: true, favorite: true })] as (LiveChannel & { favorite?: boolean })[];
-    expect(orderByHealth(l).map((c) => c.name)).toEqual(['B', 'C', 'A']);
-  });
 });
 
 describe('prepareNotice', () => {
@@ -64,5 +60,19 @@ describe('prepareNotice', () => {
     expect(prepareNotice('failed-download')).toBe('try-another');
     expect(prepareNotice('import-blocked')).toBe('try-another');
     expect(prepareNotice('downloading')).toBeNull();
+  });
+});
+
+describe('hideUnplayable: HEVC-only channels leave the list where the player cannot show them', () => {
+  it('browser: hidden (a favourite stays greyed); TV app: kept; antenna: never touched', async () => {
+    const { hideUnplayable } = await import('../../shared/channel-health');
+    const ch = (name: string, extra: object = {}) => ({ id: name, number: '1', name, programs: [], ...extra }) as never;
+    const list = [ch('A'), ch('H'), ch('HF', { favorite: true }), ch('HA', { source: 'antenna' })];
+    const p = { hevcOnly: (n: string) => n.startsWith('H') };
+    const web = hideUnplayable(list, p, false) as { name: string; dead?: boolean }[];
+    expect(web.map((c) => c.name)).toEqual(['A', 'HF', 'HA']);
+    expect(web.find((c) => c.name === 'HF')!.dead).toBe(true);
+    expect(hideUnplayable(list, p, true)).toBe(list);
+    expect(hideUnplayable(list, undefined, false)).toBe(list);
   });
 });

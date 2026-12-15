@@ -14,6 +14,8 @@ import { startFakeHlsOrigin, type FakeOrigin } from '../helpers/fake-hls-origin'
 import { startFakes } from './fakes';
 
 process.env.NODE_ENV = 'test';
+// the plain relay (what remote plays and LIVE_REWIND=off use); the rewind store's start-up is tests/contract/live-rewind-relay.test.ts
+process.env.LIVE_REWIND = 'off';
 process.env.LIVE_PLAY_RETRY_MS = '5';
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let origin: FakeOrigin;
@@ -76,6 +78,35 @@ describe('dead channels (real BFF)', () => {
     expect((await desert())!.dead).toBeFalsy();
   });
 
+  it('a channel the picture check hid (its source shows only a "not available" card) answers "not on air" on a press, never plays that card, and asks the check to look again', async () => {
+    const real = (catalog as unknown as { playOnce: (...a: unknown[]) => Promise<unknown> }).playOnce;
+    let calls = 0;
+    (catalog as unknown as { playOnce: unknown }).playOnce = async (...a: unknown[]) => { calls++; return real.apply(catalog, a); };
+    const asked: string[] = [];
+    let hidden = true;
+    catalog.liveHidden = { isHidden: (n) => hidden && n === 'Desert 3', count: () => (hidden ? 1 : 0), version: 1, recheck: (n) => { asked.push(n); } };
+    try {
+      const r = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(r.statusCode).toBe(503);
+      expect(r.json()).toMatchObject({ code: 'channel_unavailable', error: 'Desert 3 isn’t on air right now. Try another channel, or try again later.' });
+      expect(calls).toBe(0);
+      expect(asked).toEqual(['Desert 3']);
+      // a tile preview of it doesn't play the card either, and doesn't ask for a re-check
+      const pv = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: { preview: true } });
+      expect(pv.statusCode).toBe(503);
+      expect(asked).toEqual(['Desert 3']);
+      // the check saw it playing again: the next press plays
+      hidden = false;
+      catalog.liveDirect = () => 'http://gone.origin.test/master.m3u8';
+      catalog.liveAlts = () => [];
+      catalog.liveAvc = async () => 'http://gone.origin.test/master.m3u8';
+      const ok = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(ok.statusCode).toBe(200);
+    } finally {
+      (catalog as unknown as { playOnce: unknown }).playOnce = real;
+      catalog.liveHidden = undefined;
+    }
+  });
   it('a play that answers 5xx once is retried once; a play that fails its retry marks the channel DOWN at once (503 "unavailable right now"), and a press while it is down answers at once', async () => {
     const real = (catalog as unknown as { playOnce: (...a: unknown[]) => Promise<unknown> }).playOnce;
     let calls = 0;

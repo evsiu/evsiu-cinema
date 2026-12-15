@@ -18,7 +18,7 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { webOsDoubleBackExit, webOsExit } from './native/webos';
 import { goTab } from './nav/tabs';
-import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions } from './nav/restore';
+import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
 import { readyPage, registerChunk } from './data/pages';
@@ -205,7 +205,7 @@ function Shell() {
       if (top) {
         if (webOsDoubleBackExit()) return;
         // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
-        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') goTab(nav, loc, '/');
+        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') goTab(nav, loc, '/', true);
         return;
       }
       // nothing of this app behind this page (it was opened from a link, or replaced the page that was): Home, never out
@@ -221,6 +221,7 @@ function Shell() {
   const navType = useNavigationType();
   // what this visit restores (render phase, before its components render) and, once on screen, the restore itself (nav/restore.ts)
   prepareRoute(loc.key, loc.pathname, navType, !!(loc.state as { liveTab?: string } | null)?.liveTab);
+  const visitKey = routeVisitKey();
   const restoring = useRef(false);
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
@@ -261,7 +262,7 @@ function Shell() {
     // Back restores focus to the card (nav/flip.ts), which scrolls it into view; anything else starts at the top
     if (!loc.pathname.startsWith('/play') && !returning.current && !restoring.current) window.scrollTo(0, 0);
     if (sidebar.isOpen()) sidebar.close(false);
-  }, [loc.pathname]);
+  }, [loc.pathname, visitKey]); // (a tab press back onto the page still on screen is a new visit on the same path: it starts at the top too)
 
   if (!profile && !loc.pathname.startsWith('/profiles') && !loc.pathname.startsWith('/invite')) return <Navigate to="/profiles" replace />;
   return (
@@ -274,7 +275,8 @@ function Shell() {
       <main className="main" id="main">
         <PageBoundary route={loc.pathname}>
         <Suspense fallback={<Spinner overlay />}>
-          <Routes>
+          {/* a tab press opens its page fresh: a new mount, even when the same page component was still on screen (nav/tabs.ts) */}
+          <Routes key={visitKey}>
             <Route path="/profiles" element={<ProfilesPage />} />
             <Route path="/profiles/new" element={<ProfileEditorPage />} />
             <Route path="/profiles/edit/:id" element={<ProfileEditorPage />} />
@@ -311,6 +313,7 @@ function Shell() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
             <Route path="/settings/setup" element={<SetupPage />} />
+            <Route path="/settings/:section" element={<SettingsPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />

@@ -238,7 +238,16 @@ export function queryOf(req: Pick<PrefilterRequest, 'kind' | 'ids' | 'season' | 
   return i.tmdbId || i.imdbId ? { kind: 'movie', tmdbId: i.tmdbId, imdbId: i.imdbId, ...(i.title ? { title: i.title } : {}), ...(i.year ? { year: i.year } : {}), ...(i.alt?.length ? { alt: i.alt } : {}) } : undefined;
 }
 
+/** a copy source outside Prowlarr (spotnet.ts): asked next to the indexers, never parked, no indexer budget */
+export interface ExtraSource {
+  name: string;
+  /** negative: never a Prowlarr indexer id */
+  id: number;
+  search(q: HedgeQuery): Promise<Hit[]>;
+}
+
 export class HedgedSearch {
+  private extras: ExtraSource[] = [];
   private idx: { at: number; list: HedgeIndexer[] } | null = null;
   private parked = new Map<number, number>();
   readonly lateStore = new Map<string, { at: number; hits: Hit[] }>();
@@ -253,6 +262,21 @@ export class HedgedSearch {
 
   get enabled(): boolean {
     return this.cfg.mode === 'on';
+  }
+
+  get hasExtras(): boolean {
+    return this.extras.length > 0;
+  }
+
+  addSource(src: ExtraSource): void {
+    this.extras.push(src);
+  }
+
+  /** the extra sources' hits alone, filtered and ranked like the rest (the ladder's own rung; costs no indexer query) */
+  async extraSearch(q: HedgeQuery): Promise<Hit[]> {
+    if (!this.extras.length) return [];
+    const got = await Promise.all(this.extras.map((x) => x.search(q).catch(() => [] as Hit[])));
+    return this.shape(q, got.flat());
   }
 
   private get f(): typeof fetch {
@@ -281,6 +305,21 @@ export class HedgedSearch {
    * null when at least one can answer or the status cannot be read (fail open: then it is an honest "not found").
    */
   async indexersDown(): Promise<string[] | null> {
+    const o = await this.indexersOut();
+    return o && o.out.length === o.all ? o.out : null;
+  }
+
+  /**
+   * Some usenet indexers are out right now (disabled by Prowlarr, e.g. its daily API limit, or parked here) while at least one answers: their
+   * names, else null. A search then only saw part of what exists, so "every copy was taken down" is not known (14 Dec 2026, Clayface: the live
+   * re-posts sat on Usenet-Crawler, out for its daily limit, while every NZBgeek copy was gone).
+   */
+  async indexersPaused(): Promise<string[] | null> {
+    const o = await this.indexersOut();
+    return o && o.out.length && o.out.length < o.all ? o.out : null;
+  }
+
+  private async indexersOut(): Promise<{ out: string[]; all: number } | null> {
     try {
       const all = await this.indexers();
       const r = await this.f(`${this.d.prowlarr.url}/api/v1/indexerstatus`, { headers: this.headers(), signal: AbortSignal.timeout(5000) });
@@ -288,8 +327,7 @@ export class HedgedSearch {
       const rows = (await r.json()) as { indexerId?: number; disabledTill?: string }[];
       const now = this.now();
       const disabled = new Set((Array.isArray(rows) ? rows : []).filter((x) => typeof x.indexerId === 'number' && Date.parse(x.disabledTill ?? '') > now).map((x) => x.indexerId!));
-      const out = all.filter((ix) => disabled.has(ix.id) || (this.parked.get(ix.id) ?? 0) > now);
-      return out.length === all.length ? out.map((ix) => ix.name) : null;
+      return { out: all.filter((ix) => disabled.has(ix.id) || (this.parked.get(ix.id) ?? 0) > now).map((ix) => ix.name), all: all.length };
     } catch {
       return null;
     }
@@ -382,6 +420,23 @@ export class HedgedSearch {
           rec.status = /timeout|abort/i.test(String((e as Error)?.name) + String((e as Error)?.message)) ? 'timeout' : 'error';
           this.park(ix.id);
         }
+      })());
+    }
+    // sources outside Prowlarr (Spotnet): asked once with the full query (they match names themselves), no budget, never parked
+    for (const x of this.extras) {
+      const rec: HedgeResult['perIndexer'][number] = { id: x.id, name: x.name, ms: 0, status: 'pending', count: 0 };
+      per.push(rec);
+      jobs.push((async () => {
+        const s = this.now();
+        try {
+          const hs = await x.search(q);
+          rec.status = 'ok';
+          rec.count = hs.length;
+          hitsBy.push(hs);
+        } catch {
+          rec.status = 'error';
+        }
+        rec.ms = this.now() - s;
       })());
     }
     let timer: NodeJS.Timeout | undefined;

@@ -374,7 +374,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await expect(page.getByTestId('sports-timeline')).toBeVisible();
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   await page.getByTestId('setting-theme').click(); // Night → Day
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
   await page.goto('/');

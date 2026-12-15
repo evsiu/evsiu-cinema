@@ -20,7 +20,7 @@
 set -euo pipefail
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
-SKIP_SETUP=qbittorrent,bazarr,cleanuparr,maintainerr
+SKIP_SETUP=qbittorrent,cleanuparr,maintainerr
 YES=0
 ACTION=install
 for a in "$@"; do
@@ -447,7 +447,7 @@ ok "Answers saved in deploy/home/.env (private, not part of git)"
 
 # ---------------------------------------------------------------- 3. folders and the stream mount
 say "3/6 Folders"
-mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,sportarr,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
+mkdir -p "$DATA"/{config/{altmount,jellyfin,seerr,radarr,radarr-4k,sonarr,sonarr-4k,sportarr,bazarr,prowlarr,recyclarr,evsiu/updater},cache/{rclone,jellyfin,evsiu,heads},apk,remote}
 mkdir -p "$DATA"/media/{movies,tv,movies-4k,tv-4k,sports,keep/movies,keep/tv,recordings,.altmount/completed}
 chown -R "$PUID:$PGID" "$DATA"/config "$DATA"/cache "$DATA"/apk "$DATA"/media
 # rclone mounts inside remote/: the folder must be a shared mount so every container sees the stream files
@@ -519,7 +519,7 @@ ok "Started"
 
 # ---------------------------------------------------------------- 6. wire it together
 say "6/6 Connecting the services (2–5 min)"
-for s in radarr radarr-4k sonarr sonarr-4k sportarr jellyfin; do
+for s in radarr radarr-4k sonarr sonarr-4k sportarr bazarr jellyfin; do
   for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$s" 2>/dev/null)" = healthy ] && break; sleep 5; done
 done
 dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
@@ -542,7 +542,7 @@ case $apply_out in
   *"indexer "*"refused"*|*"has no Usenet indexer called"*|*"no indexers yet"*) indexer_missing=1 ;;
   *) if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then ok "Usenet indexer $(envget USENET_INDEXER_NAME) is in Prowlarr"; fi ;;
 esac
-if [ "$wired" = 0 ]; then ok "Services connected"
+if [ "$wired" = 0 ]; then ok "Services connected"; [ -z "$ver" ] || echo "$ver" > "$DATA/config/evsiu/updater/setup-done"
 else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
 # AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
 # fetched title stays "on the NAS, but the library cannot see it" (seen on a test install, 10 Dec 2026). Re-share and restart once.

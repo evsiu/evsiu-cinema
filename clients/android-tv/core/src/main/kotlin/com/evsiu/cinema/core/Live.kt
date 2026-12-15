@@ -144,21 +144,23 @@ object LiveShift {
     /** the window must hold at least this much for a Start over inside it to mean anything */
     const val MIN_START_OVER_WINDOW_MS = 30_000L
 
-    /** Start over inside the DVR window: where to seek and whether that is exactly the programme's start */
-    data class StartOver(val targetMs: Long, val exact: Boolean)
+    /** Start over inside what is kept: where to seek (always the programme's real start: web liveTimeshift.ts startOverTarget) */
+    data class StartOver(val targetMs: Long, val exact: Boolean = true)
 
     /**
-     * Start over without a recording: the programme's start inside the window the relay serves. The window's end is "now" on the
-     * wall clock, so a wall time T sits at `windowMs - (wall - T)`. A programme that began before the window's start restarts from
-     * the window's start instead (`exact` = false). Null: no usable window, or the viewer is already at the start.
+     * Start from beginning without a recording: the programme's start on the stream's own clock. `windowStartWallMs` is the wall time of
+     * the window's first moment (ExoPlayer's Timeline.Window.windowStartTimeMs, from EXT-X-PROGRAM-DATE-TIME; the server stamps a clock on
+     * every kept piece), so a wall time T sits at `T - windowStartWallMs`. Offered only when what is kept reaches back to the programme's
+     * start (15 Dec: a start that is really somewhere in the middle is not the beginning), and before the live position. Null otherwise,
+     * with no clock, or when the viewer is already there.
      */
-    fun startOver(wallMs: Long, programStartMs: Long, windowMs: Long, positionMs: Long): StartOver? {
-        if (windowMs < MIN_START_OVER_WINDOW_MS) return null
-        val at = windowMs - (wallMs - programStartMs)
-        val exact = at >= 0L
+    fun startOver(programStartMs: Long, windowStartWallMs: Long?, windowMs: Long, livePositionMs: Long, positionMs: Long): StartOver? {
+        if (windowStartWallMs == null || windowMs < MIN_START_OVER_WINDOW_MS) return null
+        val at = programStartMs - windowStartWallMs
+        if (at < -1_000L || at >= livePositionMs) return null
         val target = clampSeek(max(0L, at), windowMs) ?: return null
         if (abs(positionMs - target) < 3_000L) return null
-        return StartOver(target, exact)
+        return StartOver(target)
     }
 
     /** the bar's left label: nothing at live, else "−m:ss" behind it */
@@ -243,6 +245,7 @@ class GuideRefresh(private val everyMs: Long = 60_000L, private val minGapMs: Lo
 sealed class LiveUpdate {
     data class Guide(val channelId: String, val now: LiveProgramSpec?, val next: LiveProgramSpec?) : LiveUpdate()
     data class RecordResult(val programId: String, val ok: Boolean, val recording: Boolean, val timerId: String?, val message: String?) : LiveUpdate()
+    data class FavoriteResult(val channelId: String, val ok: Boolean, val favorite: Boolean, val message: String?) : LiveUpdate()
 
     companion object {
         fun parse(json: String): LiveUpdate? {
@@ -254,6 +257,7 @@ sealed class LiveUpdate {
             return when (o.str("type")) {
                 "guide" -> Guide(o.str("channelId") ?: return null, LiveSpec.program(o["now"].obj()), LiveSpec.program(o["next"].obj()))
                 "record" -> RecordResult(o.str("programId") ?: return null, o.bool("ok") ?: false, o.bool("recording") ?: false, o.str("timerId"), o.str("message"))
+                "favorite" -> FavoriteResult(o.str("channelId") ?: return null, o.bool("ok") ?: false, o.bool("favorite") ?: false, o.str("message"))
                 else -> null
             }
         }

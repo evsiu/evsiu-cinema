@@ -100,7 +100,7 @@ test.describe('OK / Select', () => {
 
 test.describe('OK held down', () => {
   test('a held OK (key repeat) presses a setting once, not once per repeat', async ({ page }) => {
-    await openRoute(page, '/settings');
+    await openRoute(page, '/settings/appearance');
     await focusOn(page, 'SET-theme');
     const val = () => page.locator('[data-fk="SET-theme"] .setting-val').innerText();
     const v0 = await val();
@@ -284,9 +284,10 @@ test.describe('Focus recovery', () => {
 });
 
 test.describe('Settings', () => {
-  test('opens on its first control (not a row two screens down) and Down walks the page in order', async ({ page }) => {
+  test('opens on its first control (not a row two screens down)', async ({ page }) => {
     await openRoute(page, '/settings');
-    await expect.poll(() => key(page)).toBe('SET-picture');
+    // the side list's first category (the profile), with nothing scrolled
+    await expect.poll(() => key(page)).toBe('SET-nav-profile');
     expect(await page.evaluate(() => scrollY)).toBeLessThan(200);
   });
 });

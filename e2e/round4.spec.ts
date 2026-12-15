@@ -134,7 +134,7 @@ test('Settings → Connect TMDB: key stays in this browser; rows, art and servic
   tmdbCalls = [];
   await page.route(/https:\/\/(api|image)\.themoviedb\.org\/.*|https:\/\/image\.tmdb\.org\/.*/, fakeTmdb);
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/demo');
   await page.getByTestId('tmdb-key').fill('not-a-key');
   await page.getByTestId('tmdb-connect-btn').click();
   await expect(page.getByTestId('tmdb-error')).toContainText('doesn’t look like');
@@ -162,7 +162,7 @@ test('Settings → Connect TMDB: key stays in this browser; rows, art and servic
   await expect(page.getByTestId('title-page')).toBeVisible();
   await expect(page.locator('.title-logo img')).toBeVisible();
   // disconnecting removes the key
-  await page.goto('/settings');
+  await page.goto('/settings/demo');
   await page.getByTestId('tmdb-disconnect').click();
   expect(await page.evaluate(() => localStorage.getItem('evsiu.cinema.tmdbKey'))).toBe('null');
 });

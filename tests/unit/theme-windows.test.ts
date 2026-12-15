@@ -30,11 +30,11 @@ describe('search theme windows follow the real calendar', () => {
       }
     }
   });
-  it('Diwali 2026 (Lakshmi Puja 8 Nov) is live through at least 13 Nov and not after', () => {
-    for (const d of ['2026-11-01', '2026-11-06', '2026-11-08', '2026-11-10', '2026-11-13']) expect(live(d), d).toContain('diwali');
-    expect(live('2026-11-14')).not.toContain('diwali');
-    expect(live('2026-10-29')).not.toContain('diwali');
-    expect(live('2026-10-30')).toContain('diwali'); // opens 7 days before the 6 Nov start of the five days
+  it('Diwali 2026 (Lakshmi Puja 8 Nov) is live through the last of its five days (10 Nov) and not after', () => {
+    for (const d of ['2026-11-01', '2026-11-06', '2026-11-08', '2026-11-10']) expect(live(d), d).toContain('diwali');
+    expect(live('2026-11-11')).not.toContain('diwali');
+    expect(live('2026-10-24')).not.toContain('diwali');
+    expect(live('2026-10-25')).toContain('diwali'); // opens 14 days before Diwali itself (8 Nov)
   });
   it('moving holidays land on their real dates in later years', () => {
     expect(live('2027-10-29')).toContain('diwali'); // 29 Oct 2027

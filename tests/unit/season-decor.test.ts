@@ -27,7 +27,8 @@ describe('season cards: names and scenes', () => {
   it('no card in a whole year is named after another holiday', () => {
     for (let i = 0; i < 366; i++) {
       const at = new Date(parseDateOverride('2027-01-01', new Date()).getTime() + i * 86_400_000);
-      for (const t of seasonTiles(at)) if (t.label === 'Black History Month') expect(at.getUTCMonth(), at.toISOString()).toBe(1);
+      // in season only in February; before it, at most a "Coming up" card counting down to 1 February
+      for (const t of seasonTiles(at)) if (t.label === 'Black History Month' && t.live) expect(at.getUTCMonth(), at.toISOString()).toBe(1);
     }
   });
   it('two drawings of one theme on a page get their own gradient (a shared id can paint blank)', () => {
@@ -39,7 +40,7 @@ describe('season cards: names and scenes', () => {
   });
 });
 
-describe('"Coming up" cards survive the server\'s has-titles filter', () => {
+describe('every card survives the server\'s has-titles filter', () => {
   // live 13 Dec 2026: the server only checked in-season collections, the shelf keeps only cards whose collections it lists, so the New
   // Year card never showed next to Christmas. The server now checks seasonShelfCollections.
   const at = (d: string) => parseDateOverride(d, new Date());
@@ -48,8 +49,9 @@ describe('"Coming up" cards survive the server\'s has-titles filter', () => {
     const only = new Set(seasonShelfCollections(at(d)).map((c) => c.id));
     expect(seasonTiles(at(d), { only }).map((t) => t.key)).toEqual(all.map((t) => t.key));
   });
-  it('13 Dec 2026 shows New Year coming up', () => {
-    const only = new Set(seasonShelfCollections(at('2026-12-13')).map((c) => c.id));
-    expect(seasonTiles(at('2026-12-13'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('Coming up · in 13 days');
+  it('26 Dec 2026: New Year is on the shelf the day its collections open, counted to 1 January', () => {
+    const only = new Set(seasonShelfCollections(at('2026-12-26')).map((c) => c.id));
+    expect(seasonTiles(at('2026-12-26'), { only }).find((t) => t.key === 'season-new-year')?.line).toBe('In 6 days');
   });
+
 });

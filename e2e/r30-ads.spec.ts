@@ -20,7 +20,7 @@ test('ads off: playback starts with no ad; the OS media session is registered', 
 
 test('ads on: a pre-roll with a counter plays first, then the title starts', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   await page.getByTestId('setting-ads').click(); // Off → On
   await page.goto('/play/m-glasshouse?restart=1');
   await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });
@@ -36,7 +36,7 @@ test('ads on: a pre-roll with a counter plays first, then the title starts', asy
 
 test('live channel: no ad on tuning in (nor by the clock); the channel plays at once', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   await page.getByTestId('setting-ads').click();
   await page.goto('/live/channels');
   await page.locator('.channel-tile').first().click();

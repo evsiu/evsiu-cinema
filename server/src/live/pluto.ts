@@ -38,6 +38,9 @@ export function plutoGroup(category = ''): string {
   return 'General';
 }
 
+/** the service files the channel under Spanish ("En Español", "Latino"): its number comes from the en español block (server/src/live/numbering.ts) */
+export const spanishCategory = (category = ''): { lang?: string } => (/espa[nñ]ol|latino|latin/i.test(category) ? { lang: 'spa' } : {});
+
 /** shopping and Pluto's own test feeds stay out (the lineup leaves shopping out everywhere) */
 export function plutoSkip(c: Pick<PlutoChannel, 'name' | 'category' | 'isStitched'>): boolean {
   if (c.isStitched === false) return true;
@@ -112,7 +115,7 @@ export function isPlutoSelf(u: URL, selfHost: string | undefined): boolean {
 /** Pluto channels as lineup rows: a new channel joins with our address; a channel the lineup already has (by name) gets Pluto's
  * own stream as one more candidate, and the ranker / channel check decide which one plays */
 export function mergePluto<E extends { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; alts?: string[] }>(
-  pool: E[], chans: PlutoChannel[], urlOf: (id: string) => string, norm: (s: string) => string, make: (row: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }) => E,
+  pool: E[], chans: PlutoChannel[], urlOf: (id: string) => string, norm: (s: string) => string, make: (row: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; lang?: string }) => E,
 ): { pool: E[]; added: number; joined: number } {
   const byName = new Map(pool.map((e, i) => [norm(e.name), i] as const));
   const out = [...pool];
@@ -130,7 +133,7 @@ export function mergePluto<E extends { id: string; name: string; group: string; 
       continue;
     }
     byName.set(key, out.length);
-    out.push(make({ id: `pluto.${c.slug || c._id}`, name: c.name.trim(), group: plutoGroup(c.category), country: 'US', url, quality: 720, logo: c.colorLogoPNG?.path || c.logo?.path || undefined }));
+    out.push(make({ id: `pluto.${c.slug || c._id}`, name: c.name.trim(), group: plutoGroup(c.category), ...spanishCategory(c.category), country: 'US', url, quality: 720, logo: c.colorLogoPNG?.path || c.logo?.path || undefined }));
     added++;
   }
   return { pool: out, added, joined };
@@ -174,12 +177,12 @@ export async function fetchPluto(f: Fetch, hours = 0, now = Date.now()): Promise
 export const SAMSUNG_INDEX = 'https://i.mjh.nz/SamsungTVPlus/.channels.json';
 export interface SamsungIndex { regions?: Record<string, { channels?: Record<string, { name?: string; logo?: string; group?: string; license_url?: string }> }> }
 /** the region's channels as lineup rows (DRM-licensed and shopping channels left out) */
-export function samsungRows(idx: SamsungIndex, region = 'us'): { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] {
-  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] = [];
+export function samsungRows(idx: SamsungIndex, region = 'us'): { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; lang?: string }[] {
+  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; lang?: string }[] = [];
   for (const [id, c] of Object.entries(idx.regions?.[region]?.channels ?? {})) {
     const name = c?.name?.trim();
     if (!name || !/^[A-Za-z0-9]+$/.test(id) || c.license_url || plutoSkip({ name, category: c.group }) || /amazon live|deal zone/i.test(name)) continue;
-    out.push({ id: `stvp.${id}`, name, group: plutoGroup(c.group), country: region.toUpperCase(), url: `https://jmp2.uk/stvp-${id}`, quality: 720, logo: c.logo || undefined });
+    out.push({ id: `stvp.${id}`, name, group: plutoGroup(c.group), ...spanishCategory(c.group), country: region.toUpperCase(), url: `https://jmp2.uk/stvp-${id}`, quality: 720, logo: c.logo || undefined });
   }
   return out;
 }
@@ -206,12 +209,12 @@ export function mergeRows<E extends { name: string; url: string; alts?: string[]
 // samples measured through the VPN. Two small requests per channel, once per daily sweep, 8 at a time.
 const XUMO = 'https://valencia-app-mds.xumo.com/v2';
 interface XumoChannel { guid?: { value?: string }; title?: string; genre?: { value?: string }[]; properties?: { is_drm?: string } }
-export async function fetchXumo(f: Fetch, now = Date.now(), concurrency = 8): Promise<{ id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[]> {
+export async function fetchXumo(f: Fetch, now = Date.now(), concurrency = 8): Promise<{ id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; lang?: string }[]> {
   const j = (async (u: string) => { const r = await f(u, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(15_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json() as Promise<unknown>; });
   const list = ((await j(`${XUMO}/channels/list/10006.json?f=genreId&sort=hybrid&geoId=unknown`)) as { channel?: { item?: XumoChannel[] } }).channel?.item ?? [];
   const hour = new Date(now).getUTCHours();
   const want = list.filter((c) => c.guid?.value && c.title && !/drm/i.test(c.title) && c.properties?.is_drm !== 'true' && !/faith|shop/i.test(c.genre?.[0]?.value ?? '') && !plutoSkip({ name: c.title }) && !/^(jtv|shoplc|qvc|hsn)/i.test(c.title));
-  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string }[] = [];
+  const out: { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; lang?: string }[] = [];
   let next = 0;
   const worker = async () => {
     while (next < want.length) {
@@ -224,7 +227,7 @@ export async function fetchXumo(f: Fetch, now = Date.now(), concurrency = 8): Pr
         const a = (await j(`${XUMO}/assets/asset/${asset}.json?f=providers`)) as { providers?: { sources?: { uri?: string; produces?: string }[] }[] };
         const src = a.providers?.flatMap((p) => p.sources ?? []).find((x) => x.uri && /m3u8|mpegurl/i.test(`${x.produces ?? ''} ${x.uri}`))?.uri;
         if (!src || !/^https:\/\//.test(src)) continue;
-        out.push({ id: `xumo.${id}`, name: c.title!.trim(), group: plutoGroup(c.genre?.[0]?.value), country: 'US', url: src, quality: 1080, logo: `https://image.xumo.com/v1/channels/channel/${id}/248x140.png?type=color_onBlack` });
+        out.push({ id: `xumo.${id}`, name: c.title!.trim(), group: plutoGroup(c.genre?.[0]?.value), ...spanishCategory(c.genre?.[0]?.value), country: 'US', url: src, quality: 1080, logo: `https://image.xumo.com/v1/channels/channel/${id}/248x140.png?type=color_onBlack` });
       } catch { /* this channel is skipped this sweep */ }
     }
   };

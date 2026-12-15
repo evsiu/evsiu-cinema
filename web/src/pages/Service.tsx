@@ -9,6 +9,7 @@ import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
 import { pageKeys } from '../data/pages';
+import { CatalogActions } from '../components/CatalogActions';
 
 export function ServicePageView() {
   const { id = '' } = useParams();
@@ -32,7 +33,7 @@ export function ServicePageView() {
       </span>
       <h1 className="svc-name">{data.service.label}</h1>
       <span className="svc-sub">Popular on {data.service.label} · plays here</span>
-      <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global={noMatches} tvOpens="all" />
+      {!data.rows.length && <PageFind value={find} onChange={setFind} placeholder={`Search ${data.service.label}`} focusKey="SVC-find" testId="service-find" global tvOpens="all" />}
     </header>
   );
   if (!data.rows.length) {
@@ -53,7 +54,7 @@ export function ServicePageView() {
           ) : (
             <>
               {source.mode === 'mock' && (
-                <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings#tmdb')} testId="service-connect-tmdb">
+                <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings/demo')} testId="service-connect-tmdb">
                   Connect TMDB in Settings
                 </Focusable>
               )}
@@ -70,6 +71,13 @@ export function ServicePageView() {
     <div className="service-page" data-testid="service-page" data-service={id}>
       <CatalogView data={shown ?? data} kicker={`On ${data.service.label}`} heroKey="HERO-svc" testId={`service-${id}`} enter={!skel}>
         {header}
+        <CatalogActions
+          keyBase="SVC"
+          browse={`/browse?service=${encodeURIComponent(id)}`}
+          browseLabel={`Browse all of ${data.service.label}`}
+          testIds={{ browse: 'service-browse-all', lang: 'service-language' }}
+          find={{ value: find, onChange: setFind, placeholder: `Search ${data.service.label}`, testId: 'service-find', global: noMatches }}
+        />
       </CatalogView>
     </div>
   );

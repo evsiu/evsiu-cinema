@@ -154,3 +154,35 @@ object ExoFault {
         else -> Fault(FaultKind.MEDIA)
     }
 }
+
+/**
+ * Live loads (playlist polls and pieces) while the server restarts under a playing channel (a deploy, a friend's auto-update): for a few
+ * seconds nothing answers (connection refused) or the proxy in front says 502/504. Media3's default gave up after 3 errors (about 3 s,
+ * then our in-place retry re-prepared the player, then a new session), which froze the picture long after the server was back. Those
+ * answers are retried at most [MAX_DELAY_MS] apart for about a minute instead, so the buffered seconds carry the picture over the gap.
+ * A refusal (401/403: the link is not valid any more) ends at once and goes to [RecoveryPolicy] (a new session); anything else, a 404 included,
+ * keeps Media3's own retry spacing and its old count of [OTHER_ERRORS]. The web player does the same (web/src/player/liveStart.ts LIVE_LOAD_POLICIES).
+ */
+object LiveRetry {
+    /** Media3's minimum loadable retry count for a live play (the "no server" answers below use it all) */
+    const val MAX_ERRORS = 30
+    const val MAX_DELAY_MS = 2_000L
+    /** Media3's default for everything else */
+    const val OTHER_ERRORS = 3
+    /** returned for "don't retry" (the app maps it to C.TIME_UNSET) */
+    const val NO_RETRY = -1L
+
+    /**
+     * @param errorCount this load's errors so far, this one included (Media3 LoadErrorInfo.errorCount, from 1)
+     * @param httpStatus the response code when the server answered with an error, else null
+     * @param noServer the connection itself failed (refused / reset / timed out opening): nothing answered
+     * @param mediaDefault what Media3's default policy would wait (ms, or [NO_RETRY])
+     */
+    fun delayMs(errorCount: Int, httpStatus: Int?, noServer: Boolean, mediaDefault: Long): Long = when {
+        httpStatus == 401 || httpStatus == 403 -> NO_RETRY
+        noServer || httpStatus == 502 || httpStatus == 504 ->
+            if (errorCount > MAX_ERRORS) NO_RETRY else minOf(500L * errorCount, MAX_DELAY_MS)
+        errorCount > OTHER_ERRORS -> NO_RETRY
+        else -> mediaDefault
+    }
+}

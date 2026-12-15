@@ -216,23 +216,47 @@ export function audioEffectsAvailable(caps: MediaCaps, audioCodec: string | unde
   return { ok: true };
 }
 
-/** Settings → Streaming quality: the largest picture and the bitrate a play request may ask Jellyfin for */
-const STREAMING_QUALITY: Record<'1080p' | '720p', { maxWidth: number; maxMbps: number }> = {
-  '1080p': { maxWidth: 1920, maxMbps: 20 },
-  '720p': { maxWidth: 1280, maxMbps: 8 },
+/** Settings → Streaming quality: Auto (the best this device and connection play), Original (the file as it is, never lowered, not
+ *  even by the remote bitrate cap), or a fixed step that caps the picture size and the bitrate (to save data or storage) */
+export type StreamingQuality = 'auto' | 'original' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p';
+export type QualityStep = Exclude<StreamingQuality, 'auto' | 'original'>;
+
+/** the fixed steps, best first: the largest picture and the bitrate a play request may ask for (Jellyfin's own ladder, one rung each) */
+export const STREAMING_QUALITY: Record<QualityStep, { label: string; maxWidth: number; maxHeight: number; maxMbps: number }> = {
+  '2160p': { label: '4K', maxWidth: 3840, maxHeight: 2160, maxMbps: 40 },
+  '1440p': { label: '1440p', maxWidth: 2560, maxHeight: 1440, maxMbps: 25 },
+  '1080p': { label: '1080p', maxWidth: 1920, maxHeight: 1080, maxMbps: 20 },
+  '720p': { label: '720p', maxWidth: 1280, maxHeight: 720, maxMbps: 8 },
+  '480p': { label: '480p', maxWidth: 854, maxHeight: 480, maxMbps: 3 },
+  '360p': { label: '360p', maxWidth: 640, maxHeight: 360, maxMbps: 1.5 },
 };
+export const QUALITY_STEPS = Object.keys(STREAMING_QUALITY) as QualityStep[];
+/** every choice in menu order */
+export const STREAMING_QUALITIES: StreamingQuality[] = ['auto', 'original', ...QUALITY_STEPS];
+export const isQualityStep = (q: string | undefined): q is QualityStep => !!q && q in STREAMING_QUALITY;
+export const qualityLabel = (q: string | undefined): string => (isQualityStep(q) ? STREAMING_QUALITY[q].label : q === 'original' ? 'Original' : 'Auto');
+/** about how much data an hour of video at most uses at a step ("up to 3.6 GB an hour"); null for Auto / Original */
+export function qualityDataPerHour(q: string | undefined): string | null {
+  if (!isQualityStep(q)) return null;
+  const gb = (STREAMING_QUALITY[q].maxMbps * 3600) / 8 / 1000;
+  return gb >= 1 ? `${Math.round(gb * 10) / 10} GB` : `${Math.round(gb * 1000 / 10) * 10} MB`;
+}
+/** the steps a screen this wide can show (a 1080p TV gets no 4K / 1440p step: it could never look different from Auto) */
+export const stepsForScreen = (maxWidth: number): QualityStep[] => QUALITY_STEPS.filter((q) => STREAMING_QUALITY[q].maxWidth <= Math.max(maxWidth, 1280) + 20);
 
 /**
  * Apply the Streaming quality setting to one play request (audit fix: the setting used to do nothing on the web):
- * `1080p` / `720p` cap the DeviceProfile's video size (so Jellyfin scales anything larger) and the max bitrate;
- * `auto` and `original` leave the device's own limits (Direct Play first). An explicit lower bitrate (smart start's
+ * a fixed step caps the DeviceProfile's video size (so Jellyfin scales anything larger) and the max bitrate, and says so in `cap`
+ * (the server trims a live channel's renditions to it); `auto` and `original` leave the device's own limits (Direct Play first),
+ * and `original` also asks the server not to apply the remote bitrate cap. An explicit lower bitrate (smart start's
  * "play now at lower quality") always wins.
  */
-export function applyStreamingQuality(caps: MediaCaps, quality: string | undefined, maxBitrateMbps?: number): { caps: MediaCaps; maxBitrateMbps?: number } {
-  const q = quality === '1080p' || quality === '720p' ? STREAMING_QUALITY[quality] : null;
-  if (!q) return { caps, maxBitrateMbps };
+export function applyStreamingQuality(caps: MediaCaps, quality: string | undefined, maxBitrateMbps?: number): { caps: MediaCaps; maxBitrateMbps?: number; cap?: { maxHeight: number; maxMbps: number }; original?: boolean } {
+  if (!isQualityStep(quality)) return quality === 'original' ? { caps, maxBitrateMbps, original: true } : { caps, maxBitrateMbps };
+  const q = STREAMING_QUALITY[quality];
   return {
     caps: { ...caps, video: { ...caps.video, maxWidth: Math.min(caps.video.maxWidth, q.maxWidth) } },
     maxBitrateMbps: Math.min(maxBitrateMbps ?? Infinity, q.maxMbps),
+    cap: { maxHeight: q.maxHeight, maxMbps: q.maxMbps },
   };
 }

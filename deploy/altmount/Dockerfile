@@ -4,7 +4,7 @@
 # <base>.rar first volume. CI (.github/workflows/altmount.yml) publishes it as ghcr.io/evsiu/evsiu-cinema-altmount:<ALTMOUNT_TAG>;
 # a home install without a GitHub key builds this same file (deploy/home/compose.yml `build:`), like the app.
 ARG UPSTREAM=276157560ecd510de127c69b5368aaa0e0ce4277
-ARG VERSION=v0.4.0-evsiu.12
+ARG VERSION=v0.4.0-evsiu.13
 
 FROM golang:1.27-bookworm AS backend-builder
 ARG UPSTREAM

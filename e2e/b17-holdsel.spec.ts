@@ -124,7 +124,7 @@ test.describe('profile tiles', () => {
 test.describe('hold speed is a profile setting', () => {
   test('the Settings row cycles Quick / Normal / Slow, saves it in the profile settings and the detector follows it', async ({ page }) => {
     await signIn(page, '&layout=web');
-    await page.goto('/settings?mockSpeed=6&layout=web');
+    await page.goto('/settings/appearance?mockSpeed=6&layout=web');
     const row = page.getByTestId('setting-hold');
     await expect(row).toBeVisible();
     await expect(row.locator('[data-hold-ms]')).toHaveAttribute('data-hold-ms', '450');

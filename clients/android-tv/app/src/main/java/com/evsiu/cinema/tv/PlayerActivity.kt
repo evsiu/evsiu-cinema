@@ -224,6 +224,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private lateinit var titleBlock: View
     private lateinit var goLive: Button
     private lateinit var btnChUp: ImageButton
+    private lateinit var btnFav: ImageButton
     private lateinit var btnChDown: ImageButton
     private lateinit var btnChapters: View
     private lateinit var btnParty: View
@@ -313,6 +314,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var recordTimerId: String? = null
     private var recordProgramId: String? = null
     private var recordBusyUntil = 0L
+    private var favorite = false
+    private var favBusyUntil = 0L
     private var guideRefresh = GuideRefresh()
     private var logoLoader: LogoLoader? = null
     private var shownLogo: Bitmap? = null
@@ -503,6 +506,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         recording = live?.now?.timerId != null
         recordTimerId = live?.now?.timerId
         recordBusyUntil = 0L
+        favorite = live?.favorite == true
+        favBusyUntil = 0L
         guideRefresh = GuideRefresh()
         guideRefresh.start(SystemClock.elapsedRealtime())
     }
@@ -533,6 +538,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         titleBlock = findViewById(R.id.titleblock)
         goLive = findViewById(R.id.golive)
         btnChUp = findViewById(R.id.btn_chup)
+        btnFav = findViewById(R.id.btn_fav)
         btnChDown = findViewById(R.id.btn_chdown)
         btnChapters = findViewById(R.id.btn_chapters)
         btnParty = findViewById(R.id.btn_party)
@@ -590,6 +596,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnNext.setOnClickListener { advanceToNext(auto = false) }
         btnPrev.setOnClickListener { goPrevious() }
         btnChUp.setOnClickListener { zapPress(-1) }
+        btnFav.setOnClickListener { toggleFavorite() }
         btnChDown.setOnClickListener { zapPress(1) }
         btnChapters.setOnClickListener { showChaptersPanel() }
         btnParty.setOnClickListener { showReactions() }
@@ -640,6 +647,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         btnSubs.visibility = if (live != null) View.GONE else View.VISIBLE // live: shown once the channel carries captions (onTracksChanged)
         btnStartOver.visibility = View.GONE
         btnRecord.visibility = View.GONE
+        btnFav.visibility = if (live?.ctl == true) View.VISIBLE else View.GONE
+        showFavorite()
         updateSubsButton()
         btnChUp.visibility = if (zap != null) View.VISIBLE else View.GONE
         btnChDown.visibility = if (zap != null) View.VISIBLE else View.GONE
@@ -698,6 +707,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
         // a film or episode: the other languages' pieces fetched while the Audio panel is open are read from memory (AudioPreload)
         else if (!isLive) builder.setMediaSourceFactory(DefaultMediaSourceFactory(PreloadDataSource.Factory(DefaultDataSource.Factory(this))))
+        // live: a server restart under the channel (deploy, auto-update) is ridden over instead of ending the play (LiveLoadErrors)
+        else builder.setMediaSourceFactory(DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(LiveLoadErrors()))
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -1396,6 +1407,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return if (d == C.TIME_UNSET || d <= 0L) 0L else d
     }
 
+    /** the wall time of the live window's first moment (the stream's own clock), or null when the stream carries none */
+    private fun liveWindowStartWallMs(p: ExoPlayer): Long? {
+        val t = p.currentTimeline
+        if (t.isEmpty) return null
+        val ws = t.getWindow(p.currentMediaItemIndex, tlWindow).windowStartTimeMs
+        return if (ws == C.TIME_UNSET) null else ws
+    }
+
+    /** the wall time of the moment on screen (the stream's own clock), else the wall clock: the bar names the show the picture shows */
+    private fun pictureWallMs(): Long {
+        val p = player ?: return System.currentTimeMillis()
+        val ws = liveWindowStartWallMs(p) ?: return System.currentTimeMillis()
+        return ws + p.currentPosition
+    }
+
     /** where "live" is inside that window: the player's default position (the target offset behind the newest segment) */
     private fun liveDefaultMs(p: ExoPlayer): Long {
         val t = p.currentTimeline
@@ -1442,10 +1468,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun liveControls(pos: Long, dur: Long, now: Long) {
         val live = spec.live ?: return
         val wall = System.currentTimeMillis()
-        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first
+        val np = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs()).first
         syncRecordState(np)
         val recordingStart = startOverId != null && live.ctl && np != null && np.startMs == startOverForMs
-        val inWindow = np != null && LiveShift.startOver(wall, np.startMs, dur, pos) != null
+        val inWindow = np != null && player?.let { LiveShift.startOver(np.startMs, liveWindowStartWallMs(it), dur, liveDefaultMs(it), pos) } != null
         setShown(btnStartOver, recordingStart || inWindow)
         setShown(btnRecord, live.ctl && np?.id != null)
         val label = getString(if (recording) R.string.stop_recording else R.string.record)
@@ -1481,6 +1507,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 updateSessionMetadata()
                 updateLiveBar(SystemClock.elapsedRealtime())
             }
+            is LiveUpdate.FavoriteResult -> {
+                if (u.channelId != live.channelId) return
+                favBusyUntil = 0L
+                if (u.ok) favorite = u.favorite
+                showFavorite()
+                val msg = u.message ?: if (u.ok) null else getString(R.string.favorite_failed)
+                if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
             is LiveUpdate.RecordResult -> {
                 recordBusyUntil = 0L
                 if (u.ok) {
@@ -1492,6 +1526,25 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /** the round star: filled gold = a favourite; the label says what pressing does */
+    private fun showFavorite() {
+        btnFav.setImageResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline)
+        btnFav.contentDescription = getString(if (favorite) R.string.favorite_remove else R.string.favorite_add)
+        btnFav.alpha = if (SystemClock.elapsedRealtime() < favBusyUntil) 0.5f else 1f
+    }
+
+    /** star / unstar the channel on screen through the web app (it holds the sign-in); the star flips at once and the answer confirms it */
+    private fun toggleFavorite() {
+        val live = spec.live ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (!live.ctl || now < favBusyUntil) return
+        favBusyUntil = now + 8_000L
+        val on = !favorite
+        favorite = on
+        showFavorite()
+        emit(PlayerEvents.FAVORITE, linkedMapOf("channelId" to live.channelId, "name" to live.name, "on" to on))
     }
 
     private fun toggleRecord() {
@@ -1511,16 +1564,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun startOver() {
         val p = player ?: return
         val live = spec.live ?: return
-        val wall = System.currentTimeMillis()
-        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first ?: return
+        val np = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs()).first ?: return
         val id = startOverId
         if (id != null && live.ctl && np.startMs == startOverForMs) return startOverFromRecording(id)
         val window = liveWindowMs(p)
-        val so = LiveShift.startOver(wall, np.startMs, window, p.currentPosition) ?: return
+        val so = LiveShift.startOver(np.startMs, liveWindowStartWallMs(p), window, liveDefaultMs(p), p.currentPosition) ?: return
         lastSeekAt = SystemClock.elapsedRealtime()
         p.seekTo(so.targetMs)
         p.play()
-        if (!so.exact) Toast.makeText(this, getString(R.string.start_over_window, formatClock(window)), Toast.LENGTH_SHORT).show()
         scheduleHide()
     }
 
@@ -1565,8 +1616,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             setLine(liveBarNext, "")
             return
         }
-        val wall = System.currentTimeMillis()
-        val (np, nx) = LiveGuide.nowNext(liveNow, liveNext, wall)
+        val (np, nx) = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs())
         setLine(liveBarNum, live.number)
         // the channel's logo instead of its name once it has loaded (the web bar does the same); the name until then
         val logo = live.logoUrl?.let { u -> logos().also { it.request(u) }.get(u) }

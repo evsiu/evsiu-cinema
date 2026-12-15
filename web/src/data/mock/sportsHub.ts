@@ -321,7 +321,7 @@ export function mockGameDetail(leagueId: string, id: string, now = Date.now()): 
       const home = r() > 0.5;
       const pts = l.sport === 'basketball' ? 2 + Math.floor(r() * 2) : 1;
       if (home) h += pts; else a += pts;
-      tl.push({ id: `e${i}`, clock: l.sport === 'soccer' ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
+      tl.push({ id: `e${i}`, clock: l.sport === 'soccer' || l.sport.startsWith('rugby') ? `${5 + i * 6}'` : `${11 - (i % 12)}:${String(10 + i * 3).padStart(2, '0')}`, period: String(1 + Math.floor((i / evs) * n)), text: `${NAMES[i % NAMES.length]} ${l.sport === 'soccer' ? 'scores' : l.sport === 'basketball' ? `makes ${pts}-pt shot` : 'scores'}`, side: home ? 'home' : 'away', score: `${a}–${h}`, scoring: true, kind: l.sport === 'soccer' ? 'goal' : undefined });
     }
     if (track) tl.splice(0, tl.length, ...mockScoringPlays(track, sides[0].short, sides[1].short, l.id, r));
     detail.timeline = tl;

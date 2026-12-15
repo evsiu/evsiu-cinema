@@ -58,7 +58,7 @@ test('Preparing shows the source detail the server reports, and only that', asyn
 
 test('Settings > About names the build this device runs and the one the server serves', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/about');
   const about = page.getByTestId('build-about');
   await about.scrollIntoViewIfNeeded();
   await expect(about).toBeVisible();

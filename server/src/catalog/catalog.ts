@@ -11,6 +11,7 @@ import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
 import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
+import { baseLang, resolveWant, trailerWant, type TrailerLangSettings } from '../../../shared/trailer-lang';
 import { trackVariant } from '../../../shared/langdetect';
 import { SwrCache, TTL } from '../../../shared/swr';
 import { resolveNext } from '../../../shared/next-episode';
@@ -54,11 +55,12 @@ import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback
 import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
-import { COMPANION_BASE, companionLabel, wantedLanguages, type Companions } from '../pipeline/companions';
+import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
+import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
-  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
+  creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
@@ -100,15 +102,17 @@ import { ATTRIBUTION, CATEGORIES, serviceById, type ServiceId } from '../../../s
 import { SeerrClient, type SeerrMediaInfo, type SeerrPage, type SeerrMovieDetails, type SeerrTvDetails, type SeerrCredit, type SeerrMovieResult, type SeerrResult, type SeerrTvResult, type SeerrWatchlistItem, type SeerrError, type SeerrRequest } from '../upstream/seerr';
 import { StateDb } from '../state';
 import { HttpError } from '../errors';
+import { lang3 } from '../../../shared/lang-codes';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
 import { LiveTvService } from '../live/livetv';
+import { guideDiskCopy } from '../live/guidedisk';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
-import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, markDeadChannels, markVpnChannels } from '../../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 
@@ -148,6 +152,13 @@ export interface PlayToken {
   liveName?: string;
   /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/live/livestart.ts PREVIEW_MAX_BW) */
   livePreview?: boolean;
+  /** Settings → Streaming quality at a fixed step: the live master playlist keeps only renditions within it (server/src/live/streamrank.ts capMaster) */
+  liveCap?: { maxHeight: number; maxBw: number };
+  /** live rewind (server/src/live/rewind.ts): the relay keeps this play's rendition on disk so it can be scrubbed far back. Full-quality home
+   *  plays only: a remote play keeps the channel's own ladder (its quality steps down with the link) */
+  liveRewind?: boolean;
+  /** the device plays HEVC live (the Fire TV / Android TV app): the kept rendition may be the channel's 4K HEVC one */
+  liveHevcOk?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -176,17 +187,43 @@ export interface MultiAudio {
   codec?: AudioCodec;
 }
 
-/** the parts of a play token learned after issue that a restart must keep (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'>): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs'] } {
+/** the live fields of a play token: a restart (deploy, friend's auto-update) must not cut a live channel that is playing */
+type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk'>;
+
+/** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
+ *  (audioIds / A/V edits are re-learned from the init segment) */
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}) };
+  const live: LivePart | undefined = t.liveUrl
+    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}) }
+    : undefined;
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
 }
 
-export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> {
+/** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
+export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayToken, 'liveCap'> {
+  const h = Number(c?.maxHeight);
+  const m = Number(c?.maxMbps);
+  return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
+}
+
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> & LivePart {
   if (!extra) return {};
   try {
     const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}) };
+    const l = x.live;
+    const cap = l?.liveCap;
+    const live: LivePart = l && typeof l.liveUrl === 'string' && /^https?:\/\//.test(l.liveUrl)
+      ? {
+          liveUrl: l.liveUrl,
+          ...(typeof l.liveName === 'string' ? { liveName: l.liveName } : {}),
+          ...(l.livePreview === true ? { livePreview: true } : {}),
+          ...(cap && Number.isFinite(cap.maxHeight) && Number.isFinite(cap.maxBw) ? { liveCap: { maxHeight: cap.maxHeight, maxBw: cap.maxBw } } : {}),
+          ...(l.liveRewind === true ? { liveRewind: true } : {}),
+          ...(l.liveHevcOk === true ? { liveHevcOk: true } : {}),
+        }
+      : {};
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
   } catch {
     return {};
   }
@@ -202,6 +239,8 @@ export interface PlayOptions {
   /** the profile's / title's audio language (ISO 639-1); the best track in it is chosen when no audioIndex is given.
    *  'orig' = the title's original language (TMDB original_language; the file's default track when TMDB doesn't say) */
   audioLang?: string;
+  /** the profile's / title's subtitle language: a language the title has no real track in gets a translated one (any language in the world) */
+  subtitleLang?: string;
   subtitleIndex?: number;
   /** explicit choice: burn the selected subtitle into the picture (re-encodes video) */
   burnInSubtitles?: boolean;
@@ -209,6 +248,10 @@ export interface PlayOptions {
   clientClass?: ClientClass;
   extra?: string;
   maxBitrateMbps?: number;
+  /** Settings → Streaming quality at a fixed step (shared/quality/caps.ts): a live channel's renditions are trimmed to it */
+  qualityCap?: { maxHeight: number; maxMbps: number };
+  /** Settings → Streaming quality = Original: the file as it is, so the remote bitrate cap is not applied (the person chose it) */
+  original?: boolean;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
@@ -345,6 +388,10 @@ function openingDay(d: CollectionDef, at: Date, date: Date | undefined): Date | 
   return n > 0 && Number.isFinite(n) ? new Date(at.getTime() + n * 86_400_000) : date;
 }
 
+/** a trailer pick for a wanted language (shared/trailer-lang.ts) */
+type TrailerLang = { want: string; original?: string };
+const langKey = (kind: 'movie' | 'tv', id: number, l: TrailerLang): string => `${kind}:${id}|${l.want}|${l.original ?? ''}`;
+
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
   readonly sessions: SessionStore<Session>;
@@ -443,6 +490,7 @@ export class LiveCatalog {
     this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
     this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
     this.playTokens.hydrate = (t) => ({ ...t, est: new ThroughputEstimator(), ...playExtraFrom(t.extra) });
+    this.playTokens.extraOf = (t) => playExtraOf(t);
     // a session read back after a restart whose Seerr user id wasn't known yet: look it up again (non-blocking)
     this.sessions.hydrate = (st) => {
       const s = st as Session;
@@ -459,11 +507,15 @@ export class LiveCatalog {
     const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
     this.heads = hs?.heads ?? null;
     if (hs) this.warmer.setMemory(hs.mem);
-    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined);
+    // (the last guide is kept on disk so a restart answers the Live page at once: live/guidedisk.ts)
+    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined, process.env.VITEST ? undefined : guideDiskCopy(join(cfg.cacheDir, 'live-guide')));
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
-      this.merged.onDetail = (kind, id, d) => this.noteTrailer(kind, id, d.relatedVideos);
+      this.merged.onDetail = (kind, id, d) => {
+        this.noteOriginal(kind, id, d.originalLanguage);
+        this.noteTrailer(kind, id, d.relatedVideos, ('title' in d && d.title) || ('name' in d && d.name) || undefined);
+      };
       const st = this.state;
       this.merged.useCertStore({ load: () => st.kvAll('cert'), save: (k, v, at) => st.kvPut('cert', k, v, at) });
     }
@@ -668,6 +720,8 @@ export class LiveCatalog {
   watcher?: AltMountWatcher;
   /** extra audio languages from a second copy (server/src/pipeline/companions.ts); set by app.ts */
   companions?: Companions;
+  /** subtitles in any language from the title menu (pipeline/subrequests.ts: Bazarr); undefined without BAZARR_URL / BAZARR_API_KEY */
+  subRequests?: SubtitleRequests;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
   private resumePinner: ResumePinner | null = null;
@@ -683,8 +737,13 @@ export class LiveCatalog {
   readonly channelHealth = new ChannelHealth();
   /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
   private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
+  private deadGuideHevc = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
+  /** which channels this device can play (IptvOrg: HEVC-only ones only on the TV app); set by app.ts */
+  livePlayable?: { hevcOnly(name: string): boolean; readonly version: number };
+  /** the HEVC stream of a channel with no H.264 one, for the TV app (IptvOrg.hevcUrlFor) */
+  liveHevc?: (name: string) => string | undefined;
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
-  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number };
+  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number; recheck?(name: string): void };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
@@ -1012,7 +1071,7 @@ export class LiveCatalog {
     this.snapSessions.set(`home:${s.userId}`, s);
     const r = await this.homeSnaps.get(`home:${s.userId}`);
     this.scheduleHeads();
-    return r;
+    return { ...r, value: this.localizeTrailers(s, r.value) };
   }
 
   /** build this profile's Home now (after sign-in: the picker → Home transition finds it ready) */
@@ -1178,7 +1237,8 @@ export class LiveCatalog {
   async pageWithMeta(s: Session, page: string): Promise<SnapshotValue<HomeData | ServicePage> & { from: 'fresh' | 'stale' | 'built' }> {
     const key = `${page}|${s.profile.isKids ? `kids:${s.profile.maxCert ?? 'PG'}` : 'all'}`;
     this.snapSessions.set(key, s);
-    return this.pageSnaps.get(key);
+    const r = await this.pageSnaps.get(key);
+    return { ...r, value: this.localizeTrailers(s, r.value) };
   }
 
   private async buildPage(key: string): Promise<SnapshotValue<HomeData | ServicePage>> {
@@ -1260,7 +1320,9 @@ export class LiveCatalog {
         // collection's own page, greyed with its date), never in Trending, a genre row or a service row
         // (decided from TMDB's own date, never from this server: a title one library already holds, or one this server's Radarr dates
         // differently, would otherwise sit in Trending on one install and in Coming Soon on another)
-        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(fromSeerr({ ...m.data!, mediaInfo: undefined }, null))) {
+        // TMDB's first date can be a cinema run while the title itself says it is not out to watch yet (its digital date, e.g. The Hunger
+        // Games: Sunrise on the Reaping in Trending on 15 Dec 2026, out Feb 2027): either one keeps it out of the row
+        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && (isUnreleased(fromSeerr({ ...m.data!, mediaInfo: undefined }, null)) || isUnreleased(title))) {
           drop('not released yet (listed in Coming Soon)');
           if (!notOutYet.has(title.id)) notOutYet.set(title.id, title);
           continue;
@@ -1373,7 +1435,7 @@ export class LiveCatalog {
     // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
     const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
     const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
-    const row = r.rows[0];
+    const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
@@ -1581,6 +1643,8 @@ export class LiveCatalog {
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
     items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: kinds.length > 1 ? f.sort : undefined }));
+    // only what can be watched: a title that is not out yet is in Coming Soon, never in Browse (15 Dec 2026: The Hunger Games: Sunrise on the Reaping on page 1)
+    items = items.filter((t) => !isUnreleased(t));
     // (no indexer filter: Browse and every "See all" behind a shared row list the same titles on every install, Edison 11 Dec 2026)
     return { items, total: Math.max(total, items.length), page, hasMore };
   }
@@ -1607,13 +1671,28 @@ export class LiveCatalog {
       // the Seerr detail and the library index together (they were one after the other)
       const detailP: Promise<SeerrMovieDetails | SeerrTvDetails> = pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId);
       void detailP.catch(() => undefined);
+      // the trailer list from TMDB itself, asked alongside the detail (not after it)
+      const videosP = this.tmdbVideos(pid.kind, pid.tmdbId);
       const idx = await this.tmdbIndex();
       let jfId = idx.get(`${pid.kind}:${pid.tmdbId}`);
       if (pid.kind === 'movie') {
         const d = (await detailP) as SeerrMovieDetails;
         // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
-        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('movie', pid.tmdbId)) ?? d.relatedVideos);
-        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv) ?? undefined;
+        // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
+        const tv = await videosP;
+        const fromTmdb = !!tv?.length && !!pickTrailer(tv);
+        let rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, rv, d.title, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
+        // the trailer in this profile's language (original language by default: an anime's Japanese PV, not the English dub)
+        this.noteOriginal('movie', pid.tmdbId, d.originalLanguage);
+        const tl = this.trailerLang(s, 'movie', pid.tmdbId, [id]);
+        if (tl) {
+          const lv = await this.tmdbVideosIn('movie', pid.tmdbId, tl);
+          if (lv?.length) {
+            rv = lv;
+            trailerFromDetail = this.noteTrailer('movie', pid.tmdbId, lv, d.title, 'tmdb', tl) ?? trailerFromDetail;
+          }
+        }
         facts = titleFacts('movie', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.releases?.results?.find((r) => r.iso_3166_1 === 'US')?.release_dates?.find((x) => x.certification)?.certification;
@@ -1629,8 +1708,21 @@ export class LiveCatalog {
       } else {
         const d = (await detailP) as SeerrTvDetails;
         // Seerr asks TMDB in one language: when it found nothing to show, ask TMDB itself (every clip the title has)
-        const rv = pickTrailer(d.relatedVideos ?? []) ? d.relatedVideos : ((await this.tmdbVideos('tv', pid.tmdbId)) ?? d.relatedVideos);
-        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv) ?? undefined;
+        // TMDB's own list first (official flag, language, date: the main trailer), Seerr's when there is no token / no answer
+        const tv = await videosP;
+        const fromTmdb = !!tv?.length && !!pickTrailer(tv);
+        let rv = fromTmdb ? tv : (d.relatedVideos ?? tv);
+        trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, rv, d.name, fromTmdb ? 'tmdb' : 'seerr') ?? undefined;
+        // the trailer in this profile's language (original language by default: an anime's Japanese PV, not the English dub)
+        this.noteOriginal('tv', pid.tmdbId, d.originalLanguage);
+        const tl = this.trailerLang(s, 'tv', pid.tmdbId, [id]);
+        if (tl) {
+          const lv = await this.tmdbVideosIn('tv', pid.tmdbId, tl);
+          if (lv?.length) {
+            rv = lv;
+            trailerFromDetail = this.noteTrailer('tv', pid.tmdbId, lv, d.name, 'tmdb', tl) ?? trailerFromDetail;
+          }
+        }
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
@@ -1764,6 +1856,9 @@ export class LiveCatalog {
       audioLanguages: audio.map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       subtitleLanguages: langStreams.filter((x) => x.Type === 'Subtitle').map((a) => a.DisplayTitle ?? a.Language ?? '').filter(Boolean),
       // a dialect / variant the track names stays itself (Mandarin and Cantonese are two choices, never one "Chinese")
+      // "..." menu > More audio languages: only while asking is switched on (AUDIO_REQUESTS=on: kept off until a lined-up language has been
+      // played live on desktop and Fire TV, Edison's 13 Dec rule) and the server can fetch a second copy
+      ...(langStreams.length && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '') ? { canAddAudio: true } : {}),
       ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => streamLang(a, 'audio')).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => streamLang(a, 'sub')).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
@@ -2187,23 +2282,45 @@ export class LiveCatalog {
   }
 
   private async buildSeasonalRows(s: Session): Promise<{ rows: Row[]; complete: boolean }> {
-    const live = themesInSeason(phoenixNow(), { kids: s.profile.isKids }).slice(0, 5);
-    const rows: Row[] = [];
-    // one theme at a time, in order, until two rows are found: the same themes win on every install (a theme search reads many TMDB
-    // lists; all five at once on a cold server slowed Home's own lists behind them)
-    for (const th of live) {
-      if (rows.length >= 2) break;
-      // shared: the theme's TMDB lists alone, in their own order (no library-first order, no indexer filter, no library-only answer when the
-      // catalogue fails: that would be this server's list, not the shared one)
-      const q: SearchQuery = { q: '', theme: th.id, pageSize: 40, sort: 'relevance', shared: true };
-      // a search that fails or is still not back after 6 s leaves the answer incomplete (not kept, asked again) rather than letting a later
-      // theme take its place or showing a shorter row
-      const res = await withTimeout(this.searchSvc.search(s, q).catch(() => undefined), 6000, undefined as SearchPage | undefined);
-      if (res === undefined || res.incomplete) return { rows, complete: false };
-      if (res.items.length < 4) continue;
-      rows.push({ id: `season-${th.id}`, title: th.label, layout: 'poster', items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: 'In season' });
+    // the viewer's calendar day can be the Phoenix day before or after (Auckland is a day ahead, Hawaii still on yesterday): the rows for
+    // all three days are built (one search per theme, shared), each tagged with the days it belongs to, and the app keeps the ones for its
+    // own day (Edison 13 Dec: right wherever you are), so Home's season rows always agree with the season cards
+    const now = phoenixNow();
+    const searched = new Map<string, Promise<SearchPage | undefined>>();
+    const search = (id: string): Promise<SearchPage | undefined> => {
+      let p = searched.get(id);
+      if (!p) {
+        // shared: the theme's TMDB lists alone, in their own order (no library-first order, no indexer filter, no library-only answer when
+        // the catalogue fails: that would be this server's list, not the shared one)
+        const q: SearchQuery = { q: '', theme: id, pageSize: 40, sort: 'relevance', shared: true };
+        // a search that fails or is still not back after 6 s leaves the answer incomplete (not kept, asked again) rather than letting a
+        // later theme take its place or showing a shorter row
+        p = withTimeout(this.searchSvc.search(s, q).catch(() => undefined), 6000, undefined as SearchPage | undefined);
+        searched.set(id, p);
+      }
+      return p;
+    };
+    const byId = new Map<string, Row>();
+    for (const off of [0, -1, 1]) {
+      const at = new Date(now.getTime() + off * 86_400_000);
+      const day = dayKey(localDay(at));
+      const live = themesInSeason(at, { kids: s.profile.isKids }).slice(0, 5);
+      let found = 0;
+      // one theme at a time, in order, until two rows are found: the same themes win on every install (a theme search reads many TMDB
+      // lists; all five at once on a cold server slowed Home's own lists behind them)
+      for (const th of live) {
+        if (found >= 2) break;
+        const res = await search(th.id);
+        if (res === undefined || res.incomplete) return { rows: [...byId.values()], complete: false };
+        if (res.items.length < 4) continue;
+        found++;
+        const id = `season-${th.id}`;
+        const row: Row = byId.get(id) ?? { id, title: th.label, layout: 'poster' as const, items: res.items.map((title) => ({ title })), seeAll: `/theme/${th.id}`, note: 'In season', seasonDays: [] };
+        row.seasonDays!.push(day);
+        byId.set(id, row);
+      }
     }
-    return { rows, complete: true };
+    return { rows: [...byId.values()], complete: true };
   }
 
   /**
@@ -2313,7 +2430,7 @@ export class LiveCatalog {
   }
 
   /** the guide; Jellyfin's Live TV failing is a 502 "Live TV unavailable", not an empty list ("no channels") */
-  async live(s: Session, hours = 24): Promise<LiveChannel[]> {
+  async live(s: Session, hours = 24, playsHevc = false): Promise<LiveChannel[]> {
     try {
       const g = await this.liveTv.guide({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, hours);
       // channels that are off air carry `dead` (the guide greys them); the channel check's hidden ones (blank or dead on every recent check) are
@@ -2321,12 +2438,14 @@ export class LiveCatalog {
       const hid = this.liveHidden;
       const dead = this.channelHealth.dead();
       const vpn = this.liveVpn;
-      if (!dead.size && !hid?.count() && !vpn) return g;
-      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}`;
-      const memo = this.deadGuide.get(g);
+      const pl = this.livePlayable;
+      if (!dead.size && !hid?.count() && !vpn && !pl) return g;
+      const version = `${this.channelHealth.version}:${hid?.version ?? 0}:${vpn?.version ?? 0}:${vpn?.up() ? 1 : 0}:${pl?.version ?? 0}`;
+      const memos = playsHevc ? this.deadGuideHevc : this.deadGuide;
+      const memo = memos.get(g);
       if (memo && memo.version === version) return memo.out;
-      const out = markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn);
-      this.deadGuide.set(g, { version, out });
+      const out = hideUnplayable(markVpnChannels(hideCheckedChannels(markDeadChannels(g, this.channelHealth), hid), vpn), pl, playsHevc);
+      memos.set(g, { version, out });
       return out;
     } catch (e) {
       const status = (e as { response?: { status?: number } }).response?.status;
@@ -3078,18 +3197,95 @@ export class LiveCatalog {
     if (!r?.ok) return 0;
     const items = ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
     let n = 0;
-    const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
     for (const it of items) {
-      const streams = it.MediaStreams ?? [];
-      const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
-      const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
-      const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
-      if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) continue;
-      const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
-      c.want({ itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und') }, langs);
+      const t = companionTarget(it);
+      if (!t) continue;
+      c.want(t, langs);
       n++;
     }
     return n;
+  }
+
+  /**
+   * "..." menu > a language the file doesn't have: get that audio from another copy and line it up with ours (Edison, 14 Dec: "add the
+   * audio to our copy"). Goes ahead of the background sweep; for an episode the next two episodes of its season follow, so the language
+   * keeps going when Next plays. Same indexer budget and tries as the sweep.
+   */
+  async requestAudio(itemId: string, lang: string): Promise<ReturnType<Companions['status']> & { has?: boolean }> {
+    const c = this.companions;
+    if (!c?.cfg.enabled || !/^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '')) throw new HttpError(503, 'Adding audio languages is off on this server');
+    const key = this.cfg.jellyfinApiKey;
+    const get = async (qs: Record<string, string>) => {
+      const q = new URLSearchParams({ Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks', IsMissing: 'false', ...qs });
+      const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${key}"` }, signal: AbortSignal.timeout(20_000) });
+      if (!r.ok) throw new HttpError(502, `jellyfin ${r.status}`);
+      return ((await r.json()) as { Items?: BaseItemDto[] }).Items ?? [];
+    };
+    const it = (await get({ Ids: itemId }))[0];
+    const t = it && companionTarget(it);
+    if (!t) throw new HttpError(404, 'Not on this server yet');
+    if (t.has.some((h) => lang3(h) === lang3(lang))) return { status: 'ready', has: true };
+    c.want(t, [lang], true);
+    if (it.Type === BaseItemKind.Episode && it.ParentId && typeof it.IndexNumber === 'number') {
+      const next = (await get({ ParentId: it.ParentId, IncludeItemTypes: 'Episode', SortBy: 'IndexNumber', Recursive: 'false' }).catch(() => []))
+        .filter((e) => (e.IndexNumber ?? 0) > it.IndexNumber!)
+        .slice(0, 2);
+      for (const e of next) {
+        const te = companionTarget(e);
+        if (te) c.want(te, [lang]);
+      }
+    }
+    return c.status(itemId, lang);
+  }
+
+  /** one Jellyfin item with what the language requests need (the subtitle downloader's ids, the companion's file) */
+  private async langItem(itemId: string): Promise<BaseItemDto | undefined> {
+    const q = new URLSearchParams({ Ids: itemId, Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks,ProviderIds', IsMissing: 'false' });
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${this.cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new HttpError(502, `jellyfin ${r.status}`);
+    return ((await r.json()) as { Items?: BaseItemDto[] }).Items?.[0];
+  }
+
+  private async subTarget(it: BaseItemDto): Promise<SubTarget | undefined> {
+    if (it.Type === BaseItemKind.Movie) return { itemId: it.Id!, kind: 'movie', ...(it.ProviderIds?.Tmdb ? { tmdbId: it.ProviderIds.Tmdb } : {}) };
+    if (it.Type !== BaseItemKind.Episode || !it.SeriesId) return undefined;
+    const show = await this.langItem(it.SeriesId).catch(() => undefined);
+    return { itemId: it.Id!, kind: 'tv', ...(show?.ProviderIds?.Tvdb ? { tvdbId: show.ProviderIds.Tvdb } : {}), ...(typeof it.ParentIndexNumber === 'number' ? { season: it.ParentIndexNumber } : {}), ...(typeof it.IndexNumber === 'number' ? { episode: it.IndexNumber } : {}) };
+  }
+
+  /** the title menu's subtitle pick in a language the file lacks: a real track from the subtitle sites (Bazarr); a translated one plays meanwhile */
+  async requestSubtitle(itemId: string, lang: string): Promise<SubReqState & { has?: boolean }> {
+    const sr = this.subRequests;
+    if (!sr?.enabled) return { status: 'failed', why: 'no subtitle downloader' };
+    const cur = sr.status(itemId, lang);
+    if (cur.status === 'working' || cur.status === 'ready') return cur;
+    const it = await this.langItem(itemId);
+    if (!it) throw new HttpError(404, 'Not on this server yet');
+    if ((it.MediaStreams ?? []).some((x) => x.Type === 'Subtitle' && lang3(x.Language ?? '') === lang3(lang))) return { status: 'ready', has: true };
+    const t = await this.subTarget(it);
+    if (!t) throw new HttpError(404, 'Not a film or an episode');
+    return sr.request(t, lang);
+  }
+
+  subtitleRequestState(itemId: string, lang: string): SubReqState {
+    return this.subRequests?.status(itemId, lang) ?? { status: 'none' };
+  }
+
+  /**
+   * "Found for this title" (title menu > More languages): audio languages copies of the title are named with (an indexer search) and, for a
+   * file on the server, subtitle languages the subtitle sites hold (Bazarr). Each is cached a day; each answers [] when it can't tell.
+   */
+  async languagesFound(o: { query: string; kind: 'movie' | 'tv'; year?: number; itemId?: string; part?: 'audio' | 'subtitles' }): Promise<{ audio: string[]; subtitles: string[] }> {
+    // one part at a time when asked: the audio search answers in seconds, the subtitle sites take ~40 s (live 14 Dec)
+    const audioP = o.part === 'subtitles' ? Promise.resolve([]) : (this.companions?.languagesFound(o.query, o.kind, o.year) ?? Promise.resolve([]));
+    const subsP = (async () => {
+      if (o.part === 'audio' || !o.itemId || !this.subRequests?.enabled) return [] as string[];
+      const it = await this.langItem(o.itemId).catch(() => undefined);
+      const t = it && (await this.subTarget(it));
+      return t ? this.subRequests.languagesFound(t) : [];
+    })();
+    const [audio, subtitles] = await Promise.all([audioP, subsP]);
+    return { audio, subtitles };
   }
 
   /**
@@ -3473,6 +3669,13 @@ export class LiveCatalog {
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
+    // a channel the picture check hid (no picture: a dead feed, or the source's own "not available" card, 14 Dec 2026 ESPN) still sits in
+    // the guide when it is a favourite, greyed: a press says it is off air instead of playing that card, and asks the check to look again
+    // now, so a channel that came back plays on the next press
+    if (ch && this.liveHidden?.isHidden(ch.Name ?? '')) {
+      if (!o.preview) this.liveHidden.recheck?.(ch.Name ?? '');
+      throw new HttpError(503, offAirMessage(ch.Name ?? ''), undefined, 'channel_unavailable');
+    }
     if (!ch || o.preview) return this.playOnce(s, titleId, o);
     const name = ch.Name ?? '';
     const status = (e: unknown): number => (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status ?? 500;
@@ -3575,12 +3778,23 @@ export class LiveCatalog {
     const askIndex = o.audioIndex !== undefined && o.audioIndex >= COMPANION_BASE ? undefined : o.audioIndex;
     let audioChoice = askIndex === undefined && item.Type !== BaseItemKind.TvChannel ? pickAudioTrack(audioTracksFromStreams(chosenSource?.MediaStreams ?? item.MediaStreams ?? []), caps, { languages: audioLangs }) : undefined;
     let audioIndex = askIndex ?? audioChoice?.index;
+    // a language the file lacks, chosen for this title ahead (title menu > More, before the copy came in): start adding it from another copy
+    // now, so the next play has it (pipeline/companions.ts; the gate AUDIO_REQUESTS=on is the menu's own)
+    if (wantLang && o.audioLang !== ORIGINAL_AUDIO && /^[a-z]{2}(-[a-z0-9]{2,4})?$/i.test(wantLang) && item.Type !== BaseItemKind.TvChannel && !o.extra && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '')) {
+      const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
+      if (!auds.some((x) => lang3(x.Language ?? '') === lang3(wantLang)) && !comps.some((c) => lang3(c.lang) === lang3(wantLang))) {
+        const t = companionTarget({ ...item, MediaStreams: chosenSource?.MediaStreams ?? item.MediaStreams, Path: chosenSource?.Path ?? item.Path });
+        if (t) this.companions.want(t, [wantLang.toLowerCase()], true);
+      }
+    }
     // subtitles: none unless the person picked a track (-1), so Jellyfin never burns in a default image track and
     // turns a direct play into a full 4K video transcode; burning in is only ever an explicit choice
     const isLive = item.Type === BaseItemKind.TvChannel;
     s.lastCaps = caps;
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
-    const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    // (Streaming quality = Original lifts it: never lowered unless the person picks it)
+    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    const remoteCap = o.original ? undefined : remoteLimit;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
     // (a muted live tile preview is no screen either: with four tiles, or one tile beside a channel that is playing, the stream limit refused it and the tile stayed on its logo)
@@ -3624,7 +3838,11 @@ export class LiveCatalog {
       ? await this.liveUhd?.(chName, 900).catch(() => undefined)
       : undefined;
     if (uhd) liveUp = uhd;
-    else if (liveUp) liveUp = (await this.liveAvc?.(chName, 900).catch(() => undefined)) ?? undefined;
+    else if (liveUp) {
+      const avc = (await this.liveAvc?.(chName, 900).catch(() => undefined)) ?? undefined;
+      // no H.264 stream at all: the TV app (Media3 decodes HEVC in MPEG-TS) plays the HEVC one directly; elsewhere Jellyfin transcodes
+      liveUp = avc ?? (o.nativeTv && caps.video.hevc && !o.preview ? this.liveHevc?.(chName) : undefined);
+    }
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
         noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
@@ -3712,7 +3930,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -3722,7 +3940,7 @@ export class LiveCatalog {
     let url: string;
     let protocol: 'hls' | 'direct';
     if (liveUp) {
-      this.liveBegin?.(token, chName, liveUp, !!(isLive && o.preview));
+      this.liveBegin?.(token, chName, liveUp, !!(isLive && o.preview), liveCapOf(o.qualityCap).liveCap?.maxBw);
       url = relayPath(API.liveHls, token, liveUp, 'm3u8');
       protocol = 'hls';
     } else if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
@@ -3782,7 +4000,7 @@ export class LiveCatalog {
     // Subtitles in any language (server/src/playback/subtranslate.ts): every app language the title has no real track in gets a
     // "Translated" track, made window by window from its best real text track (English first). SUB_TRANSLATE=off: none.
     if (!isLive && !preview && !o.extra && translationOn(process.env)) {
-      const plan = plannedTranslations(tracks.subs, { original: original ?? undefined });
+      const plan = plannedTranslations(tracks.subs, { original: original ?? undefined, ...(typeof o.subtitleLang === 'string' && /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/i.test(o.subtitleLang) ? { yours: o.subtitleLang.toLowerCase() } : {}) });
       const ptok = this.playTokens.get(token);
       if (plan && ptok) {
         const st = streams.find((x) => x.Type === 'Subtitle' && x.Index === plan.source.index);
@@ -3931,7 +4149,7 @@ export class LiveCatalog {
       headCached: !!head,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
-      ...(isLive ? { ephemeral: true, live: await liveP, ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
+      ...(isLive ? { ephemeral: true, live: await liveInfoSoon(liveP, { channelId: `jf-${item.Id}`, number: item.ChannelNumber ?? '', name: chName || item.Name || '' }), ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
     };
   }
 
@@ -3960,7 +4178,7 @@ export class LiveCatalog {
   /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
   liveStartSafe?: (name: string) => boolean;
   /** a live play was just issued: start resolving the channel now (server/src/app.ts), the player's first playlist request joins it */
-  liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean) => void;
+  liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean, capBw?: number) => void;
   /** the audio sidecar's start for a Play's picked language (app.ts wires it to AudioSidecar.prestart) */
   audioPrestart?: (token: string, rendition: MultiAudio['renditions'][number], multi: MultiAudio, startSec: number) => void;
   liveHeaders?: (url: string) => Record<string, string> | undefined;
@@ -4833,31 +5051,138 @@ export class LiveCatalog {
   }
 
   // ---------- round 9: trailers ----------
-  /** TMDB trailer per title (null = it has none), from every detail read; 7 days */
-  private trailers = new Map<string, { ref: TrailerRef | null; at: number }>();
+  /** TMDB trailer per title (null = it has none), from every detail read; 7 days. `src`: whose list it was picked from */
+  private trailers = new Map<string, { ref: TrailerRef | null; at: number; src?: 'tmdb' | 'seerr' }>();
   /** Jellyfin items known to have a local trailer */
   private localTrailers = new Set<string>();
 
-  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: SeerrMovieDetails['relatedVideos']): TrailerRef | null {
-    if (videos === undefined) return this.trailers.get(`${kind}:${tmdbId}`)?.ref ?? null;
-    const ref = pickTrailer(videos) ?? null;
+  /**
+   * Picks and remembers the title's trailer. TMDB's own /videos list (official flag, language, upload date) is the better source; a pick
+   * from it is not replaced by one from Seerr's thinner list (Seerr drops those fields), so the trailer a title shows doesn't change with
+   * whichever page read the title last.
+   */
+  private noteTrailer(kind: 'movie' | 'tv', tmdbId: number, videos: TrailerVideo[] | undefined, title?: string, src: 'tmdb' | 'seerr' = 'seerr', lang?: TrailerLang): TrailerRef | null {
+    const k = lang ? langKey(kind, tmdbId, lang) : `${kind}:${tmdbId}`;
+    const had = this.trailers.get(k);
+    if (videos === undefined) return had?.ref ?? null;
+    if (src === 'seerr' && had?.src === 'tmdb' && Date.now() - had.at < (had.ref ? 7 * 86_400_000 : 3_600_000)) return had.ref;
+    const ref = pickTrailer(videos, title, lang) ?? null;
     if (this.trailers.size >= 20_000) this.trailers.delete(this.trailers.keys().next().value as string);
-    this.trailers.set(`${kind}:${tmdbId}`, { ref, at: Date.now() });
+    this.trailers.set(k, { ref, at: Date.now(), src });
     return ref;
   }
 
   /** TMDB's own /videos list (every language that matters); undefined without a read token or when TMDB doesn't answer */
-  private async tmdbVideos(kind: 'movie' | 'tv', id: number): Promise<SeerrMovieDetails['relatedVideos'] | undefined> {
+  private videoLists = new Map<string, { at: number; ttl: number; p: Promise<TrailerVideo[] | undefined> }>();
+  private tmdbVideos(kind: 'movie' | 'tv', id: number): Promise<TrailerVideo[] | undefined> {
+    if (!this.cfg.tmdbReadToken) return Promise.resolve(undefined);
+    // one ask per title a day (a title page opened again, the trailer route after it); no answer is asked again after 10 minutes
+    const k = `${kind}:${id}`;
+    const hit = this.videoLists.get(k);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.p;
+    const p = this.tmdbVideosFetch(kind, id);
+    if (this.videoLists.size >= 5000) this.videoLists.delete(this.videoLists.keys().next().value as string);
+    const e = { at: Date.now(), ttl: 86_400_000, p };
+    this.videoLists.set(k, e);
+    void p.then((r) => { if (!r) e.ttl = 600_000; });
+    return p;
+  }
+  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number, langs: string[] = ['en', 'null']): Promise<TrailerVideo[] | undefined> {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
-      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=en,null`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
       if (!r.ok) return undefined;
-      const j = (await r.json()) as { results?: { key?: string; name?: string; type?: string; site?: string; size?: number }[] };
-      return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size }));
+      const j = (await r.json()) as { results?: TrailerVideo[] };
+      return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));
     } catch {
       return undefined;
     }
+  }
+
+  // ---------- trailer language (Edison, 14 Dec 2026: previews follow the language rule; shared/trailer-lang.ts) ----------
+  /** TMDB original_language per title, from every detail read (the language rule needs it before any video list is read) */
+  private originals = new Map<string, string>();
+  private noteOriginal(kind: 'movie' | 'tv', tmdbId: number, lang: string | undefined | null): void {
+    const b = baseLang(lang ?? undefined);
+    if (!b) return;
+    const k = `${kind}:${tmdbId}`;
+    if (this.originals.get(k) === b) return;
+    if (this.originals.size >= 50_000) this.originals.delete(this.originals.keys().next().value as string);
+    this.originals.set(k, b);
+  }
+  /** each profile's synced settings, parsed once per change */
+  private settingsMemo = new Map<string, { at: number; v: TrailerLangSettings | null }>();
+  private langSettings(s: Session): TrailerLangSettings | null {
+    const r = this.state.getSettings(s.userId);
+    if (!r) return null;
+    const m = this.settingsMemo.get(s.userId);
+    if (m && m.at === r.at) return m.v;
+    let v: TrailerLangSettings | null = null;
+    try { v = JSON.parse(r.json) as TrailerLangSettings; } catch { v = null; }
+    if (this.settingsMemo.size > 500) this.settingsMemo.clear();
+    this.settingsMemo.set(s.userId, { at: r.at, v });
+    return v;
+  }
+  /**
+   * The language this profile's preview of a title is picked for, or undefined when the plain pick (English-market main trailer)
+   * already is it: an English title watched in English, or a title whose original language isn't known yet.
+   */
+  private trailerLang(s: Session, kind: 'movie' | 'tv', tmdbId: number, ids: (string | undefined)[], original?: string): TrailerLang | undefined {
+    const orig = baseLang(original) ?? this.originals.get(`${kind}:${tmdbId}`);
+    const want = resolveWant(trailerWant(this.langSettings(s), [...ids, tmdbTitleId(kind, tmdbId)]), orig);
+    if (!want || !orig) return want && want !== 'en' ? { want, ...(orig ? { original: orig } : {}) } : undefined;
+    if (want === 'en' && orig === 'en') return undefined;
+    return { want, original: orig };
+  }
+  /** what this profile's preview language for a title is decided by ('orig' or a language), for caches keyed per title */
+  trailerLangTag(s: Session, id: string): string {
+    return trailerWant(this.langSettings(s), [id]);
+  }
+  /** TMDB's videos in the wanted and original languages together with the English / untagged list (TMDB cuts long language lists:
+   *  measured 14 Dec, past ~5 codes it drops the rest, so the extra languages are a second, short ask); cached a day per language set */
+  private tmdbVideosIn(kind: 'movie' | 'tv', id: number, lang: TrailerLang): Promise<TrailerVideo[] | undefined> {
+    const extra = [...new Set([lang.want, lang.original].filter((x): x is string => !!x && x !== 'en'))];
+    if (!extra.length) return this.tmdbVideos(kind, id);
+    const k = `${kind}:${id}|${extra.join(',')}`;
+    const hit = this.videoLists.get(k);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.p;
+    const p = Promise.all([this.tmdbVideos(kind, id), this.tmdbVideosFetch(kind, id, extra)]).then(([a, b]) => {
+      if (!a && !b) return undefined;
+      const seen = new Set<string>();
+      return [...(b ?? []), ...(a ?? [])].filter((v) => !!v.key && (seen.has(v.key) ? false : (seen.add(v.key), true)));
+    });
+    if (this.videoLists.size >= 5000) this.videoLists.delete(this.videoLists.keys().next().value as string);
+    const e = { at: Date.now(), ttl: 86_400_000, p };
+    this.videoLists.set(k, e);
+    void p.then((r) => { if (!r) e.ttl = 600_000; });
+    return p;
+  }
+  /**
+   * A page's titles with this profile's trailer language: page snapshots are shared by every profile and carry the plain pick, so a
+   * title whose preview this profile wants in another language gets that pick when it is known, else none (the app then asks
+   * GET /api/trailer on focus, which picks it). Hero titles without one are looked up in the background for the next read.
+   */
+  private localizeTrailers<T extends { hero: TitleSummary[]; rows: Row[] }>(s: Session, v: T): T {
+    if (!this.cfg.tmdbReadToken) return v;
+    const missing: TitleSummary[] = [];
+    const fix = (t: TitleSummary): TitleSummary => {
+      if (!t.trailer || t.trailer.kind !== 'youtube' || !t.tmdbId) return t;
+      const kind = t.kind === 'show' ? 'tv' : 'movie';
+      if (t.language) this.noteOriginal(kind, t.tmdbId, t.language);
+      const tl = this.trailerLang(s, kind, t.tmdbId, [t.id, t.jellyfinId], t.language);
+      if (!tl) return t;
+      const e = this.trailers.get(langKey(kind, t.tmdbId, tl));
+      const ref = e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 3_600_000) ? e.ref ?? undefined : undefined;
+      if (!ref) missing.push(t);
+      const { trailer: _plain, ...rest } = t;
+      return ref ? { ...t, trailer: ref } : rest;
+    };
+    const hero = v.hero.map(fix);
+    const rows = v.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: fix(i.title) })) }));
+    const heroIds = new Set(v.hero.map((t) => t.id));
+    for (const t of missing.filter((x) => heroIds.has(x.id)).slice(0, 8)) void this.trailer(s, t.kind, t.id).catch(() => null);
+    return { ...v, hero, rows };
   }
 
   /** what is known without asking anyone (Home rows / hero): a local trailer first, else TMDB's */
@@ -4893,18 +5218,48 @@ export class LiveCatalog {
       const t = Number(it?.ProviderIds?.Tmdb);
       if (!tmdb && t) tmdb = { kind: it?.Type === BaseItemKind.Series || kind === 'show' || kind === 'tv' ? 'tv' : 'movie', id: t };
     }
-    if (!ref && tmdb && this.seerr) {
+    // this profile's trailer language (needs the title's original language: known from any earlier read, else from the detail below)
+    const ids = [id, jfId];
+    let tl = tmdb ? this.trailerLang(s, tmdb.kind, tmdb.id, ids) : undefined;
+    if (!ref && tmdb && this.seerr && tl) {
+      const e = this.trailers.get(langKey(tmdb.kind, tmdb.id, tl));
+      if (e && Date.now() - e.at < (e.ref ? 7 * 86_400_000 : 3_600_000)) ref = e.ref;
+      else {
+        const { kind: k, id: n } = tmdb;
+        const sr = this.cs ?? this.seerr!;
+        const d = k === 'movie' ? await sr.movie(n) : await sr.tv(n);
+        this.noteOriginal(k, n, d.originalLanguage);
+        tl = this.trailerLang(s, k, n, ids) ?? tl;
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        const lv = await this.tmdbVideosIn(k, n, tl);
+        ref = lv?.length ? this.noteTrailer(k, n, lv, title, 'tmdb', tl) : this.noteTrailer(k, n, d.relatedVideos ?? [], title, 'seerr', tl);
+      }
+    }
+    if (!ref && tmdb && this.seerr && !tl && !this.originals.has(`${tmdb.kind}:${tmdb.id}`) && this.cfg.tmdbReadToken) {
+      // original language not known yet: read the detail first, so an anime's first preview is already its Japanese one
+      const sr = this.cs ?? this.seerr!;
+      const d = tmdb.kind === 'movie' ? await sr.movie(tmdb.id).catch(() => undefined) : await sr.tv(tmdb.id).catch(() => undefined);
+      this.noteOriginal(tmdb.kind, tmdb.id, d?.originalLanguage);
+      const tl2 = this.trailerLang(s, tmdb.kind, tmdb.id, ids);
+      if (tl2 && d) {
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        const lv = await this.tmdbVideosIn(tmdb.kind, tmdb.id, tl2);
+        ref = lv?.length ? this.noteTrailer(tmdb.kind, tmdb.id, lv, title, 'tmdb', tl2) : this.noteTrailer(tmdb.kind, tmdb.id, d.relatedVideos ?? [], title, 'seerr', tl2);
+        tl = tl2;
+      }
+    }
+    if (!ref && tmdb && this.seerr && !tl) {
       const known = this.trailers.get(`${tmdb.kind}:${tmdb.id}`);
-      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000)) ref = known.ref;
+      // a pick from Seerr's thin list (a Home / detail read) is redone from TMDB's own list when there is a token to ask it
+      if (known && Date.now() - known.at < (known.ref ? 7 * 86_400_000 : 3_600_000) && (known.src === 'tmdb' || !this.cfg.tmdbReadToken)) ref = known.ref;
       else {
         const { kind: k, id: n } = tmdb;
         // (noteTrailer keeps a found trailer 7 days and "none yet" only 1 hour: an unreleased film's trailer lands any day)
-        const d = k === 'movie' ? await this.seerr!.movie(n) : await this.seerr!.tv(n);
-        let vids = d.relatedVideos ?? [];
-        // Seerr asks TMDB in one language, so a title whose clips are tagged otherwise comes back empty: ask TMDB itself
-        // (English, untagged and the server's language) before concluding there is nothing to preview
-        if (!pickTrailer(vids)) vids = (await this.tmdbVideos(k, n)) ?? vids;
-        ref = this.noteTrailer(k, n, vids);
+        // TMDB's own list first (it says which uploads are official, their language and date: the main trailer is picked from that);
+        // Seerr's list (no such fields, one language) when there is no TMDB token or TMDB doesn't answer
+        const [d, tv] = await Promise.all([k === 'movie' ? this.seerr!.movie(n) : this.seerr!.tv(n), this.tmdbVideos(k, n)]);
+        const title = ('title' in d && d.title) || ('name' in d && d.name) || undefined;
+        ref = tv?.length && pickTrailer(tv) ? this.noteTrailer(k, n, tv, title, 'tmdb') : this.noteTrailer(k, n, d.relatedVideos ?? tv ?? [], title);
       }
     }
     // a kid only gets trailers of titles their profile may see (known US certification within the ceiling)
@@ -5360,4 +5715,31 @@ export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'reques
     if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
   }
   return m;
+}
+
+/** the companion job for a film or episode on the server: lined up against its English track (else the default, else the first) */
+export function companionTarget(it: BaseItemDto): CompanionTarget | undefined {
+  const pad = (x: number | null | undefined) => String(x ?? 0).padStart(2, '0');
+  const streams = it.MediaStreams ?? [];
+  const audio = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+  const ref = audio.find((x) => (x.Language ?? '').toLowerCase().startsWith('en')) ?? audio.find((x) => x.IsDefault) ?? audio[0];
+  const stream = ref && typeof ref.Index === 'number' ? fileAudioSpec(streams, ref.Index) : undefined;
+  if (!it.Id || !it.Path || !stream || !it.RunTimeTicks) return undefined;
+  const query = it.Type === BaseItemKind.Episode ? `${it.SeriesName ?? ''} S${pad(it.ParentIndexNumber)}E${pad(it.IndexNumber)}` : `${it.Name ?? ''} ${it.ProductionYear ?? ''}`.trim();
+  return { itemId: it.Id, query, kind: it.Type === BaseItemKind.Episode ? 'tv' : 'movie', file: it.Path, stream, durationSec: it.RunTimeTicks / 10_000_000, has: audio.map((x) => x.Language ?? 'und'), ...(it.ProductionYear ? { year: it.ProductionYear } : {}) };
+}
+
+/**
+ * The channel's now / next for the play answer, without making the picture wait for it: the guide behind it is one programme query for every
+ * channel (~10 s and 16 MB in Jellyfin when a new half-hour window starts), and a play used to wait for all of it (14 Dec 2026: 8 of ~350 plays
+ * took 9-11 s). After LIVE_INFO_WAIT_MS the play answers with the channel alone; the query goes on and the next play has it. A failed guide
+ * also answers with the channel, never with nothing (the player tells live from on-demand by this field).
+ */
+export async function liveInfoSoon(p: Promise<LiveInfo | undefined> | undefined, base: LiveInfo, waitMs = Number(process.env.LIVE_INFO_WAIT_MS ?? 700)): Promise<LiveInfo> {
+  if (!p) return base;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((ok) => { timer = setTimeout(() => ok(undefined), waitMs); });
+  const got = await Promise.race([p.catch(() => undefined), late]);
+  if (timer) clearTimeout(timer);
+  return got ?? base;
 }

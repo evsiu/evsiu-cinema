@@ -19,11 +19,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
-import { audioEffectsAvailable } from '../../../shared/quality/caps';
+import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
-import type { AdInfo, LiveChannel, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
@@ -43,10 +43,10 @@ import type { Stamped } from '../../../shared/prepare-budget';
 import { LiveBar, liveLineup, useZap } from './LiveBar';
 import { fastLoad, preloadHls } from './warmup';
 import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
-import { currentLinkMbps, liveHlsConfig } from './liveStart';
+import { currentLinkMbps, liveHlsConfig, progressiveOffForEncrypted } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
-import { partyHub } from '../party/session';
+import { longPartyLink, partyHub, shortPartyLink, usePartyShareLink } from '../party/session';
 import { isTvClient } from '../art/loader';
 import { usePartyView } from '../party/PartyChat';
 import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
@@ -64,7 +64,7 @@ import { save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
-import { liveResumeTarget, pauseNote, pauseTimeLeft, LiveWindowSmoother } from './liveTimeshift';
+import { behindLabel, liveResumeTarget, liveSpan as liveSpanOf, liveTolerance, mergeProgrammes, pauseNote, pauseTimeLeft, programmeAt, startOverTarget, timeOfPosition, LiveWindowSmoother, type ClockedPiece } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
@@ -89,10 +89,17 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const STALL_START_MS = 12_000;
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
+/** a live session's programmes as the play answer knows them (now / next; the guide adds the rest) */
+function liveSeed(s: PlaybackSession): LiveProgram[] {
+  return s.live ? [s.live.now, s.live.next].filter((p): p is LiveProgram => !!p) : [];
+}
+
 function breadcrumb(what: string, detail: Record<string, unknown>): void {
   crumb('p:' + what, detail.details ?? detail.code ?? detail.t); // ring entry + the post carries the recent trail (app/crumbs.ts)
   sendClientLog(what, detail);
 }
+
+type LiveDetails = { fragments?: unknown[]; targetduration?: number };
 
 export default function PlayerPage() {
   // inside the dock the route comes from its context (so the player outlives the page); standalone it is the router's
@@ -112,7 +119,9 @@ export default function PlayerPage() {
     if (!flow) autoplayStreak = 0;
   }, [id, episodeId, flow]);
   const extra = qs.get('extra') ?? (qs.get('event') ? 'event' : qs.get('channel') ? 'live' : undefined);
-  const { source, settings, setSettings, toast } = useApp();
+  const { source, settings, setSettings, toast, bump } = useApp();
+  const bumpRef = useRef(bump);
+  bumpRef.current = bump;
   const outerSettings = useRef(settings);
   outerSettings.current = settings;
   const nav = dock ? dock.nav : rnav;
@@ -188,6 +197,7 @@ export default function PlayerPage() {
         return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
       },
       onFault: (f) => nativeFault.current?.(f),
+      onLiveChange: () => bumpRef.current(),
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
@@ -780,9 +790,12 @@ function SmartFocus() {
   return null;
 }
 
-const QUALITY_LABEL: Record<NonNullable<Settings['quality']>, string> = { auto: 'Auto', '1080p': '1080p', '720p': '720p', original: 'Original' };
-/** Auto is the best this device can play; the fixed steps are only offered where the screen can show them */
-const qualityOptions = (maxWidth: number): ('auto' | '1080p' | '720p' | 'original')[] => ['auto', ...(maxWidth >= 1900 ? (['1080p'] as const) : []), '720p', 'original'];
+/** Auto is the best this device can play; the fixed steps are only offered where the screen can show them (shared/quality/caps.ts) */
+const qualityOptions = (maxWidth: number, current?: StreamingQuality): StreamingQuality[] => {
+  const steps = stepsForScreen(maxWidth);
+  // a step saved elsewhere (a 4K TV's choice, seen on a 1080p laptop) still shows as the one that is on
+  return ['auto', 'original', ...QUALITY_STEPS.filter((q) => steps.includes(q) || q === current)];
+};
 type Panel = 'quality' | 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
 
 /** Apple's player tab strip (swipe / press Down): each tab opens its panel below the strip */
@@ -863,6 +876,44 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the window as drawn: eased across its segment steps (the raw one made the playhead saw back and forth); seeks use `win`
   const [shownWin, setShownWin] = useState<{ a: number; b: number } | null>(null);
   const winSmooth = useRef(new LiveWindowSmoother());
+  /** behind live by less than this is live (a piece and a bit: see liveTolerance) */
+  const [liveTol, setLiveTol] = useState(8);
+  /**
+   * The live window read fresh from the player (not the last timeupdate's copy: during a stall none come, and Watch live landed on a
+   * stale "live" 20 s short), with the pieces' own clocks for Start from beginning (liveTimeshift.ts liveSpan / startOverTarget).
+   */
+  const liveNow = (): { win: { a: number; b: number } | null; td: number | null; pieces: ClockedPiece[]; startDateMs: number | null } => {
+    const v = video.current;
+    if (!v || !v.seekable.length) return { win: null, td: null, pieces: [], startDateMs: null };
+    const h = hls.current as unknown as { latestLevelDetails?: LiveDetails | null; levels?: { details?: LiveDetails }[]; currentLevel?: number; liveSyncPosition?: number | null } | null;
+    const det = h ? (h.latestLevelDetails ?? h.levels?.[Math.max(0, h.currentLevel ?? 0)]?.details ?? null) : null;
+    const pieces = (det?.fragments ?? []) as ClockedPiece[];
+    const sd = !h ? (v as HTMLVideoElement & { getStartDate?: () => Date }).getStartDate?.().getTime() : NaN;
+    const win = liveSpanOf({ a: v.seekable.start(0), b: v.seekable.end(v.seekable.length - 1) }, pieces[0]?.start ?? null, h ? h.liveSyncPosition : null);
+    return { win, td: det?.targetduration ?? null, pieces, startDateMs: sd !== undefined && Number.isFinite(sd) ? sd : null };
+  };
+  // The channel's programmes around what is on screen: the play answer's now / next, then the guide's listing for the channel (asked again
+  // once the picture passes the last programme known, at most every 30 s), so the bar and Start from beginning follow the show on screen
+  // across a programme change (15 Dec: both stayed on the show the channel was opened on; Start from beginning went away at 10:30).
+  const [livePrograms, setLivePrograms] = useState<LiveProgram[]>(() => liveSeed(session));
+  const liveAsked = useRef(0);
+  useEffect(() => {
+    setLivePrograms(liveSeed(session));
+    liveAsked.current = 0;
+  }, [session]);
+  const askLiveGuide = (pictureMs: number) => {
+    const lv = session.live;
+    if (!lv || Date.now() - liveAsked.current < 30_000) return;
+    const last = livePrograms.length ? Math.max(...livePrograms.map((p) => Date.parse(p.end))) : NaN;
+    const known = livePrograms.some((p) => Date.parse(p.start) <= pictureMs && pictureMs < Date.parse(p.end));
+    if (known && Number.isFinite(last) && last - pictureMs > 60_000) return;
+    liveAsked.current = Date.now();
+    // (the zapping lineup: cached 5 minutes, 3 hours of programmes, so this is mostly no request at all)
+    void liveLineup(() => source.getLiveGuide({ hours: 3 })).then((lineup) => {
+      const ch = lineup.find((c) => c.id === lv.channelId || !!c.altIds?.includes(lv.channelId));
+      if (ch?.programs.length) setLivePrograms((had) => mergeProgrammes(had, ch.programs, Date.now()));
+    });
+  };
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
@@ -928,6 +979,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ---- watch party across homes (party/*): this player is the party's player while it is open ----
   const party = usePartyView();
   const [partyCode, setPartyCode] = useState<string | null>(null);
+  const shareLink = usePartyShareLink(partyCode ?? party.code);
   // the party screen: a side panel (computers, tablets) or the lower half (phones); TVs keep the overlay chat
   const [partyPanelHidden, setPartyPanelHidden] = useState(false);
   const [partyFocus, setPartyFocus] = useState(0);
@@ -1054,7 +1106,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPartyPanelHidden(false);
       if (quiet && !isTvClient()) return; // the panel opens on its invite sheet
       if (isTvClient()) return void setPanel('together'); // the TV shows its QR code there
-      const link = `${location.origin}/together/join#${code}`;
+      // the short link a friend opens without signing in here (the long one if the relay can't take it)
+      const link = (await shortPartyLink(code)) ?? longPartyLink(code);
       try {
         if (!navigator.clipboard) throw new Error('no clipboard');
         await navigator.clipboard.writeText(link);
@@ -1225,6 +1278,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           : {}),
         onHls: (h, Ctor) => {
           hls.current = h;
+          // an AES-128 channel (Pluto TV) loads whole segments: hls.js decrypts progressive chunks wrongly (liveStart.ts)
+          if (session.live) progressiveOffForEncrypted(h as unknown as Parameters<typeof progressiveOffForEncrypted>[0], Ctor.Events);
           // start on the best sound the channel offers and this device decodes (5.1 / Dolby Digital Plus over stereo)
           h.on(Ctor.Events.AUDIO_TRACKS_UPDATED, () => {
             if (session.audioTracks.length) return;
@@ -1890,9 +1945,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (act.zap) return zap(act.zap);
       if (act.closeMenus) closeMenus();
       if (act.openStrip) keyApi.current.openStrip();
-      else if (act.focusPrimary) setFocus(session.live ? 'VP-play' : 'SCRUBBER');
+      else if (act.focusPrimary) setFocus('SCRUBBER');
       if (act.step) keyApi.current.stepScrub(act.step);
-      if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
+      if (act.skip && session.live) {
+        // live: inside what is kept, never past the live edge
+        if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0), Math.min(v.seekable.end(v.seekable.length - 1) - 1, v.currentTime + act.skip));
+      } else if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
       else if (act.skip) v.currentTime = Math.max(0, v.currentTime + act.skip);
       if (act.toggle === 'play') playNow();
       else if (act.toggle === 'pause') pauseNow();
@@ -1912,7 +1970,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setStrip(false);
       setPanel(null);
       showControls();
-      setTimeout(() => setFocus(session.live ? 'VP-play' : 'SCRUBBER'), 30);
+      setTimeout(() => setFocus('SCRUBBER'), 30);
       return;
     }
     if (panel) {
@@ -1921,7 +1979,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       showControls();
       setTimeout(() => {
         const k = document.querySelector(`.vp [data-testid="vp-${opener}"]`)?.getAttribute('data-fk');
-        setFocus(k && doesFocusableExist(k) ? k : session.live ? 'VP-play' : 'SCRUBBER');
+        setFocus(k && doesFocusableExist(k) ? k : 'SCRUBBER');
       }, 30);
       return;
     }
@@ -2196,8 +2254,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     reachedStart.current = true; // a seek by the person: the spot it lands on is theirs, report it as it is
     if (session.live) {
       // a live channel can be rewound within what the relay still holds
-      if (!win) return;
-      v.currentTime = Math.max(win.a, Math.min(win.b - 1, s));
+      const cur = liveNow().win ?? win;
+      if (!cur) return;
+      v.currentTime = Math.max(cur.a, Math.min(cur.b, s));
       setT(v.currentTime);
       playNow(); // jumping somewhere plays from there, like any media player
       return;
@@ -2646,7 +2705,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio });
       onSession({ ...s, startSec: pos }, still);
       resumeWhenReady(wasPlaying);
-      toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
+      toast(`Quality: ${qualityLabel(q)}`);
     } catch (e) {
       setSettings(before);
       setFreeze(null);
@@ -2827,6 +2886,19 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const hoverTime = hoverAt === null ? null : dlo + hoverAt * dspan;
   const hoverTile = hoverTime !== null && tp ? trickplayTile(hoverTime, tp) : null;
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
+  // live: Start from beginning inside what is kept (the programme's start, else the start of what is kept); re-read with the clock
+  // (the programme is the one the picture shows: by the pieces' clocks, Safari's start date, else the wall clock less how far behind)
+  const liveClock = session.live ? liveNow() : null;
+  const pictureMs = !liveClock
+    ? NaN
+    : (timeOfPosition(t, liveClock.pieces) ?? (liveClock.startDateMs != null ? liveClock.startDateMs + t * 1000 : Date.now() - behindLive * 1000));
+  const liveProg = session.live && Number.isFinite(pictureMs) ? programmeAt(livePrograms, pictureMs) : {};
+  const nowProg = liveProg.now;
+  const liveStartOver = session.live && liveClock && nowProg ? startOverTarget(Date.parse(nowProg.start), liveClock.win ?? win, t, liveClock) : null;
+  // (the recording found at tuning starts that programme only)
+  const liveShownInfo = session.live
+    ? { ...session.live, now: nowProg, next: liveProg.next, startOverId: nowProg && nowProg.id === session.live.now?.id ? session.live.startOverId : undefined }
+    : undefined;
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
   media.current = {
@@ -2835,10 +2907,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (session.live || clockRenders(tRef.current, v.currentTime, clockShown, clockMarks(session.segments, dur, creditsAt))) setT(v.currentTime);
       if (v.currentTime > 0 && Number.isFinite(v.currentTime)) knownPos.current = v.currentTime;
       if (session.live && v.seekable.length) {
-        const a = v.seekable.start(0);
-        const b = v.seekable.end(v.seekable.length - 1);
-        setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
-        setShownWin(winSmooth.current.update(performance.now() / 1000, { a, b }));
+        const ln = liveNow();
+        if (ln.win) {
+          const { a, b } = ln.win;
+          setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
+          setShownWin(winSmooth.current.update(performance.now() / 1000, { a, b }));
+        }
+        setLiveTol(liveTolerance(ln.td));
+        const pic = timeOfPosition(v.currentTime, ln.pieces) ?? (ln.startDateMs != null ? ln.startDateMs + v.currentTime * 1000 : Date.now());
+        askLiveGuide(pic);
       }
       if (reconnectFrom.current !== null && v.currentTime - reconnectFrom.current > 10) reconnected();
       if (v.currentTime > 0 && v.currentTime !== lastPos.current) {
@@ -3109,7 +3186,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
       <div className="vp-bottom glass glass-dark">
         {session.live ? (
-          <LiveBar live={session.live} onZap={zap} inline />
+          <LiveBar
+            live={liveShownInfo ?? session.live}
+            onZap={zap}
+            inline
+            onWatchLive={win && behindLive > liveTol ? () => seekTo(liveNow().win?.b ?? win.b) : undefined}
+            onStartOver={liveStartOver ? () => seekTo(liveStartOver.to) : undefined}
+          />
         ) : (
           <div className="vp-ttl">
             <span className="vp-ttl-title">{session.title}</span>
@@ -3120,9 +3203,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable
             as="div"
             focusKey="SCRUBBER"
-            focusable={!session.live}
             className="vp-scrubber"
-            label={`Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
+            label={session.live ? `Seek bar, ${behindLabel(behindLive, liveTol) || 'live'}. Left and right to rewind or go forward.` : `Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
             testId="scrubber"
             onEnter={() => {
               if (Date.now() - barPointerAt.current < 600) return;
@@ -3227,14 +3309,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           </Focusable>
         </FocusSection>
         <div className="vp-times">
-          <span data-testid="time-current">{formatClock(scrubPos)}</span>
+          <span data-testid="time-current">{session.live ? behindLabel(dwin ? Math.max(0, dwin.b - scrubPos) : 0, scrub !== null ? 0 : liveTol) : formatClock(scrubPos)}</span>
           <span className="vp-chapter-name">{chapterNow?.name}</span>
           {session.live ? (
-            behindLive > 8 ? (
-              <button className="vp-golive" onClick={() => win && seekTo(win.b)} data-testid="go-live">Go live</button>
-            ) : (
-              <span className="vp-livepill">● LIVE</span>
-            )
+            behindLive > 8 ? <span /> : <span className="vp-livepill">● LIVE</span>
           ) : (
             <span>−{formatClock(Math.max(0, dur - scrubPos))}</span>
           )}
@@ -3298,7 +3376,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
             <Icon name="people" size={24} />
           </Focusable>
-          <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[prefs.quality]}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
+          <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${qualityLabel(prefs.quality)}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
             <Icon name="hd" size={24} />
           </Focusable>
           {!session.live && (
@@ -3492,11 +3570,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="quality-panel">
           <div className="vp-panel-col">
             <h3>Quality</h3>
-            {qualityOptions(caps.video.maxWidth).map((q, i) => {
+            {qualityOptions(caps.video.maxWidth, prefs.quality).map((q, i) => {
               const on = prefs.quality === q;
               return (
                 <Focusable key={q} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${on ? ' on' : ''}`} selected={on} onEnter={() => void switchQuality(q)} testId={`quality-${q}`}>
-                  <Icon name={on ? 'check' : 'ring'} size={16} /> {QUALITY_LABEL[q]}
+                  <Icon name={on ? 'check' : 'ring'} size={16} /> {qualityLabel(q)}
                 </Focusable>
               );
             })}
@@ -3600,9 +3678,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 <p className="vp-note" data-testid="party-members">
                   {party.members.map((m) => m.name).join(', ')}. Everyone can play, pause and seek.
                 </p>
-                {(partyCode ?? party.code) && (
+                {shareLink && (
                   <p className="vp-note mono small" data-testid="party-link" style={{ wordBreak: 'break-all', userSelect: 'all' }}>
-                    {`${location.origin}/together/join#${partyCode ?? party.code}`}
+                    {shareLink}
                   </p>
                 )}
                 {isTvClient() && (partyCode ?? party.code) && (
@@ -3807,8 +3885,8 @@ function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string 
   useInitialFocus(open ? k : null, [open]);
   return null;
 }
-// Live TV hides the seek row (display: none), so the D-pad must start on the transport instead of on an invisible scrubber
+// the D-pad starts on the seek bar, live or not (a live channel can be rewound like a film: server/src/live/rewind.ts)
 function PlayerFocus({ hidden, live }: { hidden: boolean; live: boolean }) {
-  useInitialFocus(hidden ? null : live ? 'VP-play' : 'SCRUBBER', [hidden, live]);
+  useInitialFocus(hidden ? null : 'SCRUBBER', [hidden, live]);
   return null;
 }

@@ -197,6 +197,8 @@ export interface ConfigResponse {
   streaming?: boolean;
   /** the watch-party relay for parties across homes (shared/party.ts), e.g. wss://party.evsiu.com; absent = off */
   partyRelay?: string;
+  /** where short party links point (PARTY_LINK_URL, e.g. https://party.example.com); default: the relay's own address */
+  partyLink?: string;
   /** GIF search in the party chat is set up (KLIPY_API_KEY) */
   partyGifs?: boolean;
 }

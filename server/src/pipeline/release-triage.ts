@@ -402,6 +402,8 @@ export interface TriageDeps {
   rand?: () => number;
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
+  /** NZBs this BFF decodes itself (spotnet.ts): read from Usenet, no indexer budget, never "refused" */
+  spot?: { owns(url: string | undefined): boolean; nzbOfUrl(url: string): Promise<string | null> };
 }
 
 export interface SelectResult {
@@ -439,7 +441,7 @@ export class ReleaseTriage {
 
   /** this candidate's indexer is parked for refusing NZB downloads */
   refuses(c: { indexer?: string; downloadUrl?: string; xml?: string }): boolean {
-    if (c.xml) return false;
+    if (c.xml || this.d.spot?.owns(c.downloadUrl)) return false;
     const t = this.now();
     return indexerKeys(c).some((k) => (this.refusedUntil.get(k) ?? 0) > t);
   }
@@ -452,6 +454,54 @@ export class ReleaseTriage {
     for (const k of keys) this.refusedUntil.set(k, this.now() + ms);
     if (fresh) this.audit('release.triage.indexer-refuses', c.indexer ?? '', false, { why: why.slice(0, 80), parkedMin: Math.round(ms / 60_000) });
   }
+  /**
+   * Copies checked healthy, per title (shelf key `movie:<tmdb>` / `tv:<tmdb>:<s>:<e>`), with the NZB itself when it was downloaded, kept as
+   * long as a healthy verdict lives (TRIAGE_TTL_HEALTHY_H). A later Play for the same title gets them back as candidates even when the arr's
+   * own search can't see them (14 Dec 2026, Clayface: Usenet-Crawler's live XEBEC 2160p was checked healthy at 05:00, Radarr had that
+   * indexer disabled, so Play at 05:16 only saw NZBgeek's taken-down copies and grabbed 4 dead ones). With the NZB held here the grab hands
+   * it over locally, so an indexer that is refusing downloads right now doesn't matter.
+   */
+  private shelf = new Map<string, Map<string, { c: TriageCandidate; at: number }>>();
+  private static readonly SHELF_KEYS = 300;
+  private static readonly SHELF_PER_KEY = 8;
+  private static readonly SHELF_XML_BYTES = 64 * 1024 * 1024;
+
+  /** remember a copy checked healthy for this title */
+  shelve(key: string, c: TriageCandidate): void {
+    if (!key) return;
+    const xml = c.xml ?? this.freshNzb(c.sig);
+    let m = this.shelf.get(key);
+    if (!m) {
+      m = new Map();
+      this.shelf.set(key, m);
+      if (this.shelf.size > ReleaseTriage.SHELF_KEYS) this.shelf.delete(this.shelf.keys().next().value as string);
+    }
+    m.delete(c.sig);
+    m.set(c.sig, { c: { ...c, ...(xml ? { xml } : {}) }, at: this.now() });
+    while (m.size > ReleaseTriage.SHELF_PER_KEY) m.delete(m.keys().next().value as string);
+    // the held NZBs stay under a byte cap: the oldest entries give up their NZB first (the candidate itself stays)
+    const all = [...this.shelf.values()].flatMap((x) => [...x.values()]).sort((a, b) => a.at - b.at);
+    let bytes = all.reduce((n, e) => n + (e.c.xml?.length ?? 0), 0);
+    for (const e of all) {
+      if (bytes <= ReleaseTriage.SHELF_XML_BYTES) break;
+      if (!e.c.xml) continue;
+      bytes -= e.c.xml.length;
+      delete e.c.xml;
+    }
+  }
+
+  /** copies of this title checked healthy within the healthy TTL and not dead since, highest resolution first, newest check first */
+  shelved(key: string): TriageCandidate[] {
+    const m = this.shelf.get(key);
+    if (!m) return [];
+    const out: { c: TriageCandidate; at: number }[] = [];
+    for (const [sig, e] of m) {
+      if (this.now() - e.at > this.cfg.ttlHealthyMs || this.cache.get(sig)?.verdict === 'dead') { m.delete(sig); continue; }
+      out.push(e);
+    }
+    return out.sort((a, b) => titleRes(b.c.title) - titleRes(a.c.title) || b.at - a.at).map((e) => e.c);
+  }
+
   private static readonly NZB_KEEP_MS = 15 * 60_000;
   private static readonly NZB_KEEP_BYTES = 96 * 1024 * 1024;
 
@@ -474,12 +524,14 @@ export class ReleaseTriage {
     if (c.xml) {
       try { this.keepNzb(c.sig, this.repairXml(c.xml).xml); return true; } catch { return false; }
     }
-    if (!c.downloadUrl || this.refuses(c)) return false;
+    if (!c.downloadUrl) return false;
+    const spot = this.d.spot?.owns(c.downloadUrl) ? this.d.spot : undefined;
+    if (!spot && this.refuses(c)) return false;
     const b = this.d.budget ?? sharedIndexerBudget();
-    if (!b.take('user').ok) { this.counters.budgetDenied++; return false; }
+    if (!spot && !b.take('user').ok) { this.counters.budgetDenied++; return false; }
     try {
       this.counters.nzbFetches++;
-      const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
+      const xml = spot ? await this.spotNzb(spot, c.downloadUrl) : await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
       const fixed = this.repairXml(xml);
       parseNzb(fixed.xml);
       this.keepNzb(c.sig, fixed.xml);
@@ -490,6 +542,12 @@ export class ReleaseTriage {
       if (isDownloadRefusal(msg)) this.parkRefusing(c, msg);
       return false;
     }
+  }
+
+  private async spotNzb(spot: NonNullable<TriageDeps['spot']>, url: string): Promise<string> {
+    const xml = await spot.nzbOfUrl(url);
+    if (!xml) throw new Error('the listing or its NZB is gone');
+    return xml;
   }
 
   /** the NZB with a misnamed first RAR volume renamed (rar-set.ts), or as it was */
@@ -603,6 +661,15 @@ export class ReleaseTriage {
       } catch (e) {
         return out('unknown', `stored NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
       }
+    } else if (this.d.spot?.owns(c.downloadUrl)) {
+      // a Spotnet listing (spotnet.ts): its NZB is read from Usenet here, no indexer asked
+      try {
+        const xml = repair(await this.spotNzb(this.d.spot, c.downloadUrl!));
+        nzb = parseNzb(xml);
+        this.keepNzb(c.sig, xml);
+      } catch (e) {
+        return out('unknown', `Spotnet NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
+      }
     } else {
       if (this.refuses(c)) return out('unknown', 'indexer refuses NZB downloads right now (parked)', { refused: true });
       const b = this.d.budget ?? sharedIndexerBudget();
@@ -675,7 +742,7 @@ export class ReleaseTriage {
    * Walk the ranked candidates in batches of topN. Within a batch every candidate is checked in parallel; the best-ranked healthy one wins
    * (a better-ranked one still running is waited for at most graceMs). Dead candidates are skipped without any network call.
    */
-  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'; maxBatches?: number; deep?: boolean } = {}): Promise<SelectResult> {
+  async select(cands: TriageCandidate[], o: { itemKey?: string; consumer?: 'user' | 'resolve' | 'canary' | 'heal' | 'gaps'; maxBatches?: number; deep?: boolean; shelfKey?: string } = {}): Promise<SelectResult> {
     const t0 = this.now();
     this.counters.selects++;
     const results = new Map<string, TriageResult>();
@@ -762,6 +829,8 @@ export class ReleaseTriage {
       const ui = started.findIndex((x) => (x.r ? x.r.verdict === 'unknown' && !x.r.refused : !this.refuses(x.c)));
       if (ui >= 0) fallback = started[ui]!.c;
     }
+    // healthy copies are remembered for this title (a later Play gets them even if the arr can't see them)
+    if (o.shelfKey) for (const x of started) if (x.r?.verdict === 'healthy') this.shelve(o.shelfKey, x.c);
     const all = [...results.values()];
     const deadCount = all.filter((r) => r.verdict === 'dead').length;
     const unknownCount = all.filter((r) => r.verdict === 'unknown').length;
