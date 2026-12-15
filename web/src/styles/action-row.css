@@ -1,0 +1,28 @@
+/* A title page's buttons (Play, Trailer, My List, Download, Watch party, ...) stay on ONE row at every window size and on every device
+   (Edison, 15 Dec 2026: "the rows of buttons on pages or banners like play, download move over to the next row; they should always stay
+   in that row"). The round buttons keep their size; the Play pill gives up room first (its words end in "..." only when there is truly no
+   room), and on a phone the Download pill becomes a round button like the rest. */
+.title-page .title-actions { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+.title-page .title-actions > * { flex: none; }
+.title-page .title-actions > .metal-pill { flex: 0 1 auto; min-width: 0; }
+.title-page .title-actions .btn-play-wide { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.title-page .title-actions .btn-play-wide .play-main { flex-wrap: nowrap; min-width: 0; max-width: 100%; white-space: nowrap; }
+.title-page .title-actions .play-main > * { flex: none; }
+.title-page .title-actions .play-main .play-word { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 761px) {
+  /* the pill keeps its full width while there is room for it */
+  .title-page .title-actions .btn-play-wide { min-width: min(19rem, 100%); }
+}
+@media (max-width: 760px) {
+  .title-page .title-actions { gap: 0.55rem; }
+  .title-page .title-actions .btn-play-wide { padding-left: 1.1rem; padding-right: 1.1rem; }
+  /* the ring in the pill already shows how far in you are: "· 31m left" is the first thing to go on a phone */
+  .title-page .title-actions .play-main .play-progress { display: none; }
+  .title-page .title-actions .dl-btn { width: 2.55rem; height: 2.55rem; min-width: 0; padding: 0; justify-content: center; border-radius: 50%; }
+  .title-page .title-actions .dl-btn .dl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .title-page .title-actions { gap: 0.4rem; }
+  .title-page .title-actions .btn-circle, .title-page .title-actions .dl-btn { width: 2.3rem; height: 2.3rem; }
+  .title-page .title-actions .btn-play-wide { padding-left: 0.8rem; padding-right: 0.8rem; }
+}

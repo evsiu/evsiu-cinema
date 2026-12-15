@@ -1,22 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import '../styles/sports.css';
-import { useNavigate } from 'react-router-dom';
 import type { HomeData, Row, TitleKind, TitleSummary } from '../../../shared/types';
 import { cachedSearch, SEARCH_DEBOUNCE_MS } from '../data/typeahead';
 import { useApp, useData } from '../app/context';
-import { Icon } from '../components/Icon';
 import { ErrorNote } from '../components/ui';
-import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { useInitialFocus } from '../nav/spatial';
+import { CatalogActions } from '../components/CatalogActions';
 import { CatalogSkeleton, CatalogView, useSkeleton } from './Home';
 import { pageKeys } from '../data/pages';
 import { CollectionLanes } from '../components/SeasonalRows';
-import { matchesAll, PageFind } from '../components/PageFind';
+import { matchesAll } from '../components/PageFind';
 import { usePageState } from '../nav/restore';
 
 /** Movies / TV Shows: the merged catalog for one media type, then your NAS. */
 export function KindPage({ kind }: { kind: TitleKind }) {
   const { source, profile } = useApp();
-  const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getKindHome(kind), [kind, profile?.id], pageKeys.kind(kind));
   // no hero (an empty catalog draws none): the page's first control
   useInitialFocus(data ? (data.hero.length ? `HERO-${kind}-play` : `KIND-${kind}-browse`) : null, [kind, data === undefined]);
@@ -56,15 +54,14 @@ export function KindPage({ kind }: { kind: TitleKind }) {
   const label = kind === 'movie' ? 'Movies' : 'TV Shows';
   return (
     <CatalogView data={shown ?? data} kicker={label} heroKey={`HERO-${kind}`} testId={`page-${kind}`} enter={!skel} tail={q ? undefined : <CollectionLanes page={kind} pageRows={data.rows} />}>
-      <FocusSection focusKey={`KIND-${kind}-actions`} className="kind-actions sg-seg glass-seg" row>
-        <Focusable className="seg" focusKey={`KIND-${kind}-browse`} onEnter={() => nav(`/browse?kind=${kind}`)} testId="browse-all" label={`Browse all ${label.toLowerCase()}`}>
-          <Icon name="grid" size={18} /> <span className="seg-label">Browse all {label.toLowerCase()}</span>
-        </Focusable>
-        <Focusable className="seg" focusKey={`KIND-${kind}-lang`} onEnter={() => nav(`/browse?kind=${kind}&pick=language`)} testId={`kind-${kind}-language`} label="Filter by language">
-          <Icon name="filter" size={18} /> <span className="seg-label">Language</span>
-        </Focusable>
-        <PageFind value={find} onChange={setFind} placeholder={kind === 'movie' ? 'Search movies' : 'Search TV shows'} focusKey={`KIND-${kind}-find`} testId={`kind-${kind}-find`} tvOpens={kind} scope={noMatches ? kind : undefined} />
-      </FocusSection>
+      <CatalogActions
+        keyBase={`KIND-${kind}`}
+        browse={`/browse?kind=${kind}`}
+        browseLabel={`Browse all ${label.toLowerCase()}`}
+        browseText={`Browse all ${label.toLowerCase()}`}
+        testIds={{ browse: 'browse-all', lang: `kind-${kind}-language` }}
+        find={{ value: find, onChange: setFind, placeholder: kind === 'movie' ? 'Search movies' : 'Search TV shows', testId: `kind-${kind}-find`, tvOpens: kind, scope: noMatches ? kind : undefined }}
+      />
     </CatalogView>
   );
 }

@@ -163,3 +163,7 @@ html.tv .tab, html.tv .tab-chip, html.tv .chip, html.tv .btn, html.tv .icon-btn,
 html.tv .osk-key, html.tv .setting, html.tv .typeahead-item, html.tv .profile-avatar,
 html.tv .prog, html.tv .vp-btn, html.tv .vp-opt { transition: none !important; }
 .rail-unstick { scroll-snap-type: none !important; scroll-behavior: auto !important; }
+/* the banner's buttons stay on one row too (Edison, 15 Dec 2026): round buttons keep their size, Play gives up room */
+.hero-actions > * { flex: none; }
+.hero-actions > .metal-pill { flex: 0 1 auto; min-width: 0; }
+@media (max-width: 380px) { .hero .hero-actions { gap: 0.4rem; } }

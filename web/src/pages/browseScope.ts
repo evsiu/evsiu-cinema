@@ -1,0 +1,65 @@
+// What a scoped Browse lists: everything behind ONE tile page (a studio, franchise, service or holiday tile: /browse?tile=<id>) or
+// one streaming service (/browse?service=<id>), with the same filters as the full Browse. Opened by the "Browse all" and
+// "Language" buttons under a tile page's banner (components/CatalogActions.tsx).
+//
+// Where the list comes from:
+//  - a service tile (Netflix, Disney+ …) or a service page: the server's Browse limited to that service in the household's region
+//    (every title on it, paged by the server, filtered there);
+//  - every other tile (Marvel, Pixar, A24, Christmas …): every title of every collection on the tile's page, the same lists the page's
+//    rows come from, read at a growing size (200, 400 … up to the server's 1000 a collection) and filtered here with the one shared filter
+//    code (shared/filters.ts), so a page's titles and its Browse all never disagree.
+import { brandById, seasonTileById } from '../../../shared/catalog/brands';
+import { serviceById } from '../../../shared/catalog/services';
+import { applyFilters } from '../../../shared/filters';
+import type { BrowseFilters, BrowseResult, CinemaSource, TitleSummary } from '../../../shared/types';
+
+export interface BrowseScope {
+  /** the page title ("Marvel Studios", "Netflix", "Christmas") */
+  label: string;
+  /** the list is a streaming service's catalogue (the server pages and filters it) */
+  service?: string;
+  /** otherwise: the collections whose titles make the list */
+  collections: string[];
+}
+
+/** collection reads grow by this many titles a page (the server reads at most 1000 a collection) */
+export const SCOPE_PAGE = 200;
+const SCOPE_MAX = 1000;
+
+const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
+
+/**
+ * The scope behind `?tile=` / `?service=`, or null for the unscoped Browse. A tile a Kids profile can't open, or a holiday that is not
+ * in season, scopes to nothing (an empty list, never everything).
+ */
+export function scopeOf(p: URLSearchParams, o: { at: Date; kids: boolean; filled?: ReadonlySet<string>}): BrowseScope | null {
+  const tile = p.get('tile');
+  if (tile) {
+    if (isSeasonId(tile)) {
+      const t = seasonTileById(tile, o.at, { kids: o.kids, only: o.filled });
+      return { label: t?.label ?? 'Season', collections: t?.live ? t.collections : [] };
+    }
+    const b = brandById(tile);
+    if (!b || (o.kids && !b.kids)) return { label: b?.label ?? 'Browse', collections: [] };
+    return b.service ? { label: b.label, service: b.service, collections: [] } : { label: b.label, collections: b.collections };
+  }
+  const svc = p.get('service');
+  if (svc) return { label: serviceById(svc)?.label ?? svc, service: svc, collections: [] };
+  return null;
+}
+
+/** one page of a scoped list. Collection scopes answer the WHOLE list so far (page n = the first n × SCOPE_PAGE of each collection), so the page replaces, not appends */
+export async function browseScoped(source: CinemaSource, scope: BrowseScope, f: BrowseFilters, page: number, date?: string): Promise<BrowseResult & { replace?: boolean }> {
+  if (scope.service) return source.browse({ ...f, where: 'all', service: scope.service, page });
+  if (!scope.collections.length || !source.getCuratedCollection) return { items: [], total: 0, page: 1, hasMore: false };
+  const limit = Math.min(SCOPE_MAX, SCOPE_PAGE * page);
+  const reads = await Promise.all(scope.collections.map((id) => source.getCuratedCollection!(id, { limit, date }).catch(() => null)));
+  // every read failed: say so (Browse shows "couldn't load" with Try again), never an empty "no titles match"
+  if (reads.every((r) => r === null)) throw new Error('The collections behind this page did not load');
+  const seen = new Set<string>();
+  const all: TitleSummary[] = [];
+  for (const r of reads) for (const it of r?.row?.items ?? []) if (!seen.has(it.title.id) && !!seen.add(it.title.id)) all.push(it.title);
+  // '' and 'any' = every language on a scoped list (a studio or a service is not an English-only list)
+  const items = applyFilters(all, { ...f, language: f.language && f.language !== 'any' ? f.language : undefined });
+  return { items, total: items.length, page, hasMore: limit < SCOPE_MAX && reads.some((r) => !!r?.hasMore), replace: true };
+}

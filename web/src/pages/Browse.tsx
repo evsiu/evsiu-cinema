@@ -12,6 +12,9 @@ import { fadeSwap } from '../nav/pageFade';
 import { CollectionsLane } from '../components/SeasonalHub';
 import { ListHead, PillLane } from '../components/ListHead';
 import { useSubtiles } from '../components/useSubtiles';
+import { useCollectionsDate, useSeasonalFilled } from '../components/SeasonalDecor';
+import { useBrandArt } from '../components/Brands';
+import { browseScoped, scopeOf } from './browseScope';
 
 import '../styles/sports.css';
 
@@ -47,6 +50,10 @@ type ListState = { items: TitleSummary[]; page: number; hasMore: boolean };
 /** the pages already loaded for a filter set: Back from a title returns to the same long list, at the same card */
 const listCache = new Map<string, ListState>();
 const LANG = FILTERS.find((x) => x.key === 'language')!;
+/** a scoped list (a tile's or a service's Browse all) is every language by default: English is one choice among the rest */
+const LANG_SCOPED: (typeof FILTERS)[number] = { ...LANG, opts: [{ v: '', label: 'All languages' }, { v: 'en', label: 'English' }, ...LANG.opts.filter((o) => o.v && o.v !== 'any')] };
+/** the params that say WHAT is listed (kept by Reset; only the filters are cleared) */
+const SCOPE_KEYS = ['tile', 'service'];
 
 /** a genre as a glass capsule: the name only (long-press still opens its sub-tiles) */
 function GenrePill({ g, focusKey }: { g: Genre; focusKey: string }) {
@@ -65,7 +72,14 @@ export function BrowsePage() {
   const back = useNavigationType() === 'POP';
   const f = parseFilters(params);
   const key = params.toString();
-  const { data, error, reload } = useData(() => source.browse(f), [key, profile?.id], `browse:${key}`);
+  // a tile's / a service's "Browse all" (pages/browseScope.ts); the registry of tiles the server added fills from /api/brands
+  const { at, override } = useCollectionsDate();
+  const filled = useSeasonalFilled();
+  const art = useBrandArt();
+  const scope = scopeOf(params, { at, kids: !!profile?.isKids, filled });
+  const scopeKey = scope ? `${scope.label}|${scope.service ?? ''}|${scope.collections.join(',')}` : '';
+  const fetchPage = (page: number) => (scope ? browseScoped(source, scope, { ...f, service: undefined }, page, override) : source.browse({ ...f, page }));
+  const { data, error, reload } = useData(() => fetchPage(1), [key, profile?.id, scopeKey, !!art], `browse:${key}|${scopeKey}`);
   // the whole catalog, a page at a time: page 1 from useData, further pages appended by "Load more" (focus it with the
   // D-pad, click it, or just scroll near it — the sentinel loads the next page ahead of time)
   const [list, setList] = useState<ListState | null>(() => (back ? listCache.get(params.toString()) ?? null : null));
@@ -94,10 +108,12 @@ export function BrowsePage() {
     setLoadingMore(true);
     setMoreError(false);
     try {
-      const r = await source.browse({ ...f, page: list.page + 1 });
+      const r = await fetchPage(list.page + 1);
       if (keyRef.current !== forKey) return;
       setList((l) => {
         if (!l) return l;
+        // a collection scope answers the whole list so far, in its final order: it replaces what is shown
+        if ('replace' in r && r.replace) return { items: r.items, page: r.page ?? l.page + 1, hasMore: !!r.hasMore && r.items.length > l.items.length };
         const seen = new Set(l.items.map((t) => t.id));
         return { items: [...l.items, ...r.items.filter((t) => !seen.has(t.id))], page: r.page ?? l.page + 1, hasMore: !!r.hasMore && r.items.length > 0 };
       });
@@ -107,7 +123,7 @@ export function BrowsePage() {
       busy.current = false;
       setLoadingMore(false);
     }
-  }, [list, loadingMore, source, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [list, loadingMore, source, key, scopeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
@@ -127,18 +143,20 @@ export function BrowsePage() {
   useEffect(() => {
     if (pick) setTimeout(() => setFocus(`LANG-${params.get('language') ?? ''}`), 0);
   }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lang = scope ? LANG_SCOPED : LANG;
+  const defOf = (k: string) => (k === 'language' ? lang : FILTERS.find((x) => x.key === k)!);
   const chooseLanguage = (v: string) => {
     const p = new URLSearchParams(params);
     p.delete('pick');
-    if (v === LANG.opts[0].v) p.delete('language');
+    if (v === lang.opts[0].v) p.delete('language');
     else p.set('language', v);
     setParams(p, { replace: true });
     setPick(false);
     setTimeout(() => setFocus('FILTER-language'), 0);
   };
-  const current = (k: string) => params.get(k) ?? FILTERS.find((x) => x.key === k)!.opts[0].v;
+  const current = (k: string) => params.get(k) ?? defOf(k).opts[0].v;
   const cycle = (k: string, dir = 1) => {
-    const def = FILTERS.find((x) => x.key === k)!;
+    const def = defOf(k);
     const i = def.opts.findIndex((o) => o.v === current(k));
     const next = def.opts[(i + dir + def.opts.length) % def.opts.length];
     const p = new URLSearchParams(params);
@@ -146,13 +164,16 @@ export function BrowsePage() {
     else p.set(k, next.v);
     setParams(p, { replace: true });
   };
-  const active = FILTERS.filter((x) => params.get(x.key)).length;
-  const hiddenActive = FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind' && params.get(x.key)).length;
+  // a service's list is paged by the server, which can't limit "In your library" to one service: no Where chip there
+  const shownFilter = (x: (typeof FILTERS)[number]) => !(scope?.service && x.key === 'where');
+  const active = FILTERS.filter((x) => params.get(x.key) && shownFilter(x)).length;
+  const hiddenActive = FILTERS.filter((x) => !primaryKeys.includes(x.key as string) && x.key !== 'kind' && params.get(x.key) && shownFilter(x)).length;
   const [more, setMore] = useState(params.get('pick') === 'language');
   const [q, setQ] = useState('');
   const moreOpen = more || hiddenActive > 0;
   const moreOn = hiddenActive > 0;
-  const chip = (x: (typeof FILTERS)[number]) => {
+  const chip = (x0: (typeof FILTERS)[number]) => {
+    const x = x0.key === 'language' ? lang : x0;
     // a link can carry a value this chip doesn't list: show the default rather than crash the page
     const val = x.opts.find((o) => o.v === current(x.key)) ?? x.opts[0];
     const on = !!params.get(x.key);
@@ -164,16 +185,19 @@ export function BrowsePage() {
     );
   };
   return (
-    <div className="page browse-page list-page" data-testid="browse-page">
-      <ListHead title="Browse">
+    <div className={`page browse-page list-page${scope ? ' browse-scoped' : ''}`} data-testid="browse-page" data-scope={scope ? params.get('tile') ?? params.get('service') ?? '' : undefined}>
+      <ListHead title={scope ? <span data-testid="browse-scope-title">{scope.label}</span> : 'Browse'}>
         <PageFind value={q} onChange={setQ} placeholder="Search everything" focusKey="BROWSE-find" testId="browse-find" global jumpAfterMs={0} tvOpens="all" />
       </ListHead>
-      <PillLane label="Genres" focusKey="CATS">
-        {GENRES.filter((g) => g.id !== 'sports').map((g, i) => (
-          <GenrePill key={g.id} g={g} focusKey={`CAT-${i}`} />
-        ))}
-      </PillLane>
-      <CollectionsLane />
+      {/* the Genres and Collections lanes lead out to the whole catalogue: not on a tile's own list */}
+      {!scope && (
+        <PillLane label="Genres" focusKey="CATS">
+          {GENRES.filter((g) => g.id !== 'sports').map((g, i) => (
+            <GenrePill key={g.id} g={g} focusKey={`CAT-${i}`} />
+          ))}
+        </PillLane>
+      )}
+      {!scope && <CollectionsLane />}
       <FocusSection focusKey="FILTERS" className="filter-bar" row testId="filter-bar">
         <div className="sg-seg glass-seg" role="group" aria-label="Type">
           {(FILTERS[0].opts).map((o) => (
@@ -189,13 +213,13 @@ export function BrowsePage() {
             </Focusable>
           ))}
         </div>
-        {FILTERS.filter((x) => primaryKeys.includes(x.key as string)).map((x) => chip(x))}
+        {FILTERS.filter((x) => primaryKeys.includes(x.key as string) && shownFilter(x)).map((x) => chip(x))}
         <Focusable className={`chip${moreOn ? ' active' : ''}`} onEnter={() => setMore(!more)} testId="filter-more" label="More filters">
           <Icon name="filter" size={16} /> Filters{hiddenActive > 0 ? ` · ${hiddenActive}` : ''}
           <Icon name={'chevronDown'} size={14} />
         </Focusable>
         {active > 0 && (
-          <Focusable className="chip" onEnter={() => setParams({}, { replace: true })} testId="filter-reset">
+          <Focusable className="chip" onEnter={() => setParams(Object.fromEntries(SCOPE_KEYS.filter((k) => params.get(k)).map((k) => [k, params.get(k)!])), { replace: true })} testId="filter-reset">
             Reset
           </Focusable>
         )}
@@ -207,8 +231,8 @@ export function BrowsePage() {
       )}
       {pick && (
         <FocusSection focusKey="LANGS" className="filter-bar filter-more lang-pick" row testId="language-picker">
-          {LANG.opts.map((o) => (
-            <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`chip${current('language') === o.v ? ' active' : ''}`} selected={current('language') === o.v} onEnter={() => chooseLanguage(o.v)} label={`Language: ${o.label}`} testId={`lang-${o.v || 'en'}`}>
+          {lang.opts.map((o) => (
+            <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`chip${current('language') === o.v ? ' active' : ''}`} selected={current('language') === o.v} onEnter={() => chooseLanguage(o.v)} label={`Language: ${o.label}`} testId={`lang-${o.v || (scope ? 'all' : 'en')}`}>
               {o.label}
             </Focusable>
           ))}

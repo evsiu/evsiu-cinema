@@ -42,6 +42,7 @@ import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
+import '../styles/action-row.css';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -433,7 +434,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             }}
           >
             <span className="play-main">
-              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
               {resumable && cta.left && !gate.label ? (
                 <span className="play-progress" data-testid="play-left">

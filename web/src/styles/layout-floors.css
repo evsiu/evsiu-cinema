@@ -236,8 +236,7 @@ html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 .vp-ring { flex: none; vertical-align: middle; }
 .play-main .play-progress { display: inline-flex; font-size: inherit !important; opacity: 0.85; white-space: nowrap; gap: 0; }
 
-/* the one-line "Resume S1 E3 · 31m left" pill is wider than "Play": on a tablet the row wraps instead of poking out of the screen edge */
-@media (min-width: 600px) { html:not(.layout-tv) .title-page .title-actions { flex-wrap: wrap; row-gap: 0.7rem; } }
+/* the one-line "Resume S1 E3 · 31m left" pill is wider than "Play": the row stays ONE row and the pill gives up room (styles/action-row.css) */
 .title-page .btn-play-wide { max-width: 100%; }
 .title-page .btn-play-wide .play-main { flex-wrap: wrap; justify-content: center; }
 
