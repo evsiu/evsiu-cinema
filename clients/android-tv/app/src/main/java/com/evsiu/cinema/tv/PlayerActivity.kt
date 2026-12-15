@@ -1413,6 +1413,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return if (ws == C.TIME_UNSET) null else ws
     }
 
+    /** the wall time of the moment on screen (the stream's own clock), else the wall clock: the bar names the show the picture shows */
+    private fun pictureWallMs(): Long {
+        val p = player ?: return System.currentTimeMillis()
+        val ws = liveWindowStartWallMs(p) ?: return System.currentTimeMillis()
+        return ws + p.currentPosition
+    }
+
     /** where "live" is inside that window: the player's default position (the target offset behind the newest segment) */
     private fun liveDefaultMs(p: ExoPlayer): Long {
         val t = p.currentTimeline
@@ -1459,7 +1466,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun liveControls(pos: Long, dur: Long, now: Long) {
         val live = spec.live ?: return
         val wall = System.currentTimeMillis()
-        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first
+        val np = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs()).first
         syncRecordState(np)
         val recordingStart = startOverId != null && live.ctl && np != null && np.startMs == startOverForMs
         val inWindow = np != null && player?.let { LiveShift.startOver(np.startMs, liveWindowStartWallMs(it), dur, liveDefaultMs(it), pos) } != null
@@ -1555,8 +1562,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun startOver() {
         val p = player ?: return
         val live = spec.live ?: return
-        val wall = System.currentTimeMillis()
-        val np = LiveGuide.nowNext(liveNow, liveNext, wall).first ?: return
+        val np = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs()).first ?: return
         val id = startOverId
         if (id != null && live.ctl && np.startMs == startOverForMs) return startOverFromRecording(id)
         val window = liveWindowMs(p)
@@ -1608,8 +1614,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             setLine(liveBarNext, "")
             return
         }
-        val wall = System.currentTimeMillis()
-        val (np, nx) = LiveGuide.nowNext(liveNow, liveNext, wall)
+        val (np, nx) = LiveGuide.nowNext(liveNow, liveNext, pictureWallMs())
         setLine(liveBarNum, live.number)
         // the channel's logo instead of its name once it has loaded (the web bar does the same); the name until then
         val logo = live.logoUrl?.let { u -> logos().also { it.request(u) }.get(u) }

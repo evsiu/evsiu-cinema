@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { behindLabel, liveSpan, liveTolerance, positionOfTime, startOverTarget, type ClockedPiece } from '../../web/src/player/liveTimeshift';
+import { behindLabel, liveSpan, liveTolerance, mergeProgrammes, positionOfTime, programmeAt, startOverTarget, timeOfPosition, type ClockedPiece } from '../../web/src/player/liveTimeshift';
 
 // ESPN as measured from Edison's PC on 15 Dec 2026 05:02Z: 10 s pieces, the first at media time 0.03, its clock 04:59:52Z;
 // seekable 0..210.2, hls.js liveSyncPosition 155.6 (five pieces behind the newest).
@@ -48,5 +48,32 @@ describe('live Start from beginning / Watch live (web/src/player/liveTimeshift.t
     expect(startOverTarget(T0 + 30_000, { a: 0.3, b: 200 }, 150, { startDateMs: T0 })!.to).toBeCloseTo(30, 1);
     // no clock at all: not offered (a wall-clock guess against "live" lands a latency late)
     expect(startOverTarget(T0 + 30_000, win, 150, {})).toBeNull();
+  });
+
+  it('the bar names the show the PICTURE shows, across the 10:30 PM change (15 Dec: it kept SportsCenter after it ended, Start from beginning went away)', () => {
+    const sc = { id: 'sc', title: 'SportsCenter', start: '2026-12-15T04:30:00Z', end: '2026-12-15T05:30:00Z' };
+    const nx = { id: 'nx', title: 'NFL Live', start: '2026-12-15T05:30:00Z', end: '2026-12-15T06:00:00Z' };
+    const later = { id: 'l', title: 'Later', start: '2026-12-15T06:00:00Z', end: '2026-12-15T07:00:00Z' };
+    const progs = [nx, sc, later];
+    // the picture's clock at a position, from the pieces
+    expect(timeOfPosition(5.03, espn)).toBeCloseTo(T0 + 5_000, -1);
+    expect(timeOfPosition(-1, espn)).toBeNull();
+    // a minute behind live at 05:30:20 wall: the picture is still in SportsCenter
+    expect(programmeAt(progs, Date.parse('2026-12-15T05:29:25Z'))).toEqual({ now: sc, next: nx });
+    expect(programmeAt(progs, Date.parse('2026-12-15T05:30:05Z'))).toEqual({ now: nx, next: later });
+    expect(programmeAt([], Date.now())).toEqual({});
+    // Start from beginning for the new show, kept from 05:14:26: its start is inside the window
+    const ws = Date.parse('2026-12-15T05:14:26Z');
+    const kept: ClockedPiece[] = Array.from({ length: 120 }, (_, i) => ({ start: 0.03 + i * 10, duration: 10, programDateTime: ws + i * 10_000 }));
+    const so = startOverTarget(Date.parse(nx.start), { a: 0.33, b: 1060 }, 1065, { pieces: kept })!;
+    expect(timeOfPosition(so.to, kept)).toBe(Date.parse(nx.start));
+  });
+
+  it('a fresher listing replaces a re-scheduled programme; long-ended ones drop', () => {
+    const now = Date.parse('2026-12-15T05:31:00Z');
+    const old = { id: 'a', title: 'Old slot', start: '2026-12-15T05:30:00Z', end: '2026-12-15T06:00:00Z' };
+    const moved = { id: 'b', title: 'Overtime', start: '2026-12-15T05:15:00Z', end: '2026-12-15T05:45:00Z' };
+    const ancient = { id: 'c', title: 'Morning', start: '2026-12-14T08:00:00Z', end: '2026-12-14T09:00:00Z' };
+    expect(mergeProgrammes([old, ancient], [moved], now)).toEqual([moved]);
   });
 });

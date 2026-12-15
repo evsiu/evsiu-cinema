@@ -150,23 +150,21 @@ class CaptionLabelTest {
 class StartOverTest {
     @Test
     fun seeksToTheProgrammeStartInsideTheWindow() {
-        // window of 10 min, programme started 6 min ago, viewer at live (window end)
-        val r = assertNotNull(LiveShift.startOver(wallMs = 1_000_000, programStartMs = 1_000_000 - 360_000, windowMs = 600_000, positionMs = 585_000))
+        // window of 10 min starting at wall 400_000; the programme started at wall 640_000 = 240 s in; live at 585 s
+        val r = assertNotNull(LiveShift.startOver(programStartMs = 640_000, windowStartWallMs = 400_000, windowMs = 600_000, livePositionMs = 585_000, positionMs = 585_000))
         assertTrue(r.exact)
         assertEquals(240_000L, r.targetMs)
     }
 
     @Test
-    fun aProgrammeOlderThanTheWindowRestartsFromTheWindowStart() {
-        val r = assertNotNull(LiveShift.startOver(1_000_000, 1_000_000 - 3_600_000, 600_000, 585_000))
-        assertFalse(r.exact)
-        assertEquals(0L, r.targetMs)
+    fun aProgrammeOlderThanTheWindowIsNotStartedOverInTheMiddle() {
+        assertNull(LiveShift.startOver(1_000_000 - 3_600_000, 400_000, 600_000, 585_000, 585_000))
     }
 
     @Test
     fun nothingWithoutAWindowOrWhenAlreadyThere() {
-        assertNull(LiveShift.startOver(1_000_000, 900_000, 10_000, 5_000), "window too short")
-        assertNull(LiveShift.startOver(1_000_000, 1_000_000 - 3_600_000, 600_000, 1_000), "already at the window start")
+        assertNull(LiveShift.startOver(640_000, 400_000, 10_000, 9_000, 5_000), "window too short")
+        assertNull(LiveShift.startOver(640_000, 400_000, 600_000, 585_000, 241_000), "already at the programme start")
     }
 }
 

@@ -80,6 +80,41 @@ export function positionOfTime(wallMs: number, pieces: readonly ClockedPiece[]):
   return null;
 }
 
+/** the wall-clock moment on screen at media position `pos`, from the pieces' own clocks; null without a clock there */
+export function timeOfPosition(pos: number, pieces: readonly ClockedPiece[]): number | null {
+  for (const f of pieces) {
+    const pdt = f.programDateTime;
+    if (pdt == null || !Number.isFinite(pdt)) continue;
+    if (pos >= f.start && pos < f.start + f.duration) return pdt + (pos - f.start) * 1000;
+  }
+  return null;
+}
+
+/**
+ * The programme on screen and the one after it, for the moment the picture shows (not the wall clock: a viewer a minute behind, or
+ * rewound into the show before, sees that show; 15 Dec: the bar kept the show it was opened on after it ended, and Start from beginning
+ * went away at the change).
+ */
+export function programmeAt<P extends { start: string; end: string }>(progs: readonly P[], wallMs: number): { now?: P; next?: P } {
+  const list = progs.filter((p) => Number.isFinite(Date.parse(p.start)) && Number.isFinite(Date.parse(p.end))).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+  const now = list.find((p) => Date.parse(p.start) <= wallMs && wallMs < Date.parse(p.end));
+  const after = now ? Date.parse(now.end) : wallMs;
+  const next = list.find((p) => Date.parse(p.start) >= after && p !== now);
+  return { ...(now ? { now } : {}), ...(next ? { next } : {}) };
+}
+
+/** programmes merged (a fresher listing wins where they overlap), the ones that ended more than `keepMs` before `nowMs` dropped */
+export function mergeProgrammes<P extends { start: string; end: string }>(had: readonly P[], fresh: readonly P[], nowMs: number, keepMs = 8 * 3600_000): P[] {
+  const by = new Map<number, P>();
+  const overlaps = (a: P, b: P) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
+  // an older listing's programme that a fresh one overlaps was re-scheduled: the fresh one stands
+  for (const p of [...had.filter((h) => !fresh.some((f) => overlaps(f, h))), ...fresh]) {
+    const s = Date.parse(p.start);
+    if (Number.isFinite(s) && Date.parse(p.end) > nowMs - keepMs) by.set(s, p);
+  }
+  return [...by.values()].sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+}
+
 /**
  * The live window as the player should use it (draw, seek, label): from just inside the first piece (hls.js loads nothing for a seek to
  * the exact start of the window, before the first piece's first frame: Start from beginning sat loading forever, 15 Dec) to the live
