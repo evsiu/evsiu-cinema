@@ -245,7 +245,7 @@ html body .settings-page.settings-calm .set-cat-row {
   display: flex;
   align-items: center;
   gap: 0.85rem;
-  min-height: 2.6rem;
+  min-height: max(44px, 2.6rem); /* a 44 px tap target on iPad (r45-phone-tablet) */
   padding: 0 1rem;
   border-radius: 999px;
   font-weight: 400;
