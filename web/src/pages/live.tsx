@@ -10,7 +10,7 @@ import { keepHop } from '../nav/tabs';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
-import { orderByHealth } from '../../../shared/channel-health';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { loadPage, peekPage } from '../data/pages';
@@ -115,8 +115,8 @@ export function LivePage() {
     t.setMinutes(0, 0, 0);
     const start = new Date(t.getTime() - 3600_000).toISOString();
     const end = new Date(t.getTime() + 24 * 3600_000).toISOString();
-    // ordered before the placeholder blocks go in: a channel with no guide of its own sorts after the ones that have one
-    return orderByHealth(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
+    // by channel number only (Edison 15 Dec 2026: "keep them ordered by channel number"): a channel with no guide stays at its number
+    return orderByNumber(data ?? []).map((c) => (c.programs.length ? c : { ...c, programs: [{ id: `${c.id}:live`, title: 'Live', episode: 'No guide for this channel', start, end }] }));
   }, [data]);
   const channels = useMemo(() => (data ? withBlocks.filter((c) => (!favOnly || c.favorite) && (!group || c.group === group) && matchesAll(find, `${c.name} ${c.number} ${c.group ?? ''}`)) : []), [data, withBlocks, favOnly, group, find]);
   useInitialFocus(data ? (tab === 'guide' ? 'GUIDE' : tab === 'channels' ? 'CHT-0' : 'LIVE-TAB-recordings') : null, [!!data, tab]);

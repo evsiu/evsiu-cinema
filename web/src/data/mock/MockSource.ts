@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { orderByNumber } from '../../../../shared/live/channelOrder';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { mockSetup } from './setup';
 import { artMode } from '../../components/artMode';
@@ -929,11 +930,11 @@ export class MockSource implements CinemaSource {
   private guide(): LiveChannel[] {
     const fav = this.profile ? this.dvr.favorites(this.profile.id) : new Set<string>();
     const g = this.dvr.annotate(buildGuide(Date.now())).map((c) => ({ ...c, favorite: fav.has(c.id), group: /kids|bolt|puzzle/i.test(c.name) ? 'Kids' : /news|weather|desert|valley|sonoran|canyon/i.test(c.name) ? 'News' : /sport|racing|football|league/i.test(c.name) ? 'Sports' : 'Entertainment' }));
-    // like the live server: Jellyfin lists favourites first, and a re-stream of a paid channel carries the VPN mark (one sports
-    // channel each way: a VPN up, and none on)
+    // like the live server: by channel number only (a favourite stays at its number), and a re-stream of a paid channel carries the VPN
+    // mark (one sports channel each way: a VPN up, and none on)
     let sports = 0;
     const marked = g.map((c) => (c.group === 'Sports' && sports < 2 ? { ...c, vpn: (sports++ === 0 ? 'on' : 'off') as 'on' | 'off' } : c));
-    const ordered = [...marked.filter((c) => c.favorite), ...marked.filter((c) => !c.favorite)];
+    const ordered = orderByNumber(marked);
     return this.profile?.isKids ? ordered.filter((c) => KIDS_CHANNELS.has(c.name)) : ordered;
   }
 

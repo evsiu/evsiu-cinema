@@ -176,16 +176,6 @@ export function hideUnplayable(channels: LiveChannel[], p: { hevcOnly(name: stri
   return any ? out : channels;
 }
 
-/**
- * Playing channels with a guide first, then playing channels with no guide (nothing to show but "Live"), then dead ones. A favourite
- * stays where it is (the person put it there); the original order is kept inside each band.
- */
-export function orderByHealth<T extends { dead?: boolean; favorite?: boolean; programs?: { length: number } }>(channels: T[]): T[] {
-  const band = (c: T) => (c.favorite ? 0 : c.dead ? 2 : c.programs && c.programs.length === 0 ? 1 : 0);
-  if (!channels.some((c) => band(c) > 0)) return channels;
-  return [0, 1, 2].flatMap((b) => channels.filter((c) => band(c) === b));
-}
-
 /** marks the channels that play only through a VPN (re-streams of paid channels) with whether one is up now */
 export function markVpnChannels(channels: LiveChannel[], vpn: { only(name: string): boolean; up(): boolean } | undefined): LiveChannel[] {
   if (!vpn) return channels;

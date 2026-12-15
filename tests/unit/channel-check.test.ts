@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ChannelCheck, fetchSample, ffmpegCheckArgs, judgeFrames, mediaSegments, parseSignalStats, spawnCheckRunner, type FrameStat } from '../../server/src/live/channelcheck';
 import { feedFamily, misfiledStreams, selectChannels } from '../../server/src/live/iptvorg';
-import { hideCheckedChannels, orderByHealth } from '../../shared/channel-health';
+import { hideCheckedChannels } from '../../shared/channel-health';
+import { orderByNumber } from '../../shared/live/channelOrder';
 import type { LiveChannel } from '../../shared/types';
 
 // the real iptv-org rows of 8 Dec 2026: Cartoon Network's West feed was filed under CNN, so CNN played Cartoon Network's break card
@@ -183,9 +184,9 @@ describe('guide', () => {
     expect(out.map((c) => [c.name, !!c.dead])).toEqual([['Fav', true], ['KAET', false], ['CNN', false]]);
     expect(hideCheckedChannels(l, hidden([]))).toBe(l);
   });
-  it('channels with no guide sort after the ones with one, dead ones last', () => {
-    const l = [ch('NoGuide', { programs: [] }), ch('Dead', { dead: true }), ch('Guide'), ch('FavNoGuide', { programs: [], favorite: true })];
-    expect(orderByHealth(l).map((c) => c.name)).toEqual(['Guide', 'FavNoGuide', 'NoGuide', 'Dead']);
+  it('no guide, dead or favourite: every channel stays at its number (Edison 15 Dec 2026)', () => {
+    const l = [ch('NoGuide', { programs: [], number: '300' }), ch('Dead', { dead: true, number: '301' }), ch('Guide', { number: '302' }), ch('FavNoGuide', { programs: [], favorite: true, number: '303' })];
+    expect(orderByNumber(l)).toBe(l);
   });
 });
 

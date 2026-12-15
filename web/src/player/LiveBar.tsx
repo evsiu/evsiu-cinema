@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { fmtDate } from '../../../shared/date-format';
-import { orderByHealth } from '../../../shared/channel-health';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import { liveLineup } from './lineup';
 
 export { forgetLineup, liveLineup } from './lineup';
@@ -127,8 +127,8 @@ export function useZap(live: LiveInfo | undefined): (dir: -1 | 1) => void {
   const nav = useNavigate();
   const [list, setList] = useState<LiveChannel[]>([]);
   useEffect(() => {
-    // in the guide's order (favourites, then channels with a guide, then the rest), so channel up / down goes to the row above / below
-    if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then((l) => setList(orderByHealth(l)));
+    // in the guide's order (by channel number), so channel up / down goes to the row above / below
+    if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then((l) => setList(orderByNumber(l)));
   }, [live, source]);
   // the neighbours of the playing channel are resolved ahead (shared/live/warm.ts): a channel up / down press then finds them in RAM
   useEffect(() => {

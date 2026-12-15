@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ChannelHealth, DEFAULT_CHANNEL_HEALTH, markDeadChannels, orderByHealth } from '../../shared/channel-health';
+import { ChannelHealth, DEFAULT_CHANNEL_HEALTH, markDeadChannels } from '../../shared/channel-health';
 import { prepareNotice } from '../../shared/prepare-stage';
 import type { LiveChannel } from '../../shared/types';
 
@@ -51,10 +51,6 @@ describe('guide decoration', () => {
     h.fail('B', 'all-down');
     const out = markDeadChannels(list, h);
     expect(out.map((c) => !!c.dead)).toEqual([false, true]);
-  });
-  it('orders dead channels last but leaves favourites in place', () => {
-    const l = [ch('A', { dead: true }), ch('B'), ch('C', { dead: true, favorite: true })] as (LiveChannel & { favorite?: boolean })[];
-    expect(orderByHealth(l).map((c) => c.name)).toEqual(['B', 'C', 'A']);
   });
 });
 
