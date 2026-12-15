@@ -1,0 +1,199 @@
+// Spotnet listings read from Usenet (spotnet.ts). 15 Dec 2026, Clayface: every NZBgeek copy was taken down while a working 2160p re-post was
+// listed on Spotnet; nothing in the app could see it. These cover the decode (escape + raw deflate), the listing parse, the title matching,
+// the filters (subtitle-only / erotica / book spots), and that a Spotnet hit never costs indexer budget.
+import { deflateRawSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { SPOTNET_INDEXER, SpotnetIndex, decodeSpotNzb, parseOverview, parseSpotHead, prefilterWords, spotIdOfKey, spotKey, spotTitle, spotnetConfigFromEnv, unspecial, type SpotSource } from '../../server/src/usenet/spotnet';
+import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
+import { ReleaseTriage, triageConfigFromEnv } from '../../server/src/pipeline/release-triage';
+import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import type { ArticleSource } from '../../server/src/usenet/nntp';
+import { buildNzb } from './nntp-fakes';
+
+/** Spotnet's escape, the inverse of unspecial() */
+const special = (b: Buffer): string => {
+  let s = '';
+  for (const c of b) s += c === 0x3d ? '=D' : c === 0x0a ? '=C' : c === 0x0d ? '=B' : c === 0x00 ? '=A' : String.fromCharCode(c);
+  return s;
+};
+/** post a compressed NZB the way a spot does: escaped, then cut into lines (and, for the bigger ones, into several articles) */
+const postNzb = (xml: string, parts = 1): Buffer[] => {
+  const esc = special(deflateRawSync(Buffer.from(xml, 'utf8')));
+  const out: Buffer[] = [];
+  const n = Math.ceil(esc.length / parts);
+  for (let i = 0; i < parts; i++) out.push(Buffer.from((esc.slice(i * n, (i + 1) * n).match(/.{1,128}/gs) ?? []).join('\r\n'), 'latin1'));
+  return out;
+};
+
+const xmlHead = (o: { title: string; cat?: string; z?: number; size?: number; segs: string[] }): string => {
+  const xml = `<Spotnet><Posting><Key>7</Key><Created>1797000000</Created><Poster>Bart</Poster><Tag>Bart</Tag><Title>${o.title.replace(/&/g, '&amp;')}</Title><Category>${o.cat ?? '01'}<Sub>01a09</Sub><Sub>01b04</Sub>${o.z !== undefined ? `<Sub>01z0${o.z}</Sub>` : ''}</Category>${o.size ? `<Size>${o.size}</Size>` : ''}<NZB>${o.segs.map((s) => `<Segment>${s}</Segment>`).join('')}</NZB></Posting></Spotnet>`;
+  // folded over several X-XML lines, as posted (900 characters a line)
+  const lines = xml.match(/.{1,900}/g)!.map((p) => `X-XML: ${p}`);
+  return ['Path: news', 'From: Bart <key@spot.net>', `Subject: ${o.title} | Bart`, ...lines, 'Message-ID: <x@spot.net>'].join('\n');
+};
+
+describe('Spotnet decode', () => {
+  it('undoes the escape in one pass (=C \\n, =B \\r, =A \\0, =D =) and leaves other bytes alone', () => {
+    expect(unspecial(Buffer.from('a=Cb=Bc=Ad=De=Xf', 'latin1'))).toEqual(Buffer.from('a\nb\rc\0d=e=Xf', 'latin1'));
+    expect(unspecial(Buffer.from('=DC', 'latin1')).toString('latin1')).toBe('=C');
+  });
+  it('turns the posted bodies back into the NZB (line breaks are transport only, several articles join)', () => {
+    const nzb = buildNzb('clayface', [{ name: 'Clayface.2026.2160p.iT.WEB-DL.DV.HDR10+.H.265-KyoGo.mkv', segments: 400 }]).xml;
+    expect(decodeSpotNzb(postNzb(nzb, 1))).toBe(nzb);
+    expect(decodeSpotNzb(postNzb(nzb, 3))).toBe(nzb);
+  });
+  it('a download key round-trips to the message-id and refuses anything else', () => {
+    const id = 'rh8DFK0FGvqxYxiuxzMFdKGn@spot.net';
+    expect(spotIdOfKey(spotKey(id))).toBe(id);
+    expect(spotIdOfKey('../../etc')).toBeNull();
+    expect(spotIdOfKey(Buffer.from('a b@x\r\nQUIT').toString('base64url'))).toBeNull();
+  });
+});
+
+describe('Spotnet listing parse', () => {
+  it('reads an overview line: the poster suffix is dropped, entities and encoded words decoded', () => {
+    const r = parseOverview(['4464951', 'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo | Bart', 'Bart <k@spot.net>', 'Sun, 13 Dec 2026 10:00:00 GMT', '<abc@spot.net>', '', '5685', '26'].join('\t'))!;
+    expect(r).toMatchObject({ num: 4464951, id: 'abc@spot.net', title: 'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo' });
+    expect(r.at).toBe(Date.parse('2026-12-13T10:00:00Z') / 1000);
+    expect(spotTitle('Tom &amp; Jerry (2021) | x')).toBe('Tom & Jerry (2021)');
+    expect(spotTitle('=?UTF-8?B?QW3DqWxpZQ==?= 2001 1080p | p')).toBe('Amélie 2001 1080p');
+    expect(parseOverview('1\tno id\tx\tdate\tnot an id\t')).toBeNull();
+  });
+  it('reads the folded X-XML: title, category, kind, size and the NZB segments', () => {
+    const h = parseSpotHead(xmlHead({ title: 'Clayface.2026.2160p-KyoGo', z: 0, size: 14_000_000_000, segs: ['a@spot.net', 'b@spot.net'] }))!;
+    expect(h).toMatchObject({ title: 'Clayface.2026.2160p-KyoGo', category: '01', kindZ: 0, size: 14_000_000_000, segments: ['a@spot.net', 'b@spot.net'], poster: 'Bart' });
+    expect(parseSpotHead('Subject: x\nFrom: y')).toBeNull();
+  });
+  it('prefilters on the longest word of each name', () => {
+    expect(prefilterWords(['The Lord of the Rings', 'Clayface'])).toEqual(['rings', 'clayface']);
+    expect(prefilterWords(['Dune: Part Two'])).toEqual(['dune']);
+    expect(prefilterWords(['Amélie'])).toEqual(['amelie']);
+  });
+});
+
+function world(spots: { id: string; subject: string; at?: string; head?: string | null; body?: Buffer[] }[]) {
+  const ov = spots.map((s, i) => [String(1000 + i), s.subject, 'p <k@spot.net>', s.at ?? 'Sun, 13 Dec 2026 10:00:00 GMT', `<${s.id}>`, '', '5000', '26'].join('\t'));
+  const bodies = new Map<string, Buffer>();
+  const heads = new Map<string, string | null>();
+  for (const s of spots) {
+    heads.set(s.id, s.head ?? null);
+    s.body?.forEach((b, k) => bodies.set(`${s.id}#${k}`, b));
+  }
+  const calls = { overview: 0, head: 0, body: 0 };
+  const src: SpotSource = {
+    overview: async (_g, from, to) => {
+      calls.overview++;
+      const lines = from === undefined ? [] : ov.filter((l) => { const n = Number(l.split('\t')[0]); return n >= from && n <= to!; });
+      return { low: 1000, high: 1000 + spots.length - 1, lines };
+    },
+    head: async (id) => { calls.head++; const h = heads.get(id); return h ? { state: 'present', data: Buffer.from(h) } : { state: 'missing' }; },
+    body: async (id) => { calls.body++; const b = bodies.get(id); return b ? { state: 'present', data: b } : { state: 'missing' }; },
+  };
+  const cfg = { ...spotnetConfigFromEnv({ NNTP_HOST: 'news', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2' }), file: undefined };
+  const idx = new SpotnetIndex(cfg, { src });
+  return { idx, calls };
+}
+
+const NZB = buildNzb('kyogo', [{ name: 'Clayface.2026.2160p.iT.WEB-DL.DV.HDR10+.H.265-KyoGo.mkv', segments: 300 }]).xml;
+const segIds = ['n1@spot.net', 'n2@spot.net'];
+const kyogo = { id: 'kyogo@spot.net', subject: 'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo | Bart', head: xmlHead({ title: 'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo', z: 0, size: 14e9, segs: segIds }), body: undefined as Buffer[] | undefined };
+const posted = postNzb(NZB, 2);
+const spotsWith = () => {
+  const bodies = new Map<string, Buffer>([[segIds[0]!, posted[0]!], [segIds[1]!, posted[1]!]]);
+  return bodies;
+};
+
+describe('Spotnet index', () => {
+  const spots = [
+    kyogo,
+    { id: 'srt@spot.net', subject: 'Clayface (2026) | subs', head: xmlHead({ title: 'Clayface (2026)', z: 0, size: 90_000, segs: ['s@spot.net'] }) },
+    { id: 'ero@spot.net', subject: 'Clayface 2026 1080p parody | x', head: xmlHead({ title: 'Clayface 2026 1080p parody', z: 3, size: 3e9, segs: ['e@spot.net'] }) },
+    { id: 'music@spot.net', subject: 'Clayface 2026 1080p OST | x', head: xmlHead({ title: 'Clayface 2026 1080p OST', cat: '02', size: 3e9, segs: ['m@spot.net'] }) },
+    { id: 'other@spot.net', subject: 'Wicked.2024.2160p.WEB-DL-X | y', head: xmlHead({ title: 'Wicked.2024.2160p.WEB-DL-X', z: 0, size: 2e10, segs: ['w@spot.net'] }) },
+    { id: 'ep@spot.net', subject: 'Severance.S02E03.1080p.WEB.h264-ETHEL | z', head: xmlHead({ title: 'Severance.S02E03.1080p.WEB.h264-ETHEL', z: 1, size: 2e9, segs: ['v@spot.net'] }) },
+  ];
+
+  it('backfills, matches a film by name + year and keeps only real video spots', async () => {
+    const { idx, calls } = world(spots);
+    await idx.refresh(true);
+    expect(idx.size).toBe(spots.length);
+    const hits = await idx.search({ kind: 'movie', tmdbId: 1, title: 'Clayface', year: 2026 });
+    expect(hits.map((h) => h.title)).toEqual(['Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo']);
+    expect(hits[0]).toMatchObject({ indexer: SPOTNET_INDEXER, guid: 'spotnet:kyogo@spot.net', size: 14e9, source: 'prowlarr' });
+    expect(idx.owns(hits[0]!.downloadUrl)).toBe(true);
+    expect(hits[0]!.downloadUrl).toMatch(/^http:\/\/10\.0\.0\.2:8473\/api\/hooks\/nzb-spot\/[A-Za-z0-9_-]+\.nzb\?token=tok$/);
+    // the subtitle-only, erotica and soundtrack spots were looked at once and are cached
+    const heads = calls.head;
+    await idx.search({ kind: 'movie', tmdbId: 1, title: 'Clayface', year: 2026 });
+    expect(calls.head).toBe(heads);
+  });
+
+  it('matches an episode by show name and SxxEyy, never another episode or show', async () => {
+    const { idx } = world(spots);
+    await idx.refresh(true);
+    expect((await idx.search({ kind: 'tv', tvdbId: 3, season: 2, episode: 3, names: ['Severance'] })).map((h) => h.title)).toEqual(['Severance.S02E03.1080p.WEB.h264-ETHEL']);
+    expect(await idx.search({ kind: 'tv', tvdbId: 3, season: 2, episode: 4, names: ['Severance'] })).toEqual([]);
+    expect(await idx.search({ kind: 'tv', tvdbId: 3, season: 2, episode: 3, names: ['Silo'] })).toEqual([]);
+  });
+
+  it('reads only what is new on a refresh', async () => {
+    const { idx, calls } = world(spots);
+    await idx.refresh(true);
+    const n = calls.overview;
+    await idx.refresh();
+    expect(calls.overview).toBe(n + 1); // the GROUP only: nothing new
+  });
+
+  it('decodes a hit\'s NZB from its link; a gone NZB article is null, not an error', async () => {
+    const s = [{ ...kyogo }];
+    const { idx } = world(s);
+    const bodies = spotsWith();
+    (idx as unknown as { d: { src: SpotSource } }).d.src.body = async (id) => (bodies.has(id) ? { state: 'present', data: bodies.get(id) } : { state: 'missing' });
+    await idx.refresh(true);
+    const [hit] = await idx.search({ kind: 'movie', title: 'Clayface', year: 2026 });
+    expect(await idx.nzbOfUrl(hit!.downloadUrl!)).toBe(NZB);
+    bodies.delete(segIds[1]!);
+    expect(await idx.nzb('kyogo@spot.net')).toBeNull();
+    expect(await idx.nzbOfUrl('http://prowlarr:9696/24/download?x')).toBeNull();
+  });
+});
+
+describe('Spotnet inside the search and the triage', () => {
+  it('the hedged search asks it next to the indexers (no indexer budget), and extraSearch asks it alone', async () => {
+    const { idx } = world([kyogo]);
+    await idx.refresh(true);
+    const fetchImpl = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/api/v1/indexer')) return new Response(JSON.stringify([{ id: 24, name: 'NZBgeek', enable: true, protocol: 'usenet' }]), { status: 200 });
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof fetch;
+    const h = new HedgedSearch({ ...hedgeConfigFromEnv({}), deadlineMs: 1500 }, { prowlarr: { url: 'http://prowlarr:9696', apiKey: 'k' }, fetchImpl, budget: new SharedIndexerBudget() });
+    h.addSource({ name: 'Spotnet', id: -7, search: (q) => idx.search(q) });
+    const r = await h.search({ kind: 'movie', imdbId: 'tt1', tmdbId: 1, title: 'Clayface', year: 2026 });
+    expect(r.hits.map((x) => x.indexer)).toEqual(['Spotnet']);
+    expect(r.perIndexer.find((p) => p.id === -7)).toMatchObject({ status: 'ok', count: 1 });
+    expect((await h.extraSearch({ kind: 'movie', title: 'Clayface', year: 2026 })).length).toBe(1);
+  });
+
+  it('triage reads a Spotnet NZB itself: no indexer fetch, no budget, a dead copy is still dead', async () => {
+    const { idx } = world([kyogo]);
+    const bodies = spotsWith();
+    (idx as unknown as { d: { src: SpotSource } }).d.src.body = async (id) => (bodies.has(id) ? { state: 'present', data: bodies.get(id) } : { state: 'missing' });
+    await idx.refresh(true);
+    const [hit] = await idx.search({ kind: 'movie', title: 'Clayface', year: 2026 });
+    const fetched: string[] = [];
+    const fetchImpl = (async (u: string | URL) => { fetched.push(String(u)); return new Response('nope', { status: 500 }); }) as unknown as typeof fetch;
+    const budget = new SharedIndexerBudget();
+    const before = budget.stats().used;
+    const mk = (state: 'present' | 'missing'): ArticleSource => ({ statMany: async (ids) => ids.map((id) => ({ id, state })), body: async () => ({ state: 'present' as const }) });
+    const live = new ReleaseTriage({ ...triageConfigFromEnv({}), slowMs: 0 }, { src: mk('present'), fetchImpl, budget, spot: idx });
+    const c = { sig: 'k1', guid: hit!.guid, indexerId: -7, indexer: 'Spotnet', title: hit!.title!, size: hit!.size, downloadUrl: hit!.downloadUrl, rank: 0, source: 'prowlarr' as const };
+    expect((await live.triageOne(c)).verdict).toBe('healthy');
+    expect(live.freshNzb('k1')).toBeDefined();
+    expect(fetched).toEqual([]);
+    expect(budget.stats().used).toBe(before);
+    expect(live.refuses(c)).toBe(false);
+    const dead = new ReleaseTriage({ ...triageConfigFromEnv({}), slowMs: 0 }, { src: mk('missing'), fetchImpl, budget, spot: idx });
+    expect((await dead.triageOne({ ...c, sig: 'k2' })).verdict).toBe('dead');
+  });
+});

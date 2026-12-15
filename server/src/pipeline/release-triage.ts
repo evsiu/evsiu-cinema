@@ -402,6 +402,8 @@ export interface TriageDeps {
   rand?: () => number;
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
+  /** NZBs this BFF decodes itself (spotnet.ts): read from Usenet, no indexer budget, never "refused" */
+  spot?: { owns(url: string | undefined): boolean; nzbOfUrl(url: string): Promise<string | null> };
 }
 
 export interface SelectResult {
@@ -439,7 +441,7 @@ export class ReleaseTriage {
 
   /** this candidate's indexer is parked for refusing NZB downloads */
   refuses(c: { indexer?: string; downloadUrl?: string; xml?: string }): boolean {
-    if (c.xml) return false;
+    if (c.xml || this.d.spot?.owns(c.downloadUrl)) return false;
     const t = this.now();
     return indexerKeys(c).some((k) => (this.refusedUntil.get(k) ?? 0) > t);
   }
@@ -522,12 +524,14 @@ export class ReleaseTriage {
     if (c.xml) {
       try { this.keepNzb(c.sig, this.repairXml(c.xml).xml); return true; } catch { return false; }
     }
-    if (!c.downloadUrl || this.refuses(c)) return false;
+    if (!c.downloadUrl) return false;
+    const spot = this.d.spot?.owns(c.downloadUrl) ? this.d.spot : undefined;
+    if (!spot && this.refuses(c)) return false;
     const b = this.d.budget ?? sharedIndexerBudget();
-    if (!b.take('user').ok) { this.counters.budgetDenied++; return false; }
+    if (!spot && !b.take('user').ok) { this.counters.budgetDenied++; return false; }
     try {
       this.counters.nzbFetches++;
-      const xml = await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
+      const xml = spot ? await this.spotNzb(spot, c.downloadUrl) : await fetchText({ fetchImpl: this.d.fetchImpl ?? fetch, prowlarr: this.d.prowlarr }, c.downloadUrl, 15_000);
       const fixed = this.repairXml(xml);
       parseNzb(fixed.xml);
       this.keepNzb(c.sig, fixed.xml);
@@ -538,6 +542,12 @@ export class ReleaseTriage {
       if (isDownloadRefusal(msg)) this.parkRefusing(c, msg);
       return false;
     }
+  }
+
+  private async spotNzb(spot: NonNullable<TriageDeps['spot']>, url: string): Promise<string> {
+    const xml = await spot.nzbOfUrl(url);
+    if (!xml) throw new Error('the listing or its NZB is gone');
+    return xml;
   }
 
   /** the NZB with a misnamed first RAR volume renamed (rar-set.ts), or as it was */
@@ -650,6 +660,15 @@ export class ReleaseTriage {
         nzb = parseNzb(repair(c.xml));
       } catch (e) {
         return out('unknown', `stored NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
+      }
+    } else if (this.d.spot?.owns(c.downloadUrl)) {
+      // a Spotnet listing (spotnet.ts): its NZB is read from Usenet here, no indexer asked
+      try {
+        const xml = repair(await this.spotNzb(this.d.spot, c.downloadUrl!));
+        nzb = parseNzb(xml);
+        this.keepNzb(c.sig, xml);
+      } catch (e) {
+        return out('unknown', `Spotnet NZB unreadable: ${String((e as Error).message).slice(0, 80)}`);
       }
     } else {
       if (this.refuses(c)) return out('unknown', 'indexer refuses NZB downloads right now (parked)', { refused: true });

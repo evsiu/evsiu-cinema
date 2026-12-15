@@ -74,6 +74,7 @@ import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
+import { SPOTNET_INDEXER, SPOTNET_INDEXER_ID, SpotnetIndex, spotIdOfKey, spotnetConfigFromEnv } from './usenet/spotnet';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv, triageSig, type TriageCandidate } from './pipeline/release-triage';
 import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-search';
@@ -1473,6 +1474,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const nntpCfg = nntpConfigFromEnv();
     const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
     if (nntp) app.addHook('onClose', async () => nntp.close());
+    // Spotnet listings read from Usenet (spotnet.ts, SPOTNET=off): its own small pool (XOVER of 20,000 spots takes ~7 s)
+    const spotCfg = spotnetConfigFromEnv();
+    let spot: SpotnetIndex | undefined;
+    if (nntpCfg && spotCfg.enabled) {
+      const spotNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.SPOTNET_CONNS ?? 2))), cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      spot = new SpotnetIndex(spotCfg, { src: spotNntp, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      const sp = spot;
+      app.addHook('onReady', async () => sp.start());
+      app.addHook('onClose', async () => { sp.stop(); await spotNntp.close(); });
+      app.decorate('spotnet', spot);
+    }
     // pre-grab triage (release-triage.ts, RELEASE_TRIAGE=off|dry|on): its own small pool with short command timeouts, so a hung provider
     // cannot hold the prober's or AltMount's connections. Fails open everywhere.
     const triCfg = triageConfigFromEnv();
@@ -1486,6 +1498,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
         audit: cat.state.audit,
         log: (msg, detail) => app.log.info(detail ?? {}, msg),
+        ...(spot ? { spot } : {}),
       });
       cat.prefilter.attach({ triage });
       app.decorate('triage', triage);
@@ -1494,6 +1507,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const hedgeCfg = hedgeConfigFromEnv();
     if (process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY && hedgeCfg.mode === 'on') {
       const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
+      if (spot) { const sp = spot; hedge.addSource({ name: SPOTNET_INDEXER, id: SPOTNET_INDEXER_ID, search: (q) => sp.search(q) }); }
       cat.prefilter.attach({ search: hedge.hook() });
       app.decorate('hedge', hedge);
     }
@@ -1518,6 +1532,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
         });
+        // a Spotnet listing's NZB (spotnet.ts), decoded from Usenet on request: the link a Spotnet hit hands the arr
+        if (spot) {
+          const sp = spot;
+          app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-spot/:file', async (req, reply) => {
+            if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+            const m = /^([A-Za-z0-9_-]+)\.nzb$/.exec(req.params.file);
+            const id = m ? spotIdOfKey(m[1]!) : null;
+            if (!id) return reply.code(400).send({ error: 'bad id' });
+            const xml = await sp.nzb(id);
+            if (!xml) return reply.code(404).send({ error: 'not found' });
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'spotnet.serve', target: id.slice(0, 80), ok: true });
+            return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="spot-${m![1]!.slice(0, 40)}.nzb"`).send(xml);
+          });
+        }
         // the NZB the triage downloaded moments ago (release-triage.ts freshNzb): the grab hands it over instead of the arr fetching it again
         app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-fresh/:file', async (req, reply) => {
           if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
@@ -1583,7 +1611,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!res.complete) hits = [...hits, ...(await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((ok) => setTimeout(() => ok([]), 25_000).unref())]))];
         if (!hits.length) {
           // nothing listed is only an answer when the indexers were really asked
-          if (!res.perIndexer.some((x) => x.status === 'ok')) return undefined;
+          if (!res.perIndexer.some((x) => x.id > 0 && x.status === 'ok')) return undefined;
           return { result: 'indexer', detail: 'No indexer lists a copy' };
         }
         hits = hits.filter((h) => !hardcodedSubs(h.title)).slice(0, 30);
@@ -1611,6 +1639,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (!Array.isArray(list)) return undefined;
           // the fetch path is Usenet: torrent indexers (all off today) only count once one is turned on
           const indexers = list.filter((i) => i.enable !== false && i.name).map((i) => i.name!);
+          if (spot?.ready) indexers.push(SPOTNET_INDEXER);
           const providers = [nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(',')].map((x) => (x ?? '').trim()).filter(Boolean);
           return { indexers, providers };
         },
