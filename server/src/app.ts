@@ -61,6 +61,7 @@ import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes/account';
 import { canSelfRestart, registerSetupRoutes } from './routes/setup';
 import { SetupStore } from './setup/store';
+import { altmountProviders } from './setup/providers';
 import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
@@ -1656,7 +1657,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           // the fetch path is Usenet: torrent indexers (all off today) only count once one is turned on
           const indexers = list.filter((i) => i.enable !== false && i.name).map((i) => i.name!);
           if (spot?.ready) indexers.push(SPOTNET_INDEXER);
-          const providers = [nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(',')].map((x) => (x ?? '').trim()).filter(Boolean);
+          // plus every provider AltMount streams from (evsiu AltMount 0.4.0-evsiu.13+; an older one adds nothing)
+          const amUrl = (process.env.ALTMOUNT_URL ?? '').trim();
+          const amKey = (process.env.ALTMOUNT_API_KEY ?? '').trim();
+          const inAltmount = amUrl && amKey ? ((await altmountProviders(fetchImpl, { url: amUrl, key: amKey })) ?? []).filter((p) => p.enabled).map((p) => p.host) : [];
+          const providers = [...new Set([nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(','), ...inAltmount].map((x) => (x ?? '').trim().toLowerCase()).filter(Boolean))];
           return { indexers, providers };
         },
         store: { load: () => st.kvAll('cant-get'), save: (k, v, at) => st.kvPut('cant-get', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('cant-get', k) },

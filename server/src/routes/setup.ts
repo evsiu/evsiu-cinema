@@ -12,6 +12,7 @@ import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../shared/se
 import type { JobProgress } from '../../../shared/progress';
 import { readJob } from '../setup/jobs';
 import { addIndexer, indexerWant, prowlarrIndexers } from '../setup/indexer';
+import { addProvider, altmountProviders, cleanProviderAdd, providerSummary, type ProviderLine } from '../setup/providers';
 import { serverValue, setupBootProblem, type SetupStore } from '../setup/store';
 import { guardUrl, runSetupTest } from '../setup/tests';
 import { measureLine, queueStorage, storageView, type StorageDeps } from '../setup/storage';
@@ -27,6 +28,7 @@ export const SETUP_API = {
   storage: '/api/admin/setup/storage',
   storageMeasure: '/api/admin/setup/storage/measure',
   addIndexer: '/api/admin/setup/indexer',
+  addProvider: '/api/admin/setup/provider',
 } as const;
 
 const RELEASE_REPO = /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_RELEASE_REPO ?? '') ? process.env.GITHUB_RELEASE_REPO! : 'evsiu/evsiu-cinema';
@@ -217,7 +219,30 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     }
     return indexers.run;
   };
+  // the Usenet providers AltMount streams from (an evsiu AltMount build lists them by API key; an older one can't say)
+  let providers: { at: number; run: Promise<ProviderLine[] | undefined> } | undefined;
+  const altmount = () => {
+    const get = (n: string) => d.store.get(n) ?? serverValue(n);
+    const url = get('ALTMOUNT_URL');
+    const key = get('ALTMOUNT_API_KEY');
+    return url && key ? { url, key } : undefined;
+  };
+  const liveProviders = (): Promise<ProviderLine[] | undefined> => {
+    const a = altmount();
+    if (!a) return Promise.resolve(undefined);
+    if (!providers || Date.now() - providers.at > 60_000) {
+      const run = guardUrl(a.url).then(() => altmountProviders(d.fetchImpl ?? fetch, a), () => undefined);
+      providers = { at: Date.now(), run };
+    }
+    return providers.run;
+  };
+  const providerNames = (list: ProviderLine[] | undefined) => list?.filter((p) => p.enabled).map((p) => `${p.host}${p.backup ? ' (backup)' : ''}`);
   const live = async (id: string): Promise<{ set: boolean; detail: string } | undefined> => {
+    if (id === 'usenet') {
+      const list = await liveProviders();
+      // none listed yet: the typed fields decide (a fresh install fills AltMount from them)
+      return list?.some((p) => p.enabled) ? { set: true, detail: providerSummary(list) } : undefined;
+    }
     if (id !== 'indexer') return undefined;
     const names = await liveIndexers();
     if (!names) return undefined;
@@ -241,7 +266,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       }),
       // where the real state lives elsewhere (the indexers are in Prowlarr), what that service says
       live: await live(g.id),
-      ...(g.id === 'indexer' ? { names: await liveIndexers() } : {}),
+      ...(g.id === 'indexer' ? { names: await liveIndexers() } : g.id === 'usenet' ? { names: providerNames(await liveProviders()) } : {}),
     }))),
     restartPending,
     canRestart: !!d.restart,
@@ -281,6 +306,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to save');
     // the indexer lives in Prowlarr: add it there first, and keep nothing here that Prowlarr refused
     if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY || changes.PROWLARR_URL || changes.PROWLARR_API_KEY) indexers = undefined;
+    if ('NNTP_HOST' in changes || 'ALTMOUNT_URL' in changes || 'ALTMOUNT_API_KEY' in changes) providers = undefined;
     if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY) {
       const get = (n: string) => (n in changes ? (changes[n] ?? undefined) : (d.store.get(n) ?? serverValue(n)));
       const r = await runSetupTest('indexer', get, d.fetchImpl, true);
@@ -339,6 +365,38 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.indexer-add', target: 'prowlarr', ip: d.ip(req), ok: r.ok, detail: { name: name.slice(0, 60) } });
     if (!r.ok) throw new HttpError(400, r.detail);
     indexers = undefined;
+    health = undefined;
+    void catalog.gaps?.refreshSources(true).catch(() => undefined);
+    void reply.header('Cache-Control', 'no-store');
+    return { ok: true, detail: r.detail, view: await view() };
+  });
+
+  // "Add another" on the Usenet provider row: one more provider straight into AltMount (a second backbone or a block
+  // account, usually as a backup that only fills pieces the others lost). AltMount tests the login first; nothing is kept
+  // here. Settings › Can't get looks again at once: a new provider can supply titles the old one lost.
+  app.post<{ Body: Record<string, unknown> }>(SETUP_API.addProvider, async (req, reply) => {
+    const s = d.adminSession(req);
+    let want;
+    try {
+      want = cleanProviderAdd(req.body ?? undefined);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+    // only a well-formed add costs a try
+    d.limit('admin', s.userId);
+    const a = altmount();
+    if (!a) throw new HttpError(409, 'Set up the AltMount row first');
+    try {
+      await guardUrl(a.url);
+    } catch {
+      throw new HttpError(400, 'AltMount address isn’t allowed');
+    }
+    const have = await altmountProviders(d.fetchImpl ?? fetch, a);
+    if (!have) throw new HttpError(409, 'This AltMount is too old to add providers here: update first');
+    const r = await addProvider(d.fetchImpl ?? fetch, a, want, have);
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.provider-add', target: 'altmount', ip: d.ip(req), ok: r.ok, detail: { host: want.host, backup: want.backup } });
+    if (!r.ok) throw new HttpError(400, r.detail);
+    providers = undefined;
     health = undefined;
     void catalog.gaps?.refreshSources(true).catch(() => undefined);
     void reply.header('Cache-Control', 'no-store');

@@ -6,13 +6,16 @@
 //    entry, every further hop replaces it, and going back to the tab you started from steps back instead of pushing. So browser / phone
 //    Back from any tab returns to where tab hopping began (usually Home), never through every tab you passed.
 //  - Pressing the tab you are already on makes no entry: it scrolls the page back to the top.
+//  - Pressing another tab opens it FRESH (15 Dec 2026, Edison: a friend searched "cnn" on Live, switched tab, came back and the search was
+//    still there): no find text, filter, sub-tab, scroll or cursor carried over, even when the press is a step back in history. Browser /
+//    phone Back and TV Back (to Home) still put the page back the way it was left: Back means "where I was", a tab press means "this tab".
 //  - Views inside a page have NO address of their own (Live guide / channels / recordings, team / game / league / player
-//    tabs, a season, the Sports hub view): they are page state (nav/restore.ts usePageState), kept on Back and on a return to the tab.
+//    tabs, a season, the Sports hub view): they are page state (nav/restore.ts usePageState), kept on Back.
 //  - Filters and typed text that describe a listing (Search text, Browse / Person filters) stay in the query so a reload keeps them,
 //    always replaced in place, never a history entry.
 //  - Opening something (a title, a person, a game, a collection, Settings, the player) pushes: Back returns to the page it was opened from.
 import type { NavigateFunction } from 'react-router-dom';
-import { captureNow } from './restore';
+import { captureNow, freshTabVisit } from './restore';
 import { tabMove } from './posStore';
 import { fadePendingLocation } from './pageFade';
 
@@ -21,8 +24,8 @@ export interface TabHopState {
   tabBase?: string;
 }
 
-/** go to a top-level tab (TabBar, phone bar, TV Back to Home) */
-export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unknown }, root: string): void {
+/** go to a top-level tab (TabBar, phone bar, TV Back to Home). `back`: the Back key brought us here, so the page is restored, not reset */
+export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unknown }, root: string, back = false): void {
   const to = root;
   // a switch still getting its page ready (nav/pageFade.ts) is already in the history: the next press moves from there, not from the
   // page still on screen (else Movies then Sports pushed twice, and Home stepped back to Movies)
@@ -33,6 +36,7 @@ export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unk
     window.scrollTo({ top: 0, behavior: 'smooth' });
     return;
   }
+  if (!back) freshTabVisit(to);
   // only step back when the entry behind really is the base (a deep link opened straight on a tab has nothing behind it)
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
   if (m.kind === 'back' && idx > 0) return void nav(-1);

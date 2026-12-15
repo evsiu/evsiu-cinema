@@ -45,3 +45,21 @@ test('the indexer row says what Prowlarr has, and Add puts another one in', asyn
   await expect(page.getByTestId('setup-indexers')).toContainText('NZBFinder');
   await expect(row).toContainText('NZBgeek, NZBFinder in Prowlarr');
 });
+
+test('the provider row says what AltMount has, and Add another provider puts a backup in', async ({ page }) => {
+  await openSetup(page, 'mockSpeed=6&fx=off');
+  const row = page.getByTestId('setup-open-usenet');
+  await expect(row).toContainText('news.newshosting.com in AltMount');
+  await expect(row.locator('.setup-dot')).toHaveClass(/\bset\b/);
+  await row.click();
+  await expect(page.getByTestId('setup-providers')).toHaveText(/news\.newshosting\.com/);
+  await page.getByTestId('setup-provider-add-open').click();
+  await page.getByTestId('setup-provider-host').fill('news.eweka.nl');
+  await page.getByTestId('setup-provider-user').fill('me');
+  await page.getByTestId('setup-provider-pass').fill('secret-pass');
+  await expect(page.getByTestId('setup-provider-backup')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('setup-provider-add').click();
+  await expect(page.getByTestId('setup-providers')).toContainText('news.eweka.nl (backup)');
+  await expect(page.getByTestId('setup-provider-add')).toHaveCount(0);
+  await expect(row).toContainText('news.newshosting.com, news.eweka.nl (backup) in AltMount');
+});
