@@ -707,6 +707,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
         // a film or episode: the other languages' pieces fetched while the Audio panel is open are read from memory (AudioPreload)
         else if (!isLive) builder.setMediaSourceFactory(DefaultMediaSourceFactory(PreloadDataSource.Factory(DefaultDataSource.Factory(this))))
+        // live: a server restart under the channel (deploy, auto-update) is ridden over instead of ending the play (LiveLoadErrors)
+        else builder.setMediaSourceFactory(DefaultMediaSourceFactory(this).setLoadErrorHandlingPolicy(LiveLoadErrors()))
         val p = builder
             .setTrackSelector(trackSelector)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
