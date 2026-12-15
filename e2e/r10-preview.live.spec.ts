@@ -143,7 +143,7 @@ test('preview sound: after a user activation it is ramped in after the reveal; t
   await expect.poll(async () => (await yt(page))!.muted, { timeout: 2000 }).toBe(true);
   expect((await yt(page))!.vol).toBe(0);
   await expect(page.getByTestId('title-sound')).toHaveAttribute('aria-label', 'Unmute preview');
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   await expect(page.getByText('Preview sound')).toBeVisible();
   const saved = await page.evaluate(() => Object.keys(localStorage).map((k) => localStorage.getItem(k) ?? '').find((v) => v.includes('"previewSound":'))); // the settings object, not the unsynced-keys list (["previewSound"]) that can sit before it
   expect(saved).toContain('"previewSound":false');
