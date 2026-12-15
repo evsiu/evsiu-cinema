@@ -52,7 +52,7 @@ case "$1" in
       *"config --services"*) printf 'app\\nupdater\\n'; exit 0 ;;
       *"ps -q"*) echo c0ffee; exit 0 ;;
       *"ps -a"*) cat "$F/ps" 2>/dev/null || echo 'app running healthy'; exit 0 ;;
-      *"build"*) exit "$(cat "$F/build" 2>/dev/null || echo 0)" ;;
+      *"build"*) cat "$F/build-out" 2>/dev/null; sleep "$(cat "$F/build-sleep" 2>/dev/null || echo 0)"; exit "$(cat "$F/build" 2>/dev/null || echo 0)" ;;
       *"setup apply"*) cat "$F/apply-out" 2>/dev/null; exit "$(cat "$F/apply" 2>/dev/null || echo 0)" ;;
       *) exit 0 ;;
     esac ;;
@@ -250,6 +250,40 @@ describe('updater.sh: after an update, the release\'s own updater connects the s
 });
 
 describe.skipIf(!hasWget)('updater.sh: Update now', () => {
+  it('shows its progress while it works: the finished build steps are measured, the bar is gone at the end', async () => {
+    fake('pull', 'Error response from daemon: Head "https://ghcr.io/v2/x/manifests/1.1.0": unauthorized');
+    // BuildKit's plain log as a real build writes it: 9 steps over 3 stages, 4 finished
+    fake('build-out', ['#1 [app internal] load build definition from Dockerfile', '#1 DONE 0.0s', '#5 [app deps 1/4] FROM docker.io/library/node:22', '#5 DONE 0.1s', '#6 [app deps 2/4] WORKDIR /app', '#6 CACHED', '#7 [app deps 3/4] COPY package.json ./', '#7 DONE 0.2s', '#8 [app deps 4/4] RUN npm ci', '#9 [app runtime 1/3] FROM node:22-slim', '#9 DONE 0.4s', '#10 [app 1/2] COPY . .', ''].join('\n'));
+    fake('build-sleep', '1.5');
+    const seen: Array<Record<string, unknown>> = [];
+    const file = join(box.status, 'progress-update.json');
+    const t = setInterval(() => {
+      try {
+        seen.push(JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>);
+      } catch {
+        /* not there (yet / any more) */
+      }
+    }, 100);
+    const out = await run('now', { PROGRESS_TICK_S: '0.2' });
+    clearInterval(t);
+    expect(out).toMatch(/now on v1\.1\.0/);
+    const labels = [...new Set(seen.map((p) => `${p.step}/${p.steps} ${p.label}`))];
+    expect(labels).toEqual(expect.arrayContaining(['3/6 Building']));
+    expect(seen.find((p) => p.label === 'Building' && typeof p.frac === 'number')?.frac).toBe(0.444);
+    // steps only go forward
+    const steps = seen.map((p) => p.step as number);
+    expect(steps).toEqual([...steps].sort((x, y) => x - y));
+    expect(existsSync(file)).toBe(false);
+    // the services are connected with their own "progress k/n" lines
+    expect(calls()).toMatch(/run --rm -T -e SETUP_PROGRESS=on setup apply/);
+  });
+  it('a check that finds nothing new leaves no bar behind', async () => {
+    gh = { latest: 'v1.0.0', repo: 200 };
+    await run('now');
+    expect(existsSync(join(box.status, 'progress-update.json'))).toBe(false);
+    gh = { latest: 'v1.1.0', repo: 200 };
+  });
+
   it('no key, public copy: builds the release here, keeps the old build to roll back to, moves the services along', async () => {
     fake('pull', 'Error response from daemon: Head "https://ghcr.io/v2/x/manifests/1.1.0": unauthorized');
     const out = await run('now');
@@ -260,7 +294,7 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:local');
     expect(envVal('JELLYFIN_TAG')).toBe('1.1');
     expect(calls()).toMatch(/tag evsiu-cinema:local evsiu-cinema:prev/);
-    expect(calls()).toMatch(/compose build -q app/);
+    expect(calls()).toMatch(/compose build app/);
     expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0', last: { ok: true, to: 'v1.1.0' } });
   });
 
@@ -459,4 +493,36 @@ describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
       p.kill('SIGKILL');
     }
   }, 40_000);
+});
+
+describe('updater.sh: what the progress bar measures', () => {
+  // the three measuring helpers alone, run by sh on logs shaped like the real ones
+  const helpers = () => {
+    const src = readFileSync(SCRIPT, 'utf8');
+    const fn = (name: string) => src.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))?.[0] ?? src.match(new RegExp(`^${name}\\(\\).*$`, 'm'))![0];
+    return ['pull_frac', 'build_frac', 'setup_frac'].map(fn).join('\n');
+  };
+  const measure = (fnName: string, log: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-frac-'));
+    try {
+      writeFileSync(join(dir, 'h.sh'), helpers());
+      writeFileSync(join(dir, 'log'), log);
+      return execFileSync('sh', ['-c', `. "${dir}/h.sh"; ${fnName} "${dir}/log"`]).toString().trim();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  it('a pull: layers pulled or already here, of all its layers (the tag and digest lines are not layers)', () => {
+    const log = ['0.18.5: Pulling from evsiu/evsiu-cinema', 'a1b2c3d4e5f6: Already exists', 'b1b2c3d4e5f6: Pulling fs layer', 'c1b2c3d4e5f6: Pulling fs layer', 'd1b2c3d4e5f6: Waiting', 'b1b2c3d4e5f6: Download complete', 'b1b2c3d4e5f6: Pull complete', 'Digest: sha256:abc'].join('\n');
+    expect(measure('pull_frac', log)).toBe('0.500');
+    expect(measure('pull_frac', 'nothing yet')).toBe('');
+  });
+  it('a build: finished or cached steps of every stage seen (internal steps are not counted)', () => {
+    const log = ['#1 [app internal] load build definition', '#1 DONE 0.0s', '#5 [app deps 1/4] FROM node', '#5 DONE 0.1s', '#6 [app deps 2/4] WORKDIR /app', '#6 CACHED', '#8 [app deps 4/4] RUN npm ci', '#8 12.3 added 400 packages', '#9 [ 1/2] FROM x'].join('\n');
+    expect(measure('build_frac', log)).toBe('0.333');
+  });
+  it('setup: its last "progress k/n" line', () => {
+    expect(measure('setup_frac', 'x\nprogress 0/9\n  jellyfin up to date\nprogress 3/9\n')).toBe('0.333');
+    expect(measure('setup_frac', 'no lines')).toBe('');
+  });
 });

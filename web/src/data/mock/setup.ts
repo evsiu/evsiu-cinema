@@ -18,6 +18,10 @@ let pending = false;
 let auto = true;
 let requested = false;
 let key = false;
+// the demo's Prowlarr: one indexer on; "Add" puts more in
+const indexers = ['NZBgeek'];
+// "Check for updates" in the demo: the bar's first step for a few seconds, like the updater looking at GitHub
+let checkUntil = 0;
 // Storage and speed in the demo: a 1 TB disk, 32 GB memory, a 500 Mbit/s line, 20 Usenet connections, no pins
 const machine: Machine = { freeGb: 640, ramGb: 32, lineMbps: 500, connections: 20, pins: false };
 let storagePlan: Plan | undefined;
@@ -30,12 +34,18 @@ const storage = () => {
 const view = () => ({
   groups: SETUP_GROUPS.map((g) => ({
     id: g.id, label: g.label, about: g.about, help: g.help, required: !!g.required, testable: g.testable, steps: g.steps,
-    fields: g.fields.map((f) => ({ env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, set: vals.has(f.env), source: vals.has(f.env) ? 'saved' : null, hint: hint(f, vals.get(f.env)) })),
+    fields: g.fields.map((f) => ({ env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, optional: !!f.optional, set: vals.has(f.env), source: vals.has(f.env) ? 'saved' : null, hint: hint(f, vals.get(f.env)) })),
+    ...(g.id === 'indexer' ? { live: { set: true, detail: `${indexers.join(', ')} in Prowlarr` }, names: [...indexers] } : {}),
   })),
   restartPending: pending,
   canRestart: true,
-  updates: { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now(), requested: requested || undefined, key: key || undefined },
+  updates: updates(),
 });
+const updates = () => {
+  const checking = Date.now() < checkUntil;
+  if (!checking) requested = false;
+  return { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now(), requested: requested || undefined, key: key || undefined, ...(checking ? { progress: { step: 1, steps: 6, label: 'Checking for a new version' } } : {}) };
+};
 
 export const mockSetup = {
   view: async () => view(),
@@ -74,7 +84,15 @@ export const mockSetup = {
   },
   updateNow: async () => {
     requested = true;
+    checkUntil = Date.now() + 6000;
     return view().updates;
+  },
+  addIndexer: async (name: string, k: string) => {
+    if (!name.trim()) throw new Error("Type the indexer's name (NZBgeek, NZBFinder…) or its web address");
+    if (k.trim().length < 8) throw new Error('The indexer refused the key (a typo, or no paid membership yet)');
+    const have = indexers.find((x) => x.toLowerCase() === name.trim().toLowerCase());
+    if (!have) indexers.push(name.trim());
+    return { ok: true, detail: have ? `${have} updated in Prowlarr` : `${name.trim()} added to Prowlarr`, view: view() };
   },
   storage: async () => storage(),
   storageSave: async (p: Partial<Plan>) => {

@@ -9,8 +9,11 @@ import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
 import { HttpError } from '../errors';
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../shared/setup-fields';
+import type { JobProgress } from '../../../shared/progress';
+import { readJob } from '../setup/jobs';
+import { addIndexer, indexerWant, prowlarrIndexers } from '../setup/indexer';
 import { serverValue, setupBootProblem, type SetupStore } from '../setup/store';
-import { runSetupTest } from '../setup/tests';
+import { guardUrl, runSetupTest } from '../setup/tests';
 import { measureLine, queueStorage, storageView, type StorageDeps } from '../setup/storage';
 
 export const SETUP_API = {
@@ -23,6 +26,7 @@ export const SETUP_API = {
   githubKey: '/api/admin/setup/github-key',
   storage: '/api/admin/setup/storage',
   storageMeasure: '/api/admin/setup/storage/measure',
+  addIndexer: '/api/admin/setup/indexer',
 } as const;
 
 const RELEASE_REPO = /^[\w.-]+\/[\w.-]+$/.test(process.env.GITHUB_RELEASE_REPO ?? '') ? process.env.GITHUB_RELEASE_REPO! : 'evsiu/evsiu-cinema';
@@ -74,7 +78,10 @@ export interface UpdateStatus {
   key?: boolean;
   /** the request has waited over 3 minutes: the updater isn't looking (an older updater that needs one restart) */
   stuck?: boolean;
+  /** an update (or the services being connected after one) running right now: the bar on Settings > Setup */
+  progress?: JobProgress;
 }
+
 
 /** a newer release than the one running (v-prefixed or not) */
 export function updateAvailable(u: UpdateStatus): string | undefined {
@@ -86,6 +93,11 @@ export function updateAvailable(u: UpdateStatus): string | undefined {
 }
 
 const VERSION = /^v?\d+\.\d+\.\d+$/;
+
+const withProgress = (dir: string): Pick<UpdateStatus, 'progress'> => {
+  const p = readJob(dir, 'update') ?? readJob(dir, 'finish');
+  return p ? { progress: p } : {};
+};
 
 function request(dir: string): Pick<UpdateStatus, 'requested' | 'stuck' | 'key'> {
   const key = existsSync(join(dir, 'github-key')) || !!process.env.GITHUB_RELEASE_TOKEN || undefined;
@@ -128,6 +140,7 @@ function readUpdateFile(dir: string): UpdateStatus {
       checkedAt: n(raw.checkedAt),
       last: l && n(l.at) ? { at: n(l.at)!, ok: l.ok === true, from: v(l.from), to: v(l.to), detail: typeof l.detail === 'string' ? l.detail.slice(0, 120) : undefined } : undefined,
       ...request(dir),
+      ...withProgress(dir),
     };
   } catch {
     return { auto, present: false, ...request(dir) };
@@ -158,7 +171,10 @@ export function queueProviderChange(dir: string, changes: Record<string, string 
   return true;
 }
 
-export function readProviderApply(dir: string): { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string } | undefined {
+export function readProviderApply(dir: string): { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string; progress?: JobProgress } | undefined {
+  // the updater took it and is bringing AltMount in line now (provider.env is gone by then)
+  const running = readJob(dir, 'provider');
+  if (running) return { pending: true, progress: running };
   try {
     const age = Date.now() - statSync(join(dir, 'provider.env')).mtimeMs;
     return { pending: true, stuck: age > 180_000 || undefined };
@@ -188,9 +204,28 @@ export function readAway(dir: string): { url?: string; ip?: string } | undefined
 export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog: LiveCatalog, d: SetupDeps): void {
   let restartPending = false;
   let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> } | undefined;
-  const view = () => ({
+  // what Prowlarr has switched on, for the Usenet indexer row (asked at most once a minute, and again after a Save)
+  let indexers: { at: number; run: Promise<string[] | undefined> } | undefined;
+  const liveIndexers = (): Promise<string[] | undefined> => {
+    const get = (n: string) => d.store.get(n) ?? serverValue(n);
+    const url = get('PROWLARR_URL');
+    const key = get('PROWLARR_API_KEY');
+    if (!url || !key) return Promise.resolve(undefined);
+    if (!indexers || Date.now() - indexers.at > 60_000) {
+      const run = guardUrl(url).then(() => prowlarrIndexers(d.fetchImpl ?? fetch, { url, key }), () => undefined);
+      indexers = { at: Date.now(), run };
+    }
+    return indexers.run;
+  };
+  const live = async (id: string): Promise<{ set: boolean; detail: string } | undefined> => {
+    if (id !== 'indexer') return undefined;
+    const names = await liveIndexers();
+    if (!names) return undefined;
+    return names.length ? { set: true, detail: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''} in Prowlarr` } : { set: false, detail: 'None in Prowlarr yet' };
+  };
+  const view = async () => ({
     // Sportarr is part of the main stack only: a home install (no SPORTARR_URL anywhere) doesn't list a service it lacks
-    groups: SETUP_GROUPS.filter((g) => g.id !== 'sportarr' || g.fields.some((f) => d.store.get(f.env) ?? serverValue(f.env))).map((g) => ({
+    groups: await Promise.all(SETUP_GROUPS.filter((g) => g.id !== 'sportarr' || g.fields.some((f) => d.store.get(f.env) ?? serverValue(f.env))).map(async (g) => ({
       id: g.id,
       label: g.label,
       about: g.about,
@@ -202,9 +237,12 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
         const saved = d.store.get(f.env);
         const server = serverValue(f.env);
         const value = saved ?? server;
-        return { env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, set: !!value, source: saved ? 'saved' : server ? 'server' : null, hint: hint(f, value) };
+        return { env: f.env, label: f.label, kind: f.kind, placeholder: f.placeholder, optional: !!f.optional, set: !!value, source: saved ? 'saved' : server ? 'server' : null, hint: hint(f, value) };
       }),
-    })),
+      // where the real state lives elsewhere (the indexers are in Prowlarr), what that service says
+      live: await live(g.id),
+      ...(g.id === 'indexer' ? { names: await liveIndexers() } : {}),
+    }))),
     restartPending,
     canRestart: !!d.restart,
     bootProblem: setupBootProblem(),
@@ -242,6 +280,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     }
     if (!Object.keys(changes).length) throw new HttpError(400, 'Nothing to save');
     // the indexer lives in Prowlarr: add it there first, and keep nothing here that Prowlarr refused
+    if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY || changes.PROWLARR_URL || changes.PROWLARR_API_KEY) indexers = undefined;
     if (changes.USENET_INDEXER_NAME || changes.USENET_INDEXER_API_KEY) {
       const get = (n: string) => (n in changes ? (changes[n] ?? undefined) : (d.store.get(n) ?? serverValue(n)));
       const r = await runSetupTest('indexer', get, d.fetchImpl, true);
@@ -275,6 +314,35 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
       }
     }
     return runSetupTest(g.id, (n) => typed[n] ?? d.store.get(n) ?? serverValue(n), d.fetchImpl);
+  });
+
+  // "Add" on the Usenet indexer row: one more indexer into Prowlarr (or a new key on one already there), as many as the
+  // owner likes. Nothing is kept here: Prowlarr holds it and passes it to Radarr, Sonarr and Sportarr. Settings › Can't get
+  // looks at its list again at once (a new indexer re-checks every title nobody could supply).
+  app.post<{ Body: { name?: unknown; key?: unknown } }>(SETUP_API.addIndexer, async (req, reply) => {
+    const s = d.adminSession(req);
+    d.limit('admin', s.userId);
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const key = typeof req.body?.key === 'string' ? req.body.key.trim() : '';
+    if (!name || name.length > 200 || /[\x00-\x1f]/.test(name)) throw new HttpError(400, "Type the indexer's name (NZBgeek, NZBFinder…) or its web address");
+    if (!key || key.length > 200 || /[\x00-\x1f\s]/.test(key)) throw new HttpError(400, 'Paste the API key from your account page on the indexer');
+    const get = (n: string) => d.store.get(n) ?? serverValue(n);
+    const url = get('PROWLARR_URL');
+    const pkey = get('PROWLARR_API_KEY');
+    if (!url || !pkey) throw new HttpError(409, 'Set up the Prowlarr row first');
+    try {
+      await guardUrl(url);
+    } catch {
+      throw new HttpError(400, 'Prowlarr address isn’t allowed');
+    }
+    const r = await addIndexer(d.fetchImpl ?? fetch, { url, key: pkey }, indexerWant(name, key));
+    catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.indexer-add', target: 'prowlarr', ip: d.ip(req), ok: r.ok, detail: { name: name.slice(0, 60) } });
+    if (!r.ok) throw new HttpError(400, r.detail);
+    indexers = undefined;
+    health = undefined;
+    void catalog.gaps?.refreshSources(true).catch(() => undefined);
+    void reply.header('Cache-Control', 'no-store');
+    return { ok: true, detail: r.detail, view: await view() };
   });
 
   // what needs the admin's attention, for the Settings row: every required service, plus any optional one that has a value.

@@ -10,21 +10,27 @@ import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import '../styles/setup.css';
 import { StorageForm, storageWord, type StorageApi, type StorageView } from './StorageSection';
+import { WorkBar, workLine } from '../components/WorkBar';
+import type { JobProgress } from '../../../shared/progress';
 
-type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; set: boolean; source: 'saved' | 'server' | null; hint?: string };
-type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[] };
-type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean };
-type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string }; provider?: { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string } };
+type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; optional?: boolean; set: boolean; source: 'saved' | 'server' | null; hint?: string };
+/** live: what the service that really holds it says (the Usenet indexers are in Prowlarr, not typed here) */
+type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[]; live?: { set: boolean; detail: string }; names?: string[] };
+type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean; progress?: JobProgress };
+type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string }; provider?: { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string; progress?: JobProgress } };
 type Api = {
-  setupView: () => Promise<View>;
+  setupView: (quiet?: boolean) => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
   setupTest: (g: string, v: Record<string, string>) => Promise<{ ok: boolean; detail: string }>;
   setupRestart: () => Promise<{ ok: boolean }>;
   setupSend: <T>(what: string, body: unknown, method?: string) => Promise<T>;
 } & Partial<StorageApi>;
 
-const complete = (g: Group) => g.fields.every((f) => f.set || f.env === 'NNTP_PORT' || f.env === 'NTFY_TOKEN' || f.env === 'KLIPY_API_KEY');
-const anySet = (g: Group) => g.fields.some((f) => f.set);
+// optional fields have a working default (port 563, 20 connections) or are extras (a GIF key): never "incomplete" for them
+const complete = (g: Group) => (g.live ? g.live.set : g.fields.every((f) => f.set || f.optional));
+const anySet = (g: Group) => g.fields.some((f) => f.set) || !!g.live;
+/** a long job is running or asked for: the page follows it every few seconds (bars), else it stays still */
+const FOLLOW_MS = 3000;
 
 export function SetupPage() {
   const { source, profile, toast } = useApp();
@@ -44,18 +50,21 @@ export function SetupPage() {
     api.setupStorage?.().then(setStorage, () => undefined);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // a saved storage plan: follow it until the updater has switched over
+  const storageBusy = !!storage?.progress;
   useEffect(() => {
-    if (!storage?.pending || !api.setupStorage) return;
-    const t = setInterval(() => api.setupStorage!().then(setStorage, () => undefined), 20_000);
+    if ((!storage?.pending && !storageBusy) || !api.setupStorage) return;
+    const t = setInterval(() => api.setupStorage!().then(setStorage, () => undefined), storageBusy ? FOLLOW_MS : 20_000);
     return () => clearInterval(t);
-  }, [!!storage?.pending]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [!!storage?.pending, storageBusy]); // eslint-disable-line react-hooks/exhaustive-deps
   // after "Update now": follow it until the updater has picked it up (the app may restart under us: errors just wait)
-  const waiting = !!v?.updates?.requested || !!v?.provider?.pending;
+  // a bar on screen is followed every few seconds; a request the updater hasn't looked at for minutes (stuck) only slowly
+  const waiting = !!v?.updates?.requested || !!v?.updates?.progress || !!v?.provider?.pending;
+  const slow = !v?.updates?.progress && !v?.provider?.progress && (!!v?.updates?.stuck || !!v?.provider?.stuck);
   useEffect(() => {
     if (!waiting || !api.setupView) return;
-    const t = setInterval(() => api.setupView!().then(setV, () => undefined), 20_000);
+    const t = setInterval(() => api.setupView!(true).then(setV, () => undefined), slow ? 20_000 : FOLLOW_MS);
     return () => clearInterval(t);
-  }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waiting, slow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile?.isAdmin || !api.setupView) {
     return (
@@ -122,7 +131,7 @@ export function SetupPage() {
                   focusKey="SETUP-update-now"
                   className="setting"
                   testId="setup-update-now"
-                  disabled={!!u.requested}
+                  disabled={!!u.requested || !!u.progress}
                   onEnter={async () => {
                     try {
                       const next = await api.setupSend!<Updates>('update-now', {}, 'POST');
@@ -134,10 +143,11 @@ export function SetupPage() {
                   }}
                 >
                   <span className="setting-label">
-                    {newer(u) ? `Update now to ${u.latest!.replace(/^v/, '')}` : 'Check for updates'}
-                    <small>{u.stuck ? 'Not started yet: on the server, run once: sudo docker restart evsiu-updater' : u.requested ? 'Starting within a minute…' : newer(u) ? 'Keeps your keys, profiles and data' : u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
+                    {u.progress ? (u.progress.steps === 1 ? 'Finishing the update' : newer(u) ? `Updating to ${u.latest!.replace(/^v/, '')}` : u.progress.step > 1 ? 'Updating' : 'Checking for updates') : newer(u) ? `Update now to ${u.latest!.replace(/^v/, '')}` : 'Check for updates'}
+                    <small data-testid="setup-update-line">{u.progress ? (u.progress.step === 1 && u.progress.steps > 1 && !newer(u) ? '' : workLine(u.progress, 'Working')) : u.stuck ? 'Not started yet: on the server, run once: sudo docker restart evsiu-updater' : u.requested ? 'Starting…' : newer(u) ? 'Keeps your keys, profiles and data' : u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
+                    {(u.progress || (u.requested && !u.stuck)) && <WorkBar progress={u.progress} label={u.progress ? undefined : 'Starting'} testId="setup-update-bar" />}
                   </span>
-                  <span className="setting-val">{u.requested ? '' : newer(u) ? 'Update' : 'Check'} <Icon name="chevronRight" size={16} /></span>
+                  <span className="setting-val">{u.requested || u.progress ? '' : newer(u) ? 'Update' : 'Check'} <Icon name="chevronRight" size={16} /></span>
                 </Focusable>
               )}
               {u?.present && api.setupSend && (
@@ -163,7 +173,10 @@ export function SetupPage() {
               )}
               {v.restartPending && (
                 <Focusable className="setting setup-restart" testId="setup-restart" disabled={restarting || !v.canRestart} onEnter={restart}>
-                  <span className="setting-label">{v.canRestart ? 'Restart to use the new settings' : 'Restart the server to use the new settings'}</span>
+                  <span className="setting-label">
+                    {v.canRestart ? 'Restart to use the new settings' : 'Restart the server to use the new settings'}
+                    {restarting && <WorkBar label="Restarting" testId="setup-restart-bar" />}
+                  </span>
                   {v.canRestart && <span className="setting-val">{restarting ? 'Restarting…' : 'Restart'}</span>}
                 </Focusable>
               )}
@@ -174,24 +187,26 @@ export function SetupPage() {
               {v.groups.map((g) => {
                 const t = tests[g.id];
                 const state = t ? (t.ok ? 'ok' : 'bad') : complete(g) ? 'set' : g.required ? 'bad' : anySet(g) ? 'part' : 'off';
+                const prov = g.id === 'usenet' ? v.provider : undefined;
                 return (
                   <Fragment key={g.id}>
                     <Focusable className="setting" focusKey={`SETUP-${g.id}`} testId={`setup-open-${g.id}`} label={`${g.label}: ${statusWord(state, t)}`} onEnter={() => setOpen(open === g.id ? null : g.id)}>
                       <i className={`setup-dot ${state}`} aria-hidden="true" />
                       <span className="setting-label">
                         {g.label}
-                        <small>{t ? t.detail : g.about}</small>
+                        <small>{t ? t.detail : prov?.pending && !prov.stuck ? workLine(prov.progress, 'Sending to AltMount') : (g.live?.detail ?? g.about)}</small>
+                        {prov?.pending && !prov.stuck && <WorkBar progress={prov.progress ?? { step: 1, steps: 2, label: 'Starting' }} testId="setup-provider-bar" />}
                       </span>
                       <span className="setting-val"><Icon name={open === g.id ? 'chevronDown' : 'chevronRight'} size={16} /></span>
                     </Focusable>
                     {open === g.id && (
                       <GroupForm
                         g={g}
-                        note={g.id === 'usenet' ? providerNote(v.provider) : undefined}
+                        note={g.id === 'usenet' && !(v.provider?.pending && !v.provider.stuck) ? providerNote(v.provider) : undefined}
                         api={api as Api}
-                        onSaved={(nv) => {
+                        onSaved={(nv, msg) => {
                           setV(nv);
-                          toast('Saved', 'ok');
+                          toast(msg ?? 'Saved', 'ok');
                         }}
                         onTested={(r) => setTests({ ...tests, [g.id]: r })}
                       />
@@ -205,10 +220,11 @@ export function SetupPage() {
             <section className="settings-section">
               <FocusSection focusKey="SETUP-storage" className="settings-list">
                 <Focusable className="setting" focusKey="SETUP-storage-row" testId="setup-open-storage" label={`Storage and speed: ${storageWord(storage)}`} onEnter={() => setOpen(open === 'storage' ? null : 'storage')}>
-                  <i className={`setup-dot ${storage.result && !storage.result.ok ? 'bad' : storage.pending ? 'part' : 'set'}`} aria-hidden="true" />
+                  <i className={`setup-dot ${storage.result && !storage.result.ok ? 'bad' : storage.pending || storage.progress ? 'part' : 'set'}`} aria-hidden="true" />
                   <span className="setting-label">
                     Storage and speed
-                    <small>{storageWord(storage)}</small>
+                    <small>{storage.progress ? workLine(storage.progress, 'Switching over') : storageWord(storage)}</small>
+                    {storage.progress && <WorkBar progress={storage.progress} testId="setup-storage-bar" />}
                   </span>
                   <span className="setting-val"><Icon name={open === 'storage' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
                 </Focusable>
@@ -283,6 +299,7 @@ function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) 
   return (
     <div className="setup-form" data-testid="setup-form-github-key">
       <Steps steps={GITHUB_KEY_STEPS} />
+      {busy && <WorkBar label="Testing the key with GitHub" />}
       <FocusSection focusKey="SETUP-form-github-key" className="setup-fields">
         <label className="setup-field">
           <span>Key</span>
@@ -341,10 +358,12 @@ function providerNote(p: View['provider']): string | undefined {
   return p.detail;
 }
 
-function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; note?: string; onSaved: (v: View) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
+function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; note?: string; onSaved: (v: View, msg?: string) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'test' | 'save'>('');
   const typed = Object.fromEntries(Object.entries(vals).filter(([, x]) => x.trim()));
+  // the indexers live in Prowlarr: this row lists them and adds more (Add), it never stores one here
+  const addsIndexer = g.id === 'indexer' && !!g.names && !!api.setupSend;
   return (
     <div className="setup-form" data-testid={`setup-form-${g.id}`}>
       {g.steps && <Steps steps={g.steps} />}
@@ -353,6 +372,17 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
           {note}
         </p>
       )}
+      {addsIndexer && g.names!.length > 0 && (
+        <ul className="setup-have" data-testid="setup-indexers">
+          {g.names!.map((n) => (
+            <li key={n}>
+              <i className="setup-dot set" aria-hidden="true" />
+              {n}
+            </li>
+          ))}
+        </ul>
+      )}
+      {busy && <WorkBar label={busy === 'test' ? `Testing ${g.label}` : g.id === 'indexer' ? 'Adding it to Prowlarr' : 'Saving'} testId={`setup-busy-${g.id}`} />}
       <FocusSection focusKey={`SETUP-form-${g.id}`} className="setup-fields">
         {g.fields.map((f) => (
           <label key={f.env} className="setup-field">
@@ -398,7 +428,11 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
           onEnter={async () => {
             setBusy('save');
             try {
-              onSaved(await api.setupSave(typed));
+              if (addsIndexer) {
+                // straight into Prowlarr, as many as you like: nothing is kept on this page
+                const r = await api.setupSend<{ ok: boolean; detail: string; view: View }>('indexer', { name: typed.USENET_INDEXER_NAME ?? '', key: typed.USENET_INDEXER_API_KEY ?? '' }, 'POST');
+                onSaved(r.view, r.detail);
+              } else onSaved(await api.setupSave(typed));
               setVals({});
             } catch (e) {
               onTested({ ok: false, detail: (e as Error).message });
@@ -407,7 +441,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
             }
           }}
         >
-          {busy === 'save' ? 'Saving…' : 'Save'}
+          {busy === 'save' ? (addsIndexer ? 'Adding…' : 'Saving…') : addsIndexer ? (g.names?.length ? 'Add another' : 'Add') : 'Save'}
         </Focusable>
         {g.fields.some((f) => f.source === 'saved') && (
           <Focusable

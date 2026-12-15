@@ -129,3 +129,23 @@ export async function addIndexer(f: typeof fetch, p: Prowlarr, w: IndexerWant): 
     return { ok: false, detail: 'Prowlarr not reachable' };
   }
 }
+
+/**
+ * The Usenet indexers Prowlarr has switched on, by name. Settings › Setup shows the indexer row from this: an indexer is
+ * usually added in Prowlarr itself (or by the installer), not typed on the page, so the page's own two boxes say nothing
+ * about whether there is one. undefined: Prowlarr not set up or not answering (the page then says so instead of guessing).
+ */
+export async function prowlarrIndexers(f: typeof fetch, p: Prowlarr): Promise<string[] | undefined> {
+  try {
+    const r = await f(`${p.url.replace(/\/+$/, '')}/api/v1/indexer`, { headers: { 'X-Api-Key': p.key }, redirect: 'manual', signal: AbortSignal.timeout(5_000) });
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    const list = (await r.json().catch(() => null)) as Resource[] | null;
+    if (!Array.isArray(list)) return undefined;
+    return list.filter((x) => x && x.enable !== false && (x.protocol === undefined || x.protocol === 'usenet')).map((x) => String(x.name ?? 'Indexer').slice(0, 40));
+  } catch {
+    return undefined;
+  }
+}
