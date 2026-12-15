@@ -50,7 +50,7 @@ function scrollDrivenParallax(): boolean {
     if (sdParallax) {
       document.documentElement.classList.add('sd-parallax');
       const st = document.createElement('style');
-      st.textContent = 'html.sd-parallax .hero-art{animation:hero-parallax linear both;animation-timeline:scroll(root block);animation-range:0px 1200px}@keyframes hero-parallax{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,600px,0)}}';
+      st.textContent = 'html.sd-parallax .hero-pan{animation:hero-parallax linear both;animation-timeline:scroll(root block);animation-range:0px 1200px}@keyframes hero-parallax{from{transform:translate3d(0,0,0)}to{transform:translate3d(0,600px,0)}}';
       document.head.appendChild(st);
     }
   }
@@ -391,11 +391,16 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // The focus region is only the text/buttons block: the rows below rise into the hero's bottom scrim, and
     // spatial navigation measures regions, so a full-height region would make Down skip the first row.
     <section className={`hero${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} {...swipeHandlers} data-row="" data-top="" data-testid="hero" aria-label={kicker ?? 'Featured'} ref={root} data-rotated={prev !== null ? '' : undefined} data-slide={slide ?? undefined}>
-      <div className="hero-art" aria-hidden="true" ref={art} data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
+      {/* the art's fade-out (its mask) and the scrims stay on .hero-art, fixed to the banner's box; only the pictures inside .hero-pan move
+          with the parallax. The pan used to be .hero-art itself, so scrolling slid the faded bottom out of the banner and its
+          lower edge became a hard line (Edison, 15 Dec 2026: "when we scroll down the banner bottom is a flat edge") */}
+      <div className="hero-art" aria-hidden="true" data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
+        <div className="hero-pan" ref={art}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
         <Art key={t.id} image={heroArt(t, pp)} className={`hero-img in kenburns${prev === null && !slide ? ' h1st' : ''}`} eager fb={pp ? 'poster' : 'backdrop'} />
         {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
+        </div>
         <div className="scrim-left" />
         <div className="scrim-bottom" />
       </div>

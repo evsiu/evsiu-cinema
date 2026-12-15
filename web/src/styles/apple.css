@@ -234,7 +234,9 @@ html.glass-lite .pb-layer.on {
   padding: 0 var(--gutter) 10.5rem;
   overflow: hidden;
 }
-.hero-art {
+.hero-pan {
+  position: absolute;
+  inset: 0;
   will-change: transform;
 }
 .hero-img.kenburns {

@@ -1,0 +1,18 @@
+/* A title page's buttons (Play, Trailer, My List, Download, Watch party, ...) stay on ONE row whenever the screen is big enough
+   (Edison, 15 Dec 2026: "multiple rows is fine when we need it, but when the screen is large enough we shouldn't"). From 761 px up
+   (laptops, desktops, iPads, every TV) the round buttons keep their size and the Play pill gives up room first; its words end in "..."
+   only when there is truly no room. On a phone (760 px and under) the row may break onto a second line, keeping every label. */
+.title-page .title-actions .btn-play-wide .play-main { white-space: nowrap; }
+@media (min-width: 761px) {
+  .title-page .title-actions { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+  .title-page .title-actions > * { flex: none; }
+  .title-page .title-actions > .metal-pill { flex: 0 1 auto; min-width: 0; }
+  .title-page .title-actions .btn-play-wide { min-width: min(19rem, 100%); max-width: 100%; flex: 1 1 auto; }
+  .title-page .title-actions .btn-play-wide .play-main { flex-wrap: nowrap; min-width: 0; max-width: 100%; }
+  .title-page .title-actions .play-main > * { flex: none; }
+  .title-page .title-actions .play-main .play-word { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@media (max-width: 760px) {
+  .title-page .title-actions { flex-wrap: wrap; row-gap: 0.6rem; }
+  .title-page .title-actions .btn-play-wide { max-width: 100%; }
+}

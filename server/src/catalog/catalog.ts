@@ -1320,7 +1320,9 @@ export class LiveCatalog {
         // collection's own page, greyed with its date), never in Trending, a genre row or a service row
         // (decided from TMDB's own date, never from this server: a title one library already holds, or one this server's Radarr dates
         // differently, would otherwise sit in Trending on one install and in Coming Soon on another)
-        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && isUnreleased(fromSeerr({ ...m.data!, mediaInfo: undefined }, null))) {
+        // TMDB's first date can be a cinema run while the title itself says it is not out to watch yet (its digital date, e.g. The Hunger
+        // Games: Sunrise on the Reaping in Trending on 15 Dec 2026, out Feb 2027): either one keeps it out of the row
+        if (r.id !== 'coming-soon' && !r.id.startsWith('col-') && (isUnreleased(fromSeerr({ ...m.data!, mediaInfo: undefined }, null)) || isUnreleased(title))) {
           drop('not released yet (listed in Coming Soon)');
           if (!notOutYet.has(title.id)) notOutYet.set(title.id, title);
           continue;
@@ -1641,6 +1643,8 @@ export class LiveCatalog {
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }
     items = await this.kidsSafe(s, applyFilters(items, { ...f, sort: kinds.length > 1 ? f.sort : undefined }));
+    // only what can be watched: a title that is not out yet is in Coming Soon, never in Browse (15 Dec 2026: The Hunger Games: Sunrise on the Reaping on page 1)
+    items = items.filter((t) => !isUnreleased(t));
     // (no indexer filter: Browse and every "See all" behind a shared row list the same titles on every install, Edison 11 Dec 2026)
     return { items, total: Math.max(total, items.length), page, hasMore };
   }
