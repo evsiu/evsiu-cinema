@@ -30,7 +30,7 @@ describe('live hls.js start settings', () => {
     const c = liveHlsConfig({}) as Record<string, unknown>;
     expect(c.progressive).toBe(true);
     expect(c.liveSyncDurationCount).toBe(5);
-    expect(c.liveMaxLatencyDurationCount).toBe(14);
+    expect(c.liveMaxLatencyDurationCount).toBe(Infinity); // the bar rewinds: no snap back to live (15 Dec 2026)
     expect(c.maxBufferLength).toBe(40);
     expect(c.fragLoadingTimeOut).toBe(25_000);
     expect(c.capLevelToPlayerSize).toBe(false);

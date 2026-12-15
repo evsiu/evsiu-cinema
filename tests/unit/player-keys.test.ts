@@ -86,9 +86,9 @@ describe('Down / Up', () => {
 });
 
 describe('Left / Right / OK', () => {
-  it('Left / Right with the bar hidden reveal the bar and take one seek step (VOD); on Live they only reveal', () => {
+  it('Left / Right with the bar hidden reveal the bar and take one seek step, on Live too (a live channel rewinds like a film)', () => {
     expect(decideKey('right', env({ shown: false, zone: 'none' }))).toEqual({ consume: true, focusPrimary: true, step: 'right' });
-    expect(decideKey('left', env({ shown: false, zone: 'none', live: true }))).toEqual({ consume: true, focusPrimary: true });
+    expect(decideKey('left', env({ shown: false, zone: 'none', live: true }))).toEqual({ consume: true, focusPrimary: true, step: 'left' });
   });
   it('Left / Right with the bar shown are the focused control\'s (the scrub bar seeks, buttons move)', () => {
     expect(decideKey('left', env({ zone: 'scrub' })).consume).toBe(false);
@@ -109,10 +109,10 @@ describe('media, menu, Live', () => {
     expect(decideKey('play', env())).toEqual({ consume: true, toggle: 'play' });
     expect(decideKey('pause', env())).toEqual({ consume: true, toggle: 'pause' });
   });
-  it('fast-forward / rewind are 30 s on VOD and mean nothing on Live', () => {
+  it('fast-forward / rewind are 30 s, on Live too (inside what is kept)', () => {
     expect(decideKey('ff', env())).toEqual({ consume: true, skip: 30 });
     expect(decideKey('rew', env())).toEqual({ consume: true, skip: -30 });
-    expect(decideKey('ff', env({ live: true })).consume).toBe(false);
+    expect(decideKey('rew', env({ live: true }))).toEqual({ consume: true, skip: -30 });
   });
   it('channel keys zap on Live only', () => {
     expect(decideKey('chup', env({ live: true }))).toEqual({ consume: true, zap: -1 });

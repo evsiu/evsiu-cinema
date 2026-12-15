@@ -151,6 +151,11 @@ export interface PlayToken {
   liveName?: string;
   /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/live/livestart.ts PREVIEW_MAX_BW) */
   livePreview?: boolean;
+  /** live rewind (server/src/live/rewind.ts): the relay keeps this play's rendition on disk so it can be scrubbed far back. Full-quality home
+   *  plays only: a remote play keeps the channel's own ladder (its quality steps down with the link) */
+  liveRewind?: boolean;
+  /** the device plays HEVC live (the Fire TV / Android TV app): the kept rendition may be the channel's 4K HEVC one */
+  liveHevcOk?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -3884,7 +3889,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteCap ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);

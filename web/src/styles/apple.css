@@ -1729,10 +1729,6 @@ html.kbd .profile.editing.is-focused .edit-veil,
   box-shadow: 0.42em 0 0 var(--err);
   margin-right: 0.75em;
 }
-.vp.is-live .vp-scrub-row,
-.vp.is-live .vp-times {
-  display: none;
-}
 .live-link {
   color: var(--ink1);
 }

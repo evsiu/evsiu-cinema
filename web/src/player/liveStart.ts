@@ -41,6 +41,10 @@ export function startEstimateBps(linkMbps: number | null | undefined): number {
  * - the start rendition follows the measured line (`startEstimateBps`); `safeStart` (the channel's best rendition took too long last time)
  *   starts on the lowest and lets ABR climb as before.
  * - the live edge, buffer and retry settings are the ones that kept channels stable (liveSyncDurationCount 5: five segments behind the edge).
+ * - no latency cap (`liveMaxLatencyDurationCount: Infinity`): live has a play bar that rewinds (server/src/live/rewind.ts), and with a cap
+ *   hls.js snaps a viewer who scrubbed back further than cap x segment length (14 x 6 s = 84 s) straight to live on its next playlist
+ *   reload. Measured 15 Dec 2026 on NBA TV in Edge: a jump to 10 min back played for under 10 s, then sat at live again. A playhead that
+ *   falls out of the listed window still goes back to live (hls.js does that whatever the cap); Watch live does it on purpose.
  */
 export function liveHlsConfig(o: { safeStart?: boolean; linkMbps?: number | null } = {}): Partial<HlsConfig> {
   return {
@@ -49,7 +53,7 @@ export function liveHlsConfig(o: { safeStart?: boolean; linkMbps?: number | null
     progressive: true,
     capLevelToPlayerSize: false,
     liveSyncDurationCount: 5,
-    liveMaxLatencyDurationCount: 14,
+    liveMaxLatencyDurationCount: Infinity,
     maxBufferLength: 40,
     manifestLoadingTimeOut: 15_000,
     levelLoadingTimeOut: 15_000,

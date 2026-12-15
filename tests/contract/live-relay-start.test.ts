@@ -18,6 +18,8 @@ import { gzipSync } from 'node:zlib';
 import { relayPath } from '../../server/src/live/livehls';
 
 process.env.NODE_ENV = 'test';
+// the plain relay (what remote plays and LIVE_REWIND=off use); the rewind store's start-up is tests/contract/live-rewind-relay.test.ts
+process.env.LIVE_REWIND = 'off';
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let origin: FakeOrigin;
 let app: FastifyInstance;

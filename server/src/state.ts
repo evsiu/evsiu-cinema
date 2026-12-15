@@ -179,6 +179,10 @@ export class StateDb {
   liveFavs(profile: string): Map<string, string> {
     return new Map((this.db.prepare('SELECT key, name FROM live_favs WHERE profile = ?').all(profile) as Rec[]).map((r) => [String(r.key), String(r.name ?? '')]));
   }
+  /** the profiles that starred at least one channel (live/gamekeep.ts keeps their starred channels' games) */
+  liveFavProfiles(): string[] {
+    return (this.db.prepare('SELECT DISTINCT profile FROM live_favs').all() as Rec[]).map((r) => String(r.profile));
+  }
   setLiveFav(profile: string, key: string, name: string, on: boolean, at = Date.now()): void {
     if (on) this.db.prepare('INSERT INTO live_favs (profile, key, name, at) VALUES (?, ?, ?, ?) ON CONFLICT(profile, key) DO UPDATE SET name = excluded.name').run(profile, key, name, at);
     else this.db.prepare('DELETE FROM live_favs WHERE profile = ? AND key = ?').run(profile, key);

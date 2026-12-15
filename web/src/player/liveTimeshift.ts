@@ -58,3 +58,30 @@ export class LiveWindowSmoother {
     return { a: this.a, b: Math.max(this.a, this.b) };
   }
 }
+
+/** the window must hold at least this much for Start from beginning inside it to mean anything (Fire TV: LiveShift.MIN_START_OVER_WINDOW_MS) */
+export const MIN_START_OVER_WINDOW = 30;
+
+/**
+ * Start from beginning without a recording: the programme's start inside the window the relay serves (port of the Fire TV app's
+ * core/Live.kt LiveShift.startOver). The window's end is "now" on the wall clock, so a wall time T sits at `win.b - (now - T)`. With the
+ * live rewind store (server/src/live/rewind.ts) the window reaches back to when the channel started being kept, so a game joined after it
+ * began restarts from its start whenever the keeping began before it; otherwise from the start of what is kept (`exact` false).
+ * Null: no usable window, or the viewer is already there.
+ */
+export function startOverTarget(nowMs: number, programStartMs: number, win: Span | null, pos: number): { to: number; exact: boolean } | null {
+  if (!win || !Number.isFinite(programStartMs) || win.b - win.a < MIN_START_OVER_WINDOW) return null;
+  const at = win.b - (nowMs - programStartMs) / 1000;
+  const exact = at >= win.a;
+  const to = Math.max(win.a, Math.min(win.b - 1, at));
+  if (Math.abs(pos - to) < 3) return null;
+  return { to, exact };
+}
+
+/** the bar's behind-live label: nothing at live, else "−m:ss" (or "−h:mm:ss") behind it (Fire TV: LiveShift.behindLabel) */
+export function behindLabel(behindSec: number): string {
+  if (behindSec <= 8) return '';
+  const s = Math.floor(behindSec);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return s >= 3600 ? `−${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `−${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
