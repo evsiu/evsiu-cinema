@@ -196,6 +196,17 @@ export function prefilterWords(names: string[]): string[] {
 // ---------------------------------------------------------------- the index
 
 /**
+ * a listing no profile here ever takes, dropped before its HEAD is read (so it never takes one of the SPOTNET_HEAD_MAX slots from a real copy):
+ * cinema copies (CAM / TS / TC / screener), disc images (BD25-BD100, COMPLETE BLURAY, DVD5/9, WEB2DVD, ISO / BDMV), AI-enhanced, upscaled or
+ * frame-interpolated copies (Rife, 60 fps), 3D / MVC and bonus discs. Live sample 15 Dec 2026, 32 films: The Odyssey had 45 title matches, 19 of
+ * them like this; Dune: Part Two's list held a "2160p Rife 60fps AI-Enhanced" copy. Never fetched anyway (Edison: no upscales, no disc images).
+ */
+export function spotJunk(title: string): boolean {
+  const t = ` ${title.replace(/[._\-()[\]+]/g, ' ').replace(/\s+/g, ' ')} `;
+  return /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|\bTELESYNC\b|\bTC\b|\bTELECINE\b|\b(DVD)?SCR(EENER)?\b|\bHQCAM\b|\bBD ?(25|50|66|100)\b|\bCOMPLETE (UHD )?BLU ?RAY\b|\bDVD ?[59]\b|\bWEB2DVD\b|\bTS2DVD\b|\bISO\b|\bBDMV\b|\bVIDEO TS\b|upscal|\bAI ?(enhanced|upscaled?)\b|\bRIFE\b|\b(48|50|60|120) ?FPS\b|\b3D\b|\bMVC\b|\bSPECIAL FEATURES\b|\bBONUS DIS[CK]\b/i.test(t);
+}
+
+/**
  * the releases among `rows` that are this film / this episode, newest (last) first: a cheap word prefilter, then the hedged search's own
  * title rules (films: name + year, never an episode or pack; episodes: SxxEyy of a matching series name, never a pack). Shared by the Spotnet
  * index and the indexer feed watch (repost-feed.ts).
@@ -413,13 +424,14 @@ export class SpotnetIndex {
     this.counters.searches++;
     if (!this.rows.length && this.loading) await Promise.race([this.loading, new Promise((r) => setTimeout(r, 1500).unref())]);
     const tv = q.kind === 'tv';
-    const rows = this.matches(q).slice(0, this.cfg.headMax);
+    const rows = this.matches(q).filter((r) => !spotJunk(r.title)).slice(0, this.cfg.headMax);
     const infos = await Promise.all(rows.map((r) => this.info(r.id).catch(() => null)));
     const hits: Hit[] = [];
     rows.forEach((r, i) => {
       const info = infos[i];
       if (!info || !this.usable(info, tv)) return;
       const title = info.title || r.title;
+      if (spotJunk(title)) return;
       hits.push({ guid: `spotnet:${r.id}`, indexerId: SPOTNET_INDEXER_ID, indexer: SPOTNET_INDEXER, title, size: info.size, protocol: 'usenet', downloadUrl: this.urlFor(r.id), publishDate: r.at ? new Date(r.at * 1000).toISOString() : undefined, ageHours: r.at ? Math.max(0, (this.now() / 1000 - r.at) / 3600) : undefined, source: 'prowlarr' });
     });
     this.counters.hits += hits.length;

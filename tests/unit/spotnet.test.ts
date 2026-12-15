@@ -3,7 +3,7 @@
 // the filters (subtitle-only / erotica / book spots), and that a Spotnet hit never costs indexer budget.
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { SPOTNET_INDEXER, SpotnetIndex, decodeSpotNzb, parseOverview, parseSpotHead, prefilterWords, spotIdOfKey, spotKey, spotTitle, spotnetConfigFromEnv, unspecial, type SpotSource } from '../../server/src/usenet/spotnet';
+import { SPOTNET_INDEXER, SpotnetIndex, spotJunk, decodeSpotNzb, parseOverview, parseSpotHead, prefilterWords, spotIdOfKey, spotKey, spotTitle, spotnetConfigFromEnv, unspecial, type SpotSource } from '../../server/src/usenet/spotnet';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
 import { ReleaseTriage, triageConfigFromEnv } from '../../server/src/pipeline/release-triage';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
@@ -64,6 +64,23 @@ describe('Spotnet listing parse', () => {
     expect(h).toMatchObject({ title: 'Clayface.2026.2160p-KyoGo', category: '01', kindZ: 0, size: 14_000_000_000, segments: ['a@spot.net', 'b@spot.net'], poster: 'Bart' });
     expect(parseSpotHead('Subject: x\nFrom: y')).toBeNull();
   });
+  it('drops listings no profile takes before reading their HEAD (live titles, 15 Dec 2026)', () => {
+    const junk = [
+      'Street.Fighter.2026.1080p.TS.x.264-GP-M-NLsubs', 'Avatar Fire and Ash (2025) 1080p TELESYNC H264-SyncUP NL SUBS', 'Avatar.Fire.and.Ash.2025.TS2DVD DVD 5 Nl SubS',
+      'The Odyssey (2026) Complete Blu-Ray AVC DTS-HD 5.1 (BD50) - NL-RetailSub', 'Wicked.For.Good.2025.COMPLETE.UHD.BLURAY-DOUHD', 'Superman 2025 WEB2DVD DVD 5 Nl SubS Retail',
+      'Dune: Part Two (2023) 2160p 4k UHD Rife 60fps AI-Enhanced Dolby True-HD Atmos', 'Zootopia.2.2025.3D.DSNP.ReEncoded.1080p.MVC.Dolby.Atmos.7.1.mjj',
+      'Mission Impossible The Final Reckoning (2025) BONUS DISK Complete Blu-Ray AVC Dolby 2.0 BD25 - NL-RetailSub', 'The Odyssey (2026) Special Features Complete Blu-Ray AVC Dolby Digital Audio 2.0 (BD50) - NL-RetailSub',
+      'Some.Film.2025.HDCAM.x264-GRP', 'Some.Film.2025.1080p.Upscaled.WEB-DL-GRP',
+    ];
+    const good = [
+      'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo', 'Dune.Part.Two.2024.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HEVC.REMUX-FraMeSToR', 'Project.Hail.Mary.2026.2160p.UHD.BluRay.H265-GAZPROM',
+      'Spider-Man.Brand.New.Day.2026.Hybrid.1080p.BluRay.x264-BRUTE', 'Toy.Story.5.2026.BluRay.1080p.ReMuX.AVC.DTS-HD.MA.7.1-RFX', 'Alien.1979.Directors.Cut.BluRay.Remux.1080p.AVC.DTS-HD.MA.5.1-ILHM',
+      'Superman (2025) 2160p DV HDR WEB-DL DDP5.1 Atmos HEVC NL-RetailSub-KaPPa', 'Fallout.S02E01.2025.The.Innovator.2160p.AMZN.WEB-DL.DDP5.1.Atmos.DV.HDR-H.265-GP-TV-NLsubs', 'Wonka.2023.2160p.UHD.BluRay.REMUX.HEVC.HDR10.10bit.TrueHD.7.1.Multi.PT-BR-GuyZo',
+    ];
+    expect(junk.filter((t) => !spotJunk(t))).toEqual([]);
+    expect(good.filter((t) => spotJunk(t))).toEqual([]);
+  });
+
   it('prefilters on the longest word of each name', () => {
     expect(prefilterWords(['The Lord of the Rings', 'Clayface'])).toEqual(['rings', 'clayface']);
     expect(prefilterWords(['Dune: Part Two'])).toEqual(['dune']);
