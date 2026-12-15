@@ -111,7 +111,7 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
-import { pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, trackId, type RewindTrack } from './live/rewind';
+import { joinedPlaylist, pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
 import { GameKeeper } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
@@ -2728,10 +2728,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       const link = (x: RewindTrack) => (name: string) => `${API.liveHls}/${req.params.tok}/rw/${x.id}/${name}`;
       // a starred game kept in a smaller saved quality: its saved part goes in front of this full-quality watch
-      const saved = t.key.endsWith('|v') ? rewind?.peek(t.key.slice(0, -2), 's') : undefined;
-      if (saved && !saved.unusable && saved.count) {
+      // (its audio playlists get the same discontinuity at the same moment: players line audio up with video by that count)
+      const ch = t.key.slice(0, t.key.lastIndexOf('|'));
+      const role = t.key.slice(t.key.lastIndexOf('|') + 1);
+      const saved = role === 'v' || /^a\d+$/.test(role) ? rewind?.peek(ch, 's') : undefined;
+      const watched = role === 'v' ? t : saved ? rewind?.peek(ch, 'v') : undefined;
+      if (saved && watched && !saved.unusable && saved.count) {
         saved.touch();
-        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(stitchedPlaylist(saved, link(saved), t, link(t)));
+        if (watched !== t) await watched.ready();
+        const out = role === 'v' ? stitchedPlaylist(saved, link(saved), t, link(t)) : joinedPlaylist(t, link(t), watched.count ? stitchPlan(saved, watched) : null);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
       }
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist(link(t)));
     }

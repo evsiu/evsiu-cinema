@@ -290,34 +290,60 @@ function emitPlaylist(items: { s: Kept; link: (name: string) => string; dseq: nu
   return out.join('\n') + '\n';
 }
 
+/** where a saved copy joins a full-quality watch: the first watched piece (number, clock) and the discontinuity step added from there */
+export interface StitchPlan { saved: RewindTrack; sn: number; pdt?: number; k: number }
+
 /**
- * One playlist for a watch of a starred game kept in a lower saved quality (Settings > Sports > Saved games quality): the saved copy's
- * pieces from before the watch began, then the full-quality pieces of the watch itself, joined by a discontinuity (the picture size
- * changes there). Live stays full quality; scrubbing back or Start from beginning plays the saved copy. The two copies are renditions of
- * one channel, numbered alike by the channel; when they are not (numbers apart, or their clocks disagree) only the watched copy is listed.
+ * The join of a saved copy (Settings > Sports > Saved games quality) and a full-quality watch of the same channel, or null when they can't
+ * be joined (numbered apart, clocks disagree, nothing saved from before the watch). Fixed once made (kept on the watched track), so the
+ * numbering players see never goes back.
  */
-export function stitchedPlaylist(saved: RewindTrack, savedLink: (name: string) => string, live: RewindTrack, liveLink: (name: string) => string): string {
+export function stitchPlan(saved: RewindTrack, live: RewindTrack): StitchPlan | null {
+  const had = live.stitchK?.saved === saved ? live.stitchK : undefined;
   const L = live.kept;
   const S = saved.kept;
-  const plain = () => live.playlist(liveLink);
-  if (!L.length || !S.length || Math.abs(saved.newestSn - live.newestSn) > 3) return plain();
+  if (had) return had;
+  if (!L.length || !S.length || Math.abs(saved.newestSn - live.newestSn) > 3) return null;
   const head = L[0]!;
   // same numbering, same moment: where both copies list the same piece with a clock, the clocks must agree
   const twin = S.find((x) => x.sn === head.sn) ?? S.find((x) => L.some((y) => y.sn === x.sn));
   if (twin) {
     const other = L.find((y) => y.sn === twin.sn)!;
-    if (twin.pdt && other.pdt && Math.abs(Date.parse(twin.pdt) - Date.parse(other.pdt)) > 1500) return plain();
+    if (twin.pdt && other.pdt && Math.abs(Date.parse(twin.pdt) - Date.parse(other.pdt)) > 1500) return null;
   }
   const before = S.filter((x) => x.sn < head.sn);
-  // nothing saved from before this watch (yet): the plain list, unless a stitched one went out already (its numbering must carry on)
-  if (!before.length && live.stitchK?.saved !== saved.id) return plain();
-  const last = before[before.length - 1];
-  if (!live.stitchK || live.stitchK.saved !== saved.id) live.stitchK = { saved: saved.id, k: (last?.dseq ?? 0) + 1 - head.dseq };
-  const k = live.stitchK.k;
-  const items = [...before.map((s) => ({ s, link: savedLink, dseq: s.dseq })), ...L.map((s) => ({ s, link: liveLink, dseq: s.dseq + k }))];
+  if (!before.length) return null;
+  const last = before[before.length - 1]!;
+  const pdt = head.pdt ? Date.parse(head.pdt) : NaN;
+  live.stitchK = { saved, sn: head.sn, ...(Number.isFinite(pdt) ? { pdt } : {}), k: last.dseq + 1 - head.dseq };
+  return live.stitchK;
+}
+
+/**
+ * One playlist for a watch of a starred game kept in a lower saved quality: the saved copy's pieces from before the watch began, then the
+ * full-quality pieces of the watch itself, joined by a discontinuity (the picture size changes there). Live stays full quality; scrubbing
+ * back or Start from beginning plays the saved copy. Without a plan (see stitchPlan) only the watched copy is listed. A channel with
+ * separate audio needs the same discontinuity in its audio playlists: joinedPlaylist.
+ */
+export function stitchedPlaylist(saved: RewindTrack, savedLink: (name: string) => string, live: RewindTrack, liveLink: (name: string) => string): string {
+  const plan = stitchPlan(saved, live);
+  if (!plan) return live.playlist(liveLink);
+  const before = saved.kept.filter((x) => x.sn < plan.sn);
+  const items = [...before.map((s) => ({ s, link: savedLink, dseq: s.dseq })), ...live.kept.map((s) => ({ s, link: liveLink, dseq: s.dseq + plan.k }))];
   const m = live.meta;
   const sm = saved.meta;
   return emitPlaylist(items, Math.max(m.version, sm.version), Math.max(m.targetDuration, sm.targetDuration), m.independent && sm.independent);
+}
+
+/**
+ * An audio playlist of a stitched watch: players line audio up with video by discontinuity count, so the audio gets the same step at the
+ * same moment (by clock where the pieces carry one: audio pieces are often numbered one apart from video, else by number).
+ */
+export function joinedPlaylist(t: RewindTrack, link: (name: string) => string, plan: StitchPlan | null): string {
+  if (!plan) return t.playlist(link);
+  const after = (s: Kept) => (plan.pdt !== undefined && s.pdt ? Date.parse(s.pdt) >= plan.pdt - 500 : s.sn >= plan.sn);
+  const m = t.meta;
+  return emitPlaylist(t.kept.map((s) => ({ s, link, dseq: s.dseq + (after(s) ? plan.k : 0) })), m.version, m.targetDuration, m.independent);
 }
 
 /** players start about five pieces behind live (liveSyncDurationCount 5) */
@@ -565,7 +591,7 @@ export class RewindTrack {
   /** @internal */ get kept(): readonly Kept[] { return this.segs; }
   /** @internal */ get meta() { return { version: this.version, targetDuration: this.targetDuration, independent: this.independent }; }
   /** @internal discontinuity offset of this track's pieces after a saved copy stitched in front (fixed once, so it never goes back) */
-  stitchK?: { saved: string; k: number };
+  stitchK?: StitchPlan;
 
   /** a file of this track for a player: waits on a download in flight; null = not kept (expired, never listed, or failed) */
   async file(name: string): Promise<{ buf: Buffer; type: string } | null> {

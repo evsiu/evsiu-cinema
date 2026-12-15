@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, saveCap, stitchedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
+import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
 
 /** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
 function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string } = {}) {
@@ -249,7 +249,14 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     stores.push(sLo.s);
     const saved = sLo.s.track('NBA TV', 's', `${lo.base}index.m3u8`);
     await saved.ready();
-    for (let i = 0; i < 6; i++) { lo.advance(); hi.advance(); await (saved as unknown as { poll(): Promise<void> }).poll(); }
+    // separate audio, kept along with the saved copy from the start (as the keeper does)
+    const au = channel({ win: 5, base: 'https://cdn.example/ch/audio/' });
+    const sAu = store(au);
+    stores.push(sAu.s);
+    const a0 = sAu.s.track('NBA TV', 'a0', `${au.base}index.m3u8`);
+    await a0.ready();
+    const poll = (t: unknown) => (t as { poll(): Promise<void> }).poll();
+    for (let i = 0; i < 6; i++) { lo.advance(); hi.advance(); au.advance(); await poll(saved); await poll(a0); }
     const sHi = store(hi);
     stores.push(sHi.s);
     const live = sHi.s.track('NBA TV', 'v', `${hi.base}index.m3u8`);
@@ -266,6 +273,13 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     // later, the saved part may run out; the numbering and discontinuity count carry on
     const k = live.stitchK!.k;
     expect(k).toBe(1);
+    // separate audio (Rally TV): the same step at the same moment, or players find no audio after the join (measured 15 Dec: no picture)
+    const apl = joinedPlaylist(a0, (n) => `/rw/A/${n}`, stitchPlan(saved, live));
+    const lines = apl.split('\n');
+    const at = lines.indexOf('#EXT-X-DISCONTINUITY');
+    expect(lines.filter((l) => l === '#EXT-X-DISCONTINUITY')).toHaveLength(1);
+    expect(lines.slice(at).find((l) => l.startsWith('/rw/A/'))).toBe(`/rw/A/${live.kept[0]!.sn}.ts`);
+    expect(joinedPlaylist(a0, (n) => n, null)).not.toContain('#EXT-X-DISCONTINUITY\n');
     // numbers far apart (another packager): only the watched copy
     const other = channel({ win: 5, base: 'https://cdn.example/ch/other/' });
     other.advance(500);
