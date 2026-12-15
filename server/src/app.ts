@@ -77,7 +77,7 @@ import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
 import { SPOTNET_INDEXER, SPOTNET_INDEXER_ID, SpotnetIndex, spotIdOfKey, spotnetConfigFromEnv } from './usenet/spotnet';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv, triageSig, type TriageCandidate } from './pipeline/release-triage';
-import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, queryOf, type Hit } from './pipeline/hedged-search';
 import type { PrefilterRequest } from './pipeline/release-prefilter';
 import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
@@ -1509,6 +1509,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
       if (spot) { const sp = spot; hedge.addSource({ name: SPOTNET_INDEXER, id: SPOTNET_INDEXER_ID, search: (q) => sp.search(q) }); }
       cat.prefilter.attach({ search: hedge.hook() });
+      // re-post watch at Spotnet's pace: a new listing whose title matches a taken-down title starts the vetted search now instead of at the
+      // next 6-hourly watch round (no indexer request unless a listing matched)
+      if (spot && (process.env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+        const sp = spot;
+        sp.onNew((rows) => {
+          for (const r of cat.notFound.watched()) {
+            if (!r.rungs.includes('taken-down') && !r.rungs.includes('copies-broken')) continue;
+            const req = cat.prefilter.requestFull(r.key);
+            const q = req ? queryOf(req) : undefined;
+            const hit = q ? sp.matches(q, rows) : [];
+            if (!req || !hit.length || !cat.prefilter.retry(r.key)) continue;
+            void cat.follower.follow({ key: r.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'request.takedown-watch.spotnet', target: r.key, ok: true, detail: { listings: hit.slice(0, 3).map((x) => x.title.slice(0, 100)) } });
+          }
+        });
+      }
       app.decorate('hedge', hedge);
     }
     // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way

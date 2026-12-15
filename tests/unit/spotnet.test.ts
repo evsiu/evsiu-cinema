@@ -144,6 +144,25 @@ describe('Spotnet index', () => {
     expect(calls.overview).toBe(n + 1); // the GROUP only: nothing new
   });
 
+  it('tells the re-post watch about spots that arrive after the first read, and matches within just those', async () => {
+    const w = world(spots);
+    await w.idx.refresh(true);
+    const seen: string[][] = [];
+    w.idx.onNew((rows) => seen.push(rows.map((r) => r.title)));
+    const src = (w.idx as unknown as { d: { src: SpotSource } }).d.src;
+    const old = src.overview;
+    src.overview = async (g, from, to) => {
+      const r = await old(g, from, to);
+      const line = ['2000', 'Street.Fighter.2026.2160p.WEB-DL.DV-REPOST | p', 'p <k@spot.net>', 'Mon, 14 Dec 2026 10:00:00 GMT', '<sf@spot.net>', '', '1', '1'].join('\t');
+      return { low: r.low, high: 2000, lines: from === undefined ? [] : [...r.lines, line].filter((l) => { const n = Number(l.split('\t')[0]); return n >= from && n <= to!; }) };
+    };
+    await w.idx.refresh();
+    expect(seen).toEqual([['Street.Fighter.2026.2160p.WEB-DL.DV-REPOST']]);
+    const fresh = w.idx.matches({ kind: 'movie', title: 'Street Fighter', year: 2026 }).slice(0, 1);
+    expect(w.idx.matches({ kind: 'movie', title: 'Street Fighter', year: 2026 }, fresh).map((r) => r.id)).toEqual(['sf@spot.net']);
+    expect(w.idx.matches({ kind: 'movie', title: 'Clayface', year: 2026 }, fresh)).toEqual([]);
+  });
+
   it('decodes a hit\'s NZB from its link; a gone NZB article is null, not an error', async () => {
     const s = [{ ...kyogo }];
     const { idx } = world(s);

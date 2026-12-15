@@ -282,11 +282,13 @@ export class SpotnetIndex {
         const from = Math.max(g.low, this.high ? this.high + 1 : top - this.cfg.backfill + 1);
         if (top < from) return;
         let got = 0;
+        const added: SpotRow[] = [];
         for (let b = top; b >= from; b -= CHUNK) {
           const a = Math.max(from, b - CHUNK + 1);
           const r = await this.d.src.overview(this.cfg.group, a, b);
           const fresh = r.lines.map(parseOverview).filter((x): x is SpotRow => !!x);
           this.rows.push(...fresh);
+          if (!first) added.push(...fresh);
           got += fresh.length;
         }
         this.rows.sort((x, y) => x.num - y.num);
@@ -296,6 +298,7 @@ export class SpotnetIndex {
         if (got) this.dirty = true;
         if (first || got > 1000) this.d.log?.('spotnet: index refreshed', { added: got, spots: this.rows.length });
         if (this.dirty && (first || this.now() - this.savedAt > 30 * 60_000)) await this.save();
+        if (added.length) for (const f of this.listeners) { try { f(added); } catch { /* a listener never breaks the refresh */ } }
       } catch (e) {
         this.counters.refreshFail++;
         this.d.log?.('spotnet: refresh failed', { err: String((e as Error).message).slice(0, 120) });
@@ -307,8 +310,15 @@ export class SpotnetIndex {
     return this.loading;
   }
 
+  private listeners: ((rows: SpotRow[]) => void)[] = [];
+  /** spots read by a refresh after the first full read (the re-post watch looks at these at once) */
+  onNew(f: (rows: SpotRow[]) => void): void {
+    this.listeners.push(f);
+  }
+
   /** the spot rows whose title matches the query (newest first) */
-  matches(q: HedgeQuery): SpotRow[] {
+  matches(q: HedgeQuery, among?: SpotRow[]): SpotRow[] {
+    const src = among ?? this.rows;
     const tv = q.kind === 'tv';
     let names: string[];
     if (tv) names = q.names?.length ? q.names : q.title ? [q.title.replace(/\s*\bS\d{1,2}E\d{1,3}\b.*$/i, '').trim()] : [];
@@ -319,8 +329,8 @@ export class SpotnetIndex {
     const words = prefilterWords(names);
     if (!words.length) return [];
     const out: SpotRow[] = [];
-    for (let i = this.rows.length - 1; i >= 0; i--) {
-      const r = this.rows[i];
+    for (let i = src.length - 1; i >= 0; i--) {
+      const r = src[i];
       const t = /[^\x00-\x7f]/.test(r.title) ? lowerAscii(r.title) : r.title.toLowerCase();
       if (!words.some((w) => t.includes(w))) continue;
       const ok = tv

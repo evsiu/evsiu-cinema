@@ -206,8 +206,12 @@ export interface NotFoundStore {
   remove?(key: string): void;
 }
 
-/** a takedown is watched for a re-post for a week (uploaders re-post popular titles within hours to days), every 6 h after the first hour */
-export const TAKEDOWN_WATCH_MS = 7 * 86_400_000;
+/**
+ * a takedown is watched for a re-post for 30 days, every 6 h after the first hour. A week was too short: Clayface's copies died within days of
+ * the 8 Dec digital release and the working KyoGo re-post came on 13 Dec; Street Fighter (digital 1 Dec) still had no live copy on 15 Dec.
+ * Spotnet listings are also checked against these titles as they arrive (spotnet.ts onNew), so a re-post there is grabbed within minutes.
+ */
+export const TAKEDOWN_WATCH_MS = 30 * 86_400_000;
 export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
 const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down') || !!r.rungs?.includes('copies-broken');
 const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
@@ -252,7 +256,7 @@ export class NotFoundBook {
   }
 
   /** is another ladder run due? (after 2 min, then 10 min, then 1 h; then it is the Researcher's turn). A takedown keeps being watched for a
-   *  re-post: every TAKEDOWN_WATCH_GAP (6 h) for TAKEDOWN_WATCH_MS (7 days) */
+   *  re-post: every TAKEDOWN_WATCH_GAP (6 h) for TAKEDOWN_WATCH_MS (30 days) */
   retryDue(key: string): boolean {
     const r = this.m.get(key);
     if (!r) return false;
