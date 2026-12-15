@@ -488,6 +488,8 @@ html.layout-tv .s4-hero.k-in::before, html.layout-tv .s4-slide { animation: none
   .s4-stage-item { flex: none; width: 15rem; }
   .s4-stage-info { grid-template-columns: minmax(0, 1fr); }
   .s4-stage-side strong { font-size: 2rem; }
+  /* a long team name wraps onto a second line on a phone instead of losing its end ("Golden Bay Mari…") */
+  .s4-stage-side b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; line-height: 1.15; }
   .s4-stage-actions { grid-template-columns: 1fr; }
 }
 
