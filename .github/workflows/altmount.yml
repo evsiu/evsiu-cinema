@@ -54,6 +54,8 @@ jobs:
           [ "${{ github.event_name }}" = pull_request ] || docker pull -q "${{ steps.t.outputs.ref }}" >/dev/null
           docker run --rm --entrypoint cat "${{ steps.t.outputs.ref }}" /app/build-test.out > test.out
           grep -E '^(ok|FAIL|--- FAIL|test exit)' test.out
+          # show what a failing test said, so a CI-only failure can be read from the log
+          grep -nE -B2 -A25 '^\s*--- FAIL' test.out | head -200 || true
           grep -q '^ok' test.out || { echo "::error::no Go test ran"; exit 1; }
           if grep -E '^\s*--- FAIL' test.out | grep -vi prefetch; then echo "::error::AltMount tests failed"; exit 1; fi
           if grep -qE '^FAIL' test.out && ! grep -qE '^\s*--- FAIL' test.out; then echo "::error::a test package failed to build or panicked"; exit 1; fi
