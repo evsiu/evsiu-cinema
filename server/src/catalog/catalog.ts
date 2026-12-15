@@ -105,6 +105,7 @@ import { HttpError } from '../errors';
 import { lang3 } from '../../../shared/lang-codes';
 import { createHeadStore, HeadStore, PlaybackInfoCache, type HeadCandidate, type HeadReason } from '../playback/headstore';
 import { LiveTvService } from '../live/livetv';
+import { guideDiskCopy } from '../live/guidedisk';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
@@ -506,7 +507,8 @@ export class LiveCatalog {
     const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
     this.heads = hs?.heads ?? null;
     if (hs) this.warmer.setMemory(hs.mem);
-    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined);
+    // (the last guide is kept on disk so a restart answers the Live page at once: live/guidedisk.ts)
+    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined, process.env.VITEST ? undefined : guideDiskCopy(join(cfg.cacheDir, 'live-guide')));
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
