@@ -1,10 +1,10 @@
 // Settings (code-split: not needed for first paint).
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
 import { STREAMING_QUALITIES, qualityDataPerHour, qualityLabel } from '../../../shared/quality/caps';
 import type { CatalogCoverage, CinemaSource, Settings } from '../../../shared/types';
@@ -23,7 +23,7 @@ import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
-import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useInitialFocus } from '../nav/spatial';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
@@ -31,6 +31,7 @@ import { StatsSection } from './StatsSection';
 import { TilesSection } from './TilesSection';
 import { CantGetSection } from './CantGetSection';
 import { AdLibrary } from './AdLibrary';
+import { InstallSection } from './InstallSection';
 import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
@@ -39,24 +40,17 @@ import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeC
 import { adsPerBreak } from '../player/ads';
 import { inWebOsShell, webOsChangeServer } from '../native/webos';
 import { TV_SOUND_CHOICES, setTvSound, tvSound, tvWebSoundAvailable } from '../quality/tvSound';
-// the round-5 sections (sharing / invites, history, security) are their own chunk, loaded when Settings opens
-const Round5Sections = lazy(() =>
-  import('./profiles5').then((m) => ({
-    default: () => (
-      <>
-        <m.SharingSection />
-        <m.HistorySection />
-        <m.StorageSection />
-        <m.SecuritySection />
-      </>
-    ),
-  })),
-);
+// the round-5 sections (sharing / invites, history, storage, security) are their own chunk, loaded when their category opens
+const profiles5 = () => import('./profiles5');
+const SharingSection = lazy(() => profiles5().then((m) => ({ default: m.SharingSection })));
+const HistorySection = lazy(() => profiles5().then((m) => ({ default: m.HistorySection })));
+const StorageSection = lazy(() => profiles5().then((m) => ({ default: m.StorageSection })));
+const SecuritySection = lazy(() => profiles5().then((m) => ({ default: m.SecuritySection })));
 
 const BreakAudit = lazy(() => import('./profiles5').then((m) => ({ default: m.BreakAuditSection })));
 
 const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[keyof Settings]; label: string }[] }[] = [
-  { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Automatic' }] },
+  { key: 'theme', label: 'Theme', opts: [{ v: 'night', label: 'Night' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Automatic' }] },
   { key: 'quality', label: 'Streaming quality', opts: STREAMING_QUALITIES.map((v) => ({ v, label: qualityLabel(v) })) },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'askResume', label: 'Ask before resuming', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
@@ -145,55 +139,7 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
   return groups.filter((g) => !(kids && g.title === 'Downloads')).map((g) => (kids && g.title === 'Sports' ? { ...g, items: g.items.filter((o) => o.key === 'spoilerFree') } : g)).filter((g) => g.items.length);
 }
 
-/** jump chips for every section on the page (one row, scrolls sideways); the chip of the section in view is lit */
 const groupId = (t: string) => `group-${t.toLowerCase().replace(/[^a-z]+/g, '-')}`;
-/** the short chip name of a group (the section keeps its full title) */
-const CHIP: Record<string, string> = { 'Language & subtitles': 'Language' };
-
-function SectionRail({ groups, extra }: { groups: string[]; extra: { id: string; label: string; after: string }[] }) {
-  const items = [{ id: 'profile', label: 'Profile' }];
-  // the demo's own group gets no chip: the rail stays on one line at the column's width
-  for (const t of groups.filter((g) => g !== 'Demo')) {
-    items.push({ id: groupId(t), label: CHIP[t] ?? t });
-    for (const x of extra.filter((e) => e.after === t)) items.push({ id: x.id, label: x.label });
-  }
-  for (const x of extra.filter((e) => !groups.includes(e.after))) items.push({ id: x.id, label: x.label });
-  items.push({ id: 'about', label: 'About' });
-  const [on, setOn] = useState('profile');
-  // a chip that was chosen stays lit while its jump scrolls (the last sections sit too low on the page ever to reach the spy band, so
-  // About never lit: the press looked dead)
-  const chosenAt = useRef(0);
-  useEffect(() => {
-    const els = items.map((i) => document.getElementById(i.id)).filter((e): e is HTMLElement => !!e);
-    if (!els.length || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver((es) => {
-      const vis = es.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (vis && performance.now() - chosenAt.current > 1000) setOn(vis.target.id);
-    }, { rootMargin: '-15% 0px -70% 0px' });
-    els.forEach((e) => io.observe(e));
-    return () => io.disconnect();
-  }, [items.map((i) => i.id).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <FocusSection focusKey="SET-RAIL" className="sg-rail set-rail" row testId="settings-rail">
-      {items.map((i) => (
-        <Focusable
-          key={i.id}
-          focusKey={`SET-jump-${i.id}`}
-          className={`rail-chip${on === i.id ? ' is-selected' : ''}`}
-          selected={on === i.id}
-          onEnter={() => {
-            chosenAt.current = performance.now();
-            setOn(i.id);
-            document.getElementById(i.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }}
-          testId={`settings-jump-${i.id}`}
-        >
-          {i.label}
-        </Focusable>
-      ))}
-    </FocusSection>
-  );
-}
 
 /** a row that shows or hides the detail under it (diagnostics, admin tools): kept closed so the page reads short */
 function Disclosure({ id, label, children }: { id: string; label: string; children: ReactNode }) {
@@ -269,14 +215,14 @@ function UpdateRow({ st, focusKey, testId }: { st: AppUpdateStatus; focusKey: st
 }
 
 /** This TV (the Android TV / Fire TV app only): Soundbar audio and app updates, the same choices as the player's Info panel and Menu on Who's watching */
-function ThisTvSection({ update }: { update: AppUpdateStatus | null }) {
+function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | null; heading?: boolean }) {
   const [sound, setSound] = useState(nativeSound);
   // LG / Samsung (the TV's own engine): the manual choice, kept on this TV (quality/tvSound.ts)
   const [webSound, setWebSound] = useState(() => (!sound && tvWebSoundAvailable() ? tvSound() : null));
   if (!sound && !update && !webSound) return null;
   return (
     <section className="settings-section" id="this-tv" data-testid="this-tv">
-      <h2 className="row-title">This TV</h2>
+      {heading && <h2 className="row-title">This TV</h2>}
       <FocusSection focusKey="SETTINGS-this-tv" className="settings-list">
         {update && <UpdateRow st={update} focusKey="SET-update" testId="setting-update" />}
         {sound && (
@@ -474,41 +420,121 @@ function ResumeDiag({ source }: { source: CinemaSource }) {
   return <p data-testid="resume-diag">Resume: {line}</p>;
 }
 
+/** one titled group of setting rows (heading off when the group is the whole page under its own title) */
+function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof SETTING_OPTS }; heading?: boolean }) {
+  const { settings, setSettings } = useApp();
+  return (
+    <section className="settings-section" id={groupId(g.title)}>
+      {heading && <h2 className="row-title">{g.title}</h2>}
+      <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
+        {g.items.map((s) => {
+          // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
+          const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : s.key === 'liveSaveQuality' ? (settings.liveSaveQuality ?? 'best') : settings[s.key];
+          const i = s.opts.findIndex((o) => o.v === stored);
+          const cur = s.opts[Math.max(0, i)];
+          // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
+          const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
+          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : s.key === 'quality' ? qualityHint(String(cur.v)) : HINTS[s.key];
+          return (
+            <Fragment key={s.key}>
+              <Focusable
+                focusKey={`SET-${s.key}`}
+                className="setting"
+                onEnter={() => {
+                  const v = s.opts[(i + 1) % s.opts.length].v;
+                  setSettings({ ...settings, [s.key]: v });
+                  if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
+                }}
+                testId={`setting-${s.key}`}
+                label={`${s.label}: ${cur.label}`}
+              >
+                <span className="setting-label">
+                  {s.label}
+                  {hint && <small>{hint}</small>}
+                </span>
+                <span className="setting-val">
+                  {cur.label} <Icon name="chevronRight" size={16} />
+                </span>
+              </Focusable>
+              {s.key === 'glass' && <EffectsSetting />}
+              {s.key === 'glass' && <HoldSpeedSetting />}
+            </Fragment>
+          );
+        })}
+      </FocusSection>
+    </section>
+  );
+}
+
+type IconName = Parameters<typeof Icon>[0]['name'];
+/** one category of Settings: a row in the list (phones) or the side list (wide screens), and the page it opens */
+type Category = { id: string; title: string; icon: IconName; band: number; body: ReactNode; dot?: boolean };
+
+/** the side list + pane from this width up (TVs always); narrower screens get the list, then one page per category */
+const SPLIT_MIN = 900;
+function useSplit(): boolean {
+  const tvLayout = typeof document !== 'undefined' && document.documentElement.classList.contains('layout-tv');
+  const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(`(min-width: ${SPLIT_MIN}px)`) : null;
+  const [wide, setWide] = useState(() => tvLayout || !!q?.matches);
+  useEffect(() => {
+    if (!q || tvLayout) return;
+    const on = () => setWide(q.matches);
+    q.addEventListener?.('change', on);
+    return () => q.removeEventListener?.('change', on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return wide;
+}
+
+/** old in-page anchors (#notifications from the bell, #tmdb from a service page) open the category that holds them */
+const ANCHOR_TO_CATEGORY: Record<string, string> = { notifications: 'notifications', tmdb: 'demo', stats: 'server', 'cant-get': 'server', install: 'install' };
+
+/** Settings › Server: the Setup row says which service needs attention; the side list shows the same as a dot */
+function useSetupAttention(source: CinemaSource, admin: boolean): boolean {
+  const [need, setNeed] = useState(false);
+  useEffect(() => {
+    if (!admin) return;
+    let live = true;
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: unknown[]; update?: string }> };
+    api.setupHealth?.().then((h) => live && setNeed(!!h.problem || h.attention.length > 0 || !!h.update), () => undefined);
+    return () => { live = false; };
+  }, [source, admin]);
+  return need;
+}
+
 export default function SettingsPage() {
-  const { settings, setSettings, profile, source, setProfile } = useApp();
+  const { settings, profile, source, setProfile } = useApp();
   const nav = useNavigate();
-  // the first control on the page (Change picture), not a row from the middle of it: Appearance is the fifth group, so focusing its row on arrival
-  // scrolled the page two screens down before the person had pressed anything
-  useInitialFocus(profile ? 'SET-picture' : 'SET-jump-profile', []);
+  const loc = useLocation();
+  const { section } = useParams<{ section?: string }>();
   const notes = source.notifications();
   const caps = source.caps();
   useEffect(() => () => source.markNotificationsRead(), [source]);
   const groups = groupedOpts(source.mode === 'mock', !!profile?.isKids, settings);
+  const admin = !!profile?.isAdmin;
   // Settings > Ads > Your ads (the server's ads folder): one api object for the page's life
   const [adLib, setAdLib] = useState<import('../../../shared/types').AdLibraryApi | null>(null);
   useEffect(() => {
-    if (!settings.ads || !profile?.isAdmin || adLib) return;
+    if (!settings.ads || !admin || adLib) return;
     const get = source.adLibrary ? source.adLibrary() : source.mode === 'live' ? import('../data/live/adLibraryApi').then((m) => m.adLibraryFor(source)) : Promise.resolve(null);
     void get.then((a) => a && setAdLib(a)).catch(() => undefined);
-  }, [settings.ads, profile?.isAdmin, source]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings.ads, admin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
   const tv = !!nativeSound() || !!update || tvWebSoundAvailable();
-  const extra = [
-    ...(tv ? [{ id: 'this-tv', label: 'This TV', after: 'Playback' }] : []),
-    { id: 'stats', label: 'Stats', after: '' },
-  ];
-  return (
-    <div className="page settings-page settings-calm" data-testid="settings-page">
-      <h1 className="page-title">Settings</h1>
-      <SectionRail groups={groups.map((g) => g.title)} extra={extra} />
-      {update?.available && (
-        <section className="settings-section settings-update-ready" data-testid="update-ready">
-          <FocusSection focusKey="SETTINGS-update-ready" className="settings-list">
-            <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />
-          </FocusSection>
-        </section>
-      )}
-      {profile && (
+  const setupDot = useSetupAttention(source, admin);
+  const split = useSplit() && !new URLSearchParams(loc.search).has('setlist');
+
+  const group = (title: string, heading = true) => {
+    const g = groups.find((x) => x.title === title);
+    return g ? <SettingGroup key={title} g={g} heading={heading} /> : null;
+  };
+  const cats: Category[] = [];
+  if (profile) {
+    cats.push({
+      id: 'profile',
+      title: profile.name,
+      icon: 'people',
+      band: 0,
+      body: (
         <section className="settings-section settings-profile-section" id="profile">
           <FocusSection focusKey="SET-PROFILE" className="settings-profile" row>
             <ProfileAvatar p={profile} className="settings-avatar" />
@@ -531,122 +557,25 @@ export default function SettingsPage() {
             >
               Switch profile
             </Focusable>
-            {profile.isAdmin && (
+            {admin && (
               <Focusable className="btn btn-pill" onEnter={() => nav('/profiles/manage')} testId="settings-manage-profiles">
                 Manage profiles
               </Focusable>
             )}
           </FocusSection>
         </section>
-      )}
-      {groups.map((g) => (
-        <Fragment key={g.title}>
-        <section className="settings-section" id={groupId(g.title)}>
-          <h2 className="row-title">{g.title}</h2>
-          <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
-            {g.items.map((s) => {
-              // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
-              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : s.key === 'liveSaveQuality' ? (settings.liveSaveQuality ?? 'best') : settings[s.key];
-              const i = s.opts.findIndex((o) => o.v === stored);
-              const cur = s.opts[Math.max(0, i)];
-              // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
-              const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
-              const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : s.key === 'quality' ? qualityHint(String(cur.v)) : HINTS[s.key];
-              return (
-                <Fragment key={s.key}>
-                <Focusable
-                  focusKey={`SET-${s.key}`}
-                  className="setting"
-                  onEnter={() => {
-                    const v = s.opts[(i + 1) % s.opts.length].v;
-                    setSettings({ ...settings, [s.key]: v });
-                    if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
-                  }}
-                  testId={`setting-${s.key}`}
-                  label={`${s.label}: ${cur.label}`}
-                >
-                  <span className="setting-label">
-                    {s.label}
-                    {hint && <small>{hint}</small>}
-                  </span>
-                  <span className="setting-val">
-                    {cur.label} <Icon name="chevronRight" size={16} />
-                  </span>
-                </Focusable>
-                {s.key === 'glass' && <EffectsSetting />}
-                {s.key === 'glass' && <HoldSpeedSetting />}
-                </Fragment>
-              );
-            })}
-          </FocusSection>
-        </section>
-        {g.title === 'Playback' && <ThisTvSection update={update} />}
-        {g.title === 'Ads' && settings.ads && profile?.isAdmin && adLib && <AdLibrary api={adLib} />}
-        {g.title === 'Playback' && <WatchPartySection />}
-        </Fragment>
-      ))}
-      <StatsSection source={source} />
-      <CantGetSection source={source} />
-      <VoiceSettings />
-      <Suspense fallback={null}>
-        <Round5Sections />
-      </Suspense>
-      {profile?.isAdmin && (
-        <section className="settings-section" id="admin-tools">
-          <h2 className="row-title">Server</h2>
-          <FocusSection focusKey="SETTINGS-setup" className="settings-list">
-              <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
-            </FocusSection>
-          {source.getTiles && (
-            <Disclosure id="tile-changes" label="Tile changes">
-              <TilesSection source={source} />
-            </Disclosure>
-          )}
-          <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
-            <StackHealth source={source} />
-            <CoverageAbout source={source} />
-            <Suspense fallback={null}>
-              <BreakAudit />
-            </Suspense>
-          </Disclosure>
-        </section>
-      )}
-      <section className="settings-section" id="group-more">
-        <h2 className="row-title">More</h2>
-        <FocusSection focusKey="SETTINGS-more" className="settings-list">
-        {import.meta.env.VITE_SERVER_SETUP === '1' && (
-          <Focusable
-            className="setting"
-            onEnter={() => {
-              forgetServer();
-              location.reload();
-            }}
-            testId="change-server"
-          >
-            <span>Server address</span>
-            <span className="setting-val">{savedServer() ?? '—'}</span>
-          </Focusable>
-        )}
-        {inWebOsShell() && (
-          <Focusable className="setting" onEnter={webOsChangeServer} testId="change-server">
-            <span>Server address</span>
-            <span className="setting-val">{location.origin}</span>
-          </Focusable>
-        )}
-        <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
-          <span>Use as a remote</span>
-          <Icon name="remote" size={16} />
-        </Focusable>
-        <Focusable className="setting" onEnter={() => nav('/browse')} focusKey="SET-browse">
-          <span>Browse categories</span>
-          <Icon name="chevronRight" size={16} />
-        </Focusable>
-        </FocusSection>
-      </section>
-      {source.mode === 'mock' && <ConnectTmdb />}
-      {notes.length > 0 && (
+      ),
+    });
+  }
+  if (notes.length > 0) {
+    cats.push({
+      id: 'notifications',
+      title: 'Notifications',
+      icon: 'bell',
+      band: 0,
+      dot: notes.some((n) => !n.read),
+      body: (
         <section className="settings-section" id="notifications">
-          <h2 className="row-title">Notifications</h2>
           <ul className="notes">
             {notes.map((n) => (
               <li key={n.id} className={n.read ? '' : 'unread'}>
@@ -661,10 +590,126 @@ export default function SettingsPage() {
             ))}
           </ul>
         </section>
-      )}
+      ),
+    });
+  }
+  cats.push({ id: 'playback', title: 'Playback', icon: 'play', band: 1, body: group('Playback', false) });
+  cats.push({ id: 'language', title: 'Language & subtitles', icon: 'subtitles', band: 1, body: group('Language & subtitles', false) });
+  cats.push({ id: 'appearance', title: 'Appearance', icon: 'sparkle', band: 1, body: <>{group('Appearance', false)}{group('Previews')}</> });
+  if (groups.some((g) => g.title === 'Downloads') || admin) {
+    cats.push({ id: 'downloads', title: 'Downloads', icon: 'download', band: 1, body: <>{group('Downloads', false)}<Suspense fallback={null}><StorageSection /></Suspense></> });
+  }
+  if (groups.some((g) => g.title === 'Sports')) cats.push({ id: 'sports', title: 'Sports', icon: 'trophy', band: 1, body: group('Sports', false) });
+  if (groups.some((g) => g.title === 'Ads')) {
+    cats.push({ id: 'ads', title: 'Ads', icon: 'trailer', band: 1, body: <>{group('Ads', false)}{settings.ads && admin && adLib && <AdLibrary api={adLib} />}</> });
+  }
+  if (tv) cats.push({ id: 'this-tv', title: 'This TV', icon: 'shows', band: 2, body: <ThisTvSection update={update} heading={false} /> });
+  cats.push({
+    id: 'together',
+    title: 'Watch together',
+    icon: 'people',
+    band: 2,
+    body: (
+      <>
+        <WatchPartySection />
+        <section className="settings-section" id="group-more">
+          <h2 className="row-title">Remote</h2>
+          <FocusSection focusKey="SETTINGS-more" className="settings-list">
+            <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
+              <span>Use as a remote</span>
+              <Icon name="remote" size={16} />
+            </Focusable>
+          </FocusSection>
+        </section>
+        <VoiceSettings />
+      </>
+    ),
+  });
+  cats.push({
+    id: 'family',
+    title: admin ? 'Family & privacy' : 'Watch history',
+    icon: 'lock',
+    band: 2,
+    body: (
+      <Suspense fallback={null}>
+        <SharingSection />
+        <HistorySection />
+        <SecuritySection />
+      </Suspense>
+    ),
+  });
+  cats.push({ id: 'install', title: 'Install the app', icon: 'download', band: 2, body: <InstallSection /> });
+  if (admin) {
+    cats.push({
+      id: 'server',
+      title: 'Server',
+      icon: 'settings',
+      band: 3,
+      dot: setupDot,
+      body: (
+        <section className="settings-section" id="admin-tools">
+          <FocusSection focusKey="SETTINGS-setup" className="settings-list">
+            <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
+          </FocusSection>
+          <StatsSection source={source} />
+          <CantGetSection source={source} />
+          {source.getTiles && (
+            <Disclosure id="tile-changes" label="Tile changes">
+              <TilesSection source={source} />
+            </Disclosure>
+          )}
+          <Disclosure id="server-tools" label="Health, catalog and ad-break tools">
+            <StackHealth source={source} />
+            <CoverageAbout source={source} />
+            <Suspense fallback={null}>
+              <BreakAudit />
+            </Suspense>
+          </Disclosure>
+        </section>
+      ),
+    });
+  } else {
+    // not an admin: Stats and Can't get still show when the server shares them (each hides itself when it has nothing)
+    cats.push({ id: 'server', title: 'Stats', icon: 'grid', band: 3, body: <><StatsSection source={source} /><CantGetSection source={source} /></> });
+  }
+  if (source.mode === 'mock') cats.push({ id: 'demo', title: 'Demo', icon: 'sparkle', band: 3, body: <>{group('Demo', false)}<ConnectTmdb /></> });
+  cats.push({
+    id: 'about',
+    title: 'About',
+    icon: 'info',
+    band: 3,
+    body: (
       <section className="settings-section about-credits" id="about" data-testid="licenses">
-        <h2 className="row-title">About</h2>
         <BuildAbout />
+        {(import.meta.env.VITE_SERVER_SETUP === '1' || inWebOsShell()) && (
+          <FocusSection focusKey="SETTINGS-server-address" className="settings-list">
+            {import.meta.env.VITE_SERVER_SETUP === '1' && (
+              <Focusable
+                className="setting"
+                onEnter={() => {
+                  forgetServer();
+                  location.reload();
+                }}
+                testId="change-server"
+              >
+                <span>Server address</span>
+                <span className="setting-val">{savedServer() ?? '—'}</span>
+              </Focusable>
+            )}
+            {inWebOsShell() && (
+              <Focusable className="setting" onEnter={webOsChangeServer} testId="change-server">
+                <span>Server address</span>
+                <span className="setting-val">{location.origin}</span>
+              </Focusable>
+            )}
+          </FocusSection>
+        )}
+        <FocusSection focusKey="SETTINGS-browse" className="settings-list">
+          <Focusable className="setting" onEnter={() => nav('/browse')} focusKey="SET-browse">
+            <span>Browse categories</span>
+            <Icon name="chevronRight" size={16} />
+          </Focusable>
+        </FocusSection>
         <p className="small muted" data-testid="avatar-credits">
           Pictures and details from{' '}
           <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
@@ -703,6 +748,130 @@ export default function SettingsPage() {
           </div>
         </Disclosure>
       </section>
+    ),
+  });
+
+  // an old anchor link (#notifications, #tmdb) opens its category
+  useEffect(() => {
+    const id = ANCHOR_TO_CATEGORY[loc.hash.replace(/^#/, '')];
+    if (id && cats.some((c) => c.id === id)) nav(`/settings/${id}${loc.search}`, { replace: true });
+  }, [loc.hash]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const known = cats.find((c) => c.id === section);
+  // wide screens always show a pane (the first category when none is named); phones show the list until one is picked
+  const open = known ?? (split ? cats[0] : undefined);
+  // (the list on a phone starts with nothing lit: a touch screen has no focus to show)
+  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
+  const go = (id: string) => nav(`/settings/${id}${loc.search}`, { replace: split });
+  // D-pad between the side list and the pane (tvOS): Right from the list enters the pane at its first control, Left from the pane's left
+  // edge returns to the open category, never to whichever list row happens to sit level with the row you were on
+  const intoPane = (): boolean => {
+    const k = document.querySelector('.set-pane [data-fk]')?.getAttribute('data-fk');
+    if (!k) return true;
+    setFocus(k);
+    return false;
+  };
+  useEffect(() => {
+    if (!split || !open) return;
+    const at = (k: string | null) => (k ? document.querySelector(`[data-fk="${k.replace(/["\\]/g, '\\$&')}"]`) : null);
+    const onKey = (e: KeyboardEvent) => {
+      const cur = getCurrentFocusKey();
+      const el = at(cur);
+      if (!cur || !el) return;
+      // Up / Down stay in their column: the pane's last row doesn't drop into the side list (or the list's last row into the pane)
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const from = el.closest('.set-pane') ? '.set-pane' : el.closest('.set-nav') ? '.set-nav' : null;
+        const to = from ? at(nextFocusKey(cur, e.key === 'ArrowDown' ? 'down' : 'up')) : null;
+        if (from && to && (to.closest('.set-pane') || to.closest('.set-nav')) && !to.closest(from)) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        return;
+      }
+      if (e.key !== 'ArrowLeft' || e.repeat) return;
+      const pane = el.closest('.set-pane');
+      if (!pane) return;
+      // a control further in (the second chip of a row, a button beside a name) keeps its own Left
+      if (el.getBoundingClientRect().left - pane.getBoundingClientRect().left > 40) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setFocus(`SET-nav-${open.id}`);
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [split, open?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const updateBanner = update?.available && (
+    <section className="settings-section settings-update-ready" data-testid="update-ready">
+      <FocusSection focusKey="SETTINGS-update-ready" className="settings-list">
+        <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />
+      </FocusSection>
+    </section>
+  );
+  const navItem = (c: Category, asRow: boolean) => (
+    <Focusable
+      key={c.id}
+      focusKey={`SET-nav-${c.id}`}
+      className={asRow ? 'setting set-cat-row' : `set-nav-item${open?.id === c.id ? ' is-selected' : ''}`}
+      selected={!asRow && open?.id === c.id}
+      onEnter={() => go(c.id)}
+      onArrow={asRow ? undefined : (dir) => (dir === 'right' && open?.id === c.id ? intoPane() : true)}
+      testId={`settings-nav-${c.id}`}
+      label={c.title}
+    >
+      <span className="set-cat-icon" aria-hidden>
+        {c.id === 'profile' && profile ? <ProfileAvatar p={profile} className="set-nav-avatar" /> : <Icon name={c.icon} size={asRow ? 20 : 18} />}
+      </span>
+      <span className="set-cat-title">{c.title}</span>
+      {c.dot && <span className="setup-attn-dot" aria-hidden />}
+      {asRow && <Icon name="chevronRight" size={16} />}
+    </Focusable>
+  );
+  const bands = [...new Set(cats.map((c) => c.band))];
+
+  if (split && open) {
+    return (
+      <div className="page settings-page settings-calm settings-split" data-testid="settings-page" data-layout="split">
+        <h1 className="page-title">Settings</h1>
+        {updateBanner}
+        <div className="set-split">
+          <FocusSection focusKey="SET-NAV" className="set-nav" testId="settings-nav" preferredChild={`SET-nav-${open.id}`}>
+            {bands.map((b) => (
+              <div key={b} className="set-nav-band">
+                {cats.filter((c) => c.band === b).map((c) => navItem(c, false))}
+              </div>
+            ))}
+          </FocusSection>
+          <div className="set-pane" key={open.id} data-testid={`settings-pane-${open.id}`}>
+            {open.id !== 'profile' && <h2 className="set-pane-title">{open.title}</h2>}
+            {open.body}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (open) {
+    return (
+      <div className="page settings-page settings-calm settings-sub" data-testid="settings-page" data-layout="page">
+        <h1 className="page-title">{open.id === 'profile' ? 'Profile' : open.title}</h1>
+        <div className="set-pane" data-testid={`settings-pane-${open.id}`}>{open.body}</div>
+      </div>
+    );
+  }
+  return (
+    <div className="page settings-page settings-calm settings-home" data-testid="settings-page" data-layout="list">
+      <h1 className="page-title">Settings</h1>
+      {updateBanner}
+      {/* the person's own card leads the list (picture, Switch profile), then the categories in their bands */}
+      {cats.find((c) => c.id === 'profile')?.body}
+      {bands.map((b) => {
+        const rows = cats.filter((c) => c.band === b && c.id !== 'profile');
+        return rows.length ? (
+          <FocusSection key={b} focusKey={`SET-CATS-${b}`} className="settings-list set-cats">
+            {rows.map((c) => navItem(c, true))}
+          </FocusSection>
+        ) : null;
+      })}
     </div>
   );
 }

@@ -14,7 +14,7 @@ async function signIn(page: Page, who = 'edison') {
 
 test('Settings → Change picture: pick a style row, search, pick a face, see it everywhere — also after a reload', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/about');
   await expect(page.getByTestId('licenses')).toContainText('TMDB');
   await page.getByTestId('change-picture').click();
   await expect(page.getByTestId('change-picture-page')).toBeVisible();

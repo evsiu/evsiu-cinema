@@ -120,7 +120,7 @@ test('player: quality-path line + “Why?”, What did they say?, chapters, spee
 
 test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux gets a byte-counted head start, slow client gets a choice', async ({ page }) => {
   await signIn(page, 30);
-  await page.goto('/settings');
+  await page.goto('/settings/demo');
   // Simulated connection: Typical → Evening (22 Mbps Usenet ingest)
   await page.getByTestId('setting-mockLine').click();
   await expect(page.getByTestId('setting-mockLine')).toContainText('22 Mbps');
@@ -150,7 +150,7 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await waitPlaying(page);
 
   // Away from home (8 Mbps to this device): the film can't fit this device's buffer → choice, never an automatic transcode
-  await page.goto('/settings');
+  await page.goto('/settings/demo');
   for (let i = 0; i < 2; i++) await page.getByTestId('setting-mockLine').click();
   await expect(page.getByTestId('setting-mockLine')).toContainText('8 Mbps');
   await page.goto('/play/m-meridian?restart=1');
@@ -322,7 +322,7 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await page.getByTestId('send-dev-s95').click();
   await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+$/));
 
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   await page.getByTestId('setting-glass').click(); // auto → full
   await page.getByTestId('setting-glass').click(); // full → lite
   await expect(page.locator('html')).toHaveClass(/glass-lite/);

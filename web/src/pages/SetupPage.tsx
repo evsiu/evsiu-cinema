@@ -251,7 +251,7 @@ export function SetupPage() {
           </section>
           <section className="settings-section">
             <FocusSection focusKey="SETUP-more" className="settings-list">
-              <Focusable className="setting" onEnter={() => nav('/settings')} testId="setup-back">
+              <Focusable className="setting" onEnter={() => nav('/settings/server')} testId="setup-back">
                 <span>Back to Settings</span>
               </Focusable>
             </FocusSection>

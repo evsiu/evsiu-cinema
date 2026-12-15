@@ -278,7 +278,7 @@ test('a TV joins without typing: it shows a code, a phone sends the party, and t
   const link = ((await a.getByTestId('party-link').textContent()) ?? '').trim();
 
   // the TV: Settings > Watch party > Join a party on this TV
-  await tv.goto('/settings');
+  await tv.goto('/settings/together');
   await tv.getByTestId('setting-party-tv').click();
   await expect(tv.getByTestId('party-tv-code')).toHaveText(/^[A-HJ-NP-Z]{6}$/, { timeout: 15_000 });
   const code = ((await tv.getByTestId('party-tv-code').textContent()) ?? '').trim();

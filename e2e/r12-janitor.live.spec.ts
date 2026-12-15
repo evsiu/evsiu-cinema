@@ -24,7 +24,7 @@ test.afterAll(async ({ request }) => {
 
 test('Storage on the NAS: what is there, how big, when it leaves and why; then "Clean up now"', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/downloads');
   const section = page.getByTestId('storage-section');
   await section.scrollIntoViewIfNeeded();
   await page.getByTestId('storage-open').click();
@@ -40,7 +40,7 @@ test('Storage on the NAS: what is there, how big, when it leaves and why; then "
   await page.goto('/title/movie/tmdb-movie-900001');
   await expect(page.getByTestId('title-nas-leaves')).toContainText(/Leaves (in|at|[A-Z])/);
 
-  await page.goto('/settings');
+  await page.goto('/settings/downloads');
   await page.getByTestId('storage-open').click();
   await expect(page.getByTestId('storage-cleanup')).toContainText('1 ready to go');
   await page.getByTestId('storage-cleanup').click();

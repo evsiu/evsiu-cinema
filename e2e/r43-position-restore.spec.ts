@@ -338,7 +338,7 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
 
 test('settings: a lower setting focused (page scrolled), leave and come back with history Back', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/demo');
   await page.waitForTimeout(1200);
   await focusTo(page, 'SET-mockLine');
   await page.keyboard.press('ArrowUp');

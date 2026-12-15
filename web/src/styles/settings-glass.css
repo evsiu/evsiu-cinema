@@ -210,3 +210,179 @@ html body .settings-page.settings-calm .settings-detail {
     margin-right: 1rem;
   }
 }
+
+/* ---------- categories (15 Dec 2026): a side list + one pane on wide screens and TVs, a list then one page per category on phones ---------- */
+html body .settings-page.settings-calm.settings-split {
+  --sc-w: 76rem;
+}
+html.layout-tv body .settings-page.settings-calm.settings-split {
+  --sc-w: 84rem;
+}
+html body .settings-page.settings-calm .set-split {
+  display: flex;
+  align-items: flex-start;
+  gap: 2.5rem;
+  padding: 1.5rem var(--gutter) 0;
+}
+html body .settings-page.settings-calm .set-nav {
+  flex: 0 0 17rem;
+  position: sticky;
+  top: 6.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+}
+html.layout-tv body .settings-page.settings-calm .set-nav {
+  flex-basis: 21rem;
+}
+html body .settings-page.settings-calm .set-nav-band {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+html body .settings-page.settings-calm .set-nav-item,
+html body .settings-page.settings-calm .set-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-height: 2.9rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-weight: 400;
+  color: var(--ink2);
+  cursor: pointer;
+  text-align: left;
+  justify-content: flex-start;
+  width: 100%;
+  border: 0;
+  outline: none;
+  background-color: transparent;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+html.layout-tv body .settings-page.settings-calm .set-nav-item {
+  min-height: 3.6rem;
+  font-size: max(var(--tv-lab, 22px), 1.15rem);
+}
+html body .settings-page.settings-calm .set-cat-icon {
+  display: inline-flex;
+  width: 1.6rem;
+  justify-content: center;
+  opacity: 0.75;
+}
+html body .settings-page.settings-calm .set-nav-avatar {
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+}
+html body .settings-page.settings-calm .set-cat-title {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html body .settings-page.settings-calm .set-nav-item .setup-attn-dot,
+html body .settings-page.settings-calm .set-cat-row .setup-attn-dot {
+  position: static;
+  margin-left: auto;
+}
+/* the open category: a lit tinted glass pill (the same as a selected segment), no ring */
+html body .settings-page.settings-calm .set-nav-item.is-selected {
+  color: var(--ink);
+  font-weight: 500;
+  background-image: var(--lg-sheen), linear-gradient(rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.11));
+  box-shadow: var(--sg-rim), 0 0 0 0.5px var(--lg-hair);
+}
+html body .settings-page.settings-calm .set-nav-item.is-selected .set-cat-icon {
+  opacity: 1;
+}
+@media (hover: hover) {
+  html body .settings-page.settings-calm .set-nav-item:hover {
+    color: var(--ink);
+    background-color: rgba(255, 255, 255, 0.05);
+  }
+}
+html body .settings-page.settings-calm .set-nav-item:focus,
+html body .settings-page.settings-calm .set-nav-item:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+html body .settings-page.settings-calm .set-nav-item.is-selected:focus,
+html body .settings-page.settings-calm .set-nav-item.is-selected:focus-visible {
+  box-shadow: var(--sg-rim), 0 0 0 0.5px var(--lg-hair);
+}
+html.kbd body .settings-page.settings-calm .set-nav-item.is-focused,
+html body .settings-page.settings-calm .set-nav-item[data-focused="true"] {
+  outline: none;
+  color: var(--ink);
+  background-color: rgba(255, 255, 255, 0.16);
+  transform: scale(1.03);
+}
+html body .settings-page.settings-calm .set-pane {
+  flex: 1;
+  min-width: 0;
+}
+/* the pane's own sections sit flush with its title (the page gutter is the split's) */
+html body .settings-page.settings-calm .set-split .set-pane .settings-section {
+  padding: 0 0 var(--sc-sec);
+}
+html body .settings-page.settings-calm .set-split .set-pane .settings-section .row-title {
+  margin-top: 0;
+}
+html body .settings-page.settings-calm .set-pane-title {
+  margin: 0.4rem 0 1.4rem 1.4rem;
+  font-size: 1.7rem;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+}
+html.layout-tv body .settings-page.settings-calm .set-pane-title {
+  font-size: 2.1rem;
+}
+/* the list on phones: the same plates as the rows inside each category */
+html body .settings-page.settings-calm.settings-home .set-cats {
+  margin: 1.6rem var(--gutter) 0;
+}
+html body .settings-page.settings-calm .set-cat-row {
+  border-radius: 0;
+  min-height: var(--sc-row);
+  color: var(--ink);
+}
+
+/* ---------- Install the app ---------- */
+html body .settings-page.settings-calm .install-devices {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  max-width: 100%;
+  border-radius: 1.6rem;
+}
+html body .settings-page.settings-calm .install-steps {
+  margin: 1.2rem 0 0;
+  padding: 1.1rem 1.4rem 1.1rem 3rem;
+  border-radius: var(--sg-r);
+  background-color: var(--bg, #000);
+  background-image: var(--lg-sheen), linear-gradient(var(--sg-fill), var(--sg-fill));
+  box-shadow: var(--sg-rim), var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-sm);
+  font-weight: 300;
+  line-height: 1.55;
+}
+html.layout-tv body .settings-page.settings-calm .install-steps,
+html.layout-tv body .settings-page.settings-calm .install-note {
+  font-size: max(var(--tv-lab, 22px), 1.15rem);
+}
+html body .settings-page.settings-calm .install-steps li {
+  padding: 0.35rem 0;
+}
+html body .settings-page.settings-calm .install-steps b {
+  font-weight: 500;
+}
+html body .settings-page.settings-calm .install-addr {
+  font-size: 0.92em;
+  word-break: break-all;
+  color: var(--ink);
+}
+html body .settings-page.settings-calm .install-note {
+  margin: 0.8rem 1.4rem 0;
+  font-size: 0.85rem;
+  font-weight: 300;
+  color: var(--ink2);
+}

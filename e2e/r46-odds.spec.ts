@@ -10,7 +10,7 @@ async function signIn(page: Page, profile = 'profile-edison') {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 async function setSwitch(page: Page, key: 'sportsOdds' | 'sportsWinProb' | 'spoilerFree', want: string) {
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   const b = page.getByTestId(`setting-${key}`);
   await expect(b).toBeVisible();
   for (let i = 0; i < 3 && !(await b.innerText()).includes(want); i++) await b.click();
@@ -84,7 +84,7 @@ test('scores hidden: nothing market-related, predictor and movement included, ev
 
 test('kids profile: the switches are not offered and no market data is requested', async ({ page }) => {
   await signIn(page, 'profile-kids');
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await expect(page.getByTestId('settings-page')).toBeVisible();
   await expect(page.getByTestId('setting-sportsOdds')).toHaveCount(0);
   await expect(page.getByTestId('setting-sportsWinProb')).toHaveCount(0);

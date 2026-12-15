@@ -88,7 +88,7 @@ test('R2 predictions: the BFF estimates panel is off by default, shows with Win 
   await expect(page.locator('.gm-board')).toBeVisible();
   await expect(page.getByTestId('models')).toHaveCount(0);
   const flip = async (key: string, want: string) => {
-    await page.goto('/settings');
+    await page.goto('/settings/sports');
     const b = page.getByTestId(`setting-${key}`);
     for (let i = 0; i < 3 && !(await b.innerText()).includes(want); i++) await b.click();
     await expect(b).toContainText(want);
