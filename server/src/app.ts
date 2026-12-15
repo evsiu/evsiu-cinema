@@ -54,13 +54,14 @@ import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
 import { registerBreakRoutes } from './ads/breakroutes';
 import { AdLibrary } from './ads/library';
 import { registerAdRoutes } from './ads/adroutes';
-import { leagueById } from '../../shared/sports';
+import { LEAGUES, leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes/account';
 import { canSelfRestart, registerSetupRoutes } from './routes/setup';
 import { SetupStore } from './setup/store';
+import { altmountProviders } from './setup/providers';
 import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
@@ -74,9 +75,10 @@ import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
 import { NntpClient, nntpConfigFromEnv } from './usenet/nntp';
+import { SPOTNET_INDEXER, SPOTNET_INDEXER_ID, SpotnetIndex, spotIdOfKey, spotnetConfigFromEnv } from './usenet/spotnet';
 import { NntpArticleProber, probePolicyFromEnv } from './usenet/nntp-prober';
 import { ReleaseTriage, triageConfigFromEnv, triageSig, type TriageCandidate } from './pipeline/release-triage';
-import { HedgedSearch, hedgeConfigFromEnv, type Hit } from './pipeline/hedged-search';
+import { HedgedSearch, hedgeConfigFromEnv, queryOf, type Hit } from './pipeline/hedged-search';
 import type { PrefilterRequest } from './pipeline/release-prefilter';
 import { GapBook, binsearchLookup, type GapRecord, type ProbeAnswer } from './catalog/gaps';
 import { hookTokenOk } from './arr/arr-events';
@@ -111,6 +113,8 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { joinedPlaylist, pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
+import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
@@ -275,7 +279,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...((app as unknown as { rewindStatus?: () => unknown }).rewindStatus ? { rewind: (app as unknown as { rewindStatus: () => unknown }).rewindStatus() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
@@ -1473,6 +1477,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const nntpCfg = nntpConfigFromEnv();
     const nntp = nntpCfg ? new NntpClient(nntpCfg, { log: (msg, detail) => app.log.info(detail ?? {}, msg) }) : null;
     if (nntp) app.addHook('onClose', async () => nntp.close());
+    // Spotnet listings read from Usenet (spotnet.ts, SPOTNET=off): its own small pool (XOVER of 20,000 spots takes ~7 s)
+    const spotCfg = spotnetConfigFromEnv();
+    let spot: SpotnetIndex | undefined;
+    if (nntpCfg && spotCfg.enabled) {
+      const spotNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.SPOTNET_CONNS ?? 2))), cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      spot = new SpotnetIndex(spotCfg, { src: spotNntp, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      const sp = spot;
+      app.addHook('onReady', async () => sp.start());
+      app.addHook('onClose', async () => { sp.stop(); await spotNntp.close(); });
+      app.decorate('spotnet', spot);
+    }
     // pre-grab triage (release-triage.ts, RELEASE_TRIAGE=off|dry|on): its own small pool with short command timeouts, so a hung provider
     // cannot hold the prober's or AltMount's connections. Fails open everywhere.
     const triCfg = triageConfigFromEnv();
@@ -1486,6 +1501,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
         audit: cat.state.audit,
         log: (msg, detail) => app.log.info(detail ?? {}, msg),
+        ...(spot ? { spot } : {}),
       });
       cat.prefilter.attach({ triage });
       app.decorate('triage', triage);
@@ -1494,7 +1510,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const hedgeCfg = hedgeConfigFromEnv();
     if (process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY && hedgeCfg.mode === 'on') {
       const hedge = new HedgedSearch(hedgeCfg, { prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY }, fetchImpl, audit: cat.state.audit });
+      if (spot) { const sp = spot; hedge.addSource({ name: SPOTNET_INDEXER, id: SPOTNET_INDEXER_ID, search: (q) => sp.search(q) }); }
       cat.prefilter.attach({ search: hedge.hook() });
+      // re-post watch at Spotnet's pace: a new listing whose title matches a taken-down title starts the vetted search now instead of at the
+      // next 6-hourly watch round (no indexer request unless a listing matched)
+      if (spot && (process.env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+        const sp = spot;
+        sp.onNew((rows) => {
+          for (const r of cat.notFound.watched()) {
+            if (!r.rungs.includes('taken-down') && !r.rungs.includes('copies-broken')) continue;
+            const req = cat.prefilter.requestFull(r.key);
+            const q = req ? queryOf(req) : undefined;
+            const hit = q ? sp.matches(q, rows) : [];
+            if (!req || !hit.length || !cat.prefilter.retry(r.key)) continue;
+            void cat.follower.follow({ key: r.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'request.takedown-watch.spotnet', target: r.key, ok: true, detail: { listings: hit.slice(0, 3).map((x) => x.title.slice(0, 100)) } });
+          }
+        });
+      }
       app.decorate('hedge', hedge);
     }
     // every indexer down = "could not ask", not "not found" (9 Dec 2026, Wildwood): the not-found status words it that way
@@ -1518,6 +1551,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           cat.state.audit.add({ actor: 'local-nzb', actorName: 'Local NZB', action: 'local-nzb.serve', target: release.slice(0, 140), ok: true });
           return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="${release.replace(/[^\w.\-+()[\] ]/g, '_')}.nzb"`).send(xml);
         });
+        // a Spotnet listing's NZB (spotnet.ts), decoded from Usenet on request: the link a Spotnet hit hands the arr
+        if (spot) {
+          const sp = spot;
+          app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-spot/:file', async (req, reply) => {
+            if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
+            const m = /^([A-Za-z0-9_-]+)\.nzb$/.exec(req.params.file);
+            const id = m ? spotIdOfKey(m[1]!) : null;
+            if (!id) return reply.code(400).send({ error: 'bad id' });
+            const xml = await sp.nzb(id);
+            if (!xml) return reply.code(404).send({ error: 'not found' });
+            cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'spotnet.serve', target: id.slice(0, 80), ok: true });
+            return reply.header('content-type', 'application/x-nzb; charset=utf-8').header('content-disposition', `attachment; filename="spot-${m![1]!.slice(0, 40)}.nzb"`).send(xml);
+          });
+        }
         // the NZB the triage downloaded moments ago (release-triage.ts freshNzb): the grab hands it over instead of the arr fetching it again
         app.get<{ Params: { file: string }; Querystring: { token?: string } }>('/api/hooks/nzb-fresh/:file', async (req, reply) => {
           if (!hookTokenOk(req.headers['x-evsiu-hook'] ?? req.query.token, local.cfg.token)) return reply.code(401).send({ error: 'bad token' });
@@ -1583,7 +1630,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (!res.complete) hits = [...hits, ...(await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((ok) => setTimeout(() => ok([]), 25_000).unref())]))];
         if (!hits.length) {
           // nothing listed is only an answer when the indexers were really asked
-          if (!res.perIndexer.some((x) => x.status === 'ok')) return undefined;
+          if (!res.perIndexer.some((x) => x.id > 0 && x.status === 'ok')) return undefined;
           return { result: 'indexer', detail: 'No indexer lists a copy' };
         }
         hits = hits.filter((h) => !hardcodedSubs(h.title)).slice(0, 30);
@@ -1611,7 +1658,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (!Array.isArray(list)) return undefined;
           // the fetch path is Usenet: torrent indexers (all off today) only count once one is turned on
           const indexers = list.filter((i) => i.enable !== false && i.name).map((i) => i.name!);
-          const providers = [nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(',')].map((x) => (x ?? '').trim()).filter(Boolean);
+          if (spot?.ready) indexers.push(SPOTNET_INDEXER);
+          // plus every provider AltMount streams from (evsiu AltMount 0.4.0-evsiu.13+; an older one adds nothing)
+          const amUrl = (process.env.ALTMOUNT_URL ?? '').trim();
+          const amKey = (process.env.ALTMOUNT_API_KEY ?? '').trim();
+          const inAltmount = amUrl && amKey ? ((await altmountProviders(fetchImpl, { url: amUrl, key: amKey })) ?? []).filter((p) => p.enabled).map((p) => p.host) : [];
+          const providers = [...new Set([nntpCfg?.host, ...(process.env.NNTP_EXTRA_PROVIDERS ?? '').split(','), ...inAltmount].map((x) => (x ?? '').trim().toLowerCase()).filter(Boolean))];
           return { indexers, providers };
         },
         store: { load: () => st.kvAll('cant-get'), save: (k, v, at) => st.kvPut('cant-get', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('cant-get', k) },
@@ -2394,6 +2446,79 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     },
     now: () => Date.now(),
   };
+  // ---- live rewind (server/src/live/rewind.ts): the rendition a home play watches is kept on disk, so the bar can go back far past the channel's
+  //      own window (median 60 s). LIVE_REWIND=off turns it off; plays with your own ads over live keep the channel's playlist (their break
+  //      reading works on it).
+  const rewindCfg = rewindConfigFromEnv(cfg.cacheDir);
+  const rewind = rewindCfg
+    ? new RewindStore(rewindCfg, {
+        fetchText: async (u) => {
+          const got = await liveFetchText(u, 10_000, AbortSignal.timeout(10_000));
+          // never the newest entry while the origin is still writing it; the channel's own ad markers ride along as tags
+          return got ? { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url } : null;
+        },
+        fetchBytes: async (u) => {
+          segCache.prefetch(u);
+          const h = await segCache.get(u);
+          return h?.buf ?? null;
+        },
+        log: (m) => app.log.info(m),
+      })
+    : null;
+  if (rewind) app.addHook('onClose', async () => { await rewind.close(); });
+  // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
+  // Settings > Sports > Saved games quality: the copy kept with nobody watching may be smaller (role 's'); a watch still plays the full
+  // quality live (role 'v') and the saved copy is stitched in front of it (stitchedPlaylist)
+  const keepChannel = async (name: string, maxHeight?: number, hold?: { from: number; until: number }): Promise<boolean> => {
+    if (!rewind) return false;
+    const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
+    if (!url || !allowedUpstream(url)) return false;
+    const got = await liveFetchText(url, 10_000, AbortSignal.timeout(10_000));
+    if (!got || !looksLikePlaylist(null, got.text)) return false;
+    if (got.text.includes('#EXT-X-STREAM-INF')) {
+      const pruned = pruneDominated(got.text, got.url);
+      const best = pickMaster(pruned, got.url, (r) => r);
+      if (!best) return false;
+      const pick = maxHeight ? (pickMaster(pruned, got.url, (r) => r, false, maxHeight) ?? best) : best;
+      const v = rewind.track(name, pick.video === best.video ? 'v' : 's', pick.video);
+      const audio = pick.audio.map((a, i) => rewind.track(name, `a${i}`, a.uri));
+      if (hold) for (const t of [v, ...audio]) t.hold(hold.from, hold.until);
+      return !v.unusable;
+    }
+    const t = rewind.track(name, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+    if (hold) t.hold(hold.from, hold.until);
+    return !t.unusable;
+  };
+  if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
+    const keeper = new GameKeeper(
+      {
+        profiles: () => catalog.state.liveFavProfiles(),
+        guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
+        keep: keepChannel,
+        // the Sports tab's own ESPN scoreboards (cached 20 s), read only for a kept game near or past its listed end
+        stillLive: async (name, start, end) => {
+          // the board of the game's own day (ESPN days run on US Eastern): a game that started at 10:30 PM is still on that board after midnight
+          const day = new Date(start - 5 * 3_600_000).toISOString().slice(0, 10);
+          const boards = await Promise.all(LEAGUES.map((l) => espn.scoreboard(l.id, day).catch(() => undefined)));
+          return stillOnByScores(name, start, end, boards.flatMap((b) => b?.games ?? []));
+        },
+        cap: (profile) => {
+          const r = catalog.state.getSettings(profile);
+          try { return r ? saveCap((JSON.parse(r.json) as { liveSaveQuality?: unknown }).liveSaveQuality) : undefined; } catch { return undefined; }
+        },
+        log: (m) => app.log.info(m),
+      },
+      Math.max(1, Number(process.env.LIVE_KEEP_MAX ?? 3) || 3),
+    );
+    app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+    (app as unknown as { gameKeeper?: GameKeeper }).gameKeeper = keeper;
+    (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => ({ ...rewind.stats(), games: Object.fromEntries(keeper.kept) });
+  } else if (rewind) (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => rewind.stats();
+  /** the rewind tracks of a play, by role ('v', 'a0', ...) */
+  const rewindRoles = new Map<string, Map<string, RewindTrack>>();
+  const rwLink = (tok: string, channel: string, role: string) => `${API.liveHls}/${tok}/rw/${trackId(`${channel.toLowerCase()}|${role}`)}/index.m3u8`;
+
   /**
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
    * and the first segment. Used by the first playlist request of a play and by prewarm.
@@ -2599,7 +2724,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (startPrefetched.size > 4000) startPrefetched.delete(startPrefetched.values().next().value as string);
         for (const su of startSegmentUrls(text, finalUrl, 5, 2)) segCache.prefetch(su);
       }
-      const out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      let out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      // live rewind: the main playlist of a home play points at the kept rendition (and its audio) instead of the channel's own ladder
+      if (rewind && isMain && pt.liveRewind && !pt.livePreview && !adsWanted.has(req.params.tok)) {
+        const ch = pt.liveName || pt.liveUrl;
+        const tok = req.params.tok;
+        if (text.includes('#EXT-X-STREAM-INF')) {
+          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+          if (pick) {
+            const roles = new Map<string, RewindTrack>();
+            const seed = pc.takeVariant(pick.video);
+            roles.set('v', rewind.track(ch, 'v', pick.video, seed ? { text: markAdSegments(dropIncompleteTail(seed.raw), seed.finalUrl), url: seed.finalUrl } : undefined));
+            pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+            rewindRoles.set(tok, roles);
+            if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
+            out = pick.text;
+          }
+        } else {
+          // the channel's main playlist is itself the one rendition: the kept one is served in its place (seeded with this very answer)
+          const t = rewind.track(ch, 'v', finalUrl, { text: tagged, url: finalUrl });
+          await t.ready();
+          if (!t.unusable && t.count) {
+            rewindRoles.set(tok, new Map([['v', t]]));
+            out = t.playlist((name) => `${API.liveHls}/${tok}/rw/${t.id}/${name}`);
+          }
+        }
+      }
       lastGood.set(staleKey, { text: out, at: Date.now() });
       if (lastGood.size > 400) lastGood.delete(lastGood.keys().next().value as string);
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
@@ -2616,6 +2766,52 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.send(Readable.fromWeb(up.body as import('node:stream/web').ReadableStream));
   };
   app.get('/api/livehls/:tok/:u', liveRelay);
+  // live rewind: a kept rendition's playlist and files (server/src/live/rewind.ts)
+  app.get('/api/livehls/:tok/rw/:track/:file', async (req: FastifyRequest<{ Params: { tok: string; track: string; file: string } }>, reply: FastifyReply) => {
+    const pt = catalog.playTokens.get(req.params.tok, true);
+    const s = pt ? catalog.sessions.get(pt.sid) : undefined;
+    if (!pt?.liveUrl || !s) return reply.code(401).send({ error: 'Stream link expired' });
+    if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    catalog.streamActive(s, pt.playSessionId);
+    lastLiveServe = Date.now();
+    const t = rewind?.byId(req.params.track) ?? [...(rewindRoles.get(req.params.tok)?.values() ?? [])].find((x) => x.id === req.params.track);
+    if (!t) return reply.code(404).send({ error: 'Not kept' });
+    t.touch();
+    if (req.params.file === 'index.m3u8') {
+      await t.ready();
+      if (t.unusable || !t.count) {
+        // this rendition can't be kept (or its first answer failed): hand over the channel's own playlist for it, through the relay as usual
+        const got = await liveFetchText(t.src, 10_000, AbortSignal.timeout(10_000));
+        if (!got || !looksLikePlaylist(null, got.text)) return reply.code(503).header('retry-after', '5').send({ error: CHANNEL_DOWN_MESSAGE, code: 'channel_unavailable' });
+        const raw = markAdSegments(dropIncompleteTail(got.text), got.url);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(rewritePlaylist(raw, got.url, (abs, isPl) => relayPath(API.liveHls, req.params.tok, abs, isPl ? 'm3u8' : 'seg')));
+      }
+      const link = (x: RewindTrack) => (name: string) => `${API.liveHls}/${req.params.tok}/rw/${x.id}/${name}`;
+      // a starred game kept in a smaller saved quality: its saved part goes in front of this full-quality watch
+      // (its audio playlists get the same discontinuity at the same moment: players line audio up with video by that count)
+      const ch = t.key.slice(0, t.key.lastIndexOf('|'));
+      const role = t.key.slice(t.key.lastIndexOf('|') + 1);
+      const saved = role === 'v' || /^a\d+$/.test(role) ? rewind?.peek(ch, 's') : undefined;
+      const watched = role === 'v' ? t : saved ? rewind?.peek(ch, 'v') : undefined;
+      if (saved && watched && !saved.unusable && saved.count) {
+        saved.touch();
+        if (watched !== t) await watched.ready();
+        const out = role === 'v' ? stitchedPlaylist(saved, link(saved), t, link(t)) : joinedPlaylist(t, link(t), watched.count ? stitchPlan(saved, watched) : null);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
+      }
+      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist(link(t)));
+    }
+    const f = await t.file(req.params.file);
+    if (!f) return reply.code(404).send({ error: 'This moment is no longer kept' });
+    reply.header('content-type', f.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=3600');
+    const range = typeof req.headers.range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null;
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, f.buf.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), f.buf.length - 1) : f.buf.length - 1;
+      if (start <= end && start < f.buf.length) return reply.code(206).header('content-range', `bytes ${start}-${end}/${f.buf.length}`).send(f.buf.subarray(start, end + 1));
+    }
+    return reply.send(f.buf);
+  });
   // Prewarm: the guide asks for a channel the viewer has rested on, so its playlist, start rendition and first segment are in RAM when the
   // press comes. Strictly capped (livestart.ts WarmLimiter: one at a time, 1.5 s apart, 10 a minute, a channel once per 8 s) and silent while
   // anything is playing: it must never compete with a picture on screen. Answers at once; the work goes on in the background.

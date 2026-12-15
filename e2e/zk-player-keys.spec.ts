@@ -292,23 +292,27 @@ test.describe('VOD player on layout=tv', () => {
 });
 
 test.describe('Live player on layout=tv', () => {
-  test('Down with the bar hidden reveals the bar on Play; Up goes through the channel row, then to the strip; channel keys zap', async ({ page }) => {
+  // live channels have the movie bar (15 Dec 2026, PR 319): Down opens it on the scrub bar, the controls row below, the Watch live /
+  // Start from beginning row above, then the channel strip
+  test('Down with the bar hidden reveals the bar on the scrub bar; Up goes through the live row, then to the strip; channel keys zap', async ({ page }) => {
     await open(page, '/play/ch-3-1?channel=1');
     await hideBar(page);
     await press(page, 'Down', { wait: 450 });
     await expect.poll(() => barShown(page)).toBe(true);
     await expect.poll(() => stripOpen(page)).toBe(false);
-    await expect.poll(() => focused(page)).toBe('vp-playpause');
+    await expect.poll(() => focused(page)).toBe('scrubber');
     await press(page, 'Down');
     await expect.poll(() => focused(page)).toBe('vp-playpause');
     await expect.poll(() => stripOpen(page)).toBe(false);
+    await press(page, 'Up');
+    await expect.poll(() => focused(page)).toBe('scrubber');
     await press(page, 'Up');
     expect(await page.evaluate(() => !!document.querySelector('[data-focused="true"]')?.closest('.live-bar'))).toBe(true);
     await press(page, 'Up', { wait: 500 });
     await expect.poll(() => stripOpen(page)).toBe(true);
     await press(page, 'Back', { wait: 400 });
     await expect.poll(() => stripOpen(page)).toBe(false);
-    await expect.poll(() => focused(page)).toBe('vp-playpause');
+    await expect.poll(() => focusedInPlayer(page)).toBe(true);
     const u0 = await page.evaluate(() => location.pathname);
     await press(page, 'ChDown', { wait: 800 });
     await expect.poll(() => page.evaluate(() => location.pathname)).not.toBe(u0);
@@ -318,15 +322,20 @@ test.describe('Live player on layout=tv', () => {
     await expect.poll(() => page.evaluate(() => location.pathname)).not.toBe(u1);
   });
 
-  test('Left / Right with the bar hidden only reveal it (no seeking a live channel); FF / Rew do nothing', async ({ page }) => {
+  test('Left / Right with the bar hidden only reveal it (no jump); with the bar up, Left on the scrub bar goes back in the channel', async ({ page }) => {
     await open(page, '/play/ch-3-1?channel=1');
     await hideBar(page);
-    const t0 = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime);
+    const t = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime);
+    const t0 = await t();
     await press(page, 'Right', { wait: 450 });
     await expect.poll(() => barShown(page)).toBe(true);
-    await expect.poll(() => focused(page)).toBe('vp-playpause');
-    await press(page, 'FF', { wait: 300 });
-    const t1 = await page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime);
+    await expect.poll(() => focused(page)).toBe('scrubber');
+    const t1 = await t();
     expect(Math.abs(t1 - t0)).toBeLessThan(8);
+    await page.waitForTimeout(600); // as on a film: the press that revealed the bar has settled
+    const t2 = await t();
+    await press(page, 'Left', { wait: 300 });
+    await expect.poll(async () => (await t()) < t2 - 3, { timeout: 8000 }).toBe(true);
+    await expect.poll(() => focused(page)).toBe('scrubber');
   });
 });

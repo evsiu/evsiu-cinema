@@ -14,6 +14,7 @@
 // streaming (FAST) playlist (e.g. FastChannels' M3U + XMLTV). ATSC 3.0 channels with DRM can't be tuned by anything
 // Jellyfin talks to, so the antenna lineup is the unencrypted ATSC 1.0 simulcast.
 import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
 import { linkSportsToGuide, tidyPrograms } from '../../../shared/live/guide';
@@ -45,6 +46,15 @@ const shortTime = (t: string | null | undefined): string => (t ?? '').replace(/\
  * is optional and read as truthy) and `overview` is left out unless asked for: it was a third of the bytes and is only
  * shown for the one focused / opened programme, which fetches it on demand (GET /api/live/program/:id).
  */
+/** guide genres that mean "not a live game" even under Sports (seen in Edison's real guide, 15 Dec 2026) */
+const SPORT_TALK = new Set(['sports talk', 'talk show', 'classic sport event', 'documentary', 'anthology', 'news']);
+/** what the guide's genres say about a sports programme (see LiveProgram.sportKind) */
+export function sportKindOf(genres: readonly (string | null | undefined)[] | null | undefined): LiveProgram['sportKind'] {
+  const g = (genres ?? []).map((x) => (x ?? '').toLowerCase());
+  if (g.some((x) => SPORT_TALK.has(x))) return 'talk';
+  return g.includes('sports') ? 'event' : undefined;
+}
+
 export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
   const ep = p.EpisodeTitle ? `${p.ParentIndexNumber && p.IndexNumber ? `S${p.ParentIndexNumber} · E${p.IndexNumber} · ` : ''}${p.EpisodeTitle}` : undefined;
   return {
@@ -52,6 +62,9 @@ export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
     ...(withOverview && p.Overview ? { overview: p.Overview } : {}),
     ...(p.IsSports ? { isSports: true } : {}), ...(p.IsNews ? { isNews: true } : {}), ...(p.IsKids ? { isKids: true } : {}), ...(p.IsMovie ? { isMovie: true } : {}),
     ...(p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false) ? { isNew: true } : {}),
+    ...(p.IsRepeat ? { isRepeat: true } : {}), ...(p.IsPremiere ? { isPremiere: true } : {}),
+    // sports listings only (news and talk channels would otherwise all carry it: the guide payload is the page-load cost)
+    ...(p.IsSports && sportKindOf(p.Genres) ? { sportKind: sportKindOf(p.Genres) } : {}),
     seriesId: p.SeriesId ?? undefined, timerId: p.TimerId ?? undefined, seriesTimerId: p.SeriesTimerId ?? undefined,
   };
 }
@@ -148,7 +161,7 @@ export class LiveTvService {
     const cut = start + want * 3600_000;
     // hours <= 0: just the channel list (search, the channel picker): no programme query at all
     let channels = await this.cache.get(`live:ch:${s.userId}`, CHANNELS_TTL_MS, async () =>
-      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, enableFavoriteSorting: true, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
+      (await api.getLiveTvChannels({ userId: s.userId, enableUserData: true, enableImages: true, imageTypeLimit: 1, sortBy: [ItemSortBy.SortName], sortOrder: SortOrder.Ascending, isKids: s.isKids || undefined, limit: 5000 })).data.Items ?? [],
     );
     const pgKey = `live:pg:${s.userId}:${start}:${end}`;
     // a new half-hour window: the user's older windows (16 MB of programmes each on the NAS) are dropped, not left to age out of the cache
@@ -219,11 +232,12 @@ export class LiveTvService {
         else if (!jfFav && mine.has(k) && c.Id) void this.jf.setFavorite(s.token, s.userId, c.Id, true).catch(() => {});
       }
     }
-    const out = mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
+    // by channel number and nothing else (shared/live/channelOrder.ts): favourites, channels without a guide and channels that are down stay at their number
+    const out = orderByNumber(mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
       id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
       source: channelSource(c.ChannelNumber), favorite: intent?.get(this.favKey(c.Name))?.on ?? (!!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name)))), hd: !!c.IsHD, programs,
       ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
-    }));
+    })));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
     this.assembled.set(memoKey, { channels: raw, progs, out });
     return out;

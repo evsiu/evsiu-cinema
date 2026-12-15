@@ -79,7 +79,7 @@ export interface KeyEnv {
 export interface Act {
   /** the player owns this key: nothing else (the D-pad engine, the browser's click) may act on it */
   consume: boolean;
-  /** put the cursor on the primary control (scrub bar; Live: play) */
+  /** put the cursor on the primary control (the scrub bar, live too) */
   focusPrimary?: boolean;
   openStrip?: boolean;
   closeMenus?: boolean;
@@ -100,8 +100,9 @@ export function decideKey(k: PKey, env: KeyEnv): Act {
     case 'playpause': return { consume: true, toggle: 'toggle' };
     case 'play': return { consume: true, toggle: 'play' };
     case 'pause': return { consume: true, toggle: 'pause' };
-    case 'ff': return env.live ? PASS : { consume: true, skip: 30 };
-    case 'rew': return env.live ? PASS : { consume: true, skip: -30 };
+    // a live channel rewinds and goes forward like a film, inside what the server keeps (seekTo clamps to the window)
+    case 'ff': return { consume: true, skip: 30 };
+    case 'rew': return { consume: true, skip: -30 };
     case 'chup': return env.live ? { consume: true, zap: -1 } : PASS;
     case 'chdown': return env.live ? { consume: true, zap: 1 } : PASS;
     case 'menu': return env.menu === 'strip' ? { consume: true, closeMenus: true, focusPrimary: true } : { consume: true, openStrip: true };
@@ -122,7 +123,7 @@ export function decideKey(k: PKey, env: KeyEnv): Act {
   if (!env.shown) {
     // a card (Skip, Up Next, finale) keeps its own arrows; Down from it goes to the bar
     if (env.zone === 'card') return dir === 'down' ? { consume: true, focusPrimary: true } : PASS;
-    if ((dir === 'left' || dir === 'right') && !env.live) return { consume: true, focusPrimary: true, step: dir };
+    if (dir === 'left' || dir === 'right') return { consume: true, focusPrimary: true, step: dir };
     return { consume: true, focusPrimary: true };
   }
   // shown

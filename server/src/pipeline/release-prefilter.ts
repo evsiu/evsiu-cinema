@@ -636,6 +636,11 @@ export class ReleasePrefilter {
     return this.reqs.get(noteKey);
   }
 
+  /** the full request a Preparing key belongs to (the Spotnet re-post watch matches new listings against its names) */
+  requestFull(noteKey: string): PrefilterRequest | undefined {
+    return this.reqs.get(noteKey);
+  }
+
   /** know a request without searching for it (a copy is already on its way): a failure of that copy can then fail over (failover / retry) */
   remember(req: PrefilterRequest): void {
     if (!req.noteKey) return;

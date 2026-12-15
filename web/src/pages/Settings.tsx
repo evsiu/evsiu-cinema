@@ -87,6 +87,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
   { key: 'sportsOdds', label: 'Betting odds', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'liveSaveQuality', label: 'Saved games quality', opts: [{ v: 'best', label: 'Best' }, { v: '1080', label: '1080p' }, { v: '720', label: '720p' }, { v: '540', label: '540p' }, { v: '360', label: '360p' }] },
 ];
 
 const MOCK_OPTS: typeof SETTING_OPTS = [
@@ -113,6 +114,7 @@ const HINTS: Record<string, string> = {
   sportsOdds: 'Hidden while scores are hidden',
   sportsWinProb: 'Hidden while scores are hidden',
   downloadKeepDays: 'Unwatched downloads renew when online',
+  liveSaveQuality: 'For Start from beginning. Live stays full quality',
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
@@ -120,7 +122,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
-  { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb'] },
+  { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb', 'liveSaveQuality'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
@@ -544,7 +546,7 @@ export default function SettingsPage() {
           <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
             {g.items.map((s) => {
               // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
-              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : settings[s.key];
+              const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : s.key === 'liveSaveQuality' ? (settings.liveSaveQuality ?? 'best') : settings[s.key];
               const i = s.opts.findIndex((o) => o.v === stored);
               const cur = s.opts[Math.max(0, i)];
               // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)

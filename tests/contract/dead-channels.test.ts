@@ -14,6 +14,8 @@ import { startFakeHlsOrigin, type FakeOrigin } from '../helpers/fake-hls-origin'
 import { startFakes } from './fakes';
 
 process.env.NODE_ENV = 'test';
+// the plain relay (what remote plays and LIVE_REWIND=off use); the rewind store's start-up is tests/contract/live-rewind-relay.test.ts
+process.env.LIVE_REWIND = 'off';
 process.env.LIVE_PLAY_RETRY_MS = '5';
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let origin: FakeOrigin;

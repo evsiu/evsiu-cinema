@@ -79,3 +79,44 @@ test('an old /live/<view> link opens that view at /live, and a tab hop replaces 
   await expect(page).toHaveURL(/\/movies$/);
   expect(await depth(page)).toBe(d);
 });
+
+// 15 Dec 2026, Edison: a friend searched "cnn" on Live, switched tab, came back and the search was still there. A tab press opens its page
+// fresh (find text, filters, sub-tab, scroll); history Back still returns to the page as it was left.
+test('a tab press resets the page it opens; Back restores it', async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId('tab-live').click();
+  await expect(page).toHaveURL(/\/live$/);
+  await page.getByTestId('live-tab-channels').click();
+  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
+  const find = page.getByTestId('live-find');
+  await find.fill('cnn');
+  await expect(find).toHaveValue('cnn');
+  // away with a tab, back with a tab: fresh
+  await page.getByTestId('tab-movies').click();
+  await expect(page).toHaveURL(/\/movies$/);
+  await page.getByTestId('tab-live').click();
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByTestId('live-tab-guide')).toHaveClass(/\bon\b/);
+  await expect(page.getByTestId('live-find')).toHaveValue('');
+  // the same again, but come back with Back from a page opened on Live: kept
+  await page.getByTestId('live-tab-channels').click();
+  await find.fill('cnn');
+  await page.getByTestId('top-settings').click();
+  await expect(page).toHaveURL(/\/settings/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/live$/);
+  await expect(page.getByTestId('live-tab-channels')).toHaveClass(/\bon\b/);
+  await expect(page.getByTestId('live-find')).toHaveValue('cnn');
+});
+
+test('Sports opens on its first view after a tab press, not the view picked last time', async ({ page }) => {
+  await signIn(page);
+  await page.getByTestId('tab-sports').click();
+  await expect(page).toHaveURL(/\/sports$/);
+  await page.getByTestId('sports-view-scores').click();
+  await expect(page.getByTestId('sports-view-scores')).toHaveClass(/\bon\b/);
+  await page.getByTestId('tab-home').click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByTestId('tab-sports').click();
+  await expect(page.getByTestId('sports-view-home')).toHaveClass(/\bon\b/);
+});

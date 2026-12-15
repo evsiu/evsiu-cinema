@@ -64,7 +64,7 @@ import { save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
-import { liveResumeTarget, pauseNote, pauseTimeLeft, LiveWindowSmoother } from './liveTimeshift';
+import { behindLabel, liveResumeTarget, pauseNote, pauseTimeLeft, startOverTarget, LiveWindowSmoother } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
@@ -1900,9 +1900,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (act.zap) return zap(act.zap);
       if (act.closeMenus) closeMenus();
       if (act.openStrip) keyApi.current.openStrip();
-      else if (act.focusPrimary) setFocus(session.live ? 'VP-play' : 'SCRUBBER');
+      else if (act.focusPrimary) setFocus('SCRUBBER');
       if (act.step) keyApi.current.stepScrub(act.step);
-      if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
+      if (act.skip && session.live) {
+        // live: inside what is kept, never past the live edge
+        if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0), Math.min(v.seekable.end(v.seekable.length - 1) - 1, v.currentTime + act.skip));
+      } else if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
       else if (act.skip) v.currentTime = Math.max(0, v.currentTime + act.skip);
       if (act.toggle === 'play') playNow();
       else if (act.toggle === 'pause') pauseNow();
@@ -1922,7 +1925,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setStrip(false);
       setPanel(null);
       showControls();
-      setTimeout(() => setFocus(session.live ? 'VP-play' : 'SCRUBBER'), 30);
+      setTimeout(() => setFocus('SCRUBBER'), 30);
       return;
     }
     if (panel) {
@@ -1931,7 +1934,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       showControls();
       setTimeout(() => {
         const k = document.querySelector(`.vp [data-testid="vp-${opener}"]`)?.getAttribute('data-fk');
-        setFocus(k && doesFocusableExist(k) ? k : session.live ? 'VP-play' : 'SCRUBBER');
+        setFocus(k && doesFocusableExist(k) ? k : 'SCRUBBER');
       }, 30);
       return;
     }
@@ -2837,6 +2840,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const hoverTime = hoverAt === null ? null : dlo + hoverAt * dspan;
   const hoverTile = hoverTime !== null && tp ? trickplayTile(hoverTime, tp) : null;
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
+  // live: Start from beginning inside what is kept (the programme's start, else the start of what is kept); re-read with the clock
+  const nowProg = session.live?.now;
+  const liveStartOver = session.live && nowProg?.start && Date.parse(nowProg.end ?? '') > Date.now() ? startOverTarget(Date.now(), Date.parse(nowProg.start), win, t) : null;
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
   media.current = {
@@ -3119,7 +3125,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
       <div className="vp-bottom glass glass-dark">
         {session.live ? (
-          <LiveBar live={session.live} onZap={zap} inline />
+          <LiveBar
+            live={session.live}
+            onZap={zap}
+            inline
+            onWatchLive={win && behindLive > 8 ? () => seekTo(win.b) : undefined}
+            onStartOver={liveStartOver ? () => { seekTo(liveStartOver.to); if (!liveStartOver.exact) toast('Back to the start of what’s saved', 'ok'); } : undefined}
+          />
         ) : (
           <div className="vp-ttl">
             <span className="vp-ttl-title">{session.title}</span>
@@ -3130,9 +3142,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable
             as="div"
             focusKey="SCRUBBER"
-            focusable={!session.live}
             className="vp-scrubber"
-            label={`Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
+            label={session.live ? `Seek bar, ${behindLabel(behindLive) || 'live'}. Left and right to rewind or go forward.` : `Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
             testId="scrubber"
             onEnter={() => {
               if (Date.now() - barPointerAt.current < 600) return;
@@ -3237,14 +3248,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           </Focusable>
         </FocusSection>
         <div className="vp-times">
-          <span data-testid="time-current">{formatClock(scrubPos)}</span>
+          <span data-testid="time-current">{session.live ? behindLabel(dwin ? Math.max(0, dwin.b - scrubPos) : 0) : formatClock(scrubPos)}</span>
           <span className="vp-chapter-name">{chapterNow?.name}</span>
           {session.live ? (
-            behindLive > 8 ? (
-              <button className="vp-golive" onClick={() => win && seekTo(win.b)} data-testid="go-live">Go live</button>
-            ) : (
-              <span className="vp-livepill">● LIVE</span>
-            )
+            behindLive > 8 ? <span /> : <span className="vp-livepill">● LIVE</span>
           ) : (
             <span>−{formatClock(Math.max(0, dur - scrubPos))}</span>
           )}
@@ -3817,8 +3824,8 @@ function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string 
   useInitialFocus(open ? k : null, [open]);
   return null;
 }
-// Live TV hides the seek row (display: none), so the D-pad must start on the transport instead of on an invisible scrubber
+// the D-pad starts on the seek bar, live or not (a live channel can be rewound like a film: server/src/live/rewind.ts)
 function PlayerFocus({ hidden, live }: { hidden: boolean; live: boolean }) {
-  useInitialFocus(hidden ? null : live ? 'VP-play' : 'SCRUBBER', [hidden, live]);
+  useInitialFocus(hidden ? null : 'SCRUBBER', [hidden, live]);
   return null;
 }

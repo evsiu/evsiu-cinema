@@ -153,6 +153,11 @@ export interface PlayToken {
   livePreview?: boolean;
   /** Settings → Streaming quality at a fixed step: the live master playlist keeps only renditions within it (server/src/live/streamrank.ts capMaster) */
   liveCap?: { maxHeight: number; maxBw: number };
+  /** live rewind (server/src/live/rewind.ts): the relay keeps this play's rendition on disk so it can be scrubbed far back. Full-quality home
+   *  plays only: a remote play keeps the channel's own ladder (its quality steps down with the link) */
+  liveRewind?: boolean;
+  /** the device plays HEVC live (the Fire TV / Android TV app): the kept rendition may be the channel's 4K HEVC one */
+  liveHevcOk?: boolean;
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -3762,7 +3767,8 @@ export class LiveCatalog {
     s.lastCaps = caps;
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
     // (Streaming quality = Original lifts it: never lowered unless the person picks it)
-    const remoteCap = s.remote && !o.original ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    const remoteCap = o.original ? undefined : remoteLimit;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
     // (a muted live tile preview is no screen either: with four tiles, or one tile beside a channel that is playing, the stream limit refused it and the tile stayed on its logo)
@@ -3898,7 +3904,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);

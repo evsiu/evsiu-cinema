@@ -1,5 +1,6 @@
-// Live channel playback: the channel banner (number, name, now / next; no progress bar, it is live), Start over (when a recording of
-// the current programme exists), Record, and channel up / down (Tizen ChannelUp/Down, PageUp/PageDown, +/−).
+// Live channel playback: the channel banner (number, name, now / next; no programme progress bar, it is live), Watch live (while behind
+// it), Start from beginning (inside what the server keeps: server/src/live/rewind.ts, or the programme's recording), Record, and channel
+// up / down (Tizen ChannelUp/Down, PageUp/PageDown, +/−). The seek bar itself is the player's own (Player.tsx), as for a film.
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { LiveChannel, LiveInfo } from '../../../shared/types';
@@ -10,7 +11,7 @@ import { Icon } from '../components/Icon';
 import { Art } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { fmtDate } from '../../../shared/date-format';
-import { orderByHealth } from '../../../shared/channel-health';
+import { orderByNumber } from '../../../shared/live/channelOrder';
 import { liveLineup } from './lineup';
 
 export { forgetLineup, liveLineup } from './lineup';
@@ -23,7 +24,15 @@ export function isChannelKey(e: KeyboardEvent): -1 | 1 | 0 {
   return 0;
 }
 
-export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap: (dir: -1 | 1) => void; inline?: boolean }) {
+export function LiveBar({ live, onZap, inline = false, onWatchLive, onStartOver }: {
+  live: LiveInfo;
+  onZap: (dir: -1 | 1) => void;
+  inline?: boolean;
+  /** behind the live edge: back to it (absent = at live) */
+  onWatchLive?: () => void;
+  /** the programme's start is inside what is kept: go there (absent = only the recording, if any, can start it over) */
+  onStartOver?: () => void;
+}) {
   const { source, toast, bump } = useApp();
   const nav = useNavigate();
   const [recording, setRecording] = useState(!!live.now?.timerId);
@@ -76,9 +85,20 @@ export function LiveBar({ live, onZap, inline = false }: { live: LiveInfo; onZap
         >
           <span className="live-fav-star" aria-hidden="true">{fav.on ? '★' : '☆'}</span>
         </Focusable>
-        {live.startOverId && (
-          <Focusable className="btn btn-pill" onEnter={() => nav(`/play/${encodeURIComponent(live.startOverId!)}?restart=1`, { replace: true })} testId="live-startover">
-            <Icon name="restart" size={16} /> Start over
+        {onWatchLive && (
+          <Focusable className="btn btn-pill live-watchlive" onEnter={onWatchLive} testId="live-watchlive" label="Watch live">
+            <span className="live-dot" aria-hidden="true" /> Watch live
+          </Focusable>
+        )}
+        {(live.startOverId || onStartOver) && (
+          <Focusable
+            className="btn btn-pill"
+            // the programme's recording starts it exactly (and in full quality) when there is one; else the kept window does
+            onEnter={() => (live.startOverId ? nav(`/play/${encodeURIComponent(live.startOverId)}?restart=1`, { replace: true }) : onStartOver?.())}
+            testId="live-startover"
+            label="Start from beginning"
+          >
+            <Icon name="restart" size={16} /> Start from beginning
           </Focusable>
         )}
         {p && (
@@ -127,8 +147,8 @@ export function useZap(live: LiveInfo | undefined): (dir: -1 | 1) => void {
   const nav = useNavigate();
   const [list, setList] = useState<LiveChannel[]>([]);
   useEffect(() => {
-    // in the guide's order (favourites, then channels with a guide, then the rest), so channel up / down goes to the row above / below
-    if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then((l) => setList(orderByHealth(l)));
+    // in the guide's order (by channel number), so channel up / down goes to the row above / below
+    if (live) void liveLineup(() => source.getLiveGuide({ hours: 3 })).then((l) => setList(orderByNumber(l)));
   }, [live, source]);
   // the neighbours of the playing channel are resolved ahead (shared/live/warm.ts): a channel up / down press then finds them in RAM
   useEffect(() => {

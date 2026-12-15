@@ -192,3 +192,9 @@ html[data-theme='day'] .setup-page .setup-input {
 .setup-page .setup-have .setup-dot {
   margin-right: 0.6rem;
 }
+/* "Add another provider": its own fields under the row's, set apart by a hairline (no border box) */
+.setup-page .setup-add {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}

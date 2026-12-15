@@ -1,6 +1,6 @@
 // Live favourites + "what you press is what opens" (13 Dec 2026, Edison: "you can't favorite or unfavorite things in the live guide
 // now", "sometimes clicking a live channel opens a different one", "the vpn tag ... should be in red", "overlapping elements").
-// Favourites are listed first, so starring a channel reorders the list under the cursor: the cursor must stay on that channel.
+// The list is in channel-number order (15 Dec 2026): starring a channel moves nothing, and the cursor stays on that channel.
 import { expect, test, type Page } from '@playwright/test';
 
 async function signIn(page: Page, q: string) {
@@ -40,7 +40,7 @@ test.describe('Live favourites follow the channel (TV layout, D-pad)', () => {
     await expect(page.getByTestId('subtile-layer')).toBeVisible();
     await page.getByTestId('subtile-fav').evaluate((e) => (e as HTMLElement).click());
     await expect(page.getByTestId('subtile-layer')).toHaveCount(0);
-    // the starred channel moves to the top (favourites first) and the cursor goes with it
+    // the starred channel stays at its number and the cursor stays on it
     await expect(page.locator(`[data-testid="${was}"] .ch-fav`)).toBeVisible();
     await expect.poll(() => rowOnId(page)).toBe(was);
     await focusKey(page, 'GUIDE');
@@ -49,7 +49,7 @@ test.describe('Live favourites follow the channel (TV layout, D-pad)', () => {
     await expect(page).toHaveURL(new RegExp(`/play/${encodeURIComponent(was!.replace('guide-ch-', ''))}`));
   });
 
-  test('Channels: starring a tile keeps the ring on that tile after the list reorders', async ({ page }) => {
+  test('Channels: starring a tile leaves it (and the ring) where it is', async ({ page }) => {
     await signIn(page, '&layout=tv');
     await page.goto('/live/channels?mockSpeed=6&layout=tv');
     await focusKey(page, 'CHT-5');
@@ -59,7 +59,7 @@ test.describe('Live favourites follow the channel (TV layout, D-pad)', () => {
     await expect(page.getByTestId('subtile-layer')).toHaveCount(0);
     // (focus hand-over can mark two tiles for a frame: read the list, never a strict locator)
     await expect.poll(() => page.locator('[data-focused="true"].channel-tile').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')).join(','))).toBe(was);
-    await expect.poll(() => key(page)).toBe('CHT-0');
+    await expect.poll(() => key(page)).toBe('CHT-5');
   });
 });
 

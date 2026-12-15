@@ -9,7 +9,8 @@ Tests: `e2e/r43-position-restore.spec.ts` (every path below, run against the moc
 1. Before: only the *poster card a title was opened from* was remembered (`nav/flip.ts`), and only for Back from a `/title/*` page. Every other
    page, tab, rail and scroll position was thrown away, and the router shell scrolled to the top on every route change.
 2. Now: every page visit has a snapshot (page scroll, scrolled rails and lists, the D-pad key, the page's own selections) that is saved
-   cheaply while you move and restored on history Back / Forward, the in-app Back key and a return to a tab. A new page starts fresh.
+   cheaply while you move and restored on history Back / Forward and the in-app Back key. A new page, and any page opened by a tab
+   press (15 Dec 2026), starts fresh.
 3. It is bounded (24 snapshots, 30 minutes), never restores into content that is gone (nearest valid key, clamped offsets) and gives way
    the moment you press a key.
 
@@ -82,9 +83,11 @@ mini player over the restored page).
   held D-pad costs two cheap calls per key and one DOM read of ~30 `scrollLeft`s per ~350 ms. An exact capture also runs right before
   `history.pushState` (the old page is still on screen), on `popstate` (Back / Forward / WebView `goBack`), and when the page is hidden.
   Chrome (top bar, Back chip, sidebar, sheets, `sn:` keys) is never stored as the cursor: a tab round trip returns to the *content* focus.
-* **What restores what** (`restoreKeyFor`): history Back / Forward -> that entry's snapshot (keyed by `location.key`); a tab press from
-  another page -> that tab's last snapshot (Home -> Live -> Home); a forward navigation to any other page -> **nothing** (fresh, top, its own
-  initial focus); Search always opens empty; the Live tab returns to the Live sub-page it was left on.
+* **What restores what** (`restoreKeyFor`): history Back / Forward -> that entry's snapshot (keyed by `location.key`); a tab press
+  (top bar / phone bar) -> **nothing**, even when the press is a step back in history (15 Dec 2026, Edison: a friend searched "cnn" on
+  Live, switched tab and came back to the search still there; `freshTabVisit`, the page is also remounted: `routeVisitKey`); TV Back to
+  Home or another forward step onto a tab -> that tab's last snapshot; a forward navigation to any other page -> **nothing** (fresh, top,
+  its own initial focus); Search always opens empty.
 * **Restoring** (`planRestore`, pure): each 50 ms tick applies a scroll offset only once the content is long enough to hold it (a half-loaded
   page never clamps it), then moves focus to the remembered key; while it waits, `setRestoring` keeps the page's own initial focus from
   winning, and the restore ends only once the engine has actually taken the focus. A key that is gone falls back to the nearest smaller index
@@ -110,9 +113,9 @@ mini player over the restored page).
   cursor was on exists on Back. A row mounts only near the viewport and unmounts 4 s after leaving it, which used to reset its offset even
   within a page; the track now calls `applyRemembered` when it mounts. Rows are mounted by an `IntersectionObserver` after the window scroll
   is restored, so the restore waits (up to 2 s) for the cursor card to appear.
-* **Tabs.** A tab press (top bar, phone bar, Back on TV that goes Home) restores that tab's last snapshot when you come from another
-  page; pressing the tab you are on does nothing special. The Live tab returns to the sub-page it was left on (`tabTarget`). Search always
-  opens empty (its snapshot is used only by history Back).
+* **Tabs.** A tab press (top bar, phone bar) opens the tab fresh: no find text, filter, sub-tab (Live Guide, Sports view), scroll or
+  cursor carried over (15 Dec 2026). Back on TV that goes Home still restores Home's last snapshot, and history Back to a tab restores it
+  as it was left. Pressing the tab you are on scrolls to the top. Search always opens empty (its snapshot is used only by history Back).
 * **History Back vs in-app Back.** Both end in `navigate(-1)` -> `popstate`; the exact capture runs on `popstate` before React re-renders,
   so the page being left is saved exactly as it is on screen. `history.scrollRestoration` is `manual`.
 * **Fast held D-pad.** Focus changes and scroll events only arm one 350 ms timer; the capture itself is a single idle-time read of ~30

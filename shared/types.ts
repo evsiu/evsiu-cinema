@@ -938,6 +938,12 @@ export interface LiveProgram {
   isMovie?: boolean;
   /** first airing (not a rerun) */
   isNew?: boolean;
+  /** the guide marks it a rerun / a premiere (live sports keeping: a rerun is never kept as a game) */
+  isRepeat?: boolean;
+  isPremiere?: boolean;
+  /** from the guide's genres: 'event' = listed under "Sports" (a game, race, match), 'talk' = a sports talk show, documentary or
+   *  classic replay. Unset when the guide gives no sports genre. */
+  sportKind?: 'event' | 'talk';
   /** recurring series (series recordings) */
   seriesId?: string;
   /** a recording is scheduled / running for this airing */
@@ -1323,6 +1329,9 @@ export interface Settings {
   ads?: boolean;
   /** live TV: cover the channel's own ad breaks (CUE-OUT / SCTE-35 markers) with your ads, back to back, for exactly as long as the real break lasts */
   adsOverLive?: boolean;
+  /** Settings › Sports › Saved games quality: the copy of a starred channel's game kept for Start from beginning (server/src/live/rewind.ts
+   *  saveCap). Unset = best available. Watching live always plays full quality; only the part from before you tuned in uses this. */
+  liveSaveQuality?: 'best' | '1080' | '720' | '540' | '360';
   /** 1 = one ad before a film or episode (never on a live channel); 0 = none. (Older profiles may hold 2 or 3: read as 1) */
   adsPre?: number;
   /** a film or episode: one ad at a planned seam every N minutes (0 = never, -1 = automatic by running time). Not used on live TV */

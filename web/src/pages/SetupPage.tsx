@@ -349,6 +349,78 @@ function Steps({ steps }: { steps: string[] }) {
   );
 }
 
+/** "Add another provider" on the Usenet provider row: straight into AltMount (it tests the login first), never kept here */
+function ProviderAdd({ api, onSaved, onTested }: { api: Api; onSaved: (v: View, msg?: string) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
+  const [open, setOpen] = useState(false);
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [backup, setBackup] = useState(true);
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return (
+      <FocusSection focusKey="SETUP-provider-add" className="setup-actions" row>
+        <Focusable className="btn btn-pill" testId="setup-provider-add-open" onEnter={() => setOpen(true)}>
+          Add another provider
+        </Focusable>
+      </FocusSection>
+    );
+  }
+  const fields: Array<{ k: string; label: string; ph: string; secret?: boolean }> = [
+    { k: 'host', label: 'Server address', ph: 'news.eweka.nl' },
+    { k: 'port', label: 'Port', ph: '563' },
+    { k: 'user', label: 'User name', ph: '' },
+    { k: 'pass', label: 'Password', ph: '', secret: true },
+    { k: 'connections', label: 'Connections', ph: '10' },
+  ];
+  return (
+    <div className="setup-add" data-testid="setup-provider-form">
+      {busy && <WorkBar label="Testing it and adding it to AltMount" testId="setup-busy-provider-add" />}
+      <FocusSection focusKey="SETUP-provider-add-fields" className="setup-fields">
+        {fields.map((f) => (
+          <label key={f.k} className="setup-field">
+            <span>{f.label}</span>
+            <input
+              className="setup-input mono"
+              type={f.secret ? 'password' : 'text'}
+              value={vals[f.k] ?? ''}
+              onChange={(e) => setVals({ ...vals, [f.k]: e.target.value })}
+              placeholder={f.ph}
+              autoComplete={f.secret ? 'new-password' : 'off'}
+              spellCheck={false}
+              data-testid={`setup-provider-${f.k}`}
+              aria-label={`New provider ${f.label}`}
+            />
+          </label>
+        ))}
+      </FocusSection>
+      <FocusSection focusKey="SETUP-provider-add-actions" className="setup-actions" row>
+        <Focusable className="btn btn-pill" testId="setup-provider-backup" label={backup ? 'Backup: only fills pieces the others are missing. Press to use it all the time' : 'Used all the time. Press to make it a backup'} extraProps={{ 'aria-pressed': String(backup) }} onEnter={() => setBackup(!backup)}>
+          {backup ? 'As a backup' : 'Used all the time'}
+        </Focusable>
+        <Focusable
+          className="btn btn-pill btn-primary"
+          testId="setup-provider-add"
+          disabled={busy || !vals.host?.trim() || !vals.user?.trim() || !vals.pass}
+          onEnter={async () => {
+            setBusy(true);
+            try {
+              const r = await api.setupSend<{ ok: boolean; detail: string; view: View }>('provider', { ...vals, backup }, 'POST');
+              onSaved(r.view, r.detail);
+              setVals({});
+              setOpen(false);
+            } catch (e) {
+              onTested({ ok: false, detail: (e as Error).message });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? 'Adding…' : 'Add'}
+        </Focusable>
+      </FocusSection>
+    </div>
+  );
+}
+
 const statusWord = (state: string, t?: { detail: string }) => t?.detail ?? (state === 'set' ? 'set' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
 
 /** where a provider change stands on its way into AltMount */
@@ -375,6 +447,16 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
       {addsIndexer && g.names!.length > 0 && (
         <ul className="setup-have" data-testid="setup-indexers">
           {g.names!.map((n) => (
+            <li key={n}>
+              <i className="setup-dot set" aria-hidden="true" />
+              {n}
+            </li>
+          ))}
+        </ul>
+      )}
+      {g.id === 'usenet' && !!g.names && (
+        <ul className="setup-have" data-testid="setup-providers">
+          {g.names.map((n) => (
             <li key={n}>
               <i className="setup-dot set" aria-hidden="true" />
               {n}
@@ -467,6 +549,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
           </a>
         )}
       </FocusSection>
+      {g.id === 'usenet' && !!g.names && !!api.setupSend && <ProviderAdd api={api} onSaved={onSaved} onTested={onTested} />}
     </div>
   );
 }
