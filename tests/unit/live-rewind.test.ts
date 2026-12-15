@@ -194,4 +194,27 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     expect(existsSync(tdir)).toBe(false);
     expect(s.byId(t.id)).toBeUndefined();
   });
+  it('a piece a player asks for never waits behind the backlog (cold start is not slower than the plain relay)', async () => {
+    const ch = channel({ win: 12 });
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const order: string[] = [];
+    const s = new RewindStore(
+      { dir: join(dir, 'store'), hours: 4, maxBytes: 1e9, idleMs: 60_000 },
+      {
+        fetchText: async () => ({ text: ch.text(), url: `${ch.base}index.m3u8` }),
+        // every fetch takes 200 ms: the 12-piece backlog alone would take 800 ms through three slots
+        fetchBytes: async (u) => { order.push(u); await sleep(200); return Buffer.from(`bytes of ${u}`); },
+      },
+    );
+    stores.push(s);
+    const t = s.track('NBA TV', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    const t0 = Date.now();
+    const f = await t.file(`${ch.head - 4}.ts`);
+    const ms = Date.now() - t0;
+    expect(f?.buf.toString()).toContain(`seg${ch.head - 4}.ts`);
+    // three fetch rounds of the backlog would be 600+ ms before it; a loaded test machine stretches every sleep, so the order is the real check
+    expect(ms).toBeLessThan(700);
+    expect(order.findIndex((u) => u.includes(`seg${ch.head - 4}.ts`))).toBeLessThan(4);
+  });
 });

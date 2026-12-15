@@ -236,6 +236,8 @@ interface Kept extends Omit<UpSeg, 'uri' | 'key' | 'map'> {
   /** resolves true once the file is on disk, false when it could not be fetched */
   ready: Promise<boolean>;
   ok: boolean | null;
+  /** the bytes of a recent piece, kept in memory so a player near live never waits on the disk */
+  buf?: Buffer;
 }
 
 export interface RewindDeps {
@@ -391,28 +393,42 @@ export class RewindTrack {
     return false;
   }
 
-  /** at most three downloads at once per track: the first window (the backlog) arrives fast, and later polls add one or two at a time */
+  /** at most three downloads at once per track: the first window (the backlog) arrives fast, and later polls add one or two at a time.
+   * A piece a player asks for never waits behind the backlog: it starts at once (see file()). */
   private slots = 3;
-  private waiting: (() => void)[] = [];
-  private async slot<T>(f: () => Promise<T>): Promise<T> {
-    if (this.slots <= 0) await new Promise<void>((r) => this.waiting.push(r));
+  private waiting: { sn: number; go: () => void }[] = [];
+  private async slot<T>(sn: number, f: () => Promise<T>): Promise<T> {
+    if (this.slots <= 0) await new Promise<void>((go) => this.waiting.push({ sn, go }));
     this.slots--;
-    try { return await f(); } finally { this.slots++; this.waiting.shift()?.(); }
+    try { return await f(); } finally { this.slots++; this.waiting.shift()?.go(); }
   }
+  /** a player wants this piece now: start it even if all three slots are busy (it finishes one fetch early, never more) */
+  private jump(sn: number): void {
+    const i = this.waiting.findIndex((w) => w.sn === sn);
+    if (i < 0) return;
+    const [w] = this.waiting.splice(i, 1);
+    this.slots++;
+    w!.go();
+  }
+
+  /** pieces kept in memory: the newest few, the ones players near live ask for */
+  private static readonly HOT = 8;
 
   private download(seg: Kept): Promise<boolean> {
     const gen = this.gen;
     const file = this.fileOf(seg);
-    const p = this.slot(async () => {
+    const p = this.slot(seg.sn, async () => {
       for (let attempt = 0; attempt < 3 && !this.stopped && gen === this.gen; attempt++) {
         const buf = await this.deps.fetchBytes(seg.uri).catch(() => null);
         if (buf && buf.length) {
           if (this.stopped || gen !== this.gen) return false;
-          await mkdir(this.dir, { recursive: true });
-          await writeFile(file, buf);
+          seg.buf = buf;
           seg.bytes = buf.length;
           this.bytes += buf.length;
           seg.ok = true;
+          await mkdir(this.dir, { recursive: true });
+          await writeFile(file, buf);
+          this.cool();
           return true;
         }
         await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
@@ -424,6 +440,10 @@ export class RewindTrack {
     this.dl.add(p);
     void p.finally(() => this.dl.delete(p));
     return p;
+  }
+  /** drop the in-memory copy of everything but the newest HOT pieces (the disk copy stays) */
+  private cool(): void {
+    for (let i = 0; i < this.segs.length - RewindTrack.HOT; i++) if (this.segs[i]!.buf) this.segs[i]!.buf = undefined;
   }
 
   private fileOf(seg: { sn: number; ext: string }): string { return join(this.dir, `${seg.sn}.${seg.ext}`); }
@@ -491,8 +511,10 @@ export class RewindTrack {
     const seg = /^(\d+)\.([a-z0-9]+)$/.exec(name);
     if (seg) {
       const s = this.segs.find((x) => x.sn === Number(seg[1]));
-      if (!s || !(await s.ready)) return null;
-      const buf = await readFile(this.fileOf(s)).catch(() => null);
+      if (!s) return null;
+      this.jump(s.sn);
+      if (!(await s.ready)) return null;
+      const buf = s.buf ?? (await readFile(this.fileOf(s)).catch(() => null));
       return buf ? { buf, type: segmentType(s.ext) } : null;
     }
     const km = /^([km])(\d+)\.(key|mp4)$/.exec(name);
