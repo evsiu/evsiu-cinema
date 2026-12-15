@@ -151,6 +151,8 @@ export interface PlayToken {
   liveName?: string;
   /** a muted live tile preview (the Live strip): not a screen, resolved at a tile-sized rendition (server/src/live/livestart.ts PREVIEW_MAX_BW) */
   livePreview?: boolean;
+  /** Settings → Streaming quality at a fixed step: the live master playlist keeps only renditions within it (server/src/live/streamrank.ts capMaster) */
+  liveCap?: { maxHeight: number; maxBw: number };
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -185,6 +187,13 @@ export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'>): { multi?: Omi
   return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}) };
 }
 
+/** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
+export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayToken, 'liveCap'> {
+  const h = Number(c?.maxHeight);
+  const m = Number(c?.maxMbps);
+  return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
+}
+
 export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> {
   if (!extra) return {};
   try {
@@ -214,6 +223,10 @@ export interface PlayOptions {
   clientClass?: ClientClass;
   extra?: string;
   maxBitrateMbps?: number;
+  /** Settings → Streaming quality at a fixed step (shared/quality/caps.ts): a live channel's renditions are trimmed to it */
+  qualityCap?: { maxHeight: number; maxMbps: number };
+  /** Settings → Streaming quality = Original: the file as it is, so the remote bitrate cap is not applied (the person chose it) */
+  original?: boolean;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
@@ -3748,7 +3761,8 @@ export class LiveCatalog {
     const isLive = item.Type === BaseItemKind.TvChannel;
     s.lastCaps = caps;
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
-    const remoteCap = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    // (Streaming quality = Original lifts it: never lowered unless the person picks it)
+    const remoteCap = s.remote && !o.original ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
     // (a muted live tile preview is no screen either: with four tiles, or one tile beside a channel that is playing, the stream limit refused it and the tile stayed on its logo)
@@ -3884,7 +3898,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -3894,7 +3908,7 @@ export class LiveCatalog {
     let url: string;
     let protocol: 'hls' | 'direct';
     if (liveUp) {
-      this.liveBegin?.(token, chName, liveUp, !!(isLive && o.preview));
+      this.liveBegin?.(token, chName, liveUp, !!(isLive && o.preview), liveCapOf(o.qualityCap).liveCap?.maxBw);
       url = relayPath(API.liveHls, token, liveUp, 'm3u8');
       protocol = 'hls';
     } else if (src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)) {
@@ -4132,7 +4146,7 @@ export class LiveCatalog {
   /** the channel's best rendition was slow to its first segment last time (history): the player should start low and step up */
   liveStartSafe?: (name: string) => boolean;
   /** a live play was just issued: start resolving the channel now (server/src/app.ts), the player's first playlist request joins it */
-  liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean) => void;
+  liveBegin?: (token: string, name: string, firstUrl: string, preview: boolean, capBw?: number) => void;
   /** the audio sidecar's start for a Play's picked language (app.ts wires it to AudioSidecar.prestart) */
   audioPrestart?: (token: string, rendition: MultiAudio['renditions'][number], multi: MultiAudio, startSec: number) => void;
   liveHeaders?: (url: string) => Record<string, string> | undefined;

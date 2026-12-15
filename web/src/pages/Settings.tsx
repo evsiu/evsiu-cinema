@@ -6,6 +6,7 @@ import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useNavigate } from 'react-router-dom';
 import { LINE_PROFILES, type LineProfile } from '../../../shared/quality/smartstart';
+import { STREAMING_QUALITIES, qualityDataPerHour, qualityLabel } from '../../../shared/quality/caps';
 import type { CatalogCoverage, CinemaSource, Settings } from '../../../shared/types';
 import { formatClock } from '../../../shared/resume';
 import { describeAge } from '../../../shared/resume-guard';
@@ -56,7 +57,7 @@ const BreakAudit = lazy(() => import('./profiles5').then((m) => ({ default: m.Br
 
 const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[keyof Settings]; label: string }[] }[] = [
   { key: 'theme', label: 'Appearance', opts: [{ v: 'night', label: 'Night' }, { v: 'day', label: 'Day' }, { v: 'system', label: 'Automatic' }] },
-  { key: 'quality', label: 'Streaming quality', opts: [{ v: 'auto', label: 'Auto' }, { v: 'original', label: 'Original' }, { v: '1080p', label: '1080p' }, { v: '720p', label: '720p' }] },
+  { key: 'quality', label: 'Streaming quality', opts: STREAMING_QUALITIES.map((v) => ({ v, label: qualityLabel(v) })) },
   { key: 'autoplayNext', label: 'Autoplay next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'askResume', label: 'Ask before resuming', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'autoplayPreviews', label: 'Autoplay previews', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
@@ -92,9 +93,15 @@ const MOCK_OPTS: typeof SETTING_OPTS = [
   { key: 'mockLine', label: 'Simulated connection', opts: (Object.keys(LINE_PROFILES) as LineProfile[]).map((k) => ({ v: k, label: LINE_PROFILES[k].label })) },
 ];
 
+/** Streaming quality's line follows the choice: what it does, and at a fixed step about how much data an hour uses */
+function qualityHint(q: string): string {
+  if (q === 'original') return 'Full quality, even away from home';
+  const gb = qualityDataPerHour(q);
+  return gb ? `Up to about ${gb} an hour` : 'Auto plays the best this device handles';
+}
+
 /** one short line each, only where the name alone doesn't say it */
 const HINTS: Record<string, string> = {
-  quality: 'Auto plays the best this device handles',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'Loads Continue Watching titles early',
   originalLanguage: 'Subtitles in your language when it isn’t',
@@ -542,7 +549,7 @@ export default function SettingsPage() {
               const cur = s.opts[Math.max(0, i)];
               // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
               const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
-              const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : HINTS[s.key];
+              const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : s.key === 'quality' ? qualityHint(String(cur.v)) : HINTS[s.key];
               return (
                 <Fragment key={s.key}>
                 <Focusable

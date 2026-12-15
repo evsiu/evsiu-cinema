@@ -65,7 +65,7 @@ describe('8 · Settings that used to do nothing on the web', () => {
   const caps = capsFromProbe('chromium', { h264: true, hevc: true, hevcMain10: true, uhd: true, aac: true });
   it('Streaming quality caps the DeviceProfile size and the max bitrate (auto / original leave them)', () => {
     expect(applyStreamingQuality(caps, 'auto')).toEqual({ caps, maxBitrateMbps: undefined });
-    expect(applyStreamingQuality(caps, 'original', 12)).toEqual({ caps, maxBitrateMbps: 12 });
+    expect(applyStreamingQuality(caps, 'original', 12)).toEqual({ caps, maxBitrateMbps: 12, original: true }); // Original: no remote cap either
     const hd = applyStreamingQuality(caps, '1080p');
     expect(hd.caps.video.maxWidth).toBe(1920);
     expect(hd.maxBitrateMbps).toBe(20);
