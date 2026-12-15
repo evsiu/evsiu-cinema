@@ -163,6 +163,49 @@ describe('Spotnet index', () => {
     expect(w.idx.matches({ kind: 'movie', title: 'Clayface', year: 2026 }, fresh)).toEqual([]);
   });
 
+  it('a big backfill is read in chunks two at a time, newest first; a failed read changes nothing and the next one has no doubles', async () => {
+    const N = 45_000;
+    const line = (n: number) => [String(n), `Film.${n}.2020.1080p.WEB.h264-GRP | p`, 'p <k@spot.net>', 'Mon, 14 Dec 2026 10:00:00 GMT', `<s${n}@spot.net>`, '', '1', '1'].join('\t');
+    let inFlight = 0;
+    let most = 0;
+    const asked: [number, number][] = [];
+    let failAt = 25_001;
+    const src: SpotSource = {
+      overview: async (_g, from, to) => {
+        if (from === undefined) return { low: 1, high: N, lines: [] };
+        asked.push([from, to!]);
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight--;
+        if (from <= failAt && failAt <= to!) throw new Error('read timeout');
+        return { low: 1, high: N, lines: Array.from({ length: to! - from + 1 }, (_, i) => line(from + i)) };
+      },
+      head: async () => ({ state: 'missing' }),
+      body: async () => ({ state: 'missing' }),
+    };
+    const idx = new SpotnetIndex({ ...spotnetConfigFromEnv({ NNTP_HOST: 'news', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2', SPOTNET_BACKFILL: '45000' }), file: undefined }, { src });
+    await idx.refresh(true);
+    expect(idx.size).toBe(0);
+    expect(idx.ready).toBe(false);
+    failAt = -1;
+    asked.length = 0;
+    await idx.refresh(true);
+    expect(idx.size).toBe(N);
+    expect(new Set(idx.matches({ kind: 'movie', title: 'Film 44999', year: 2020 }).map((r) => r.id))).toEqual(new Set(['s44999@spot.net']));
+    expect(asked).toEqual([[25_001, 45_000], [5_001, 25_000], [1, 5_000]]);
+    expect(most).toBe(2);
+    expect(idx.ready).toBe(true);
+  });
+
+  it('SPOTNET_NNTP_HOST picks another server of the same provider; SPOTNET_CONNS is 1-4', () => {
+    const base = { NNTP_HOST: 'news.newshosting.com', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2' };
+    expect(spotnetConfigFromEnv(base).host).toBeUndefined();
+    expect(spotnetConfigFromEnv({ ...base, SPOTNET_NNTP_HOST: ' news.ams.newshosting.com ' }).host).toBe('news.ams.newshosting.com');
+    expect(spotnetConfigFromEnv({ ...base, SPOTNET_CONNS: '9' }).parallel).toBe(4);
+    expect(spotnetConfigFromEnv(base).parallel).toBe(2);
+  });
+
   it('decodes a hit\'s NZB from its link; a gone NZB article is null, not an error', async () => {
     const s = [{ ...kyogo }];
     const { idx } = world(s);

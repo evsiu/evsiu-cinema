@@ -1482,7 +1482,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const spotCfg = spotnetConfigFromEnv();
     let spot: SpotnetIndex | undefined;
     if (nntpCfg && spotCfg.enabled) {
-      const spotNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.SPOTNET_CONNS ?? 2))), cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      const spotNntp = new NntpClient({ ...nntpCfg, host: spotCfg.host ?? nntpCfg.host, maxConns: spotCfg.parallel, cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
       spot = new SpotnetIndex(spotCfg, { src: spotNntp, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
       const sp = spot;
       app.addHook('onReady', async () => sp.start());

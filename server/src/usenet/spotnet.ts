@@ -26,6 +26,10 @@ export interface SpotnetConfig {
   backfill: number;
   keep: number;
   refreshMs: number;
+  /** XOVER chunks read at once (SPOTNET_CONNS) */
+  parallel: number;
+  /** read the listings from this server of the same provider (SPOTNET_NNTP_HOST), else NNTP_HOST */
+  host?: string;
   /** HEADs read per search (newest matches first) */
   headMax: number;
   minMovieBytes: number;
@@ -48,6 +52,8 @@ export function spotnetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Spot
     backfill: Math.max(1000, Math.floor(envNumber(env.SPOTNET_BACKFILL, 150_000))),
     keep: Math.max(1000, Math.floor(envNumber(env.SPOTNET_KEEP, 200_000))),
     refreshMs: Math.max(60, envNumber(env.SPOTNET_REFRESH_SEC, 300)) * 1000,
+    parallel: Math.max(1, Math.min(4, Math.floor(envNumber(env.SPOTNET_CONNS, 2)))),
+    host: (env.SPOTNET_NNTP_HOST ?? '').trim() || undefined,
     headMax: Math.max(1, Math.floor(envNumber(env.SPOTNET_HEAD_MAX, 12))),
     minMovieBytes: envNumber(env.SPOTNET_MIN_MOVIE_MB, 700) * 1024 * 1024,
     minEpisodeBytes: envNumber(env.SPOTNET_MIN_EPISODE_MB, 80) * 1024 * 1024,
@@ -309,16 +315,31 @@ export class SpotnetIndex {
         const top = g.high;
         const from = Math.max(g.low, this.high ? this.high + 1 : top - this.cfg.backfill + 1);
         if (top < from) return;
-        let got = 0;
-        const added: SpotRow[] = [];
-        for (let b = top; b >= from; b -= CHUNK) {
-          const a = Math.max(from, b - CHUNK + 1);
-          const r = await this.d.src.overview(this.cfg.group, a, b);
-          const fresh = r.lines.map(parseOverview).filter((x): x is SpotRow => !!x);
-          this.rows.push(...fresh);
-          if (!first) added.push(...fresh);
-          got += fresh.length;
-        }
+        // chunks newest first, read SPOTNET_CONNS at a time (one XOVER answer streams at ~1-2 MB/s whatever the line, so a 150k backfill on
+        // one connection took 192 s); the index only changes once every chunk is in, so a failed read leaves no hole or double to fix later
+        const chunks: [number, number][] = [];
+        for (let b = top; b >= from; b -= CHUNK) chunks.push([Math.max(from, b - CHUNK + 1), b]);
+        const read: SpotRow[][] = new Array(chunks.length);
+        let next = 0;
+        let failed: unknown;
+        const worker = async (): Promise<void> => {
+          while (next < chunks.length && failed === undefined) {
+            const i = next++;
+            try {
+              const r = await this.d.src.overview(this.cfg.group, chunks[i][0], chunks[i][1]);
+              read[i] = r.lines.map(parseOverview).filter((x): x is SpotRow => !!x);
+            } catch (e) {
+              failed ??= e; // the other readers stop after their current chunk
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.cfg.parallel, chunks.length) }, worker));
+        if (failed !== undefined) throw failed;
+        const known = this.high;
+        const fresh = read.flat().filter((x) => x.num > known);
+        const got = fresh.length;
+        this.rows.push(...fresh);
+        const added = first || !known ? [] : fresh;
         this.rows.sort((x, y) => x.num - y.num);
         if (this.rows.length > this.cfg.keep) this.rows = this.rows.slice(this.rows.length - this.cfg.keep);
         this.high = top;
