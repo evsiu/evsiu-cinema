@@ -71,7 +71,10 @@ export function capMaster(text: string, base: string, maxHeight: number, maxBw: 
   // labelled rung that fits (anything more is very likely taller than the step; 15 Dec 2026, ABC News Live played 576p at 480p)
   const ceiling = Math.max(0, ...vs.filter(labelledFit).map((v) => v.bw || 0));
   const anyLabelled = vs.some((v) => v.height > 0);
-  const fits = (v: Variant) => (v.height > 0 ? labelledFit(v) : v.bw > 0 && v.bw <= maxBw && (!anyLabelled || v.bw <= ceiling));
+  // with no labelled rung at all, an unlabelled one must also stay under what a live ladder typically spends on the step's height
+  // (15 Dec 2026, Pluto's ABC News Live: five unlabelled rungs, 2.29 Mbit/s fit the 480p step's 3 Mbit/s but was 576p)
+  const typical = unlabelledCeiling(maxHeight);
+  const fits = (v: Variant) => (v.height > 0 ? labelledFit(v) : v.bw > 0 && v.bw <= maxBw && (anyLabelled ? v.bw <= ceiling : v.bw <= typical));
   const keep = new Set(vs.map((v, i) => (fits(v) ? i : -1)).filter((i) => i >= 0));
   if (!keep.size) {
     const size = (v: Variant) => (v.height > 0 ? v.height : Infinity) * 1e9 + (v.bw > 0 ? v.bw : 0);
@@ -79,6 +82,14 @@ export function capMaster(text: string, base: string, maxHeight: number, maxBw: 
   }
   if (keep.size === vs.length) return text;
   return dropRungs(text, new Set(vs.map((_, i) => i).filter((i) => !keep.has(i))));
+}
+
+/** the most an UNLABELLED live rung may claim for a picture this tall: a little above common H.264 live ladders (Apple HLS authoring
+ *  spec, Pluto/Samsung/Xumo masters measured 12-15 Dec: 432p ~0.8-1.2, 480p ~1.0-1.6, 576p ~2.0-2.3, 720p ~2.5-4.5, 1080p ~4.5-8 Mbit/s) */
+export function unlabelledCeiling(maxHeight: number): number {
+  const steps: [number, number][] = [[360, 1.1e6], [480, 1.7e6], [720, 4.6e6], [1080, 8.5e6], [1440, 14e6], [2160, 25e6]];
+  for (const [h, bw] of steps) if (maxHeight <= h) return bw;
+  return Infinity;
 }
 
 /** the master without the nth STREAM-INF rungs in `drop` (parseMaster order); everything else (rendition groups, tags) stays */

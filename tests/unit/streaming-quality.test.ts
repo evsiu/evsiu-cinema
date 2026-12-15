@@ -91,7 +91,16 @@ describe('live channels follow the step (server relay trims the master)', () => 
     expect(kept).toEqual(['480.m3u8', '360.m3u8']);
     // with no labelled rung at all, bandwidth alone decides
     const bare = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=6000000', 'hi.m3u8', '#EXT-X-STREAM-INF:BANDWIDTH=2000000', 'lo.m3u8'].join('\n');
-    expect(parseMaster(capMaster(bare, base, 480, 3e6), base).map((v) => v.url.split('/').pop())).toEqual(['lo.m3u8']);
+    expect(parseMaster(capMaster(bare, base, 720, 8e6), base).map((v) => v.url.split('/').pop())).toEqual(['lo.m3u8']);
+  });
+  it('a master with NO labelled rung keeps a step under a typical live bitrate for its height (Pluto ABC News Live, 15 Dec)', () => {
+    const rungs = [3.32, 2.29, 1.58, 1.04, 0.64];
+    const pluto = ['#EXTM3U', ...rungs.flatMap((m) => [`#EXT-X-STREAM-INF:BANDWIDTH=${Math.round(m * 1e6)},CODECS="avc1.4d401f,mp4a.40.2"`, `${m}.m3u8`])].join('\n');
+    const kept = (h: number, mbps: number) => parseMaster(capMaster(pluto, base, h, mbps * 1e6), base).map((v) => v.bw / 1e6);
+    expect(kept(480, 3)).toEqual([1.58, 1.04, 0.64]); // 2.29 was 576p
+    expect(kept(360, 1.5)).toEqual([1.04, 0.64]);
+    expect(kept(720, 8)).toEqual(rungs.slice(0, 5).filter((m) => m <= 4.6));
+    expect(kept(1080, 20)).toEqual(rungs);
   });
   it('a single-rendition channel or a media playlist is left alone (nothing smaller to pick)', () => {
     const one = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=7800000,RESOLUTION=1920x1080', '1080.m3u8'].join('\n');
