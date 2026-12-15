@@ -53,7 +53,31 @@ export function usableVariants(text: string, base: string): Variant[] {
 export function pruneDominated(text: string, base: string): string {
   if (!text.includes('#EXT-X-STREAM-INF')) return text;
   const bad = dominatedRungs(parseMaster(text, base));
-  if (!bad.size) return text;
+  return bad.size ? dropRungs(text, bad) : text;
+}
+
+/**
+ * Settings → Streaming quality at a fixed step (shared/quality/caps.ts): a live channel's master keeps only the renditions within the step's
+ * picture height and bitrate, so every player (hls.js, Safari's native HLS, the Fire TV app's Media3) stays at or under it without a
+ * transcode. A rung without a RESOLUTION is judged by its bandwidth alone. When nothing fits, the smallest rung stays (the channel still
+ * plays). A master with one rung, or a media playlist, comes back untouched: there is nothing smaller to pick.
+ */
+export function capMaster(text: string, base: string, maxHeight: number, maxBw: number): string {
+  if (!text.includes('#EXT-X-STREAM-INF')) return text;
+  const vs = parseMaster(text, base);
+  if (vs.length < 2) return text;
+  const fits = (v: Variant) => (!(v.height > 0) || v.height <= maxHeight) && (!(v.bw > 0) || v.bw <= maxBw);
+  const keep = new Set(vs.map((v, i) => (fits(v) ? i : -1)).filter((i) => i >= 0));
+  if (!keep.size) {
+    const size = (v: Variant) => (v.height > 0 ? v.height : Infinity) * 1e9 + (v.bw > 0 ? v.bw : 0);
+    keep.add(vs.reduce((b, v, i) => (size(v) < size(vs[b]!) ? i : b), 0));
+  }
+  if (keep.size === vs.length) return text;
+  return dropRungs(text, new Set(vs.map((_, i) => i).filter((i) => !keep.has(i))));
+}
+
+/** the master without the nth STREAM-INF rungs in `drop` (parseMaster order); everything else (rendition groups, tags) stays */
+function dropRungs(text: string, drop: Set<number>): string {
   const lines = text.split(/\r?\n/);
   const out: string[] = [];
   let n = -1;
@@ -63,7 +87,7 @@ export function pruneDominated(text: string, base: string): string {
       const uriIdx = lines.findIndex((x, j) => j > k && x && !x.startsWith('#'));
       if (uriIdx < 0) { out.push(l); continue; }
       n++;
-      if (!bad.has(n)) out.push(...lines.slice(k, uriIdx + 1));
+      if (!drop.has(n)) out.push(...lines.slice(k, uriIdx + 1));
       k = uriIdx;
       continue;
     }
