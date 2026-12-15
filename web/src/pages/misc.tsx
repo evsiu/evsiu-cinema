@@ -24,7 +24,7 @@ import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
-import { usePageState } from '../nav/restore';
+import { freshVisit, usePageState } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 
@@ -120,6 +120,11 @@ export function SportsPage() {
   const [reorder, setReorder] = useState(false);
   const [picked, setPicked] = useState<View | null>(() => {
     try {
+      // a tab press starts the hub fresh (nav/tabs.ts): the view picked last time is forgotten
+      if (freshVisit()) {
+        sessionStorage.removeItem('evsiu.sports.view');
+        return null;
+      }
       const v = sessionStorage.getItem('evsiu.sports.view');
       return v === 'home' || v === 'watch' || v === 'scores' ? v : null;
     } catch {

@@ -27,3 +27,88 @@ describe('tab presses and history', () => {
     expect(tabMove('/search', '/', '/search?q=dune')).toEqual({ kind: 'same' });
   });
 });
+
+// 15 Dec 2026, Edison: a friend searched "cnn" on Live, switched tab, came back and the search was still there. A tab press opens its page
+// fresh; history Back still restores (web/src/nav/restore.ts freshTabVisit).
+describe('a tab press starts its page fresh, Back restores', () => {
+  it('a tab press drops the remembered find text, sub-tab and scroll; a plain forward step to the tab (no press) still restores', async () => {
+    const r = await import('../../web/src/nav/restore');
+    const snap = { at: Date.now(), path: '/live', y: 640, scrollers: { 'LIVE#0': [0, 300] as [number, number] }, focus: 'CHT-6', ui: { find: 'cnn', tab: 'channels' } };
+    r.prepareRoute('a1', '/', 'PUSH');
+    r.commitRoute('a1');
+    r.store.put('t:/live', snap);
+    r.freshTabVisit('/live');
+    r.prepareRoute('a2', '/live', 'PUSH');
+    expect(r.freshVisit()).toBe(true);
+    expect(r.rememberedUi('find', '')).toBe('');
+    expect(r.rememberedUi('tab', 'guide')).toBe('guide');
+    expect(r.positionRemembered()).toBe(false);
+    r.commitRoute('a2');
+    // the mark is used once: Back to Home, then a forward step to Live that is not a tab press (TV Back, a link) restores as before
+    r.prepareRoute('a3', '/', 'POP');
+    r.commitRoute('a3');
+    r.store.put('t:/live', snap);
+    r.prepareRoute('a4', '/live', 'PUSH');
+    expect(r.freshVisit()).toBe(false);
+    expect(r.rememberedUi('find', '')).toBe('cnn');
+  });
+  it('a tab press that is a step back in history (back to where tab hopping began) is fresh too; plain Back is not', async () => {
+    const r = await import('../../web/src/nav/restore');
+    const home = { at: Date.now(), path: '/', y: 900, scrollers: {}, focus: 'ROW-trending-4', ui: { 'lim:ROW-trending': 16 } };
+    r.store.put('h:b1', home);
+    r.prepareRoute('b0', '/live', 'PUSH');
+    r.commitRoute('b0');
+    r.freshTabVisit('/');
+    r.prepareRoute('b1', '/', 'POP');
+    expect(r.freshVisit()).toBe(true);
+    expect(r.rememberedUi('lim:ROW-trending', 8)).toBe(8);
+    r.commitRoute('b1');
+    r.prepareRoute('b2', '/live', 'PUSH');
+    r.commitRoute('b2');
+    r.store.put('h:b1', home);
+    r.prepareRoute('b1', '/', 'POP');
+    expect(r.freshVisit()).toBe(false);
+    expect(r.rememberedUi('lim:ROW-trending', 8)).toBe(16);
+  });
+  it('a mark for another tab, or a stale one, does not reset the page reached', async () => {
+    const r = await import('../../web/src/nav/restore');
+    r.prepareRoute('c0', '/', 'PUSH');
+    r.commitRoute('c0');
+    r.freshTabVisit('/movies');
+    r.prepareRoute('c1', '/title/movie/1', 'PUSH');
+    expect(r.freshVisit()).toBe(false);
+  });
+});
+
+describe('a switch that renders the old page again mid-way', () => {
+  it('the new visit stays fresh when its record is made a second time', async () => {
+    const r = await import('../../web/src/nav/restore');
+    r.prepareRoute('d0', '/movies', 'PUSH');
+    r.commitRoute('d0');
+    r.store.put('t:/live', { at: Date.now(), path: '/live', y: 0, scrollers: {}, focus: null, ui: { find: 'cnn' } });
+    r.freshTabVisit('/live');
+    r.prepareRoute('d1', '/live', 'REPLACE');
+    r.prepareRoute('d0', '/movies', 'PUSH'); // the old location rendered again
+    r.prepareRoute('d1', '/live', 'REPLACE');
+    expect(r.freshVisit()).toBe(true);
+    expect(r.rememberedUi('find', '')).toBe('');
+  });
+});
+
+describe('a tab press onto the page still on screen', () => {
+  it('Live, then Movies before its switch committed, then Live: Live starts fresh as a new mount', async () => {
+    const r = await import('../../web/src/nav/restore');
+    r.freshTabVisit('/live');
+    r.prepareRoute('e1', '/live', 'PUSH');
+    r.commitRoute('e1');
+    const first = r.routeVisitKey();
+    r.prepareRoute('e1b', '/live', 'REPLACE'); // the page replacing its own address (a sub-tab link): same mount, same state
+    expect(r.routeVisitKey()).toBe(first);
+    r.commitRoute('e1b');
+    r.freshTabVisit('/movies');
+    r.freshTabVisit('/live');
+    r.prepareRoute('e2', '/live', 'REPLACE');
+    expect(r.freshVisit()).toBe(true);
+    expect(r.routeVisitKey()).not.toBe(first);
+  });
+});

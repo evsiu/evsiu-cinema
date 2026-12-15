@@ -1,5 +1,5 @@
 // Position memory (DOM side): remembers where each page was left (page scroll, scrolled rails / lists, the D-pad cursor, the page's own
-// selections) and puts it back on history Back / Forward and on a return to a tab, like a native app. Design and matrix:
+// selections) and puts it back on history Back / Forward (and TV Back to Home), like a native app. A tab press starts its page fresh. Design and matrix:
 // docs/position-restore-audit.md. The store and the restore plan are pure (nav/posStore.ts, unit-tested); this file reads and writes
 // the DOM and hooks the router's history calls.
 //
@@ -32,6 +32,10 @@ interface Rec {
   pendingY: number | null;
   /** the page scroll last captured while the cursor was on page content (the top bar's own scroll-to-top must not become the position to restore) */
   contentY?: number;
+  /** this visit was asked to start fresh (a tab press, an old /live/<view> link): nothing remembered was put back */
+  fresh?: boolean;
+  /** which mount of the pages this visit belongs to (App keys the routes with it): a tab press makes a new one */
+  visit: string;
 }
 
 export interface RestoreDeps {
@@ -52,7 +56,7 @@ let target: Rec = cur;
 const recs = new Map<string, Rec>();
 
 function newRec(key: string, path: string): Rec {
-  return { key, path, ui: {}, mem: new Map(), focus: null, pendingY: null };
+  return { key, path, ui: {}, mem: new Map(), focus: null, pendingY: null, visit: 'r' };
 }
 
 // ---------------------------------------------------------------------------------------------- scrollers
@@ -208,19 +212,72 @@ export function positionRemembered(): boolean {
   return !!cur.snap;
 }
 
+/** a tab press (top bar / phone bar, nav/tabs.ts goTab) is going to this tab: its next visit starts fresh, whatever the router does to get
+ *  there (a push, a replace, or a step back to where tab hopping began). Edison, 15 Dec 2026: a friend searched "cnn" on Live, switched tab and
+ *  came back to the search still there; a tab you click into should reset (search / filter text, sub-tab, scroll, cursor). History Back /
+ *  Forward still puts a page back the way it was left. */
+let freshTab: { path: string; at: number } | null = null;
+/** the press must reach its page within this long (a cross-fade holds the location change up to ~0.75 s); a stale mark is ignored */
+const FRESH_TAB_MS = 4000;
+export function freshTabVisit(path: string): void {
+  freshTab = { path, at: performance.now() };
+}
+/** the visit (location key) the last mark went to: the router can render the old location again in the middle of a switch (a
+ *  cross-fade, a transition), which makes the new visit's record a second time; it must still start fresh */
+let freshKey: string | null = null;
+function takeFreshTab(locKey: string, path: string): boolean {
+  if (freshKey === locKey) return true;
+  const f = freshTab;
+  if (!f) return false;
+  if (performance.now() - f.at > FRESH_TAB_MS) {
+    freshTab = null;
+    return false;
+  }
+  if (f.path !== path) return false;
+  freshTab = null;
+  freshKey = locKey;
+  return true;
+}
+
+/** visits made by a tab press, by location key: each mounts its page anew. Without it, a press that lands on the same page component
+ *  (Live, then Movies whose switch had not committed yet, then Live) kept the mounted Live page and all of its state. */
+const tabVisits = new Map<string, string>();
+
+/** the key App gives the routes: a tab press remounts the page even when React would otherwise keep the same component */
+export function routeVisitKey(): string {
+  return target.visit;
+}
+
+/** this visit starts fresh (a tab press): state kept outside the visit record (Sports' view in sessionStorage) resets too */
+export function freshVisit(): boolean {
+  return !!target.fresh;
+}
+
 /** `fresh`: this visit asked for a particular view (an old /live/<view> link), so nothing remembered is put back over it */
 export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE', fresh = false): void {
   if (target.key === locKey && target.path === path) return;
+  const tabPress = takeFreshTab(locKey, path);
+  if (tabPress) {
+    fresh = true;
+    if (!tabVisits.has(locKey)) {
+      tabVisits.set(locKey, `v:${locKey}`);
+      if (tabVisits.size > 40) tabVisits.delete(tabVisits.keys().next().value as string);
+    }
+  }
   // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
   const rec = newRec(locKey, path);
   {
-    if (cur.key && cur.path === path && navType !== 'POP') {
+    // (a tab press can land on the page still on screen: Live, then Movies before its switch committed, then Live again; it resets too)
+    const samePage = !!cur.key && cur.path === path && navType !== 'POP' && !tabPress;
+    if (samePage) {
       // the same page with another query (search text, a filter): it stays mounted, so it keeps what it has
       rec.ui = cur.ui;
       rec.mem = cur.mem;
       rec.focus = cur.focus;
       rec.snap = cur.snap;
       rec.pendingY = cur.pendingY;
+      rec.visit = cur.visit;
+      rec.fresh = cur.fresh;
     } else if (!fresh) {
       const k = restoreKeyFor(navType, locKey, path, cur.key ? cur.path : null);
       const snap = k ? store.get(k) : undefined;
@@ -231,6 +288,10 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
         rec.focus = snap.focus;
         rec.pendingY = snap.y > 0 ? snap.y : null;
       }
+    }
+    if (!samePage) {
+      rec.fresh = fresh;
+      rec.visit = tabVisits.get(locKey) ?? 'r';
     }
     recs.set(locKey, rec);
     if (recs.size > 12) recs.delete(recs.keys().next().value as string);
@@ -260,6 +321,7 @@ let input = 0;
 export function commitRoute(locKey: string): boolean {
   const rec = recs.get(locKey);
   if (!rec) return false;
+  if (freshKey !== locKey) freshKey = null; // another visit is on screen: a later Back to the fresh one restores it
   const prev = cur;
   cur = rec;
   target = rec;
@@ -380,7 +442,7 @@ export function captureNow(): void {
 // ---------------------------------------------------------------------------------------------- page state hook
 
 /**
- * useState that is remembered with the page visit: Back / a tab return brings it back (a selected season, a tab, a filter). Values must
+ * useState that is remembered with the page visit: Back brings it back (a tab press starts fresh) (a selected season, a tab, a filter). Values must
  * be plain (string / number / boolean / null). With `omitInit` the initial value is not stored (for state that is usually the default).
  */
 type Widen<T> = T extends string ? string : T extends number ? number : T extends boolean ? boolean : T;
