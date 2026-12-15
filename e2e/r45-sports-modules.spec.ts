@@ -11,7 +11,7 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 async function showScores(page: Page) {
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click(); // Hidden -> Shown
 }
 const yesterday = () => new Date(Date.now() - 5 * 3600_000 - 86400_000).toISOString().slice(0, 10);

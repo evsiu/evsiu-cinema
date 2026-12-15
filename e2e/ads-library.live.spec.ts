@@ -16,7 +16,7 @@ async function signIn(page: Page) {
 test('import a video, see it converted with its length and still, rename it, remove it', async ({ page }) => {
   test.setTimeout(150_000);
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   const ads = page.getByTestId('setting-ads');
   if (!/On/.test((await ads.textContent()) ?? '')) {
     await ads.click();

@@ -46,7 +46,7 @@ test('title page: no per-title Quality chips (Auto + the player menu cover it); 
 
 test('title page: audio / subtitles are per title; the profile plays everything in its original language', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/language');
   await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('English');
   await expect(page.getByTestId('setting-originalLanguage')).toContainText('On');
   // the rule decides subtitles while it is on: no separate Subtitles row
@@ -74,7 +74,7 @@ test('title page: audio / subtitles are per title; the profile plays everything 
 
 test('with "Play in original language" off, Your language moves every title without an override', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/language');
   await page.getByTestId('setting-originalLanguage').click(); // On → Off
   await expect(page.getByTestId('setting-originalLanguage')).toContainText('Off');
   await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
@@ -128,7 +128,7 @@ test('title menu offers only languages we can get: the file\'s tracks on the NAS
 
 test('Settings › Streaming quality has the whole ladder, and the line under it follows the choice', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/playback');
   const row = page.getByTestId('setting-quality');
   await expect(row).toContainText('Auto');
   await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Auto plays the best this device handles');

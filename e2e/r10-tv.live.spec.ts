@@ -26,7 +26,7 @@ test('TV: a password profile signs in with the remote (OK submits the password)'
 
 test('TV: a sheet takes the D-pad focus when it opens (invite) and gives it back when it closes', async ({ page }) => {
   await tvSignIn(page);
-  await page.goto('/settings?layout=tv');
+  await page.goto('/settings/family?layout=tv');
   await expect(page.getByTestId('settings-page')).toBeVisible();
   await page.getByTestId('invite-open').scrollIntoViewIfNeeded();
   // walk to "Invite someone" with the D-pad: down to its row, then right along it

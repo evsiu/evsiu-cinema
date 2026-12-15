@@ -54,7 +54,7 @@ export function ServicePageView() {
           ) : (
             <>
               {source.mode === 'mock' && (
-                <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings#tmdb')} testId="service-connect-tmdb">
+                <Focusable className="btn btn-capsule" focusKey="SVC-empty-0" onEnter={() => nav('/settings/demo')} testId="service-connect-tmdb">
                   Connect TMDB in Settings
                 </Focusable>
               )}

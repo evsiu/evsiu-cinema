@@ -313,6 +313,7 @@ function Shell() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
             <Route path="/settings/setup" element={<SetupPage />} />
+            <Route path="/settings/:section" element={<SettingsPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
             <Route path="/collection/:id" element={<CollectionPage />} />

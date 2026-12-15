@@ -18,7 +18,7 @@ const yesterday = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 
 test('Settings → Effects cycles Automatic → Full → Lite → Off and sets html[data-fx]', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   const row = page.getByTestId('setting-fx');
   await expect(row).toBeVisible();
   await expect(row).toContainText('Automatic');
@@ -113,7 +113,7 @@ test('venue weather tiers follow Effects: Full / Lite / Off, and a TV runs Lite'
   await expect(page.getByTestId('venue-weather').locator('canvas')).toHaveCount(1);
   await expect.poll(async () => (await wxDiag(page))[0]?.tier ?? '').toBe('lite');
   // About credits and the diagnostics line
-  await page.goto('/settings');
+  await page.goto('/settings/about');
   await expect(page.getByTestId('weather-credits')).toContainText('Open-Meteo.com');
   await expect(page.getByTestId('weather-credits')).toContainText('Inigo Quilez');
   await expect(page.getByTestId('weather-credits')).not.toContainText('Meteocons');

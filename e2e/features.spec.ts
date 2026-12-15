@@ -72,7 +72,7 @@ test('recent searches come back as chips', async ({ page }) => {
 test('“Still watching?” after N autoplayed episodes', async ({ page }) => {
   await signIn(page);
   // one autoplayed episode is enough to ask: save the full settings once through the UI, then lower the threshold
-  await page.goto('/settings');
+  await page.goto('/settings/playback');
   await page.getByTestId('setting-stillWatchingAfter').click();
   await page.evaluate(() => {
     const k = Object.keys(localStorage).find((x) => x.startsWith('evsiu.cinema.state.'))!;

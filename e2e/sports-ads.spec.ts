@@ -37,7 +37,7 @@ async function breakShows(page: Page) {
 
 async function tune(page: Page, name: string) {
   await page.evaluate(() => localStorage.setItem('evsiu.mockLiveHls', '1')); // mock live channels play the HLS reel (so the cues below reach the player)
-  await page.goto('/settings');
+  await page.goto('/settings/ads');
   await page.getByTestId('setting-ads').click();
   await expect(page.getByTestId('setting-ads')).toContainText('On'); // a click before the page settled can be lost on a slow runner
   await page.waitForTimeout(800); // the debounced save (600 ms)

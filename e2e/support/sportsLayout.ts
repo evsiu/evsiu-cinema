@@ -40,8 +40,10 @@ export async function signIn(page: Page, vp?: Vp, quiet = false) {
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   // scores shown: spoiler-free hides the numerals, which are the widest things on the page
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click();
+  // park the pointer: the Sports pane's row sits where the Watch timeline's tiles open next, and a hovered tile lifts 2 px
+  await page.mouse.move(0, 0);
 }
 export async function setVp(page: Page, vp: Vp) {
   await page.setViewportSize({ width: vp.w, height: vp.h });
@@ -115,7 +117,7 @@ export function pageDefs(): PageDef[] {
 /** turn the two market switches on (Settings → Sports data), then come back to the page the caller opens next */
 export async function setMarketOn(page: Page) {
   for (const key of ['sportsOdds', 'sportsWinProb']) {
-    await page.goto('/settings');
+    await page.goto('/settings/sports');
     const b = page.getByTestId(`setting-${key}`);
     await b.waitFor({ timeout: 8000 });
     for (let i = 0; i < 3 && !(await b.innerText()).includes('On'); i++) await b.click();

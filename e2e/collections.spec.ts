@@ -41,7 +41,7 @@ test('a December date shows the Christmas backdrop and still no seasonal lanes',
 
 test('Settings → Seasonal decorations Off removes the backdrop', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings?date=2026-10-20');
+  await page.goto('/settings/appearance?date=2026-10-20');
   const toggle = page.getByTestId('setting-seasonalDecor');
   await expect(toggle).toContainText('On');
   await toggle.click();

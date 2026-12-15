@@ -23,7 +23,7 @@ test('line movement: absent by default, present once the market switches are on,
 test('line movement is hidden with hide-scores even when the market is on', async ({ page }) => {
   await signIn(page, vp);
   await setMarketOn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click(); // scores hidden again
   await go(page, '/sports', vp);
   await openPage(page, def('game-nba-pre-odds'), vp);

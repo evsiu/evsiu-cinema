@@ -17,7 +17,7 @@ const toEnd = (page: Page, left = 2) => page.evaluate((l) => { const v = (window
 
 test('Up Next with autoplay OFF: the card appears with Play now and no countdown; nothing starts by itself; Play now goes on', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings');
+  await page.goto('/settings/playback');
   const row = page.getByTestId('setting-autoplayNext');
   await row.click();
   await expect(row).toContainText('Off');

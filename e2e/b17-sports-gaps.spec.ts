@@ -23,7 +23,7 @@ test('cricket page: live and upcoming matches with the score line, and no sidewa
 
 test('cricket page: with hide-scores the score lines are not shown, the state is', async ({ page }) => {
   await signIn(page, vp);
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click();
   await go(page, '/sports/cricket', vp);
   await expect(page.getByTestId('cricket-live-now')).toBeVisible();
@@ -59,12 +59,12 @@ test('olympics page: medal table, switching Games, and the LA 2028 schedule by d
 
 test('olympics page: medal tables are hidden with hide-scores; sources down -> notes, the countdown stays', async ({ page }) => {
   await signIn(page, vp);
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click();
   await go(page, '/sports/olympics', vp);
   await expect(page.getByTestId('oly-medals-hidden')).toBeVisible();
   await expect(page.getByTestId('oly-medal-table')).toHaveCount(0);
-  await page.goto('/settings');
+  await page.goto('/settings/sports');
   await page.getByTestId('setting-spoilerFree').click();
   await down(page);
   await go(page, '/sports/olympics', vp);

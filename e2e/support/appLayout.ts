@@ -25,7 +25,7 @@ export const APP_PAGES: AppPage[] = [
   { name: 'browse', url: '/browse', chrome: true },
   { name: 'categories', url: '/genre/action', chrome: true },
   { name: 'mylist', url: '/mylist', chrome: true },
-  { name: 'settings', url: '/settings', chrome: true, wait: '[data-testid^="setting-"]' },
+  { name: 'settings', url: '/settings/playback', chrome: true, wait: '[data-testid^="setting-"]' },
   { name: 'profiles', url: '/profiles', hard: false },
   { name: 'prepare', url: '/play/m-ashfall', hard: true, wait: '[data-testid="prepare"]' },
   { name: 'player', url: '/play/m-glasshouse?restart=1', hard: true, wait: '[data-testid="video"]' },

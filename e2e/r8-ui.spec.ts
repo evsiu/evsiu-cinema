@@ -92,7 +92,7 @@ test('Top 10 numerals are mostly visible beside their posters (Apple TV style)',
 
 test('day theme: Play is a solid ink capsule with light text; the hero scrim is light', async ({ page }) => {
   await signIn(page, 'guest', 'web');
-  await page.goto('/settings');
+  await page.goto('/settings/appearance');
   for (let i = 0; i < 3 && (await page.evaluate(() => document.documentElement.dataset.theme)) !== 'day'; i++) await page.getByTestId('setting-theme').click();
   await page.goto('/');
   const play = page.getByTestId('hero-play');
