@@ -18,6 +18,7 @@ import { useCollectionsDate, useSeasonalFilledWait } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandSceneLazy';
 import { fitLabel } from './seasonFit';
+import { liftDarkLettering } from './logoLift';
 import { seasonFixtures } from './seasonFixtures';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
@@ -116,11 +117,54 @@ function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | unde
   return kind;
 }
 
+const lifted = new Map<string, string | null>();
+
+/** a colour logo with black lettering on transparency, with that lettering turned white (data: URL), or undefined when it has none */
+function useLiftedLogo(url: string | undefined, on: boolean): string | undefined {
+  const [out, setOut] = useState<string | null | undefined>(url ? lifted.get(url) : undefined);
+  useEffect(() => {
+    if (!url || !on) return;
+    if (lifted.has(url)) return setOut(lifted.get(url));
+    let live = true;
+    const img = new Image();
+    img.onload = () => {
+      let r: string | null = null;
+      try {
+        const c = document.createElement('canvas');
+        c.width = Math.min(640, img.naturalWidth || 640);
+        c.height = Math.max(8, Math.round((c.width * img.naturalHeight) / (img.naturalWidth || 1)));
+        const g = c.getContext('2d', { willReadFrequently: true })!;
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const px = g.getImageData(0, 0, c.width, c.height);
+        if (liftDarkLettering(px.data, c.width)) {
+          g.putImageData(px, 0, 0);
+          r = c.toDataURL('image/png');
+        }
+      } catch {
+        /* unreadable pixels: keep the logo as it is */
+      }
+      lifted.set(url, r);
+      if (live) setOut(r);
+    };
+    img.onerror = () => lifted.set(url, null);
+    img.src = sizedUrl(url, 640);
+    return () => {
+      live = false;
+    };
+  }, [url, on]);
+  return out ?? undefined;
+}
+
 /** the brand's logo (its own colours, or a white silhouette for flat wordmarks); its name in the brand's lettering when it can't load */
 export function BrandMark({ brand, image, className = '' }: { brand: BrandDef; image?: ImageRef; className?: string }) {
-  const kind = useLogoKind(image?.kind === 'url' ? image.url : undefined, brand.fullColor ? 'color' : undefined);
+  const { theme } = useApp();
+  const url = image?.kind === 'url' ? image.url : undefined;
+  const kind = useLogoKind(url, brand.fullColor ? 'color' : undefined);
+  // on dark glass a colour logo's black lettering (Marvel Studios' "STUDIOS") turns white; a day page keeps it black
+  const lift = useLiftedLogo(url, kind === 'color' && theme !== 'day');
   if (!image) return <span className={`brand-word brand-lt-${brand.look.lettering} ${className}`}>{brand.label}</span>;
-  return <Art image={image} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} />;
+  const shown: ImageRef = lift && theme !== 'day' ? { kind: 'url', url: lift } : image;
+  return <Art image={shown} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} />;
 }
 
 export const styleOf = (b: BrandDef) => ({ ['--b-accent' as string]: b.look.accent, ['--b-deep' as string]: b.look.deep });
