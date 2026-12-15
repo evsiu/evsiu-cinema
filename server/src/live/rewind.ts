@@ -252,6 +252,8 @@ interface Kept extends Omit<UpSeg, 'uri' | 'key' | 'map'> {
   ok: boolean | null;
   /** the bytes of a recent piece, kept in memory so a player near live never waits on the disk */
   buf?: Buffer;
+  /** a clock for a piece the channel gives none: when this server saw it (players map the guide's start times with it) */
+  estPdt?: string;
 }
 
 /** what a held track (a starred game) writes next to its pieces, so a restart or deploy picks the game up again (index.json) */
@@ -303,7 +305,7 @@ function emitPlaylist(items: { s: Kept; link: (name: string) => string; dseq: nu
     if (kl !== keyLine) { out.push(kl); keyLine = kl === '#EXT-X-KEY:METHOD=NONE' ? '' : kl; }
     const ml = s.map ? `#EXT-X-MAP:URI="${link(`m${s.map.m}.mp4`)}"${s.map.range ? `,BYTERANGE="${s.map.range}"` : ''}` : '';
     if (ml && ml !== mapLine) { out.push(ml); mapLine = ml; }
-    if (s.pdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdt}`);
+    if (s.pdt ?? s.estPdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdt ?? s.estPdt}`);
     out.push(...s.tags);
     if (s.ok === false) out.push('#EXT-X-GAP');
     out.push(`#EXTINF:${Number(s.dur.toFixed(6))},${s.title}`, link(`${s.sn}.${s.ext}`));
@@ -545,10 +547,29 @@ export class RewindTrack {
     }
     // a first fill (the channel's whole window at once): the pieces a player starts on (the newest few) go first, as the plain relay's
     // start prefetch does, then the older backlog oldest first. Later polls add one or two pieces, in order.
+    this.clockUnclocked(added, now);
     const order = added.length > START_PIECES ? [...added.slice(-START_PIECES), ...added.slice(0, -START_PIECES)] : added;
     for (const seg of order) if (!seg.gap) seg.ready = this.download(seg);
     this.trim();
     if (added.length) this.saveSoon();
+  }
+  /**
+   * Pieces without the channel's own clock get one (Start from beginning finds the programme's start by clock, 15 Dec): carried on from
+   * the piece before when it joins on, else counted back from now (a piece is listed when it has just finished).
+   */
+  private clockUnclocked(added: Kept[], now: number): void {
+    const todo = added.filter((x) => !x.pdt && !x.gap);
+    if (!todo.length) return;
+    const first = this.segs.indexOf(added[0]!);
+    const prev = first > 0 ? this.segs[first - 1]! : undefined;
+    const prevClock = prev && !prev.gap ? (prev.pdt ?? prev.estPdt) : undefined;
+    if (prevClock) {
+      let t = Date.parse(prevClock) + prev!.dur * 1000;
+      for (const x of added) { if (!x.pdt) x.estPdt = new Date(t).toISOString(); t += x.dur * 1000; }
+      return;
+    }
+    let t = now;
+    for (let i = added.length - 1; i >= 0; i--) { const x = added[i]!; t -= x.dur * 1000; if (!x.pdt) x.estPdt = new Date(t).toISOString(); }
   }
   /** discontinuity numbers added after a bridged gap (the channel's own count is kept, shifted past the gap's own step) */
   private dseqShift = 0;

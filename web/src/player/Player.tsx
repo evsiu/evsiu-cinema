@@ -64,7 +64,7 @@ import { save } from '../data/store';
 import { reauth } from '../app/reauth';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { creditsStart, endOfPlay, inCredits } from '../../../shared/up-next-rules';
-import { behindLabel, liveResumeTarget, pauseNote, pauseTimeLeft, startOverTarget, LiveWindowSmoother } from './liveTimeshift';
+import { behindLabel, liveResumeTarget, liveSpan as liveSpanOf, liveTolerance, pauseNote, pauseTimeLeft, startOverTarget, LiveWindowSmoother, type ClockedPiece } from './liveTimeshift';
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
@@ -93,6 +93,8 @@ function breadcrumb(what: string, detail: Record<string, unknown>): void {
   crumb('p:' + what, detail.details ?? detail.code ?? detail.t); // ring entry + the post carries the recent trail (app/crumbs.ts)
   sendClientLog(what, detail);
 }
+
+type LiveDetails = { fragments?: unknown[]; targetduration?: number };
 
 export default function PlayerPage() {
   // inside the dock the route comes from its context (so the player outlives the page); standalone it is the router's
@@ -866,6 +868,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the window as drawn: eased across its segment steps (the raw one made the playhead saw back and forth); seeks use `win`
   const [shownWin, setShownWin] = useState<{ a: number; b: number } | null>(null);
   const winSmooth = useRef(new LiveWindowSmoother());
+  /** behind live by less than this is live (a piece and a bit: see liveTolerance) */
+  const [liveTol, setLiveTol] = useState(8);
+  /**
+   * The live window read fresh from the player (not the last timeupdate's copy: during a stall none come, and Watch live landed on a
+   * stale "live" 20 s short), with the pieces' own clocks for Start from beginning (liveTimeshift.ts liveSpan / startOverTarget).
+   */
+  const liveNow = (): { win: { a: number; b: number } | null; td: number | null; pieces: ClockedPiece[]; startDateMs: number | null } => {
+    const v = video.current;
+    if (!v || !v.seekable.length) return { win: null, td: null, pieces: [], startDateMs: null };
+    const h = hls.current as unknown as { latestLevelDetails?: LiveDetails | null; levels?: { details?: LiveDetails }[]; currentLevel?: number; liveSyncPosition?: number | null } | null;
+    const det = h ? (h.latestLevelDetails ?? h.levels?.[Math.max(0, h.currentLevel ?? 0)]?.details ?? null) : null;
+    const pieces = (det?.fragments ?? []) as ClockedPiece[];
+    const sd = !h ? (v as HTMLVideoElement & { getStartDate?: () => Date }).getStartDate?.().getTime() : NaN;
+    const win = liveSpanOf({ a: v.seekable.start(0), b: v.seekable.end(v.seekable.length - 1) }, pieces[0]?.start ?? null, h ? h.liveSyncPosition : null);
+    return { win, td: det?.targetduration ?? null, pieces, startDateMs: sd !== undefined && Number.isFinite(sd) ? sd : null };
+  };
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
   const [controls, setControls] = useState(true);
@@ -2206,8 +2224,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     reachedStart.current = true; // a seek by the person: the spot it lands on is theirs, report it as it is
     if (session.live) {
       // a live channel can be rewound within what the relay still holds
-      if (!win) return;
-      v.currentTime = Math.max(win.a, Math.min(win.b - 1, s));
+      const cur = liveNow().win ?? win;
+      if (!cur) return;
+      v.currentTime = Math.max(cur.a, Math.min(cur.b, s));
       setT(v.currentTime);
       playNow(); // jumping somewhere plays from there, like any media player
       return;
@@ -2839,7 +2858,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
   // live: Start from beginning inside what is kept (the programme's start, else the start of what is kept); re-read with the clock
   const nowProg = session.live?.now;
-  const liveStartOver = session.live && nowProg?.start && Date.parse(nowProg.end ?? '') > Date.now() ? startOverTarget(Date.now(), Date.parse(nowProg.start), win, t) : null;
+  const liveClock = session.live ? liveNow() : null;
+  const liveStartOver = session.live && liveClock && nowProg?.start && Date.parse(nowProg.end ?? '') > Date.now() ? startOverTarget(Date.parse(nowProg.start), liveClock.win ?? win, t, liveClock) : null;
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
   media.current = {
@@ -2848,10 +2868,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (session.live || clockRenders(tRef.current, v.currentTime, clockShown, clockMarks(session.segments, dur, creditsAt))) setT(v.currentTime);
       if (v.currentTime > 0 && Number.isFinite(v.currentTime)) knownPos.current = v.currentTime;
       if (session.live && v.seekable.length) {
-        const a = v.seekable.start(0);
-        const b = v.seekable.end(v.seekable.length - 1);
-        setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
-        setShownWin(winSmooth.current.update(performance.now() / 1000, { a, b }));
+        const ln = liveNow();
+        if (ln.win) {
+          const { a, b } = ln.win;
+          setWin((p) => (p && Math.abs(p.a - a) < 0.5 && Math.abs(p.b - b) < 0.5 ? p : { a, b }));
+          setShownWin(winSmooth.current.update(performance.now() / 1000, { a, b }));
+        }
+        setLiveTol(liveTolerance(ln.td));
       }
       if (reconnectFrom.current !== null && v.currentTime - reconnectFrom.current > 10) reconnected();
       if (v.currentTime > 0 && v.currentTime !== lastPos.current) {
@@ -3126,8 +3149,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             live={session.live}
             onZap={zap}
             inline
-            onWatchLive={win && behindLive > 8 ? () => seekTo(win.b) : undefined}
-            onStartOver={liveStartOver ? () => { seekTo(liveStartOver.to); if (!liveStartOver.exact) toast('Back to the start of what’s saved', 'ok'); } : undefined}
+            onWatchLive={win && behindLive > liveTol ? () => seekTo(liveNow().win?.b ?? win.b) : undefined}
+            onStartOver={liveStartOver ? () => seekTo(liveStartOver.to) : undefined}
           />
         ) : (
           <div className="vp-ttl">
@@ -3140,7 +3163,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             as="div"
             focusKey="SCRUBBER"
             className="vp-scrubber"
-            label={session.live ? `Seek bar, ${behindLabel(behindLive) || 'live'}. Left and right to rewind or go forward.` : `Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
+            label={session.live ? `Seek bar, ${behindLabel(behindLive, liveTol) || 'live'}. Left and right to rewind or go forward.` : `Seek bar, ${formatClock(t)} of ${formatClock(dur)}. Left and right to seek.`}
             testId="scrubber"
             onEnter={() => {
               if (Date.now() - barPointerAt.current < 600) return;
@@ -3245,7 +3268,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           </Focusable>
         </FocusSection>
         <div className="vp-times">
-          <span data-testid="time-current">{session.live ? behindLabel(dwin ? Math.max(0, dwin.b - scrubPos) : 0) : formatClock(scrubPos)}</span>
+          <span data-testid="time-current">{session.live ? behindLabel(dwin ? Math.max(0, dwin.b - scrubPos) : 0, scrub !== null ? 0 : liveTol) : formatClock(scrubPos)}</span>
           <span className="vp-chapter-name">{chapterNow?.name}</span>
           {session.live ? (
             behindLive > 8 ? <span /> : <span className="vp-livepill">● LIVE</span>

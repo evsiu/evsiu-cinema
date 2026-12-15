@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
 
 /** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
-function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string } = {}) {
+function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string; noPdt?: boolean } = {}) {
   const win = o.win ?? 5;
   const dur = o.dur ?? 6;
   const base = o.base ?? 'https://cdn.example/ch/720p/';
@@ -17,7 +17,8 @@ function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolea
     if (o.key) out.push(`#EXT-X-KEY:METHOD=AES-128,URI="../keys/k1.key"${o.ivLess ? '' : ',IV=0x00000000000000000000000000000001'}`);
     for (let sn = first; sn <= head; sn++) {
       if (sn === 103) out.push('#EXT-X-CUE-OUT:30');
-      out.push(`#EXT-X-PROGRAM-DATE-TIME:2026-12-15T02:00:${String(sn % 60).padStart(2, '0')}.000Z`, `#EXTINF:${dur}.000,`, `seg${sn}.ts?tok=abc`);
+      if (!o.noPdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:2026-12-15T02:00:${String(sn % 60).padStart(2, '0')}.000Z`);
+      out.push(`#EXTINF:${dur}.000,`, `seg${sn}.ts?tok=abc`);
     }
     return out.join('\n');
   };
@@ -288,6 +289,25 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     await poll(game);
     expect(game.count).toBe(6);
     expect(other.count).toBe(3); // the watched-only copy shed down to its last three pieces
+  });
+
+  it('a channel without its own clock gets one (Start from beginning finds the programme by clock): counted back from now, then carried on', async () => {
+    let now = Date.parse('2026-12-15T22:30:00Z');
+    const ch = channel({ noPdt: true });
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const s = new RewindStore({ dir: join(dir, 's'), hours: 4, maxBytes: 1e9, idleMs: 600_000 }, { fetchText: async () => ({ text: ch.text(), url: `${ch.base}i.m3u8` }), fetchBytes: async (u) => Buffer.from(u), now: () => now });
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}i.m3u8`);
+    await t.ready();
+    now += 7_000;
+    ch.advance(1);
+    await (t as unknown as { poll: () => Promise<void> }).poll();
+    const clocks = t.playlist((n) => n).split('\n').filter((l) => l.startsWith('#EXT-X-PROGRAM-DATE-TIME:')).map((l) => Date.parse(l.slice(25)));
+    expect(clocks).toHaveLength(6);
+    // first window: 96..100 end at the moment they were seen; 101 carries on from 100 (6 s pieces), not from the later poll time
+    expect(clocks[4]).toBe(Date.parse('2026-12-15T22:29:54Z'));
+    expect(clocks[0]).toBe(Date.parse('2026-12-15T22:29:30Z'));
+    expect(clocks[5]).toBe(clocks[4]! + 6000);
   });
 
   it('a piece a player asks for never waits behind the backlog (cold start is not slower than the plain relay)', async () => {

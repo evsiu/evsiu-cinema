@@ -1405,6 +1405,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return if (d == C.TIME_UNSET || d <= 0L) 0L else d
     }
 
+    /** the wall time of the live window's first moment (the stream's own clock), or null when the stream carries none */
+    private fun liveWindowStartWallMs(p: ExoPlayer): Long? {
+        val t = p.currentTimeline
+        if (t.isEmpty) return null
+        val ws = t.getWindow(p.currentMediaItemIndex, tlWindow).windowStartTimeMs
+        return if (ws == C.TIME_UNSET) null else ws
+    }
+
     /** where "live" is inside that window: the player's default position (the target offset behind the newest segment) */
     private fun liveDefaultMs(p: ExoPlayer): Long {
         val t = p.currentTimeline
@@ -1454,7 +1462,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val np = LiveGuide.nowNext(liveNow, liveNext, wall).first
         syncRecordState(np)
         val recordingStart = startOverId != null && live.ctl && np != null && np.startMs == startOverForMs
-        val inWindow = np != null && LiveShift.startOver(wall, np.startMs, dur, pos) != null
+        val inWindow = np != null && player?.let { LiveShift.startOver(np.startMs, liveWindowStartWallMs(it), dur, liveDefaultMs(it), pos) } != null
         setShown(btnStartOver, recordingStart || inWindow)
         setShown(btnRecord, live.ctl && np?.id != null)
         val label = getString(if (recording) R.string.stop_recording else R.string.record)
@@ -1552,11 +1560,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val id = startOverId
         if (id != null && live.ctl && np.startMs == startOverForMs) return startOverFromRecording(id)
         val window = liveWindowMs(p)
-        val so = LiveShift.startOver(wall, np.startMs, window, p.currentPosition) ?: return
+        val so = LiveShift.startOver(np.startMs, liveWindowStartWallMs(p), window, liveDefaultMs(p), p.currentPosition) ?: return
         lastSeekAt = SystemClock.elapsedRealtime()
         p.seekTo(so.targetMs)
         p.play()
-        if (!so.exact) Toast.makeText(this, getString(R.string.start_over_window, formatClock(window)), Toast.LENGTH_SHORT).show()
         scheduleHide()
     }
 
