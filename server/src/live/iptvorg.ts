@@ -20,6 +20,7 @@ const loadLogoSharp = (): Promise<LogoSharp | null> => (logoSharp ??= import('sh
 import { LiveHistory } from './livestart';
 import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
+import { ChannelNumbers } from './numbering';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -182,7 +183,7 @@ export function indexTvLogos(paths: string[]): Map<string, string> {
   return m;
 }
 
-export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; logo?: string; /** best raster stand-in when `logo` is a vector that cannot be rendered */ logoAlt?: string; /** false: `logo` is already as good as a curated tv-logos PNG, so that never replaces it */ logoWeak?: boolean; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
+export interface IptvEntry { id: string; name: string; group: string; country: string; url: string; quality: number; /** ISO 639-3 language when the source lists one ('eng', 'spa'): picks the number block */ lang?: string; /** the lasting channel number (server/src/live/numbering.ts) */ number?: number; logo?: string; /** best raster stand-in when `logo` is a vector that cannot be rendered */ logoAlt?: string; /** false: `logo` is already as good as a curated tv-logos PNG, so that never replaces it */ logoWeak?: boolean; /** other streams of the same channel, tried when `url` is dead */ alts?: string[] }
 
 const QUALITY_RANK = (q?: string | null) => {
   const n = Number(/^(\d{3,4})/.exec(q ?? '')?.[1] ?? 0);
@@ -327,6 +328,9 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
   const feedOf = new Map(feeds.map((f) => [`${f.channel}@${f.id}`, f]));
   const langsOf = new Map<string, Set<string>>();
   for (const f of feeds) for (const l of f.languages ?? []) langsOf.set(f.channel, (langsOf.get(f.channel) ?? new Set()).add(l.toLowerCase()));
+  // the language of the channel's main feed (a channel with one language feed only has that one): where its number comes from
+  const mainLang = new Map<string, string>();
+  for (const f of feeds) { const l = f.languages?.[0]?.toLowerCase(); if (l && (f.is_main || !mainLang.has(f.channel))) mainLang.set(f.channel, l); }
   // every usable stream per channel, best first (higher quality, https before http): the first that answers is published
   const rank = (a: IptvStreamRow, b: IptvStreamRow) => QUALITY_RANK(b.quality) - QUALITY_RANK(a.quality) || Number(b.url.startsWith('https')) - Number(a.url.startsWith('https'));
   const all = new Map<string, IptvStreamRow[]>();
@@ -365,7 +369,8 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
     const rows = logosForStream(logosOf.get(c.id) ?? [], feedOf, s.feed);
     const lg = pickBestLogo(rows);
     const alt = lg && /svg/i.test(lg.format ?? '') ? bestRaster(rows)?.url : undefined;
-    out.push({ id: c.id, name: c.name, group, country: c.country, url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
+    const lang = mainLang.get(c.id);
+    out.push({ id: c.id, name: c.name, group, country: c.country, ...(lang ? { lang } : {}), url: s.url, quality: QUALITY_RANK(s.quality), ...(lg ? { logo: lg.url, logoWeak: logoIsWeak(lg), ...(alt ? { logoAlt: alt } : {}) } : {}), ...(list.length > 1 ? { alts: list.slice(1).map((x) => x.url) } : {}) });
   }
   // best first (HD before SD), stable by name, then trim
   return limitChannels(out.sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name)), cfg.maxChannels);
@@ -373,10 +378,18 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
 
 const byGroup = (a: IptvEntry, b: IptvEntry) => a.group.localeCompare(b.group) || Number(PRIORITY.test(b.name)) - Number(PRIORITY.test(a.name)) || a.name.localeCompare(b.name);
 const esc = (s: string) => s.replace(/"/g, "'").replace(/[\r\n,]+/g, ' ');
+/** the first line of a playlist whose numbers come from the lasting number book (a playlist without it is renumbered at the next start) */
+export const NUMBERED_HEADER = '#EXTM3U x-evsiu-numbers="1"';
+/**
+ * The playlist Jellyfin reads. Entries with a lasting `number` (numbering.ts) are written in number order with that number; without one
+ * (tests, an old caller) they are numbered by place, grouped by category.
+ */
 export function buildM3u(entries: IptvEntry[]): string {
-  const lines = ['#EXTM3U'];
-  [...entries].sort(byGroup).forEach((e, i) => {
-    lines.push(`#EXTINF:-1 tvg-id="${esc(e.id)}" tvg-name="${esc(e.name)}" tvg-chno="${i + 1}"${e.logo ? ` tvg-logo="${esc(e.logo)}"` : ''} group-title="${esc(e.group)}",${esc(e.name)}`, e.url);
+  const numbered = entries.length > 0 && entries.every((e) => Number.isInteger(e.number));
+  const lines = [numbered ? NUMBERED_HEADER : '#EXTM3U'];
+  const list = numbered ? [...entries].sort((a, b) => a.number! - b.number!) : [...entries].sort(byGroup);
+  list.forEach((e, i) => {
+    lines.push(`#EXTINF:-1 tvg-id="${esc(e.id)}" tvg-name="${esc(e.name)}" tvg-chno="${numbered ? e.number : i + 1}"${e.logo ? ` tvg-logo="${esc(e.logo)}"` : ''} group-title="${esc(e.group)}",${esc(e.name)}`, e.url);
   });
   return `${lines.join('\n')}\n`;
 }
@@ -451,7 +464,10 @@ export class IptvOrg {
   private saveRank(): void {
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'rank2.json'), JSON.stringify([...this.rankCache].slice(-4000))); } catch { /* best effort */ }
   }
+  /** the lasting channel -> number book (numbering.ts), kept beside the playlist */
+  private numbers: ChannelNumbers;
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
+    this.numbers = new ChannelNumbers(join(dir, 'channel-numbers.json'), log);
     this.history = new LiveHistory({
       read: () => { try { return readFileSync(join(dir, 'live-history.json'), 'utf8'); } catch { return undefined; } },
       write: (t) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'live-history.json'), t); },
@@ -480,6 +496,8 @@ export class IptvOrg {
     const every = this.cfg.refreshHours * 3600_000;
     const at = this.st.refreshedAt;
     if (!this.m3u || !at || at > now) return 0;
+    // a playlist from before the lasting channel numbers (15 Dec 2026): sweep now, so the guide is renumbered right after the update
+    if (!this.m3u.startsWith(NUMBERED_HEADER)) return 0;
     return Math.max(0, at + every - now);
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
@@ -533,22 +551,26 @@ export class IptvOrg {
     return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
   }
   /**
-   * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno = its place in the
-   * lineup). Jellyfin drops a leading number from a name ("48 Hours" is listed as "Hours"), and two lineup channels can then share the
+   * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno, the channel's
+   * lasting number). Jellyfin drops a leading number from a name ("48 Hours" is listed as "Hours"), and two lineup channels can then share the
    * shortened name ("5 Cops" and "Cops" were both "Cops" on 13 Dec 2026: both rows played Cops). The entry at that place is trusted only
    * when its name is the listed one or shortens to it (Jellyfin's copy of the lineup can be a sweep older, with the places shifted).
    */
   realName(listed: string, number?: string | null): string | undefined {
     const n = Number(number);
     if (!Number.isInteger(n) || n < 1) return undefined;
-    if (this.entries?.src !== this.m3u) this.entries = { src: this.m3u, names: [...this.m3u.matchAll(/^#EXTINF[^,\n]*,(.*)$/gm)].map((m) => m[1]!.trim()) };
-    const e = this.entries.names[n - 1];
+    if (this.entries?.src !== this.m3u) {
+      const names = new Map<number, string>();
+      [...this.m3u.matchAll(/^#EXTINF[^,\n]*,(.*)$/gm)].forEach((m, i) => { const c = /tvg-chno="(\d+)"/.exec(m[0]); names.set(c ? Number(c[1]) : i + 1, m[1]!.trim()); });
+      this.entries = { src: this.m3u, names };
+    }
+    const e = this.entries.names.get(n);
     if (!e) return undefined;
     const want = listed.trim().toLowerCase();
     const k = e.toLowerCase();
     return k === want || k.replace(/^\d[\d./:-]*\s+/, '') === want ? e : undefined;
   }
-  private entries?: { src: string; names: string[] };
+  private entries?: { src: string; names: Map<number, string> };
   /** the lineup's key (lower case) for a channel name as Jellyfin lists it (see the alias note in urlFor) */
   private keyOf(name: string): string {
     const k = name.trim().toLowerCase();
@@ -963,7 +985,10 @@ export class IptvOrg {
       if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
       this.playVersion++;
-      this.m3u = buildM3u(live.map((e) => ({ ...e, logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
+      // every channel keeps the number it had; new ones take the next free number of their block (numbering.ts)
+      const nums = this.numbers.assign(live);
+      this.numbers.save();
+      this.m3u = buildM3u(live.map((e, i) => ({ ...e, number: nums[i], logo: e.logo ? this.proxyLogo(e.logo, e.logoAlt) : undefined })));
       mkdirSync(this.dir, { recursive: true });
       writeFileSync(join(this.dir, 'playlist.m3u'), this.m3u);
       writeFileSync(join(this.dir, 'headers.json'), JSON.stringify([...this.hostHdrs]));
