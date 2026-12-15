@@ -39,6 +39,11 @@ export function LiveBar({ live, onZap, inline = false, onWatchLive, onStartOver 
   const [timerId, setTimerId] = useState<string | undefined>(live.now?.timerId);
   const [busy, setBusy] = useState(false);
   const p = live.now;
+  // the show on screen changed (a programme boundary, or rewound into the one before): Record is about that one
+  useEffect(() => {
+    setRecording(!!p?.timerId);
+    setTimerId(p?.timerId);
+  }, [p?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // the channel's star, here too: favourite (or un-favourite) the channel you are watching (14 Dec 2026, Edison)
   const fav = useChannelFav(live.channelId, live.name, live.favorite);
   return (

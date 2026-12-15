@@ -62,25 +62,100 @@ export class LiveWindowSmoother {
 /** the window must hold at least this much for Start from beginning inside it to mean anything (Fire TV: LiveShift.MIN_START_OVER_WINDOW_MS) */
 export const MIN_START_OVER_WINDOW = 30;
 
+/** a playlist piece as the player knows it: where it sits on the media timeline, and its own clock (EXT-X-PROGRAM-DATE-TIME, ms) */
+export interface ClockedPiece { start: number; duration: number; programDateTime?: number | null }
+
 /**
- * Start from beginning without a recording: the programme's start inside the window the relay serves (port of the Fire TV app's
- * core/Live.kt LiveShift.startOver). The window's end is "now" on the wall clock, so a wall time T sits at `win.b - (now - T)`. With the
- * live rewind store (server/src/live/rewind.ts) the window reaches back to when the channel started being kept, so a game joined after it
- * began restarts from its start whenever the keeping began before it; otherwise from the start of what is kept (`exact` false).
- * Null: no usable window, or the viewer is already there.
+ * Where a wall-clock moment is on the media timeline, read from the pieces' own clocks (every kept channel carries one: the server stamps
+ * the time it saw a piece when the channel gives none). Null when no piece carries a clock, or the moment is before the first piece or
+ * after the last.
  */
-export function startOverTarget(nowMs: number, programStartMs: number, win: Span | null, pos: number): { to: number; exact: boolean } | null {
-  if (!win || !Number.isFinite(programStartMs) || win.b - win.a < MIN_START_OVER_WINDOW) return null;
-  const at = win.b - (nowMs - programStartMs) / 1000;
-  const exact = at >= win.a;
-  const to = Math.max(win.a, Math.min(win.b - 1, at));
-  if (Math.abs(pos - to) < 3) return null;
-  return { to, exact };
+export function positionOfTime(wallMs: number, pieces: readonly ClockedPiece[]): number | null {
+  for (const f of pieces) {
+    const pdt = f.programDateTime;
+    if (pdt == null || !Number.isFinite(pdt)) continue;
+    if (wallMs < pdt) return null; // before this clocked piece (and past the previous one: a gap, or before the first)
+    if (wallMs < pdt + f.duration * 1000) return f.start + (wallMs - pdt) / 1000;
+  }
+  return null;
 }
 
-/** the bar's behind-live label: nothing at live, else "−m:ss" (or "−h:mm:ss") behind it (Fire TV: LiveShift.behindLabel) */
-export function behindLabel(behindSec: number): string {
-  if (behindSec <= 8) return '';
+/** the wall-clock moment on screen at media position `pos`, from the pieces' own clocks; null without a clock there */
+export function timeOfPosition(pos: number, pieces: readonly ClockedPiece[]): number | null {
+  for (const f of pieces) {
+    const pdt = f.programDateTime;
+    if (pdt == null || !Number.isFinite(pdt)) continue;
+    if (pos >= f.start && pos < f.start + f.duration) return pdt + (pos - f.start) * 1000;
+  }
+  return null;
+}
+
+/**
+ * The programme on screen and the one after it, for the moment the picture shows (not the wall clock: a viewer a minute behind, or
+ * rewound into the show before, sees that show; 15 Dec: the bar kept the show it was opened on after it ended, and Start from beginning
+ * went away at the change).
+ */
+export function programmeAt<P extends { start: string; end: string }>(progs: readonly P[], wallMs: number): { now?: P; next?: P } {
+  const list = progs.filter((p) => Number.isFinite(Date.parse(p.start)) && Number.isFinite(Date.parse(p.end))).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+  const now = list.find((p) => Date.parse(p.start) <= wallMs && wallMs < Date.parse(p.end));
+  const after = now ? Date.parse(now.end) : wallMs;
+  const next = list.find((p) => Date.parse(p.start) >= after && p !== now);
+  return { ...(now ? { now } : {}), ...(next ? { next } : {}) };
+}
+
+/** programmes merged (a fresher listing wins where they overlap), the ones that ended more than `keepMs` before `nowMs` dropped */
+export function mergeProgrammes<P extends { start: string; end: string }>(had: readonly P[], fresh: readonly P[], nowMs: number, keepMs = 8 * 3600_000): P[] {
+  const by = new Map<number, P>();
+  const overlaps = (a: P, b: P) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
+  // an older listing's programme that a fresh one overlaps was re-scheduled: the fresh one stands
+  for (const p of [...had.filter((h) => !fresh.some((f) => overlaps(f, h))), ...fresh]) {
+    const s = Date.parse(p.start);
+    if (Number.isFinite(s) && Date.parse(p.end) > nowMs - keepMs) by.set(s, p);
+  }
+  return [...by.values()].sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+}
+
+/**
+ * The live window as the player should use it (draw, seek, label): from just inside the first piece (hls.js loads nothing for a seek to
+ * the exact start of the window, before the first piece's first frame: Start from beginning sat loading forever, 15 Dec) to the live
+ * position, where the player plays "live" (hls.js liveSyncPosition, a few pieces behind the newest; Safari's own seekable end). Using
+ * the newest piece's end as "live" left every viewer "−0:49 behind live" right after joining and Watch live landing short.
+ */
+export function liveSpan(seekable: Span | null, firstPieceStart: number | null, syncPosition: number | null | undefined): Span | null {
+  if (!seekable || !(seekable.b > seekable.a)) return null;
+  const a = Math.min(seekable.b, Math.max(seekable.a, firstPieceStart ?? seekable.a) + 0.3);
+  const sync = syncPosition != null && Number.isFinite(syncPosition) ? syncPosition : seekable.b;
+  const b = Math.max(a, Math.min(seekable.b - 0.5, sync));
+  return { a, b };
+}
+
+/** behind live by less than this is "live" (the live position steps a whole piece at each playlist refresh while the picture moves on) */
+export function liveTolerance(targetDuration: number | null | undefined): number {
+  const td = targetDuration && Number.isFinite(targetDuration) && targetDuration > 0 ? targetDuration : 6;
+  return Math.max(8, Math.ceil(td * 1.2) + 1);
+}
+
+/**
+ * Start from beginning: the programme's start on the media timeline, by the pieces' own clocks (or, where the player only knows the
+ * clock of the stream's start, Safari's getStartDate, by that). Offered only when what is kept reaches back to the programme's start:
+ * a "start" that is really somewhere in the middle is not the beginning (15 Dec: Edison saw it land on a random earlier moment).
+ * Null: not kept from the start, no clock, or the viewer is already there.
+ */
+export function startOverTarget(programStartMs: number, win: Span | null, pos: number, clock: { pieces?: readonly ClockedPiece[]; startDateMs?: number | null }): { to: number } | null {
+  if (!win || !Number.isFinite(programStartMs) || win.b - win.a < MIN_START_OVER_WINDOW) return null;
+  let at: number | null = null;
+  if (clock.pieces?.some((f) => f.programDateTime != null)) at = positionOfTime(programStartMs, clock.pieces);
+  else if (clock.startDateMs != null && Number.isFinite(clock.startDateMs)) at = (programStartMs - clock.startDateMs) / 1000;
+  // (before the live position, or where the viewer already plays: hls.js can run ahead of its own sync point)
+  if (at === null || at < win.a - 1 || at >= Math.max(win.b, pos)) return null;
+  const to = Math.max(win.a, at);
+  if (Math.abs(pos - to) < 3) return null;
+  return { to };
+}
+
+/** the bar's behind-live label: nothing at live (within `tolerance` s), else "−m:ss" (or "−h:mm:ss") behind it (Fire TV: LiveShift.behindLabel) */
+export function behindLabel(behindSec: number, tolerance = 8): string {
+  if (behindSec <= tolerance) return '';
   const s = Math.floor(behindSec);
   const pad = (n: number) => String(n).padStart(2, '0');
   return s >= 3600 ? `−${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `−${Math.floor(s / 60)}:${pad(s % 60)}`;

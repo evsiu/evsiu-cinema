@@ -105,7 +105,6 @@
     <string name="record">Record</string>
     <string name="stop_recording">Stop recording</string>
     <string name="starting_over">Starting over…</string>
-    <string name="start_over_window">Back to the start of what\u2019s saved (%1$s)</string>
     <string name="record_failed">Couldn\u2019t change the recording</string>
     <string name="captions_off">Captions off</string>
     <string name="captions">Captions</string>

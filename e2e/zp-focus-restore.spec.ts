@@ -31,18 +31,25 @@ async function settled(page: Page) {
     .toBe(true);
 }
 
-/** the top bar, by remote: a return to a tab brings back its remembered state */
+/** the top bar, by remote */
 async function tab(page: Page, label: string) {
   await page.evaluate((l) => (window as unknown as { __evsiuNav: Nav }).__evsiuNav.setFocus(`TAB-${l}`), label);
   await expect.poll(() => key(page)).toBe(`TAB-${label}`);
   await page.keyboard.press('Enter');
 }
 
+/**
+ * Leave the page for Settings and come Back: Back restores the page as it was left. (A tab PRESS opens a tab fresh, its view and find
+ * reset: PR 320, Edison 15 Dec. So this returns with Back, which is where remembered state is restored.)
+ */
 async function away(page: Page, back: string) {
-  await tab(page, 'Home');
-  await expect(page.getByTestId('home')).toBeVisible();
+  // (a click, so the remote's focus stays where the page left it)
+  await page.getByTestId('top-settings').click();
+  await expect(page).toHaveURL(/\/settings/);
+  await expect.poll(() => key(page)).toMatch(/^SET-/);
   await settled(page);
-  await tab(page, back);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/${back.toLowerCase()}`));
 }
 
 test.describe('initial focus after state restore (TV layout)', () => {
