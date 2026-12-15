@@ -125,3 +125,24 @@ test('title menu offers only languages we can get: the file\'s tracks on the NAS
   await expect(page.getByTestId('title-audioLang-es')).toHaveCount(0);
   await expect(page.getByTestId('pref-subtitleLang').locator('.tmenu-chip:not(.tmenu-more)')).toHaveCount(2); // Off, English
 });
+
+test('Settings › Streaming quality has the whole ladder, and the line under it follows the choice', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings');
+  const row = page.getByTestId('setting-quality');
+  await expect(row).toContainText('Auto');
+  await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Auto plays the best this device handles');
+  const seen: string[] = [];
+  for (const label of ['Original', '4K', '1440p', '1080p', '720p', '480p', '360p', 'Auto']) {
+    await row.click();
+    await expect(row).toContainText(label);
+    seen.push(label);
+  }
+  expect(seen).toHaveLength(8);
+  // a fixed step says about how much data an hour it uses
+  for (const label of ['Original', '4K', '1440p', '1080p', '720p']) {
+    await row.click();
+    await expect(row).toContainText(label);
+  }
+  await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Up to about 3.6 GB an hour');
+});

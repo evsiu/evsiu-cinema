@@ -69,6 +69,7 @@ import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { ArticleProbe } from './pipeline/article-probe';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
+import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './pipeline/indexer-keeper';
 import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
@@ -105,7 +106,7 @@ import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
 import { directHosts, egressFetch, restreamGuard, splitFetch, VpnCheck } from './live/egress';
 import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
-import { pruneDominated } from './live/streamrank';
+import { capMaster, pruneDominated } from './live/streamrank';
 import { sportsOnlyGuide } from '../../shared/sports-timeline';
 import { linkLiveGame } from './live/livegame';
 import { DiskCache, RateLimiter as SportsRateLimiter } from './sports/sports-infra';
@@ -1481,7 +1482,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const spotCfg = spotnetConfigFromEnv();
     let spot: SpotnetIndex | undefined;
     if (nntpCfg && spotCfg.enabled) {
-      const spotNntp = new NntpClient({ ...nntpCfg, maxConns: Math.max(1, Math.min(4, Number(process.env.SPOTNET_CONNS ?? 2))), cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
+      const spotNntp = new NntpClient({ ...nntpCfg, host: spotCfg.host ?? nntpCfg.host, maxConns: spotCfg.parallel, cmdTimeoutMs: 30_000, retries: 1, retryBaseMs: 500 }, { log: (msg, detail) => app.log.info(detail ?? {}, msg) });
       spot = new SpotnetIndex(spotCfg, { src: spotNntp, log: (msg, detail) => app.log.info(detail ?? {}, msg) });
       const sp = spot;
       app.addHook('onReady', async () => sp.start());
@@ -1527,6 +1528,37 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
             cat.state.audit.add({ actor: 'spotnet', actorName: 'Spotnet', action: 'request.takedown-watch.spotnet', target: r.key, ok: true, detail: { listings: hit.slice(0, 3).map((x) => x.title.slice(0, 100)) } });
           }
         });
+      }
+      // re-post watch from the indexers' newest-releases feeds (repost-feed.ts, REPOST_FEED=off): a new listing that matches a taken-down title
+      // starts the vetted search for it now instead of at the next 6-hourly round; nothing is read while no title is watched
+      const feedCfg = repostFeedConfigFromEnv();
+      if (feedCfg.enabled && (process.env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
+        const feed = new RepostFeed(feedCfg, {
+          prowlarr: { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY },
+          fetchImpl,
+          indexers: () => hedge.indexers(),
+          take: () => sharedIndexerBudget().take('repost').ok,
+          watched: () => {
+            const out: WatchItem[] = [];
+            for (const r of cat.notFound.watched()) {
+              if (!r.rungs.includes('taken-down') && !r.rungs.includes('copies-broken')) continue;
+              const req = cat.prefilter.requestFull(r.key);
+              const q = req ? queryOf(req) : undefined;
+              if (q) out.push({ key: r.key, kind: q.kind === 'tv' ? 'tv' : 'movie', q, since: r.lastTry });
+            }
+            return out;
+          },
+          onMatch: (w, rows) => {
+            const req = cat.prefilter.requestFull(w.key);
+            if (!req || !cat.prefilter.retry(w.key)) return;
+            void cat.follower.follow({ key: w.key, kind: req.kind, e: req.e, itemId: req.itemId, label: req.label }, Date.now() - 5_000);
+            cat.state.audit.add({ actor: 'repost-feed', actorName: 'Re-post watch', action: 'request.takedown-watch.feed', target: w.key, ok: true, detail: { listings: rows.slice(0, 3).map((x) => `${x.indexer}: ${x.title.slice(0, 100)}`) } });
+          },
+          log: (m, d) => app.log.info(d ?? {}, m),
+        });
+        app.addHook('onReady', async () => feed.start());
+        app.addHook('onClose', async () => feed.stop());
+        app.decorate('repostFeed', feed);
       }
       app.decorate('hedge', hedge);
     }
@@ -2551,7 +2583,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
    * the player loads hls.js. The relay's first playlist request of that play then joins this promise. A fresh prewarm is used first.
    */
   const begun = new Map<string, Promise<{ url: string; value: Resolved; full: boolean; ms: number } | undefined>>();
-  catalog.liveBegin = (tok, name, first, preview) => {
+  catalog.liveBegin = (tok, name, first, preview, capBw) => {
     if (!first) return;
     const order = [first, ...(catalog.liveAlts?.(name) ?? [])].filter((u, i, a) => a.indexOf(u) === i);
     const store = preview ? previewPrimes : primes;
@@ -2560,7 +2592,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const pr = store.takeMain(c);
         if (pr) return { url: c, value: pr, full: true, ms: 0 };
       }
-      return startChannel(name, order, true, 12_000, preview ? PREVIEW_MAX_BW : undefined);
+      return startChannel(name, order, true, 12_000, preview ? PREVIEW_MAX_BW : capBw ? Math.min(19_000_000, capBw) : undefined);
     })().catch(() => undefined);
     begun.set(tok, p);
     if (begun.size > 200) begun.delete(begun.keys().next().value as string);
@@ -2637,7 +2669,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
         if (!got && !early) {
-          const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : undefined);
+          const win = await startChannel(pt.liveName ?? '', order, true, 12_000, pt.livePreview ? PREVIEW_MAX_BW : pt.liveCap ? Math.min(19_000_000, pt.liveCap.maxBw) : undefined);
           if (win) { got = win.value; catalog.liveChosen.set(req.params.tok, win.url); }
         }
         if (got) racedTokens.add(req.params.tok);
@@ -2710,7 +2742,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       // a tile preview's master is cut to the one tile rendition: a native-HLS player (Safari, Tizen, webOS) cannot cap its own level
       // a rung that is smaller than another yet claims more bandwidth goes first: every player ranks by bandwidth and would take it as the best
       const clean = pruneDominated(raw, finalUrl);
-      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : clean);
+      // Settings → Streaming quality at a fixed step: only the renditions within it (live/streamrank.ts capMaster)
+      const text = dropIncompleteTail(pt.livePreview ? trimMasterToTile(clean, finalUrl) : pt.liveCap ? capMaster(clean, finalUrl, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
       let tagged = markAdSegments(text, finalUrl);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = await adTrack.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl).catch(() => text);
       if (tagged === text && adsWanted.has(req.params.tok)) tagged = breakDetect.mark(finalUrl.replace(/[?#].*$/, ''), text, finalUrl);

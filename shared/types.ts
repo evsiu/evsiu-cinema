@@ -1,7 +1,7 @@
 // Domain model shared by the SPA (MockSource / LiveSource) and the BFF.
 // Everything the UI renders is expressed in these types; the BFF maps Jellyfin + Seerr DTOs into them.
 
-import type { MediaCaps } from './quality/caps';
+import type { MediaCaps, StreamingQuality } from './quality/caps';
 import type { QualityPath, SourceInfo } from './quality/path';
 import type { LineProfile } from './quality/smartstart';
 import type { PrewarmReason, PrewarmResult } from './prewarm';
@@ -1255,11 +1255,11 @@ export type PrepareStage =
 export interface TitlePrefs {
   audioLang?: string;
   subtitleLang?: string;
-  quality?: 'auto' | 'original' | '1080p' | '720p';
+  quality?: StreamingQuality;
 }
 
 export interface Settings {
-  quality: 'auto' | 'original' | '1080p' | '720p';
+  quality: StreamingQuality;
   autoplayNext: boolean;
   /** ask "Resume or start over?" before a started title plays; off = it just carries on from where you were */
   askResume: boolean;

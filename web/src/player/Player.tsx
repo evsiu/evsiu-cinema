@@ -19,7 +19,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
-import { audioEffectsAvailable } from '../../../shared/quality/caps';
+import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
@@ -790,9 +790,12 @@ function SmartFocus() {
   return null;
 }
 
-const QUALITY_LABEL: Record<NonNullable<Settings['quality']>, string> = { auto: 'Auto', '1080p': '1080p', '720p': '720p', original: 'Original' };
-/** Auto is the best this device can play; the fixed steps are only offered where the screen can show them */
-const qualityOptions = (maxWidth: number): ('auto' | '1080p' | '720p' | 'original')[] => ['auto', ...(maxWidth >= 1900 ? (['1080p'] as const) : []), '720p', 'original'];
+/** Auto is the best this device can play; the fixed steps are only offered where the screen can show them (shared/quality/caps.ts) */
+const qualityOptions = (maxWidth: number, current?: StreamingQuality): StreamingQuality[] => {
+  const steps = stepsForScreen(maxWidth);
+  // a step saved elsewhere (a 4K TV's choice, seen on a 1080p laptop) still shows as the one that is on
+  return ['auto', 'original', ...QUALITY_STEPS.filter((q) => steps.includes(q) || q === current)];
+};
 type Panel = 'quality' | 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
 
 /** Apple's player tab strip (swipe / press Down): each tab opens its panel below the strip */
@@ -2702,7 +2705,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio });
       onSession({ ...s, startSec: pos }, still);
       resumeWhenReady(wasPlaying);
-      toast(`Quality: ${QUALITY_LABEL[q ?? 'auto']}`);
+      toast(`Quality: ${qualityLabel(q)}`);
     } catch (e) {
       setSettings(before);
       setFreeze(null);
@@ -3373,7 +3376,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
             <Icon name="people" size={24} />
           </Focusable>
-          <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${QUALITY_LABEL[prefs.quality]}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
+          <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${qualityLabel(prefs.quality)}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
             <Icon name="hd" size={24} />
           </Focusable>
           {!session.live && (
@@ -3567,11 +3570,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="quality-panel">
           <div className="vp-panel-col">
             <h3>Quality</h3>
-            {qualityOptions(caps.video.maxWidth).map((q, i) => {
+            {qualityOptions(caps.video.maxWidth, prefs.quality).map((q, i) => {
               const on = prefs.quality === q;
               return (
                 <Focusable key={q} focusKey={i === 0 ? 'PANEL-first' : undefined} className={`vp-opt${on ? ' on' : ''}`} selected={on} onEnter={() => void switchQuality(q)} testId={`quality-${q}`}>
-                  <Icon name={on ? 'check' : 'ring'} size={16} /> {QUALITY_LABEL[q]}
+                  <Icon name={on ? 'check' : 'ring'} size={16} /> {qualityLabel(q)}
                 </Focusable>
               );
             })}

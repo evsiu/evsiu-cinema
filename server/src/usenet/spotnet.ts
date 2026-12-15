@@ -26,6 +26,10 @@ export interface SpotnetConfig {
   backfill: number;
   keep: number;
   refreshMs: number;
+  /** XOVER chunks read at once (SPOTNET_CONNS) */
+  parallel: number;
+  /** read the listings from this server of the same provider (SPOTNET_NNTP_HOST), else NNTP_HOST */
+  host?: string;
   /** HEADs read per search (newest matches first) */
   headMax: number;
   minMovieBytes: number;
@@ -48,6 +52,8 @@ export function spotnetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Spot
     backfill: Math.max(1000, Math.floor(envNumber(env.SPOTNET_BACKFILL, 150_000))),
     keep: Math.max(1000, Math.floor(envNumber(env.SPOTNET_KEEP, 200_000))),
     refreshMs: Math.max(60, envNumber(env.SPOTNET_REFRESH_SEC, 300)) * 1000,
+    parallel: Math.max(1, Math.min(4, Math.floor(envNumber(env.SPOTNET_CONNS, 2)))),
+    host: (env.SPOTNET_NNTP_HOST ?? '').trim() || undefined,
     headMax: Math.max(1, Math.floor(envNumber(env.SPOTNET_HEAD_MAX, 12))),
     minMovieBytes: envNumber(env.SPOTNET_MIN_MOVIE_MB, 700) * 1024 * 1024,
     minEpisodeBytes: envNumber(env.SPOTNET_MIN_EPISODE_MB, 80) * 1024 * 1024,
@@ -189,6 +195,45 @@ export function prefilterWords(names: string[]): string[] {
 
 // ---------------------------------------------------------------- the index
 
+/**
+ * a listing no profile here ever takes, dropped before its HEAD is read (so it never takes one of the SPOTNET_HEAD_MAX slots from a real copy):
+ * cinema copies (CAM / TS / TC / screener), disc images (BD25-BD100, COMPLETE BLURAY, DVD5/9, WEB2DVD, ISO / BDMV), AI-enhanced, upscaled or
+ * frame-interpolated copies (Rife, 60 fps), 3D / MVC and bonus discs. Live sample 15 Dec 2026, 32 films: The Odyssey had 45 title matches, 19 of
+ * them like this; Dune: Part Two's list held a "2160p Rife 60fps AI-Enhanced" copy. Never fetched anyway (Edison: no upscales, no disc images).
+ */
+export function spotJunk(title: string): boolean {
+  const t = ` ${title.replace(/[._\-()[\]+]/g, ' ').replace(/\s+/g, ' ')} `;
+  return /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|\bTELESYNC\b|\bTC\b|\bTELECINE\b|\b(DVD)?SCR(EENER)?\b|\bHQCAM\b|\bBD ?(25|50|66|100)\b|\bCOMPLETE (UHD )?BLU ?RAY\b|\bDVD ?[59]\b|\bWEB2DVD\b|\bTS2DVD\b|\bISO\b|\bBDMV\b|\bVIDEO TS\b|upscal|\bAI ?(enhanced|upscaled?)\b|\bRIFE\b|\b(48|50|60|120) ?FPS\b|\b3D\b|\bMVC\b|\bSPECIAL FEATURES\b|\bBONUS DIS[CK]\b/i.test(t);
+}
+
+/**
+ * the releases among `rows` that are this film / this episode, newest (last) first: a cheap word prefilter, then the hedged search's own
+ * title rules (films: name + year, never an episode or pack; episodes: SxxEyy of a matching series name, never a pack). Shared by the Spotnet
+ * index and the indexer feed watch (repost-feed.ts).
+ */
+export function matchReleaseTitles<T extends { title: string }>(q: HedgeQuery, rows: readonly T[]): T[] {
+  const tv = q.kind === 'tv';
+  let names: string[];
+  if (tv) names = q.names?.length ? q.names : q.title ? [q.title.replace(/\s*\bS\d{1,2}E\d{1,3}\b.*$/i, '').trim()] : [];
+  else names = q.title ? [q.title, ...(q.alt ?? [])] : [];
+  names = names.filter(Boolean);
+  if (!names.length) return [];
+  if (tv && (q.season === undefined || q.episode === undefined)) return [];
+  const words = prefilterWords(names);
+  if (!words.length) return [];
+  const out: T[] = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const t = /[^\x00-\x7f]/.test(r.title) ? lowerAscii(r.title) : r.title.toLowerCase();
+    if (!words.some((w) => t.includes(w))) continue;
+    const ok = tv
+      ? titleMatchesEpisode(r.title, q.season!, q.episode!) && !looksLikePack(r.title) && seriesNameMatches(r.title, names)
+      : !looksLikeTv(r.title) && movieTitleMatches(r.title, names, q.year);
+    if (ok) out.push(r);
+  }
+  return out;
+}
+
 export interface SpotSource {
   overview(group: string, from?: number, to?: number): Promise<{ low: number; high: number; lines: string[] }>;
   head(id: string): Promise<FetchResult>;
@@ -281,16 +326,32 @@ export class SpotnetIndex {
         const top = g.high;
         const from = Math.max(g.low, this.high ? this.high + 1 : top - this.cfg.backfill + 1);
         if (top < from) return;
-        let got = 0;
-        const added: SpotRow[] = [];
-        for (let b = top; b >= from; b -= CHUNK) {
-          const a = Math.max(from, b - CHUNK + 1);
-          const r = await this.d.src.overview(this.cfg.group, a, b);
-          const fresh = r.lines.map(parseOverview).filter((x): x is SpotRow => !!x);
-          this.rows.push(...fresh);
-          if (!first) added.push(...fresh);
-          got += fresh.length;
-        }
+        // chunks newest first, read SPOTNET_CONNS at a time (one XOVER answer streams at ~1-2 MB/s whatever the line, so a 150k backfill on
+        // one connection took 192 s); the index only changes once every chunk is in, so a failed read leaves no hole or double to fix later
+        const chunks: [number, number][] = [];
+        for (let b = top; b >= from; b -= CHUNK) chunks.push([Math.max(from, b - CHUNK + 1), b]);
+        const read: SpotRow[][] = new Array(chunks.length);
+        let next = 0;
+        let failed: unknown;
+        const worker = async (): Promise<void> => {
+          while (next < chunks.length && failed === undefined) {
+            const i = next++;
+            try {
+              const r = await this.d.src.overview(this.cfg.group, chunks[i][0], chunks[i][1]);
+              read[i] = r.lines.map(parseOverview).filter((x): x is SpotRow => !!x);
+            } catch (e) {
+              failed ??= e; // the other readers stop after their current chunk
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.cfg.parallel, chunks.length) }, worker));
+        if (failed !== undefined) throw failed;
+        const known = this.high;
+        const fresh = read.flat().filter((x) => x.num > known);
+        const got = fresh.length;
+        // no push(...fresh): a 150,000-row spread overflows the call stack (live 15 Dec)
+        for (const r of fresh) this.rows.push(r);
+        const added = first || !known ? [] : fresh;
         this.rows.sort((x, y) => x.num - y.num);
         if (this.rows.length > this.cfg.keep) this.rows = this.rows.slice(this.rows.length - this.cfg.keep);
         this.high = top;
@@ -318,27 +379,7 @@ export class SpotnetIndex {
 
   /** the spot rows whose title matches the query (newest first) */
   matches(q: HedgeQuery, among?: SpotRow[]): SpotRow[] {
-    const src = among ?? this.rows;
-    const tv = q.kind === 'tv';
-    let names: string[];
-    if (tv) names = q.names?.length ? q.names : q.title ? [q.title.replace(/\s*\bS\d{1,2}E\d{1,3}\b.*$/i, '').trim()] : [];
-    else names = q.title ? [q.title, ...(q.alt ?? [])] : [];
-    names = names.filter(Boolean);
-    if (!names.length) return [];
-    if (tv && (q.season === undefined || q.episode === undefined)) return [];
-    const words = prefilterWords(names);
-    if (!words.length) return [];
-    const out: SpotRow[] = [];
-    for (let i = src.length - 1; i >= 0; i--) {
-      const r = src[i];
-      const t = /[^\x00-\x7f]/.test(r.title) ? lowerAscii(r.title) : r.title.toLowerCase();
-      if (!words.some((w) => t.includes(w))) continue;
-      const ok = tv
-        ? titleMatchesEpisode(r.title, q.season!, q.episode!) && !looksLikePack(r.title) && seriesNameMatches(r.title, names)
-        : !looksLikeTv(r.title) && movieTitleMatches(r.title, names, q.year);
-      if (ok) out.push(r);
-    }
-    return out;
+    return matchReleaseTitles(q, among ?? this.rows);
   }
 
   /** the spot's listing (cached 6 h; null = gone or not a spot) */
@@ -383,13 +424,14 @@ export class SpotnetIndex {
     this.counters.searches++;
     if (!this.rows.length && this.loading) await Promise.race([this.loading, new Promise((r) => setTimeout(r, 1500).unref())]);
     const tv = q.kind === 'tv';
-    const rows = this.matches(q).slice(0, this.cfg.headMax);
+    const rows = this.matches(q).filter((r) => !spotJunk(r.title)).slice(0, this.cfg.headMax);
     const infos = await Promise.all(rows.map((r) => this.info(r.id).catch(() => null)));
     const hits: Hit[] = [];
     rows.forEach((r, i) => {
       const info = infos[i];
       if (!info || !this.usable(info, tv)) return;
       const title = info.title || r.title;
+      if (spotJunk(title)) return;
       hits.push({ guid: `spotnet:${r.id}`, indexerId: SPOTNET_INDEXER_ID, indexer: SPOTNET_INDEXER, title, size: info.size, protocol: 'usenet', downloadUrl: this.urlFor(r.id), publishDate: r.at ? new Date(r.at * 1000).toISOString() : undefined, ageHours: r.at ? Math.max(0, (this.now() / 1000 - r.at) / 3600) : undefined, source: 'prowlarr' });
     });
     this.counters.hits += hits.length;

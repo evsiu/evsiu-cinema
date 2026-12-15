@@ -604,6 +604,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       triage: pre.triage ? { mode: pre.triage.cfg.mode, ...pre.triage.summary() } : null,
       events: { hooks: catalog.hookCounters, waiting: catalog.waiters.waiting, stages: catalog.stages.size, watcher: catalog.watcher ? { active: catalog.watcher.activeCount, ...catalog.watcher.counters } : null, restartGuard: catalog.restartAllowed() },
       hedge: (app as unknown as { hedge?: { counters: unknown } }).hedge?.counters ?? null,
+      spotnet: (app as unknown as { spotnet?: { summary(): unknown } }).spotnet?.summary() ?? null,
+      repostFeed: (app as unknown as { repostFeed?: { summary(): unknown } }).repostFeed?.summary() ?? null,
       resolveAhead: catalog.resolver ? catalog.resolver.summary() : null,
       canary: catalog.canary ? catalog.canary.summary() : null,
       gate: { busy: gate.busy(), keys: gate.keys() },
