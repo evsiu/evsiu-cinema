@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
+import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, rewindRole, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
 
 /** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
 function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string } = {}) {
@@ -53,6 +53,26 @@ const stores: RewindStore[] = [];
 afterEach(async () => { await Promise.all(stores.splice(0).map((s) => s.close())); });
 
 describe('live rewind store (server/src/live/rewind.ts)', () => {
+  it('a Streaming quality step keeps its own copy: a 480p viewer never gets the full-quality copy, nor the other way round (15 Dec)', async () => {
+    expect(rewindRole('v')).toBe('v');
+    expect(rewindRole('a0')).toBe('a0');
+    expect(rewindRole('v', 480)).toBe('v480');
+    expect(rewindRole('a0', 480)).toBe('q480a0');
+    const ch = channel();
+    const { s } = store(ch);
+    stores.push(s);
+    // the live order that failed: an Auto viewer opens the channel, a 480p viewer opens it ~5 s later (another rendition URL)
+    const full = s.track('CBS Sports HQ', rewindRole('v'), 'https://cdn.example/ch/1080p/index.m3u8');
+    const small = s.track('CBS Sports HQ', rewindRole('v', 480), 'https://cdn.example/ch/432p/index.m3u8');
+    expect(small).not.toBe(full);
+    expect(small.src).toBe('https://cdn.example/ch/432p/index.m3u8');
+    expect(full.src).toBe('https://cdn.example/ch/1080p/index.m3u8');
+    // and the other way round, both while the first is still being watched
+    expect(s.track('CBS Sports HQ', rewindRole('v'), 'https://cdn.example/ch/1080p/index.m3u8')).toBe(full);
+    expect(s.track('CBS Sports HQ', rewindRole('v', 480), 'https://cdn.example/ch/432p/index.m3u8')).toBe(small);
+    expect(small.id).not.toBe(full.id);
+  });
+
   it('config: on by default, 4 h, off with LIVE_REWIND=off', () => {
     expect(rewindConfigFromEnv('/c', {})).toMatchObject({ dir: '/c/live-rewind', hours: 4 });
     expect(rewindConfigFromEnv('/c', { LIVE_REWIND: 'off' })).toBeNull();

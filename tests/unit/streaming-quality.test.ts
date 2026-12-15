@@ -77,6 +77,22 @@ describe('live channels follow the step (server relay trims the master)', () => 
     expect(heights(capMaster(master, base, 1080, 3e6))).toEqual([480, 360]);
     expect(heights(capMaster(master, base, 240, 0.5e6))).toEqual([360]);
   });
+  it('a rung with no RESOLUTION may not claim more than the biggest labelled rung that fits', () => {
+    const mixed = [
+      '#EXTM3U',
+      '#EXT-X-STREAM-INF:BANDWIDTH=2290000,CODECS="avc1.4d401f"',
+      'unlabelled.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=1800000,RESOLUTION=854x480',
+      '480.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=640x360',
+      '360.m3u8',
+    ].join('\n');
+    const kept = parseMaster(capMaster(mixed, base, 480, 3e6), base).map((v) => v.url.split('/').pop());
+    expect(kept).toEqual(['480.m3u8', '360.m3u8']);
+    // with no labelled rung at all, bandwidth alone decides
+    const bare = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=6000000', 'hi.m3u8', '#EXT-X-STREAM-INF:BANDWIDTH=2000000', 'lo.m3u8'].join('\n');
+    expect(parseMaster(capMaster(bare, base, 480, 3e6), base).map((v) => v.url.split('/').pop())).toEqual(['lo.m3u8']);
+  });
   it('a single-rendition channel or a media playlist is left alone (nothing smaller to pick)', () => {
     const one = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=7800000,RESOLUTION=1920x1080', '1080.m3u8'].join('\n');
     expect(capMaster(one, base, 360, 1.5e6)).toBe(one);

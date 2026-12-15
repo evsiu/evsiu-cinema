@@ -59,14 +59,19 @@ export function pruneDominated(text: string, base: string): string {
 /**
  * Settings → Streaming quality at a fixed step (shared/quality/caps.ts): a live channel's master keeps only the renditions within the step's
  * picture height and bitrate, so every player (hls.js, Safari's native HLS, the Fire TV app's Media3) stays at or under it without a
- * transcode. A rung without a RESOLUTION is judged by its bandwidth alone. When nothing fits, the smallest rung stays (the channel still
+ * transcode. A rung without a RESOLUTION is judged by its bandwidth (see `fits`). When nothing fits, the smallest rung stays (the channel still
  * plays). A master with one rung, or a media playlist, comes back untouched: there is nothing smaller to pick.
  */
 export function capMaster(text: string, base: string, maxHeight: number, maxBw: number): string {
   if (!text.includes('#EXT-X-STREAM-INF')) return text;
   const vs = parseMaster(text, base);
   if (vs.length < 2) return text;
-  const fits = (v: Variant) => (!(v.height > 0) || v.height <= maxHeight) && (!(v.bw > 0) || v.bw <= maxBw);
+  const labelledFit = (v: Variant) => v.height > 0 && v.height <= maxHeight && (!(v.bw > 0) || v.bw <= maxBw);
+  // a rung with no RESOLUTION is judged by bandwidth, and more strictly beside labelled rungs: it may not claim more than the biggest
+  // labelled rung that fits (anything more is very likely taller than the step; 15 Dec 2026, ABC News Live played 576p at 480p)
+  const ceiling = Math.max(0, ...vs.filter(labelledFit).map((v) => v.bw || 0));
+  const anyLabelled = vs.some((v) => v.height > 0);
+  const fits = (v: Variant) => (v.height > 0 ? labelledFit(v) : v.bw > 0 && v.bw <= maxBw && (!anyLabelled || v.bw <= ceiling));
   const keep = new Set(vs.map((v, i) => (fits(v) ? i : -1)).filter((i) => i >= 0));
   if (!keep.size) {
     const size = (v: Variant) => (v.height > 0 ? v.height : Infinity) * 1e9 + (v.bw > 0 ? v.bw : 0);
