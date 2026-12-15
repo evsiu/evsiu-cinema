@@ -17,7 +17,7 @@ import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyLis
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
-import { HttpError, LiveCatalog, type PlayOptions, type Session } from './catalog/catalog';
+import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
 import type { Config } from './config';
 import { RecStills } from './live/recstills';
@@ -2550,6 +2550,39 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   /** the rewind tracks of a play, by role ('v', 'a0', ...) */
   const rewindRoles = new Map<string, Map<string, RewindTrack>>();
   const rwLink = (tok: string, channel: string, role: string) => `${API.liveHls}/${tok}/rw/${trackId(`${channel.toLowerCase()}|${role}`)}/index.m3u8`;
+  /**
+   * A play's kept rendition after a restart (deploy, a friend's auto-update): the rewind store starts empty, but the player still polls the
+   * /rw/<track>/ links of the master it was handed. The track id is the channel and role (not the URL), so the play's main playlist is read
+   * again and the same roles are kept afresh; the player carries on from the channel's current window (a starred game picks up its saved
+   * copy: RewindStore restored). One rebuild per play at a time; a play whose main playlist is down gets the usual 404 (its player re-sessions).
+   */
+  const rewindRebuilds = new Map<string, Promise<void>>();
+  const rebuildRewind = (tok: string, pt: PlayToken): Promise<void> => {
+    const running = rewindRebuilds.get(tok);
+    if (running) return running;
+    const job = (async () => {
+      if (!rewind || !pt.liveUrl || !pt.liveRewind || pt.livePreview) return;
+      await rewind.loaded;
+      const ch = pt.liveName || pt.liveUrl;
+      const got = await liveFetchText(catalog.liveChosen.get(tok) ?? pt.liveUrl, 8_000, AbortSignal.timeout(8_000));
+      if (!got || !looksLikePlaylist(null, got.text)) return;
+      if (got.text.includes('#EXT-X-STREAM-INF')) {
+        const clean = pruneDominated(got.text, got.url);
+        const text = dropIncompleteTail(pt.liveCap ? capMaster(clean, got.url, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
+        const pick = pickMaster(text, got.url, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+        if (!pick) return;
+        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, 'v', pick.video)]]);
+        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+        rewindRoles.set(tok, roles);
+      } else {
+        const t = rewind.track(ch, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+        rewindRoles.set(tok, new Map([['v', t]]));
+      }
+      if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
+    })().catch(() => undefined).finally(() => rewindRebuilds.delete(tok));
+    rewindRebuilds.set(tok, job);
+    return job;
+  };
 
   /**
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
@@ -2808,7 +2841,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     catalog.streamActive(s, pt.playSessionId);
     lastLiveServe = Date.now();
-    const t = rewind?.byId(req.params.track) ?? [...(rewindRoles.get(req.params.tok)?.values() ?? [])].find((x) => x.id === req.params.track);
+    const find = () => rewind?.byId(req.params.track) ?? [...(rewindRoles.get(req.params.tok)?.values() ?? [])].find((x) => x.id === req.params.track);
+    let t = find();
+    // not kept (yet): the server restarted under this play, or the copy was let go while nobody watched; keep this play's roles again
+    // (a piece asked for first, mid-download when the restart came: the same numbering is listed again, so it is fetched afresh)
+    if (!t) {
+      await rebuildRewind(req.params.tok, pt);
+      t = find();
+      if (t && req.params.file !== 'index.m3u8') await t.ready();
+    }
     if (!t) return reply.code(404).send({ error: 'Not kept' });
     t.touch();
     if (req.params.file === 'index.m3u8') {

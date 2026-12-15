@@ -186,10 +186,17 @@ export interface MultiAudio {
   codec?: AudioCodec;
 }
 
-/** the parts of a play token learned after issue that a restart must keep (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'>): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs'] } {
+/** the live fields of a play token: a restart (deploy, friend's auto-update) must not cut a live channel that is playing */
+type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk'>;
+
+/** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
+ *  (audioIds / A/V edits are re-learned from the init segment) */
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}) };
+  const live: LivePart | undefined = t.liveUrl
+    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}) }
+    : undefined;
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
 }
 
 /** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
@@ -199,11 +206,23 @@ export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayTo
   return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
 }
 
-export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> {
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> & LivePart {
   if (!extra) return {};
   try {
     const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}) };
+    const l = x.live;
+    const cap = l?.liveCap;
+    const live: LivePart = l && typeof l.liveUrl === 'string' && /^https?:\/\//.test(l.liveUrl)
+      ? {
+          liveUrl: l.liveUrl,
+          ...(typeof l.liveName === 'string' ? { liveName: l.liveName } : {}),
+          ...(l.livePreview === true ? { livePreview: true } : {}),
+          ...(cap && Number.isFinite(cap.maxHeight) && Number.isFinite(cap.maxBw) ? { liveCap: { maxHeight: cap.maxHeight, maxBw: cap.maxBw } } : {}),
+          ...(l.liveRewind === true ? { liveRewind: true } : {}),
+          ...(l.liveHevcOk === true ? { liveHevcOk: true } : {}),
+        }
+      : {};
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
   } catch {
     return {};
   }
@@ -470,6 +489,7 @@ export class LiveCatalog {
     this.sessions = new SessionStore<Session>(this.state.db, secret, () => cfg.sessionIdleDays * 86_400_000);
     this.playTokens = new PlayTokenStore<PlayToken>(this.state.db, secret, 8 * 3600_000);
     this.playTokens.hydrate = (t) => ({ ...t, est: new ThroughputEstimator(), ...playExtraFrom(t.extra) });
+    this.playTokens.extraOf = (t) => playExtraOf(t);
     // a session read back after a restart whose Seerr user id wasn't known yet: look it up again (non-blocking)
     this.sessions.hydrate = (st) => {
       const s = st as Session;

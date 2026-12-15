@@ -46,6 +46,34 @@ export function startEstimateBps(linkMbps: number | null | undefined): number {
  *   reload. Measured 15 Dec 2026 on NBA TV in Edge: a jump to 10 min back played for under 10 s, then sat at live again. A playhead that
  *   falls out of the listed window still goes back to live (hls.js does that whatever the cap); Watch live does it on purpose.
  */
+/**
+ * A server restart (a deploy, a friend's auto-update) under a playing channel: for a few seconds the playlist poll and the next piece find no
+ * server (status 0: connection refused) or the proxy in front answers 502/504. hls.js gives up on a status 0 at once (it reads it as a CORS
+ * refusal) and the old exponential wait (up to 8 s apart) left the picture frozen long after the server was back. Live keeps polling at most
+ * 2 s apart for about a minute instead, so the buffered seconds carry the picture over the gap; a real refusal (4xx) still ends at once.
+ * Same timeouts and timeout retries as before (playlist 15 s x 8, piece 25 s x 4).
+ */
+const retryNoServer = (cfg: { maxNumRetry: number }, n: number, _timeout: boolean, res: { code?: number } | undefined, retry: boolean): boolean =>
+  retry || (n < cfg.maxNumRetry && res?.code === 0);
+export const LIVE_LOAD_POLICIES = {
+  playlistLoadPolicy: {
+    default: {
+      maxTimeToFirstByteMs: 15_000,
+      maxLoadTimeMs: 15_000,
+      timeoutRetry: { maxNumRetry: 8, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+      errorRetry: { maxNumRetry: 30, retryDelayMs: 1000, maxRetryDelayMs: 2000, shouldRetry: retryNoServer },
+    },
+  },
+  fragLoadPolicy: {
+    default: {
+      maxTimeToFirstByteMs: 25_000,
+      maxLoadTimeMs: 25_000,
+      timeoutRetry: { maxNumRetry: 4, retryDelayMs: 1000, maxRetryDelayMs: 8000 },
+      errorRetry: { maxNumRetry: 12, retryDelayMs: 500, maxRetryDelayMs: 2000, shouldRetry: retryNoServer },
+    },
+  },
+} as unknown as Partial<HlsConfig>;
+
 export function liveHlsConfig(o: { safeStart?: boolean; linkMbps?: number | null } = {}): Partial<HlsConfig> {
   return {
     abrEwmaDefaultEstimate: startEstimateBps(o.linkMbps),
@@ -56,13 +84,10 @@ export function liveHlsConfig(o: { safeStart?: boolean; linkMbps?: number | null
     liveMaxLatencyDurationCount: Infinity,
     maxBufferLength: 40,
     manifestLoadingTimeOut: 15_000,
-    levelLoadingTimeOut: 15_000,
     fragLoadingTimeOut: 25_000,
-    fragLoadingMaxRetry: 4,
     liveBackBufferLength: 20,
-    levelLoadingMaxRetry: 8,
-    levelLoadingRetryDelay: 1000,
     manifestLoadingMaxRetry: 2,
+    ...LIVE_LOAD_POLICIES,
     startFragPrefetch: true,
     maxBufferHole: 1.5,
     nudgeMaxRetry: 12,
