@@ -320,6 +320,9 @@ export function stitchedPlaylist(saved: RewindTrack, savedLink: (name: string) =
   return emitPlaylist(items, Math.max(m.version, sm.version), Math.max(m.targetDuration, sm.targetDuration), m.independent && sm.independent);
 }
 
+/** players start about five pieces behind live (liveSyncDurationCount 5) */
+const START_PIECES = 6;
+
 export class RewindTrack {
   readonly id: string;
   private segs: Kept[] = [];
@@ -415,15 +418,20 @@ export class RewindTrack {
     }
     const fresh = pl.segs.filter((s) => s.sn > this.lastSn);
     const now = this.now();
+    const added: Kept[] = [];
     for (const s of fresh) {
       const ext = extOf(s.uri);
       const key = s.key ? { ...s.key, k: this.keyIndex(s.key.uri) } : null;
       const map = s.map ? { m: this.mapIndex(s.map.uri), ...(s.map.range ? { range: s.map.range } : {}) } : null;
       const seg: Kept = { ...s, ext, key, map, at: now, bytes: 0, ok: s.gap ? false : null, ready: Promise.resolve(false) };
-      if (!s.gap) seg.ready = this.download(seg);
       this.segs.push(seg);
+      added.push(seg);
       this.lastSn = s.sn;
     }
+    // a first fill (the channel's whole window at once): the pieces a player starts on (the newest few) go first, as the plain relay's
+    // start prefetch does, then the older backlog oldest first. Later polls add one or two pieces, in order.
+    const order = added.length > START_PIECES ? [...added.slice(-START_PIECES), ...added.slice(0, -START_PIECES)] : added;
+    for (const seg of order) if (!seg.gap) seg.ready = this.download(seg);
     this.trim();
   }
 
