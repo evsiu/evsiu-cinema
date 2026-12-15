@@ -1,0 +1,197 @@
+import { mkdtempSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, type RewindConfig } from '../../server/src/live/rewind';
+
+/** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
+function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string } = {}) {
+  const win = o.win ?? 5;
+  const dur = o.dur ?? 6;
+  const base = o.base ?? 'https://cdn.example/ch/720p/';
+  let head = 100;
+  let restartAt: number | null = null;
+  const text = () => {
+    const first = Math.max(restartAt ?? 0, head - win + 1);
+    const out = ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${dur}`, `#EXT-X-MEDIA-SEQUENCE:${first}`];
+    if (o.key) out.push(`#EXT-X-KEY:METHOD=AES-128,URI="../keys/k1.key"${o.ivLess ? '' : ',IV=0x00000000000000000000000000000001'}`);
+    for (let sn = first; sn <= head; sn++) {
+      if (sn === 103) out.push('#EXT-X-CUE-OUT:30');
+      out.push(`#EXT-X-PROGRAM-DATE-TIME:2026-12-15T02:00:${String(sn % 60).padStart(2, '0')}.000Z`, `#EXTINF:${dur}.000,`, `seg${sn}.ts?tok=abc`);
+    }
+    return out.join('\n');
+  };
+  return {
+    base,
+    get head() { return head; },
+    advance(n = 1) { head += n; },
+    restart(sn: number) { head = sn; restartAt = sn - 2; },
+    text,
+  };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function store(ch: ReturnType<typeof channel>, over: Partial<RewindConfig> = {}, failing = new Set<string>()) {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+  const fetched: string[] = [];
+  const s = new RewindStore(
+    { dir: join(dir, 'store'), hours: 4, maxBytes: 1e9, idleMs: 60_000, ...over },
+    {
+      fetchText: async () => ({ text: ch.text(), url: `${ch.base}index.m3u8` }),
+      fetchBytes: async (u) => {
+        fetched.push(u);
+        if ([...failing].some((f) => u.includes(f))) return null;
+        return Buffer.from(`bytes of ${u}`);
+      },
+    },
+  );
+  return { s, dir, fetched };
+}
+
+const stores: RewindStore[] = [];
+afterEach(async () => { await Promise.all(stores.splice(0).map((s) => s.close())); });
+
+describe('live rewind store (server/src/live/rewind.ts)', () => {
+  it('config: on by default, 4 h, off with LIVE_REWIND=off', () => {
+    expect(rewindConfigFromEnv('/c', {})).toMatchObject({ dir: '/c/live-rewind', hours: 4 });
+    expect(rewindConfigFromEnv('/c', { LIVE_REWIND: 'off' })).toBeNull();
+    expect(rewindConfigFromEnv('/c', { LIVE_REWIND_HOURS: '2', LIVE_REWIND_GB: '5' })).toMatchObject({ hours: 2, maxBytes: 5 * 1024 ** 3 });
+  });
+
+  it('parses a live media playlist: sequence numbers, discontinuities, keys, cue tags', () => {
+    const t = ['#EXTM3U', '#EXT-X-TARGETDURATION:6', '#EXT-X-MEDIA-SEQUENCE:50', '#EXT-X-DISCONTINUITY-SEQUENCE:3', '#EXT-X-KEY:METHOD=AES-128,URI="k.key",KEYFORMAT="identity"', '#EXTINF:6,', 'a.ts', '#EXT-X-DISCONTINUITY', '#EXT-X-CUE-OUT:30', '#EXTINF:5.5,', 'b.ts'].join('\n');
+    const p = parseMediaPlaylist(t, 'https://x.example/p/index.m3u8')!;
+    expect(p.segs.map((s) => [s.sn, s.dseq, s.dur])).toEqual([[50, 3, 6], [51, 4, 5.5]]);
+    expect(p.segs[0]!.key).toMatchObject({ method: 'AES-128', uri: 'https://x.example/p/k.key', rest: 'KEYFORMAT="identity"' });
+    expect(p.segs[1]!.tags).toEqual(['#EXT-X-CUE-OUT:30']);
+    expect(p.segs[1]!.uri).toBe('https://x.example/p/b.ts');
+    expect(parseMediaPlaylist('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8', 'https://x.example/')).toBeNull();
+  });
+
+  it('keeps the best H.264 rendition and its audio group; drops HEVC, the other rungs and text renditions', () => {
+    const m = [
+      '#EXTM3U',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",DEFAULT=YES,URI="a/en.m3u8"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="other",NAME="X",URI="a/x.m3u8"',
+      '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="en",URI="s/en.m3u8"',
+      '#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID="cc",NAME="CC1",INSTREAM-ID="CC1"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=2000000,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="aud"',
+      'v720.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",AUDIO="aud",CLOSED-CAPTIONS="cc"',
+      'v1080.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=15000000,CODECS="hvc1.2.4.L150,mp4a.40.2",AUDIO="aud"',
+      'v2160.m3u8',
+    ].join('\n');
+    const p = pickMaster(m, 'https://x.example/ch/master.m3u8', (r) => `/rw/${r}`)!;
+    expect(p.video).toBe('https://x.example/ch/v1080.m3u8');
+    expect(p.audio).toEqual([{ name: 'English', uri: 'https://x.example/ch/a/en.m3u8' }]);
+    expect(p.text).toContain('URI="/rw/a0"');
+    expect(p.text).toContain('CLOSED-CAPTIONS');
+    expect(p.text).not.toContain('SUBTITLES');
+    expect(p.text).not.toContain('v720');
+    expect(p.text.match(/#EXT-X-STREAM-INF/g)).toHaveLength(1);
+    expect(p.text.trim().split('\n').at(-1)).toBe('/rw/v');
+    // the TV app on a 4K HEVC screen keeps the 4K rung
+    expect(pickMaster(m, 'https://x.example/ch/master.m3u8', (r) => r, true)!.video).toBe('https://x.example/ch/v2160.m3u8');
+  });
+
+  it('the first playlist is the channel’s own window, then it grows past what the channel keeps', async () => {
+    const ch = channel({ win: 5 });
+    const { s } = store(ch);
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    const link = (n: string) => `/rw/${n}`;
+    const first = t.playlist(link);
+    expect(first).toContain('#EXT-X-MEDIA-SEQUENCE:96'); // same numbering as the channel: an instant, identical start
+    expect(first.match(/#EXTINF/g)).toHaveLength(5);
+    for (let i = 0; i < 20; i++) {
+      ch.advance();
+      await (t as unknown as { poll: () => Promise<void> }).poll();
+    }
+    const later = t.playlist(link);
+    expect(later).toContain('#EXT-X-MEDIA-SEQUENCE:96'); // the start stays where the keeping began
+    expect(later.match(/#EXTINF/g)).toHaveLength(25); // 25 × 6 s kept while the channel itself keeps 30 s
+    expect(later).toContain('/rw/120.ts');
+    expect(later).toContain('#EXT-X-CUE-OUT:30'); // the channel's own break markers ride along
+    expect(later).toContain('#EXT-X-PROGRAM-DATE-TIME:');
+    const f = await t.file('97.ts');
+    expect(f?.buf.toString()).toBe('bytes of https://cdn.example/ch/720p/seg97.ts?tok=abc');
+    expect(f?.type).toBe('video/mp2t');
+  });
+
+  it('two screens on one channel share one keeping', async () => {
+    const ch = channel();
+    const { s, fetched } = store(ch);
+    stores.push(s);
+    const a = s.track('ESPN', 'v', `${ch.base}index.m3u8`);
+    const b = s.track('espn', 'v', `${ch.base}index.m3u8?other=1`);
+    expect(b).toBe(a);
+    await a.ready();
+    await sleep(20);
+    expect(new Set(fetched).size).toBe(fetched.length);
+  });
+
+  it('an AES key without an IV keeps working: the numbering is the channel’s own (IV = sequence number)', async () => {
+    const ch = channel({ key: true, ivLess: true });
+    const { s } = store(ch);
+    stores.push(s);
+    const t = s.track('Pluto X', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    const pl = t.playlist((n) => `/rw/${n}`);
+    expect(pl).toContain('#EXT-X-KEY:METHOD=AES-128,URI="/rw/k0.key"');
+    expect(pl).not.toContain('IV=');
+    expect(pl).toContain('#EXT-X-MEDIA-SEQUENCE:96');
+    expect((await t.file('k0.key'))?.buf.toString()).toBe('bytes of https://cdn.example/ch/keys/k1.key');
+  });
+
+  it('a segment that can’t be fetched is listed as a gap, not a stall', async () => {
+    const ch = channel();
+    const { s } = store(ch, {}, new Set(['seg98.ts']));
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    expect(await t.file('98.ts')).toBeNull();
+    const pl = t.playlist((n) => `/rw/${n}`);
+    expect(pl).toMatch(/#EXT-X-GAP\n#EXTINF:6,\n\/rw\/98\.ts/);
+  }, 15_000);
+
+  it('a channel that restarts its numbering starts the keeping again (no hole listed)', async () => {
+    const ch = channel();
+    const { s } = store(ch);
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    ch.restart(10);
+    await (t as unknown as { poll: () => Promise<void> }).poll();
+    const pl = t.playlist((n) => `/rw/${n}`);
+    expect(pl).toContain('#EXT-X-MEDIA-SEQUENCE:8');
+    expect(pl).not.toContain('/rw/100.ts');
+  });
+
+  it('time-based retention drops the oldest and deletes its file; an idle channel is deleted whole', async () => {
+    let now = 1_000_000;
+    const ch = channel();
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const s = new RewindStore({ dir: join(dir, 's'), hours: 0.01, maxBytes: 1e9, idleMs: 60_000 }, { fetchText: async () => ({ text: ch.text(), url: `${ch.base}i.m3u8` }), fetchBytes: async (u) => Buffer.from(u), now: () => now });
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}i.m3u8`);
+    await t.ready();
+    await sleep(30);
+    now += 40_000; // past 36 s of retention
+    ch.advance(5);
+    await (t as unknown as { poll: () => Promise<void> }).poll();
+    await sleep(30);
+    const pl = t.playlist((n) => n);
+    expect(pl).not.toContain('\n96.ts');
+    expect(pl).toContain('\n105.ts');
+    const tdir = join(dir, 's', t.id);
+    expect(existsSync(tdir)).toBe(true);
+    now += 120_000;
+    (s as unknown as { sweep: () => void }).sweep();
+    await sleep(50);
+    expect(existsSync(tdir)).toBe(false);
+    expect(s.byId(t.id)).toBeUndefined();
+  });
+});

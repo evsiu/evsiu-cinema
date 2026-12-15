@@ -1,0 +1,577 @@
+// Live rewind store: a live channel can be rewound, scrubbed and started from the beginning far beyond what the channel's own server keeps.
+// Free channels keep only a short window (measured 15 Dec 2026 on 172 sports channels: median 60 s, ESPN 50 s, SEC Network 12 s, Pluto 25 s,
+// best 3 min). While a channel plays, the relay keeps the rendition being watched on the server's own disk and hands players a playlist
+// that starts where the keeping began and ends at the channel's live edge.
+//
+// Rules that keep it seamless and lossless:
+//  - the bytes are the channel's own (no re-encode): same picture, same sound;
+//  - segments keep the channel's own media sequence numbers, so the first playlist of a play is the channel's own window (an instant start,
+//    nothing to wait for) and AES-128 keys without an IV stay valid (their IV is the sequence number);
+//  - a segment is listed as soon as its download has STARTED, and a player asking for it waits on that same download: no added delay at
+//    the live edge, and the player and the store fetch each segment once between them;
+//  - one keeping per channel and rendition: two screens on the same channel share it (the second costs no internet at all);
+//  - time-based retention (LIVE_REWIND_HOURS, default 4) and a size cap for the whole store (LIVE_REWIND_GB, default 24); a channel nobody has asked for in
+//    LIVE_REWIND_IDLE_MIN (default 5) minutes stops and its files are deleted. Nothing is kept for long (Edison: store as little as possible).
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+export interface RewindConfig {
+  dir: string;
+  hours: number;
+  maxBytes: number;
+  idleMs: number;
+}
+
+export function rewindConfigFromEnv(cacheDir: string, env: NodeJS.ProcessEnv = process.env): RewindConfig | null {
+  if ((env.LIVE_REWIND ?? 'on') === 'off') return null;
+  const hours = Number(env.LIVE_REWIND_HOURS ?? 4);
+  const gb = Number(env.LIVE_REWIND_GB ?? 24);
+  const idleMin = Number(env.LIVE_REWIND_IDLE_MIN ?? 5);
+  return {
+    dir: env.LIVE_REWIND_DIR ?? join(cacheDir, 'live-rewind'),
+    hours: Number.isFinite(hours) && hours > 0 ? hours : 4,
+    maxBytes: (Number.isFinite(gb) && gb > 0 ? gb : 24) * 1024 ** 3,
+    idleMs: (Number.isFinite(idleMin) && idleMin > 0 ? idleMin : 5) * 60_000,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// media playlist parsing
+
+export interface UpSeg {
+  sn: number;
+  dur: number;
+  /** EXTINF title part (after the comma) */
+  title: string;
+  /** absolute upstream URL */
+  uri: string;
+  /** absolute discontinuity sequence of this segment */
+  dseq: number;
+  pdt?: string;
+  /** the EXT-X-KEY in force: its attributes with an absolute URI (null = none / METHOD=NONE) */
+  key: KeyAttrs | null;
+  /** the EXT-X-MAP in force: absolute URI (+ BYTERANGE attribute text) */
+  map: { uri: string; range?: string } | null;
+  /** other per-segment tags (ad cues, DATERANGE, EVSIU-AD), kept verbatim */
+  tags: string[];
+  gap: boolean;
+}
+
+export interface KeyAttrs {
+  method: string;
+  uri?: string;
+  /** IV attribute as written, if any */
+  iv?: string;
+  /** any other attributes (KEYFORMAT, KEYFORMATVERSIONS), verbatim */
+  rest: string;
+}
+
+export interface UpPlaylist {
+  version: number;
+  targetDuration: number;
+  segs: UpSeg[];
+  endList: boolean;
+  /** EXT-X-BYTERANGE segments are not kept (the store keeps whole files) */
+  byteRange: boolean;
+  independent: boolean;
+}
+
+const attr = (line: string, name: string): string | undefined => {
+  const m = new RegExp(`(?:^|[,:])${name}=("([^"]*)"|[^,]*)`).exec(line);
+  return m ? (m[2] ?? m[1]) : undefined;
+};
+
+function parseKey(line: string, base: string): KeyAttrs | null {
+  const body = line.slice(line.indexOf(':') + 1);
+  const method = attr(body, 'METHOD') ?? 'NONE';
+  if (method === 'NONE') return null;
+  const u = attr(body, 'URI');
+  const rest = body
+    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+    .filter((p) => !/^(METHOD|URI|IV)=/.test(p))
+    .join(',');
+  return { method, uri: u ? new URL(u, base).toString() : undefined, iv: attr(body, 'IV'), rest };
+}
+
+/** parse a live media playlist (already free of an incomplete tail); `null` for a master or a broken text */
+export function parseMediaPlaylist(text: string, base: string): UpPlaylist | null {
+  if (!text.trimStart().startsWith('#EXTM3U') || text.includes('#EXT-X-STREAM-INF')) return null;
+  const out: UpPlaylist = { version: 3, targetDuration: 0, segs: [], endList: false, byteRange: false, independent: false };
+  let sn = 0;
+  let dseq = 0;
+  let dur = -1;
+  let title = '';
+  let disc = false;
+  let pdt: string | undefined;
+  let key: KeyAttrs | null = null;
+  let map: UpSeg['map'] = null;
+  let gap = false;
+  let tags: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith('#')) {
+      if (l.startsWith('#EXT-X-VERSION:')) out.version = Number(l.slice(15)) || 3;
+      else if (l.startsWith('#EXT-X-TARGETDURATION:')) out.targetDuration = Number(l.slice(22)) || 0;
+      else if (l.startsWith('#EXT-X-MEDIA-SEQUENCE:')) sn = Number(l.slice(22)) || 0;
+      else if (l.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:')) dseq = Number(l.slice(30)) || 0;
+      else if (l === '#EXT-X-DISCONTINUITY') disc = true;
+      else if (l.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) pdt = l.slice(25);
+      else if (l.startsWith('#EXT-X-KEY:')) key = parseKey(l, base);
+      else if (l.startsWith('#EXT-X-MAP:')) {
+        const u = attr(l.slice(11), 'URI');
+        const r = attr(l.slice(11), 'BYTERANGE');
+        map = u ? { uri: new URL(u, base).toString(), ...(r ? { range: r } : {}) } : null;
+      } else if (l.startsWith('#EXTINF:')) {
+        const body = l.slice(8);
+        const c = body.indexOf(',');
+        dur = parseFloat(c < 0 ? body : body.slice(0, c));
+        title = c < 0 ? '' : body.slice(c + 1);
+      } else if (l.startsWith('#EXT-X-BYTERANGE')) out.byteRange = true;
+      else if (l === '#EXT-X-ENDLIST') out.endList = true;
+      else if (l === '#EXT-X-GAP') gap = true;
+      else if (l === '#EXT-X-INDEPENDENT-SEGMENTS') out.independent = true;
+      else if (l === '#EXTM3U' || l.startsWith('#EXT-X-PLAYLIST-TYPE') || l.startsWith('#EXT-X-SERVER-CONTROL') || l.startsWith('#EXT-X-PART') || l.startsWith('#EXT-X-PRELOAD-HINT') || l.startsWith('#EXT-X-RENDITION-REPORT') || l.startsWith('#EXT-X-SKIP') || l.startsWith('#EXT-X-ALLOW-CACHE')) {
+        /* playlist-level or low-latency tags: not carried over */
+      } else tags.push(l);
+      continue;
+    }
+    if (dur < 0) continue; // a URI without EXTINF: not a segment we can place
+    if (disc) dseq++;
+    out.segs.push({ sn, dur, title, uri: new URL(l, base).toString(), dseq, ...(pdt ? { pdt } : {}), key, map, tags, gap });
+    sn++;
+    dur = -1;
+    title = '';
+    disc = false;
+    pdt = undefined;
+    gap = false;
+    tags = [];
+  }
+  if (!out.targetDuration) out.targetDuration = Math.ceil(Math.max(1, ...out.segs.map((s) => s.dur)));
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// master playlist: the one rendition that is kept (and its audio)
+
+export interface MasterPick {
+  /** absolute URL of the kept video (or muxed) rendition */
+  video: string;
+  /** absolute URLs of the audio renditions of its group that have their own playlist, by NAME */
+  audio: { name: string; uri: string }[];
+  /** the master as handed to the player, with `link(role)` in place of each kept URI */
+  text: string;
+}
+
+const HEVC = /hvc1|hev1|dvh1|dvhe/i;
+
+/**
+ * Pick the rendition to keep and cut the master down to it. The kept one is the best H.264 rendition (by bandwidth; the best of all when
+ * the device plays HEVC live: the Fire TV app's 4K channels): the one every player
+ * on the home network starts and stays on (live starts on the best rendition: liveHlsConfig, Fire TV setInitialBitrateEstimate). The cut
+ * master carries only that rendition, so no player can switch to one whose history isn't kept. Text renditions with their own playlist
+ * are dropped (no free channel measured has any); captions carried inside the video (CLOSED-CAPTIONS) stay. `null` = keep nothing.
+ */
+export function pickMaster(text: string, base: string, link: (role: string) => string, allowHevc = false): MasterPick | null {
+  const lines = text.split(/\r?\n/);
+  type V = { i: number; bw: number; codecs: string; uri: string; audio?: string };
+  const vs: V[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!.trim();
+    if (!l.startsWith('#EXT-X-STREAM-INF:')) continue;
+    let j = i + 1;
+    while (j < lines.length && (!lines[j]!.trim() || lines[j]!.trim().startsWith('#'))) j++;
+    if (j >= lines.length) break;
+    const body = l.slice(18);
+    vs.push({ i, bw: Number(attr(body, 'BANDWIDTH') ?? 0), codecs: attr(body, 'CODECS') ?? '', uri: new URL(lines[j]!.trim(), base).toString(), audio: attr(body, 'AUDIO') });
+  }
+  const avc = allowHevc ? vs : vs.filter((v) => !HEVC.test(v.codecs));
+  const best = [...avc].sort((a, b) => b.bw - a.bw)[0];
+  if (!best) return null;
+  const audio: MasterPick['audio'] = [];
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]!.trim();
+    if (l.startsWith('#EXT-X-STREAM-INF:') || l.startsWith('#EXT-X-I-FRAME-STREAM-INF')) {
+      if (i === best.i) {
+        out.push(l, link('v'));
+      }
+      continue;
+    }
+    if (l.startsWith('#EXT-X-MEDIA:')) {
+      const body = l.slice(13);
+      const type = attr(body, 'TYPE');
+      const u = attr(body, 'URI');
+      if (type === 'AUDIO') {
+        if (attr(body, 'GROUP-ID') !== best.audio) continue;
+        if (!u) { out.push(l); continue; }
+        const name = attr(body, 'NAME') ?? `a${audio.length}`;
+        const role = `a${audio.length}`;
+        audio.push({ name, uri: new URL(u, base).toString() });
+        out.push(l.replace(/URI="[^"]*"/, `URI="${link(role)}"`));
+        continue;
+      }
+      if (type === 'CLOSED-CAPTIONS') out.push(l);
+      continue; // SUBTITLES / VIDEO renditions with their own playlists are not kept
+    }
+    if (l && !l.startsWith('#')) continue; // a variant URI (the kept one was pushed with its tag)
+    if (l) out.push(l);
+  }
+  return { video: best.uri, audio, text: out.join('\n') + '\n' };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// one kept rendition
+
+interface Kept extends Omit<UpSeg, 'uri' | 'key' | 'map'> {
+  /** upstream URL (download source) */
+  uri: string;
+  ext: string;
+  key: (KeyAttrs & { k: number }) | null;
+  map: { m: number; range?: string } | null;
+  /** when it was listed (wall ms) */
+  at: number;
+  bytes: number;
+  /** resolves true once the file is on disk, false when it could not be fetched */
+  ready: Promise<boolean>;
+  ok: boolean | null;
+}
+
+export interface RewindDeps {
+  fetchText: (url: string) => Promise<{ text: string; url: string } | null>;
+  fetchBytes: (url: string) => Promise<Buffer | null>;
+  now?: () => number;
+  log?: (msg: string) => void;
+}
+
+export const trackId = (key: string): string => createHash('sha256').update(key).digest('base64url').slice(0, 16);
+
+const extOf = (u: string): string => /\.(ts|m4s|mp4|aac|ac3|ec3|mp3|cmfv|cmfa|m4a|m4v)(?:[?#]|$)/i.exec(u)?.[1]?.toLowerCase() ?? 'ts';
+export const segmentType = (ext: string): string => (ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'ac3' || ext === 'ec3' ? 'audio/ac3' : ext === 'mp3' ? 'audio/mpeg' : ext.startsWith('m4a') || ext === 'cmfa' ? 'audio/mp4' : 'video/mp4');
+
+export class RewindTrack {
+  readonly id: string;
+  private segs: Kept[] = [];
+  private keys: { uri: string; file: string; ready: Promise<boolean> }[] = [];
+  private maps: { uri: string; file: string; ready: Promise<boolean> }[] = [];
+  private lastSn = -1;
+  private targetDuration = 0;
+  private version = 3;
+  private independent = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private polling = false;
+  private fails = 0;
+  private stopped = false;
+  private bytes = 0;
+  private dl = new Set<Promise<boolean>>();
+  /** bumped when everything kept is dropped: a download of the old numbering that finishes later is thrown away */
+  private gen = 0;
+  lastAccess: number;
+  /** a reason this track can't be kept (BYTERANGE, VOD, gone upstream): the relay falls back to the channel's own playlist */
+  unusable?: string;
+  private firstPoll: Promise<void>;
+
+  constructor(
+    readonly key: string,
+    readonly src: string,
+    private readonly dir: string,
+    private readonly cfg: RewindConfig,
+    private readonly deps: RewindDeps,
+    seed?: { text: string; url: string },
+    /** bytes kept by every track together (the size cap is for the whole store) */
+    private readonly total: () => number = () => this.bytes,
+  ) {
+    this.id = trackId(key);
+    this.lastAccess = this.now();
+    this.firstPoll = this.poll(seed);
+  }
+
+  private now(): number { return (this.deps.now ?? Date.now)(); }
+
+  /** the first playlist has been read (and every segment in it is being fetched) */
+  ready(): Promise<void> { return this.firstPoll; }
+
+  touch(): void { this.lastAccess = this.now(); }
+
+  get size(): number { return this.bytes; }
+  get count(): number { return this.segs.length; }
+  /** seconds kept, oldest to newest listed */
+  get span(): number { return this.segs.reduce((a, s) => a + s.dur, 0); }
+
+  private schedule(ms: number): void {
+    if (this.stopped) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.poll(), ms);
+    this.timer.unref?.();
+  }
+
+  private async poll(seed?: { text: string; url: string }): Promise<void> {
+    if (this.stopped || this.polling) return;
+    this.polling = true;
+    try {
+      const got = seed ?? (await this.deps.fetchText(this.src).catch(() => null));
+      const pl = got ? parseMediaPlaylist(got.text, got.url) : null;
+      if (!pl) {
+        this.fails++;
+        if (this.fails >= 6 && !this.segs.length) this.unusable = 'no playlist';
+        return;
+      }
+      this.fails = 0;
+      if (pl.byteRange) { this.unusable = 'byterange'; return; }
+      if (pl.endList && !this.segs.length) { this.unusable = 'not live'; return; }
+      this.targetDuration = Math.max(this.targetDuration, pl.targetDuration);
+      this.version = Math.max(this.version, pl.version);
+      this.independent ||= pl.independent;
+      this.take(pl);
+    } finally {
+      this.polling = false;
+      // twice per target duration: a new segment is listed (and its download started) within half a segment of the channel listing it
+      this.schedule(Math.max(1000, ((this.targetDuration || 6) * 1000) / 2));
+    }
+  }
+
+  private take(pl: UpPlaylist): void {
+    if (!pl.segs.length) return;
+    // the channel restarted its numbering, went back, or we fell behind its window: what is kept no longer joins up. Start again from its
+    // window (a player keeps playing: the next playlist simply starts later) rather than list a hole the player would stall in.
+    if (this.lastSn >= 0) {
+      const newest = pl.segs[pl.segs.length - 1]!.sn;
+      const next = pl.segs.find((s) => s.sn > this.lastSn);
+      if (newest < this.lastSn - 3 || (next && next.sn !== this.lastSn + 1)) {
+        this.deps.log?.(`rewind ${this.key}: sequence ${this.lastSn} -> ${next?.sn ?? newest}, starting again`);
+        this.dropAll();
+      }
+    }
+    const fresh = pl.segs.filter((s) => s.sn > this.lastSn);
+    const now = this.now();
+    for (const s of fresh) {
+      const ext = extOf(s.uri);
+      const key = s.key ? { ...s.key, k: this.keyIndex(s.key.uri) } : null;
+      const map = s.map ? { m: this.mapIndex(s.map.uri), ...(s.map.range ? { range: s.map.range } : {}) } : null;
+      const seg: Kept = { ...s, ext, key, map, at: now, bytes: 0, ok: s.gap ? false : null, ready: Promise.resolve(false) };
+      if (!s.gap) seg.ready = this.download(seg);
+      this.segs.push(seg);
+      this.lastSn = s.sn;
+    }
+    this.trim();
+  }
+
+  private keyIndex(uri?: string): number {
+    if (!uri) return -1;
+    let i = this.keys.findIndex((k) => k.uri === uri);
+    if (i < 0) {
+      i = this.keys.length;
+      const file = join(this.dir, `k${i}.key`);
+      this.keys.push({ uri, file, ready: this.fetchTo(uri, file) });
+    }
+    return i;
+  }
+
+  private mapIndex(uri: string): number {
+    let i = this.maps.findIndex((m) => m.uri === uri);
+    if (i < 0) {
+      i = this.maps.length;
+      const file = join(this.dir, `m${i}.mp4`);
+      this.maps.push({ uri, file, ready: this.fetchTo(uri, file) });
+    }
+    return i;
+  }
+
+  private async fetchTo(uri: string, file: string): Promise<boolean> {
+    for (let attempt = 0; attempt < 3 && !this.stopped; attempt++) {
+      const buf = await this.deps.fetchBytes(uri).catch(() => null);
+      if (buf && buf.length) {
+        await mkdir(this.dir, { recursive: true });
+        await writeFile(file, buf);
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+    }
+    return false;
+  }
+
+  /** at most three downloads at once per track: the first window (the backlog) arrives fast, and later polls add one or two at a time */
+  private slots = 3;
+  private waiting: (() => void)[] = [];
+  private async slot<T>(f: () => Promise<T>): Promise<T> {
+    if (this.slots <= 0) await new Promise<void>((r) => this.waiting.push(r));
+    this.slots--;
+    try { return await f(); } finally { this.slots++; this.waiting.shift()?.(); }
+  }
+
+  private download(seg: Kept): Promise<boolean> {
+    const gen = this.gen;
+    const file = this.fileOf(seg);
+    const p = this.slot(async () => {
+      for (let attempt = 0; attempt < 3 && !this.stopped && gen === this.gen; attempt++) {
+        const buf = await this.deps.fetchBytes(seg.uri).catch(() => null);
+        if (buf && buf.length) {
+          if (this.stopped || gen !== this.gen) return false;
+          await mkdir(this.dir, { recursive: true });
+          await writeFile(file, buf);
+          seg.bytes = buf.length;
+          this.bytes += buf.length;
+          seg.ok = true;
+          return true;
+        }
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+      }
+      seg.ok = false;
+      if (!this.stopped && gen === this.gen) this.deps.log?.(`rewind ${this.key}: segment ${seg.sn} could not be fetched (listed as a gap)`);
+      return false;
+    });
+    this.dl.add(p);
+    void p.finally(() => this.dl.delete(p));
+    return p;
+  }
+
+  private fileOf(seg: { sn: number; ext: string }): string { return join(this.dir, `${seg.sn}.${seg.ext}`); }
+
+  private trim(): void {
+    const keepMs = this.cfg.hours * 3_600_000;
+    const now = this.now();
+    while (this.segs.length > 3 && (now - this.segs[0]!.at > keepMs || this.total() > this.cfg.maxBytes)) {
+      const s = this.segs.shift()!;
+      this.bytes -= s.bytes;
+      void s.ready.then(() => rm(this.fileOf(s), { force: true })).catch(() => undefined);
+    }
+  }
+
+  private dropAll(): void {
+    for (const s of this.segs) void s.ready.then(() => rm(this.fileOf(s), { force: true })).catch(() => undefined);
+    this.segs = [];
+    this.bytes = 0;
+    this.lastSn = -1;
+    this.gen++;
+  }
+
+  /** stop polling and delete every file */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    clearTimeout(this.timer);
+    this.segs = [];
+    this.gen++;
+    await Promise.allSettled([...this.dl]);
+    await rm(this.dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /**
+   * The playlist a player gets: everything kept, in the channel's own numbering. `link(name)` makes the URL of a file of this track
+   * (`<sn>.<ext>`, `k<i>.key`, `m<i>.mp4`). A segment whose download failed is listed as EXT-X-GAP (every player skips it cleanly).
+   */
+  playlist(link: (name: string) => string): string {
+    const segs = this.segs;
+    const first = segs[0];
+    const td = Math.max(this.targetDuration, Math.ceil(Math.max(0, ...segs.map((s) => s.dur))));
+    const out = ['#EXTM3U', `#EXT-X-VERSION:${this.version}`, `#EXT-X-TARGETDURATION:${td}`, `#EXT-X-MEDIA-SEQUENCE:${first?.sn ?? 0}`];
+    if (first && first.dseq) out.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${first.dseq}`);
+    if (this.independent) out.push('#EXT-X-INDEPENDENT-SEGMENTS');
+    let dseq = first?.dseq ?? 0;
+    let keyLine = '';
+    let mapLine = '';
+    for (const s of segs) {
+      if (s.dseq !== dseq) out.push('#EXT-X-DISCONTINUITY');
+      dseq = s.dseq;
+      const kl = s.key ? `#EXT-X-KEY:METHOD=${s.key.method}${s.key.k >= 0 ? `,URI="${link(`k${s.key.k}.key`)}"` : ''}${s.key.iv ? `,IV=${s.key.iv}` : ''}${s.key.rest ? `,${s.key.rest}` : ''}` : keyLine ? '#EXT-X-KEY:METHOD=NONE' : '';
+      if (kl !== keyLine) { out.push(kl); keyLine = kl === '#EXT-X-KEY:METHOD=NONE' ? '' : kl; }
+      const ml = s.map ? `#EXT-X-MAP:URI="${link(`m${s.map.m}.mp4`)}"${s.map.range ? `,BYTERANGE="${s.map.range}"` : ''}` : '';
+      if (ml && ml !== mapLine) { out.push(ml); mapLine = ml; }
+      if (s.pdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdt}`);
+      out.push(...s.tags);
+      if (s.ok === false) out.push('#EXT-X-GAP');
+      out.push(`#EXTINF:${Number(s.dur.toFixed(6))},${s.title}`, link(`${s.sn}.${s.ext}`));
+    }
+    return out.join('\n') + '\n';
+  }
+
+  /** a file of this track for a player: waits on a download in flight; null = not kept (expired, never listed, or failed) */
+  async file(name: string): Promise<{ buf: Buffer; type: string } | null> {
+    this.touch();
+    const seg = /^(\d+)\.([a-z0-9]+)$/.exec(name);
+    if (seg) {
+      const s = this.segs.find((x) => x.sn === Number(seg[1]));
+      if (!s || !(await s.ready)) return null;
+      const buf = await readFile(this.fileOf(s)).catch(() => null);
+      return buf ? { buf, type: segmentType(s.ext) } : null;
+    }
+    const km = /^([km])(\d+)\.(key|mp4)$/.exec(name);
+    if (km) {
+      const e = (km[1] === 'k' ? this.keys : this.maps)[Number(km[2])];
+      if (!e || !(await e.ready)) return null;
+      const buf = await readFile(e.file).catch(() => null);
+      return buf ? { buf, type: km[1] === 'k' ? 'application/octet-stream' : 'video/mp4' } : null;
+    }
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// the store: one track per (channel, role)
+
+export class RewindStore {
+  private tracks = new Map<string, RewindTrack>();
+  private sweeper: ReturnType<typeof setInterval>;
+
+  constructor(private readonly cfg: RewindConfig, private readonly deps: RewindDeps) {
+    // leftovers from a previous run (a restart) are never valid: their numbering can't be joined to a new keeping
+    void rm(cfg.dir, { recursive: true, force: true }).catch(() => undefined);
+    this.sweeper = setInterval(() => this.sweep(), 30_000);
+    this.sweeper.unref?.();
+  }
+
+  private now(): number { return (this.deps.now ?? Date.now)(); }
+
+  /**
+   * The track keeping `src` for this channel and role, started if needed. A running track of the same channel and role is shared even
+   * when this play resolved another URL for it (two screens, one keeping); an idle one pointing elsewhere is replaced.
+   */
+  track(channel: string, role: string, src: string, seed?: { text: string; url: string }): RewindTrack {
+    const key = `${channel.toLowerCase()}|${role}`;
+    let t = this.tracks.get(key);
+    if (t && (t.unusable || (t.src !== src && this.now() - t.lastAccess > 20_000))) {
+      void t.stop();
+      this.tracks.delete(key);
+      t = undefined;
+    }
+    if (!t) {
+      t = new RewindTrack(key, src, join(this.cfg.dir, trackId(key)), this.cfg, this.deps, seed, () => this.bytesNow());
+      this.tracks.set(key, t);
+    }
+    t.touch();
+    return t;
+  }
+
+  byId(id: string): RewindTrack | undefined {
+    for (const t of this.tracks.values()) if (t.id === id) return t;
+    return undefined;
+  }
+
+  private sweep(): void {
+    const now = this.now();
+    let total = 0;
+    for (const [k, t] of this.tracks) {
+      if (now - t.lastAccess > this.cfg.idleMs || t.unusable) {
+        this.deps.log?.(`rewind ${k}: ${t.unusable ? `not kept (${t.unusable})` : 'nobody watching'}, deleted ${Math.round(t.span)} s / ${Math.round(t.size / 1e6)} MB`);
+        void t.stop();
+        this.tracks.delete(k);
+      } else total += t.size;
+    }
+    this.totalBytes = total;
+  }
+
+  totalBytes = 0;
+  private bytesNow(): number { let n = 0; for (const t of this.tracks.values()) n += t.size; return n; }
+
+  stats(): { tracks: number; bytes: number; spans: Record<string, number> } {
+    const spans: Record<string, number> = {};
+    for (const [k, t] of this.tracks) spans[k] = Math.round(t.span);
+    return { tracks: this.tracks.size, bytes: [...this.tracks.values()].reduce((a, t) => a + t.size, 0), spans };
+  }
+
+  async close(): Promise<void> {
+    clearInterval(this.sweeper);
+    await Promise.allSettled([...this.tracks.values()].map((t) => t.stop()));
+    this.tracks.clear();
+  }
+}

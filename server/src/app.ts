@@ -111,6 +111,8 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
+import { pickMaster, rewindConfigFromEnv, RewindStore, trackId, type RewindTrack } from './live/rewind';
+import { GameKeeper } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
@@ -275,7 +277,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   let previews: PreviewService | null = null;
   let iptv: IptvOrg | null = null;
   // round 11: trailer previews (yt-dlp resolver, ffmpeg copy-mux, RAM clips) — counts and states, never keys or URLs
-  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
+  app.get('/healthz', async () => ({ ok: true, mode: cfg.mode, version: serverBuild.sha, build: buildReport(cfg.webDir), ...(openStatus.attempts ? { openProfiles: openStatus } : {}), images: images ?? (await imagesTest), ...(imageCache ? { imageCache: { ...imageCache.stats, prewarm: imageCache.prewarmStats, disk: imageCache.diskUsage } } : {}), ...(catalog?.heads ? { memory: catalog.heads.health() } : {}), ...(catalog ? { speed: catalog.speedStats() } : {}), ...(previews ? { previews: previews.health() } : {}), ...(iptv ? { iptv: iptv.status() } : {}), ...((app as unknown as { rewindStatus?: () => unknown }).rewindStatus ? { rewind: (app as unknown as { rewindStatus: () => unknown }).rewindStatus() } : {}), ...(catalog?.merged ? { netflix: catalog.merged.netflixStatus() } : {}) }));
 
   let catalog: LiveCatalog | null = null;
   const openStatus: { attempts: number; cleared: number; remaining: number | null; lastError?: string } = { attempts: 0, cleared: 0, remaining: null };
@@ -2394,6 +2396,62 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     },
     now: () => Date.now(),
   };
+  // ---- live rewind (server/src/live/rewind.ts): the rendition a home play watches is kept on disk, so the bar can go back far past the channel's
+  //      own window (median 60 s). LIVE_REWIND=off turns it off; plays with your own ads over live keep the channel's playlist (their break
+  //      reading works on it).
+  const rewindCfg = rewindConfigFromEnv(cfg.cacheDir);
+  const rewind = rewindCfg
+    ? new RewindStore(rewindCfg, {
+        fetchText: async (u) => {
+          const got = await liveFetchText(u, 10_000, AbortSignal.timeout(10_000));
+          // never the newest entry while the origin is still writing it; the channel's own ad markers ride along as tags
+          return got ? { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url } : null;
+        },
+        fetchBytes: async (u) => {
+          segCache.prefetch(u);
+          const h = await segCache.get(u);
+          return h?.buf ?? null;
+        },
+        log: (m) => app.log.info(m),
+      })
+    : null;
+  if (rewind) app.addHook('onClose', async () => { await rewind.close(); });
+  // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
+  const keepChannel = async (name: string): Promise<boolean> => {
+    if (!rewind) return false;
+    const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
+    if (!url || !allowedUpstream(url)) return false;
+    const got = await liveFetchText(url, 10_000, AbortSignal.timeout(10_000));
+    if (!got || !looksLikePlaylist(null, got.text)) return false;
+    if (got.text.includes('#EXT-X-STREAM-INF')) {
+      const pick = pickMaster(pruneDominated(got.text, got.url), got.url, (r) => r);
+      if (!pick) return false;
+      const v = rewind.track(name, 'v', pick.video);
+      pick.audio.forEach((a, i) => rewind.track(name, `a${i}`, a.uri));
+      return !v.unusable;
+    }
+    const t = rewind.track(name, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+    return !t.unusable;
+  };
+  if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
+    const keeper = new GameKeeper(
+      {
+        profiles: () => catalog.state.liveFavProfiles(),
+        guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
+        keep: keepChannel,
+        log: (m) => app.log.info(m),
+      },
+      Math.max(1, Number(process.env.LIVE_KEEP_MAX ?? 3) || 3),
+    );
+    app.addHook('onReady', async () => keeper.start());
+    app.addHook('onClose', async () => keeper.stop());
+    (app as unknown as { gameKeeper?: GameKeeper }).gameKeeper = keeper;
+    (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => ({ ...rewind.stats(), games: Object.fromEntries(keeper.kept) });
+  } else if (rewind) (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => rewind.stats();
+  /** the rewind tracks of a play, by role ('v', 'a0', ...) */
+  const rewindRoles = new Map<string, Map<string, RewindTrack>>();
+  const rwLink = (tok: string, channel: string, role: string) => `${API.liveHls}/${tok}/rw/${trackId(`${channel.toLowerCase()}|${role}`)}/index.m3u8`;
+
   /**
    * Resolve a channel's candidate streams (quality order in `order`) to the first complete answer. `deep` also fetches the start rendition
    * and the first segment. Used by the first playlist request of a play and by prewarm.
@@ -2598,7 +2656,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         if (startPrefetched.size > 4000) startPrefetched.delete(startPrefetched.values().next().value as string);
         for (const su of startSegmentUrls(text, finalUrl, 5, 2)) segCache.prefetch(su);
       }
-      const out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      let out = rewritePlaylist(tagged, finalUrl, (abs, isPlaylist) => relayPath(API.liveHls, req.params.tok, abs, isPlaylist ? 'm3u8' : 'seg'));
+      // live rewind: the main playlist of a home play points at the kept rendition (and its audio) instead of the channel's own ladder
+      if (rewind && isMain && pt.liveRewind && !pt.livePreview && !adsWanted.has(req.params.tok)) {
+        const ch = pt.liveName || pt.liveUrl;
+        const tok = req.params.tok;
+        if (text.includes('#EXT-X-STREAM-INF')) {
+          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+          if (pick) {
+            const roles = new Map<string, RewindTrack>();
+            const seed = pc.takeVariant(pick.video);
+            roles.set('v', rewind.track(ch, 'v', pick.video, seed ? { text: markAdSegments(dropIncompleteTail(seed.raw), seed.finalUrl), url: seed.finalUrl } : undefined));
+            pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+            rewindRoles.set(tok, roles);
+            if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
+            out = pick.text;
+          }
+        } else {
+          // the channel's main playlist is itself the one rendition: the kept one is served in its place (seeded with this very answer)
+          const t = rewind.track(ch, 'v', finalUrl, { text: tagged, url: finalUrl });
+          await t.ready();
+          if (!t.unusable && t.count) {
+            rewindRoles.set(tok, new Map([['v', t]]));
+            out = t.playlist((name) => `${API.liveHls}/${tok}/rw/${t.id}/${name}`);
+          }
+        }
+      }
       lastGood.set(staleKey, { text: out, at: Date.now() });
       if (lastGood.size > 400) lastGood.delete(lastGood.keys().next().value as string);
       return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(out);
@@ -2615,6 +2698,39 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return reply.send(Readable.fromWeb(up.body as import('node:stream/web').ReadableStream));
   };
   app.get('/api/livehls/:tok/:u', liveRelay);
+  // live rewind: a kept rendition's playlist and files (server/src/live/rewind.ts)
+  app.get('/api/livehls/:tok/rw/:track/:file', async (req: FastifyRequest<{ Params: { tok: string; track: string; file: string } }>, reply: FastifyReply) => {
+    const pt = catalog.playTokens.get(req.params.tok, true);
+    const s = pt ? catalog.sessions.get(pt.sid) : undefined;
+    if (!pt?.liveUrl || !s) return reply.code(401).send({ error: 'Stream link expired' });
+    if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
+    catalog.streamActive(s, pt.playSessionId);
+    lastLiveServe = Date.now();
+    const t = rewind?.byId(req.params.track) ?? [...(rewindRoles.get(req.params.tok)?.values() ?? [])].find((x) => x.id === req.params.track);
+    if (!t) return reply.code(404).send({ error: 'Not kept' });
+    t.touch();
+    if (req.params.file === 'index.m3u8') {
+      await t.ready();
+      if (t.unusable || !t.count) {
+        // this rendition can't be kept (or its first answer failed): hand over the channel's own playlist for it, through the relay as usual
+        const got = await liveFetchText(t.src, 10_000, AbortSignal.timeout(10_000));
+        if (!got || !looksLikePlaylist(null, got.text)) return reply.code(503).header('retry-after', '5').send({ error: CHANNEL_DOWN_MESSAGE, code: 'channel_unavailable' });
+        const raw = markAdSegments(dropIncompleteTail(got.text), got.url);
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(rewritePlaylist(raw, got.url, (abs, isPl) => relayPath(API.liveHls, req.params.tok, abs, isPl ? 'm3u8' : 'seg')));
+      }
+      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist((name) => `${API.liveHls}/${req.params.tok}/rw/${t.id}/${name}`));
+    }
+    const f = await t.file(req.params.file);
+    if (!f) return reply.code(404).send({ error: 'This moment is no longer kept' });
+    reply.header('content-type', f.type).header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=3600');
+    const range = typeof req.headers.range === 'string' ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null;
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, f.buf.length - Number(range[2]));
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), f.buf.length - 1) : f.buf.length - 1;
+      if (start <= end && start < f.buf.length) return reply.code(206).header('content-range', `bytes ${start}-${end}/${f.buf.length}`).send(f.buf.subarray(start, end + 1));
+    }
+    return reply.send(f.buf);
+  });
   // Prewarm: the guide asks for a channel the viewer has rested on, so its playlist, start rendition and first segment are in RAM when the
   // press comes. Strictly capped (livestart.ts WarmLimiter: one at a time, 1.5 s apart, 10 a minute, a channel once per 8 s) and silent while
   // anything is playing: it must never compete with a picture on screen. Answers at once; the work goes on in the background.

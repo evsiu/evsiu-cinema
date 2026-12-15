@@ -78,16 +78,14 @@ for (const lite of [false, true]) {
   });
 }
 
-test('Live player (TV layout): the cursor starts on a visible transport button, not on the hidden seek row', async ({ page }) => {
+test('Live player (TV layout): the cursor starts on the seek bar (a live channel rewinds like a film), Up reaches the live buttons', async ({ page }) => {
   await tv(page, false, '/play/ch-3-1?channel=1');
-  await expect.poll(() => focused(page)).toBe('vp-playpause');
-  const box = await page.getByTestId('vp-playpause').boundingBox();
-  expect(box!.width).toBeGreaterThan(20);
-  const s = await style(page, '[data-testid="vp-playpause"]', ['boxShadow']);
-  expect(layerCount(s.boxShadow!)).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => focused(page)).toBe('scrubber');
+  const box = await page.getByTestId('scrubber').boundingBox();
+  expect(box!.width).toBeGreaterThan(200);
   await page.screenshot({ path: 'test-results/shots/cursor-live-play.png' });
   await page.keyboard.press('ArrowUp');
-  await expect.poll(() => focused(page)).toMatch(/^(live-chup|live-chdown|live-record|live-startover)$/);
+  await expect.poll(() => focused(page)).toMatch(/^(live-chup|live-chdown|live-fav|live-record|live-startover|live-watchlive)$/);
   const cur = (await focused(page))!;
   expect(layerCount((await style(page, `[data-testid="${cur}"]`, ['boxShadow'])).boxShadow!)).toBeGreaterThanOrEqual(3);
   await page.screenshot({ path: 'test-results/shots/cursor-live-bar.png' });
