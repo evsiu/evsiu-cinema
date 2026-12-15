@@ -56,8 +56,10 @@ export interface KeeperDeps {
   profiles: () => string[];
   /** a profile's guide (channels with `favorite` and programmes) */
   guide: (profile: string) => Promise<LiveChannel[]>;
-  /** start (or keep alive) the rewind keeping of a channel; false when it can't be kept */
-  keep: (name: string) => Promise<boolean>;
+  /** start (or keep alive) the rewind keeping of a channel, no taller than `maxHeight` (undefined = best); false when it can't be kept */
+  keep: (name: string, maxHeight?: number) => Promise<boolean>;
+  /** a profile's Saved games quality as a height cap (undefined = best available) */
+  cap?: (profile: string) => number | undefined;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -66,7 +68,7 @@ export class GameKeeper {
   private timer: ReturnType<typeof setInterval> | undefined;
   private running = false;
   /** what is being kept, by channel name: until when */
-  readonly kept = new Map<string, { until: number; title: string }>();
+  readonly kept = new Map<string, { until: number; title: string; quality?: string }>();
 
   constructor(private deps: KeeperDeps, private max = 3) {}
 
@@ -84,16 +86,22 @@ export class GameKeeper {
     this.running = true;
     try {
       const now = (this.deps.now ?? Date.now)();
-      const picks: KeepPick[] = [];
+      const picks: (KeepPick & { cap?: number })[] = [];
       for (const p of this.deps.profiles()) {
         const g = await this.deps.guide(p).catch(() => []);
-        for (const k of gamesToKeep(g, now, { max: this.max })) if (!picks.some((x) => x.name.toLowerCase() === k.name.toLowerCase())) picks.push(k);
+        const cap = this.deps.cap?.(p);
+        for (const k of gamesToKeep(g, now, { max: this.max })) {
+          const had = picks.find((x) => x.name.toLowerCase() === k.name.toLowerCase());
+          // two profiles starred the same channel: the higher of their saved qualities (nobody gets less than they picked)
+          if (had) had.cap = had.cap === undefined || cap === undefined ? undefined : Math.max(had.cap, cap);
+          else picks.push({ ...k, cap });
+        }
       }
       const chosen = picks.sort((x, y) => x.until - y.until).slice(0, this.max);
       for (const k of chosen) {
-        const ok = await this.deps.keep(k.name).catch(() => false);
+        const ok = await this.deps.keep(k.name, k.cap).catch(() => false);
         if (ok && !this.kept.has(k.name)) this.deps.log?.(`rewind: keeping ${k.name} for "${k.title}" until ${new Date(k.until).toISOString()}`);
-        if (ok) this.kept.set(k.name, { until: k.until, title: k.title });
+        if (ok) this.kept.set(k.name, { until: k.until, title: k.title, ...(k.cap ? { quality: `${k.cap}p` } : {}) });
       }
       for (const [n, v] of this.kept) if (!chosen.some((k) => k.name === n) || v.until <= now) { this.kept.delete(n); this.deps.log?.(`rewind: ${n} game over, no longer kept unless watched`); }
     } finally {

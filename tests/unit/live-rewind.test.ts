@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, type RewindConfig } from '../../server/src/live/rewind';
+import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, saveCap, stitchedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
 
 /** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
 function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string } = {}) {
@@ -216,5 +216,63 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     // three fetch rounds of the backlog would be 600+ ms before it; a loaded test machine stretches every sleep, so the order is the real check
     expect(ms).toBeLessThan(700);
     expect(order.findIndex((u) => u.includes(`seg${ch.head - 4}.ts`))).toBeLessThan(4);
+  });
+
+  it('Saved games quality: the capped pick is the best rung no taller than the cap, with the full-quality audio group', () => {
+    const m = [
+      '#EXTM3U',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="hi",NAME="English",URI="a/hi.m3u8"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="lo",NAME="English",URI="a/lo.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=640x360,CODECS="avc1.4d401e,mp4a.40.2",AUDIO="lo"',
+      'v360.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=2700000,RESOLUTION=1280x720,CODECS="avc1.4d401f,mp4a.40.2",AUDIO="lo"',
+      'v720.m3u8',
+      '#EXT-X-STREAM-INF:BANDWIDTH=4800000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="hi"',
+      'v1080.m3u8',
+    ].join('\n');
+    const base = 'https://x.example/ch/master.m3u8';
+    expect(pickMaster(m, base, (r) => r)!.video).toBe('https://x.example/ch/v1080.m3u8');
+    const c = pickMaster(m, base, (r) => r, false, 720)!;
+    expect(c.video).toBe('https://x.example/ch/v720.m3u8');
+    expect(c.audio).toEqual([{ name: 'English', uri: 'https://x.example/ch/a/hi.m3u8' }]);
+    expect(pickMaster(m, base, (r) => r, false, 540)!.video).toBe('https://x.example/ch/v360.m3u8');
+    expect(pickMaster(m, base, (r) => r, false, 240)!.video).toBe('https://x.example/ch/v360.m3u8'); // nothing that small: the smallest
+    expect(saveCap('720')).toBe(720);
+    expect(saveCap('best')).toBeUndefined();
+    expect(saveCap(undefined)).toBeUndefined();
+  });
+
+  it('a watch of a game saved in a smaller quality lists the saved part first, then the full-quality watch, numbered on', async () => {
+    const lo = channel({ win: 5, base: 'https://cdn.example/ch/720p/' });
+    const hi = channel({ win: 5, base: 'https://cdn.example/ch/1080p/' });
+    const sLo = store(lo);
+    stores.push(sLo.s);
+    const saved = sLo.s.track('NBA TV', 's', `${lo.base}index.m3u8`);
+    await saved.ready();
+    for (let i = 0; i < 6; i++) { lo.advance(); hi.advance(); await (saved as unknown as { poll(): Promise<void> }).poll(); }
+    const sHi = store(hi);
+    stores.push(sHi.s);
+    const live = sHi.s.track('NBA TV', 'v', `${hi.base}index.m3u8`);
+    await live.ready();
+    const L = (n: string) => `/rw/L/${n}`;
+    const S = (n: string) => `/rw/S/${n}`;
+    const pl = stitchedPlaylist(saved, S, live, L);
+    const parsed = parseMediaPlaylist(pl, 'https://bff/x.m3u8')!;
+    // saved: 96..106 (5 + 6 polls), watched: 102..106 -> 96..101 saved, then 102..106 watched
+    expect(parsed.segs[0]!.sn).toBe(96);
+    expect(parsed.segs.map((x) => x.uri.includes('/rw/S/'))).toEqual([true, true, true, true, true, true, false, false, false, false, false]);
+    expect(parsed.segs.at(-1)!.sn).toBe(hi.head);
+    expect(pl.split('\n').filter((l) => l === '#EXT-X-DISCONTINUITY')).toHaveLength(1);
+    // later, the saved part may run out; the numbering and discontinuity count carry on
+    const k = live.stitchK!.k;
+    expect(k).toBe(1);
+    // numbers far apart (another packager): only the watched copy
+    const other = channel({ win: 5, base: 'https://cdn.example/ch/other/' });
+    other.advance(500);
+    const sO = store(other);
+    stores.push(sO.s);
+    const odd = sO.s.track('NBA TV', 's', `${other.base}index.m3u8`);
+    await odd.ready();
+    expect(stitchedPlaylist(odd, S, live, L)).toBe(live.playlist(L));
   });
 });

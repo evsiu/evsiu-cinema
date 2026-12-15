@@ -56,4 +56,18 @@ describe('whole games on starred channels (server/src/live/gamekeep.ts)', () => 
     expect(k.kept.size).toBe(0);
     expect(kept).toEqual(['ESPN']);
   });
+
+  it('Saved games quality: each pick carries its cap; two profiles on one channel get the higher (unset = best wins)', async () => {
+    const calls: [string, number | undefined][] = [];
+    const g = (n: string) => [ch(n, true, [prog('Lakers vs. Celtics', -10, 60)])];
+    const run = async (caps: Record<string, number | undefined>, guide: Record<string, LiveChannel[]>) => {
+      calls.length = 0;
+      const k = new GameKeeper({ profiles: () => Object.keys(guide), guide: async (p) => guide[p]!, cap: (p) => caps[p], keep: async (n, c) => (calls.push([n, c]), true), now: () => T });
+      await k.tick();
+      return calls.slice();
+    };
+    expect(await run({ p1: 720 }, { p1: g('ESPN') })).toEqual([['ESPN', 720]]);
+    expect(await run({ p1: 720, p2: 1080 }, { p1: g('ESPN'), p2: g('ESPN') })).toEqual([['ESPN', 1080]]);
+    expect(await run({ p1: 540, p2: undefined }, { p1: g('ESPN'), p2: g('ESPN') })).toEqual([['ESPN', undefined]]);
+  });
 });

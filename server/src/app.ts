@@ -111,7 +111,7 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
-import { pickMaster, rewindConfigFromEnv, RewindStore, trackId, type RewindTrack } from './live/rewind';
+import { pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, trackId, type RewindTrack } from './live/rewind';
 import { GameKeeper } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
@@ -2417,16 +2417,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     : null;
   if (rewind) app.addHook('onClose', async () => { await rewind.close(); });
   // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
-  const keepChannel = async (name: string): Promise<boolean> => {
+  // Settings > Sports > Saved games quality: the copy kept with nobody watching may be smaller (role 's'); a watch still plays the full
+  // quality live (role 'v') and the saved copy is stitched in front of it (stitchedPlaylist)
+  const keepChannel = async (name: string, maxHeight?: number): Promise<boolean> => {
     if (!rewind) return false;
     const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
     if (!url || !allowedUpstream(url)) return false;
     const got = await liveFetchText(url, 10_000, AbortSignal.timeout(10_000));
     if (!got || !looksLikePlaylist(null, got.text)) return false;
     if (got.text.includes('#EXT-X-STREAM-INF')) {
-      const pick = pickMaster(pruneDominated(got.text, got.url), got.url, (r) => r);
-      if (!pick) return false;
-      const v = rewind.track(name, 'v', pick.video);
+      const pruned = pruneDominated(got.text, got.url);
+      const best = pickMaster(pruned, got.url, (r) => r);
+      if (!best) return false;
+      const pick = maxHeight ? (pickMaster(pruned, got.url, (r) => r, false, maxHeight) ?? best) : best;
+      const v = rewind.track(name, pick.video === best.video ? 'v' : 's', pick.video);
       pick.audio.forEach((a, i) => rewind.track(name, `a${i}`, a.uri));
       return !v.unusable;
     }
@@ -2439,6 +2443,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         profiles: () => catalog.state.liveFavProfiles(),
         guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
         keep: keepChannel,
+        cap: (profile) => {
+          const r = catalog.state.getSettings(profile);
+          try { return r ? saveCap((JSON.parse(r.json) as { liveSaveQuality?: unknown }).liveSaveQuality) : undefined; } catch { return undefined; }
+        },
         log: (m) => app.log.info(m),
       },
       Math.max(1, Number(process.env.LIVE_KEEP_MAX ?? 3) || 3),
@@ -2718,7 +2726,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const raw = markAdSegments(dropIncompleteTail(got.text), got.url);
         return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(rewritePlaylist(raw, got.url, (abs, isPl) => relayPath(API.liveHls, req.params.tok, abs, isPl ? 'm3u8' : 'seg')));
       }
-      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist((name) => `${API.liveHls}/${req.params.tok}/rw/${t.id}/${name}`));
+      const link = (x: RewindTrack) => (name: string) => `${API.liveHls}/${req.params.tok}/rw/${x.id}/${name}`;
+      // a starred game kept in a smaller saved quality: its saved part goes in front of this full-quality watch
+      const saved = t.key.endsWith('|v') ? rewind?.peek(t.key.slice(0, -2), 's') : undefined;
+      if (saved && !saved.unusable && saved.count) {
+        saved.touch();
+        return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(stitchedPlaylist(saved, link(saved), t, link(t)));
+      }
+      return reply.header('content-type', 'application/vnd.apple.mpegurl').header('cache-control', 'no-store').send(t.playlist(link(t)));
     }
     const f = await t.file(req.params.file);
     if (!f) return reply.code(404).send({ error: 'This moment is no longer kept' });

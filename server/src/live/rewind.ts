@@ -173,9 +173,19 @@ const HEVC = /hvc1|hev1|dvh1|dvhe/i;
  * master carries only that rendition, so no player can switch to one whose history isn't kept. Text renditions with their own playlist
  * are dropped (no free channel measured has any); captions carried inside the video (CLOSED-CAPTIONS) stay. `null` = keep nothing.
  */
-export function pickMaster(text: string, base: string, link: (role: string) => string, allowHevc = false): MasterPick | null {
+/** the saved-games quality setting as a picture height cap (Settings > Sports > Saved games quality); undefined = best available */
+export type SaveQuality = 'best' | '1080' | '720' | '540' | '360';
+export function saveCap(q: unknown): number | undefined {
+  return q === '1080' || q === '720' || q === '540' || q === '360' ? Number(q) : undefined;
+}
+
+/**
+ * `maxHeight`: the video picked is the best one no taller than this (the smallest one when every rung is taller); the audio stays the
+ * group of the uncapped best, so a saved copy and a full-quality watch share one set of audio tracks.
+ */
+export function pickMaster(text: string, base: string, link: (role: string) => string, allowHevc = false, maxHeight?: number): MasterPick | null {
   const lines = text.split(/\r?\n/);
-  type V = { i: number; bw: number; codecs: string; uri: string; audio?: string };
+  type V = { i: number; bw: number; codecs: string; uri: string; audio?: string; h: number };
   const vs: V[] = [];
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i]!.trim();
@@ -184,11 +194,15 @@ export function pickMaster(text: string, base: string, link: (role: string) => s
     while (j < lines.length && (!lines[j]!.trim() || lines[j]!.trim().startsWith('#'))) j++;
     if (j >= lines.length) break;
     const body = l.slice(18);
-    vs.push({ i, bw: Number(attr(body, 'BANDWIDTH') ?? 0), codecs: attr(body, 'CODECS') ?? '', uri: new URL(lines[j]!.trim(), base).toString(), audio: attr(body, 'AUDIO') });
+    const res = /(\d+)x(\d+)/.exec(attr(body, 'RESOLUTION') ?? '');
+    vs.push({ i, bw: Number(attr(body, 'BANDWIDTH') ?? 0), codecs: attr(body, 'CODECS') ?? '', uri: new URL(lines[j]!.trim(), base).toString(), audio: attr(body, 'AUDIO'), h: res ? Number(res[2]) : 0 });
   }
   const avc = allowHevc ? vs : vs.filter((v) => !HEVC.test(v.codecs));
-  const best = [...avc].sort((a, b) => b.bw - a.bw)[0];
-  if (!best) return null;
+  const byBw = [...avc].sort((a, b) => b.bw - a.bw);
+  const top = byBw[0];
+  if (!top) return null;
+  // a rung with no RESOLUTION can't be judged against the cap: only the uncapped pick may use it
+  const best = maxHeight ? (byBw.find((v) => v.h && v.h <= maxHeight + 8) ?? [...byBw].filter((v) => v.h).reverse()[0] ?? top) : top;
   const audio: MasterPick['audio'] = [];
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -204,7 +218,7 @@ export function pickMaster(text: string, base: string, link: (role: string) => s
       const type = attr(body, 'TYPE');
       const u = attr(body, 'URI');
       if (type === 'AUDIO') {
-        if (attr(body, 'GROUP-ID') !== best.audio) continue;
+        if (attr(body, 'GROUP-ID') !== top.audio) continue;
         if (!u) { out.push(l); continue; }
         const name = attr(body, 'NAME') ?? `a${audio.length}`;
         const role = `a${audio.length}`;
@@ -251,6 +265,60 @@ export const trackId = (key: string): string => createHash('sha256').update(key)
 
 const extOf = (u: string): string => /\.(ts|m4s|mp4|aac|ac3|ec3|mp3|cmfv|cmfa|m4a|m4v)(?:[?#]|$)/i.exec(u)?.[1]?.toLowerCase() ?? 'ts';
 export const segmentType = (ext: string): string => (ext === 'ts' ? 'video/mp2t' : ext === 'aac' ? 'audio/aac' : ext === 'ac3' || ext === 'ec3' ? 'audio/ac3' : ext === 'mp3' ? 'audio/mpeg' : ext.startsWith('m4a') || ext === 'cmfa' ? 'audio/mp4' : 'video/mp4');
+
+function emitPlaylist(items: { s: Kept; link: (name: string) => string; dseq: number }[], version: number, targetDuration: number, independent: boolean, firstSn?: number): string {
+  const first = items[0];
+  const td = Math.max(targetDuration, Math.ceil(Math.max(0, ...items.map((x) => x.s.dur))));
+  const out = ['#EXTM3U', `#EXT-X-VERSION:${version}`, `#EXT-X-TARGETDURATION:${td}`, `#EXT-X-MEDIA-SEQUENCE:${firstSn ?? first?.s.sn ?? 0}`];
+  if (first && first.dseq) out.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${first.dseq}`);
+  if (independent) out.push('#EXT-X-INDEPENDENT-SEGMENTS');
+  let dseq = first?.dseq ?? 0;
+  let keyLine = '';
+  let mapLine = '';
+  for (const { s, link, dseq: d } of items) {
+    if (d !== dseq) out.push('#EXT-X-DISCONTINUITY');
+    dseq = d;
+    const kl = s.key ? `#EXT-X-KEY:METHOD=${s.key.method}${s.key.k >= 0 ? `,URI="${link(`k${s.key.k}.key`)}"` : ''}${s.key.iv ? `,IV=${s.key.iv}` : ''}${s.key.rest ? `,${s.key.rest}` : ''}` : keyLine ? '#EXT-X-KEY:METHOD=NONE' : '';
+    if (kl !== keyLine) { out.push(kl); keyLine = kl === '#EXT-X-KEY:METHOD=NONE' ? '' : kl; }
+    const ml = s.map ? `#EXT-X-MAP:URI="${link(`m${s.map.m}.mp4`)}"${s.map.range ? `,BYTERANGE="${s.map.range}"` : ''}` : '';
+    if (ml && ml !== mapLine) { out.push(ml); mapLine = ml; }
+    if (s.pdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdt}`);
+    out.push(...s.tags);
+    if (s.ok === false) out.push('#EXT-X-GAP');
+    out.push(`#EXTINF:${Number(s.dur.toFixed(6))},${s.title}`, link(`${s.sn}.${s.ext}`));
+  }
+  return out.join('\n') + '\n';
+}
+
+/**
+ * One playlist for a watch of a starred game kept in a lower saved quality (Settings > Sports > Saved games quality): the saved copy's
+ * pieces from before the watch began, then the full-quality pieces of the watch itself, joined by a discontinuity (the picture size
+ * changes there). Live stays full quality; scrubbing back or Start from beginning plays the saved copy. The two copies are renditions of
+ * one channel, numbered alike by the channel; when they are not (numbers apart, or their clocks disagree) only the watched copy is listed.
+ */
+export function stitchedPlaylist(saved: RewindTrack, savedLink: (name: string) => string, live: RewindTrack, liveLink: (name: string) => string): string {
+  const L = live.kept;
+  const S = saved.kept;
+  const plain = () => live.playlist(liveLink);
+  if (!L.length || !S.length || Math.abs(saved.newestSn - live.newestSn) > 3) return plain();
+  const head = L[0]!;
+  // same numbering, same moment: where both copies list the same piece with a clock, the clocks must agree
+  const twin = S.find((x) => x.sn === head.sn) ?? S.find((x) => L.some((y) => y.sn === x.sn));
+  if (twin) {
+    const other = L.find((y) => y.sn === twin.sn)!;
+    if (twin.pdt && other.pdt && Math.abs(Date.parse(twin.pdt) - Date.parse(other.pdt)) > 1500) return plain();
+  }
+  const before = S.filter((x) => x.sn < head.sn);
+  // nothing saved from before this watch (yet): the plain list, unless a stitched one went out already (its numbering must carry on)
+  if (!before.length && live.stitchK?.saved !== saved.id) return plain();
+  const last = before[before.length - 1];
+  if (!live.stitchK || live.stitchK.saved !== saved.id) live.stitchK = { saved: saved.id, k: (last?.dseq ?? 0) + 1 - head.dseq };
+  const k = live.stitchK.k;
+  const items = [...before.map((s) => ({ s, link: savedLink, dseq: s.dseq })), ...L.map((s) => ({ s, link: liveLink, dseq: s.dseq + k }))];
+  const m = live.meta;
+  const sm = saved.meta;
+  return emitPlaylist(items, Math.max(m.version, sm.version), Math.max(m.targetDuration, sm.targetDuration), m.independent && sm.independent);
+}
 
 export class RewindTrack {
   readonly id: string;
@@ -481,29 +549,15 @@ export class RewindTrack {
    * (`<sn>.<ext>`, `k<i>.key`, `m<i>.mp4`). A segment whose download failed is listed as EXT-X-GAP (every player skips it cleanly).
    */
   playlist(link: (name: string) => string): string {
-    const segs = this.segs;
-    const first = segs[0];
-    const td = Math.max(this.targetDuration, Math.ceil(Math.max(0, ...segs.map((s) => s.dur))));
-    const out = ['#EXTM3U', `#EXT-X-VERSION:${this.version}`, `#EXT-X-TARGETDURATION:${td}`, `#EXT-X-MEDIA-SEQUENCE:${first?.sn ?? 0}`];
-    if (first && first.dseq) out.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${first.dseq}`);
-    if (this.independent) out.push('#EXT-X-INDEPENDENT-SEGMENTS');
-    let dseq = first?.dseq ?? 0;
-    let keyLine = '';
-    let mapLine = '';
-    for (const s of segs) {
-      if (s.dseq !== dseq) out.push('#EXT-X-DISCONTINUITY');
-      dseq = s.dseq;
-      const kl = s.key ? `#EXT-X-KEY:METHOD=${s.key.method}${s.key.k >= 0 ? `,URI="${link(`k${s.key.k}.key`)}"` : ''}${s.key.iv ? `,IV=${s.key.iv}` : ''}${s.key.rest ? `,${s.key.rest}` : ''}` : keyLine ? '#EXT-X-KEY:METHOD=NONE' : '';
-      if (kl !== keyLine) { out.push(kl); keyLine = kl === '#EXT-X-KEY:METHOD=NONE' ? '' : kl; }
-      const ml = s.map ? `#EXT-X-MAP:URI="${link(`m${s.map.m}.mp4`)}"${s.map.range ? `,BYTERANGE="${s.map.range}"` : ''}` : '';
-      if (ml && ml !== mapLine) { out.push(ml); mapLine = ml; }
-      if (s.pdt) out.push(`#EXT-X-PROGRAM-DATE-TIME:${s.pdt}`);
-      out.push(...s.tags);
-      if (s.ok === false) out.push('#EXT-X-GAP');
-      out.push(`#EXTINF:${Number(s.dur.toFixed(6))},${s.title}`, link(`${s.sn}.${s.ext}`));
-    }
-    return out.join('\n') + '\n';
+    return emitPlaylist(this.segs.map((s) => ({ s, link, dseq: s.dseq })), this.version, this.targetDuration, this.independent);
   }
+
+  /** the newest sequence number listed, and the segments (for stitching a saved copy in front of a watched one) */
+  get newestSn(): number { return this.lastSn; }
+  /** @internal */ get kept(): readonly Kept[] { return this.segs; }
+  /** @internal */ get meta() { return { version: this.version, targetDuration: this.targetDuration, independent: this.independent }; }
+  /** @internal discontinuity offset of this track's pieces after a saved copy stitched in front (fixed once, so it never goes back) */
+  stitchK?: { saved: string; k: number };
 
   /** a file of this track for a player: waits on a download in flight; null = not kept (expired, never listed, or failed) */
   async file(name: string): Promise<{ buf: Buffer; type: string } | null> {
@@ -562,6 +616,11 @@ export class RewindStore {
     }
     t.touch();
     return t;
+  }
+
+  /** the running track of this channel and role, if any (not started, not touched) */
+  peek(channel: string, role: string): RewindTrack | undefined {
+    return this.tracks.get(`${channel.toLowerCase()}|${role}`);
   }
 
   byId(id: string): RewindTrack | undefined {
