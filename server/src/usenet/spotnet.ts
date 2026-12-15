@@ -85,6 +85,8 @@ export function spotTitle(subject: string): string {
   return s.replace(/[\t\r\n]+/g, ' ').trim().slice(0, 300);
 }
 
+const own = (x: string): string => Buffer.from(x, 'utf8').toString('utf8');
+
 export interface SpotRow {
   num: number;
   /** epoch seconds */
@@ -104,7 +106,9 @@ export function parseOverview(line: string): SpotRow | null {
   const title = spotTitle(f[1] ?? '');
   if (!title) return null;
   const t = Date.parse(f[3] ?? '');
-  return { num, at: Number.isFinite(t) ? Math.floor(t / 1000) : 0, id, title };
+  // own copies: a substring of the XOVER answer can keep the whole ~12 MB answer alive in V8 (a sliced string); 150,000 spots held
+  // +177 MB that way in the first live run (15 Dec 2026)
+  return { num, at: Number.isFinite(t) ? Math.floor(t / 1000) : 0, id: own(id), title: own(title) };
 }
 
 export interface SpotInfo {
@@ -244,7 +248,7 @@ export class SpotnetIndex {
         const [n, at, id, ...t] = l.split('\t');
         const num = Number(n);
         if (!Number.isInteger(num) || !id || !validMessageId(id) || !t.length) continue;
-        rows.push({ num, at: Number(at) || 0, id, title: t.join(' ') });
+        rows.push({ num, at: Number(at) || 0, id: own(id), title: own(t.join(' ')) });
       }
       rows.sort((a, b) => a.num - b.num);
       this.rows = rows;
