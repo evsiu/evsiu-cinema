@@ -114,7 +114,7 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
-import { joinedPlaylist, pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
+import { joinedPlaylist, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
 import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
@@ -2761,20 +2761,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (rewind && isMain && pt.liveRewind && !pt.livePreview && !adsWanted.has(req.params.tok)) {
         const ch = pt.liveName || pt.liveUrl;
         const tok = req.params.tok;
+        // one kept copy per Streaming quality step (live/rewind.ts rewindRole): a 480p viewer never shares the full-quality copy
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight);
         if (text.includes('#EXT-X-STREAM-INF')) {
-          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
           if (pick) {
             const roles = new Map<string, RewindTrack>();
             const seed = pc.takeVariant(pick.video);
-            roles.set('v', rewind.track(ch, 'v', pick.video, seed ? { text: markAdSegments(dropIncompleteTail(seed.raw), seed.finalUrl), url: seed.finalUrl } : undefined));
-            pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+            roles.set('v', rewind.track(ch, rr('v'), pick.video, seed ? { text: markAdSegments(dropIncompleteTail(seed.raw), seed.finalUrl), url: seed.finalUrl } : undefined));
+            pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, rr(`a${i}`), a.uri)));
             rewindRoles.set(tok, roles);
             if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
             out = pick.text;
           }
         } else {
           // the channel's main playlist is itself the one rendition: the kept one is served in its place (seeded with this very answer)
-          const t = rewind.track(ch, 'v', finalUrl, { text: tagged, url: finalUrl });
+          const t = rewind.track(ch, rr('v'), finalUrl, { text: tagged, url: finalUrl });
           await t.ready();
           if (!t.unusable && t.count) {
             rewindRoles.set(tok, new Map([['v', t]]));

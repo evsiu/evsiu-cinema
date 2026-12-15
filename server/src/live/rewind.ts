@@ -235,6 +235,16 @@ export function pickMaster(text: string, base: string, link: (role: string) => s
   return { video: best.uri, audio, text: out.join('\n') + '\n' };
 }
 
+/**
+ * The kept copy's role for a viewer: full quality keeps the shared roles ('v', 'a0'...); a Streaming quality step (Settings, PR 322) gets its
+ * own copy per step ('v480', 'q480a0'...), so a 480p viewer and a full-quality viewer of one channel never share a kept rendition (15 Dec
+ * 2026: a 480p play opened seconds after an Auto viewer was served the Auto viewer's 1080p copy, and the other way round).
+ */
+export function rewindRole(role: string, maxHeight?: number): string {
+  if (!maxHeight) return role;
+  return role === 'v' ? `v${maxHeight}` : `q${maxHeight}${role}`;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // one kept rendition
 
