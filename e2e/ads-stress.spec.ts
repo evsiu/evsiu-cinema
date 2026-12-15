@@ -219,9 +219,8 @@ test('TV: turn ads off, step down and back up, turn them on again: Down goes int
   await expect(page.getByTestId('setting-ads')).toContainText('On');
   await press(page, 'Enter'); // off: the options close
   await expect(page.getByTestId('setting-adsPre')).toHaveCount(0);
-  const below = await press(page, 'ArrowDown');
-  expect(below).not.toBe('setting-ads');
-  expect(await press(page, 'ArrowUp')).toBe('setting-ads');
+  // with the options closed it is the Ads pane's last row: Down stays in the pane (never drops into the side list)
+  expect(await press(page, 'ArrowDown')).toBe('setting-ads');
   await press(page, 'Enter'); // on again: the options open under it
   await expect(page.getByTestId('setting-adsOverLive')).toBeVisible();
   expect(await press(page, 'ArrowDown')).toBe('setting-adsOverLive');

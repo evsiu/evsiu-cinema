@@ -105,7 +105,7 @@ export function TabBar() {
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
             <Icon name="search" size={20} />
           </button>
-          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => (unread ? nav('/settings#notifications') : loc.pathname.startsWith('/settings') ? closeSettings(nav) : nav('/settings'))} testId="top-settings">
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => (unread ? nav('/settings/notifications') : loc.pathname.startsWith('/settings') ? closeSettings(nav) : nav('/settings'))} testId="top-settings">
             <Icon name="settings" size={20} />
             {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
           </Focusable>

@@ -16,6 +16,7 @@ test('Settings → Change picture: pick a style row, search, pick a face, see it
   await signIn(page);
   await page.goto('/settings/about');
   await expect(page.getByTestId('licenses')).toContainText('TMDB');
+  await page.getByTestId('settings-nav-profile').click();
   await page.getByTestId('change-picture').click();
   await expect(page.getByTestId('change-picture-page')).toBeVisible();
   const grid = page.getByTestId('avatar-picker');
