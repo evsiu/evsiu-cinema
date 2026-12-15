@@ -54,7 +54,7 @@ import { BreakLog, breakLogEnabled, logConfigFromEnv } from './ads/breaklog';
 import { registerBreakRoutes } from './ads/breakroutes';
 import { AdLibrary } from './ads/library';
 import { registerAdRoutes } from './ads/adroutes';
-import { leagueById } from '../../shared/sports';
+import { LEAGUES, leagueById } from '../../shared/sports';
 import { SwrCache } from '../../shared/swr';
 import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
@@ -112,7 +112,7 @@ import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
 import { joinedPlaylist, pickMaster, rewindConfigFromEnv, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
-import { GameKeeper } from './live/gamekeep';
+import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
@@ -2419,7 +2419,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
   // Settings > Sports > Saved games quality: the copy kept with nobody watching may be smaller (role 's'); a watch still plays the full
   // quality live (role 'v') and the saved copy is stitched in front of it (stitchedPlaylist)
-  const keepChannel = async (name: string, maxHeight?: number): Promise<boolean> => {
+  const keepChannel = async (name: string, maxHeight?: number, hold?: { from: number; until: number }): Promise<boolean> => {
     if (!rewind) return false;
     const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
     if (!url || !allowedUpstream(url)) return false;
@@ -2431,10 +2431,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!best) return false;
       const pick = maxHeight ? (pickMaster(pruned, got.url, (r) => r, false, maxHeight) ?? best) : best;
       const v = rewind.track(name, pick.video === best.video ? 'v' : 's', pick.video);
-      pick.audio.forEach((a, i) => rewind.track(name, `a${i}`, a.uri));
+      const audio = pick.audio.map((a, i) => rewind.track(name, `a${i}`, a.uri));
+      if (hold) for (const t of [v, ...audio]) t.hold(hold.from, hold.until);
       return !v.unusable;
     }
     const t = rewind.track(name, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+    if (hold) t.hold(hold.from, hold.until);
     return !t.unusable;
   };
   if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
@@ -2443,6 +2445,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         profiles: () => catalog.state.liveFavProfiles(),
         guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
         keep: keepChannel,
+        // the Sports tab's own ESPN scoreboards (cached 20 s), read only for a kept game near or past its listed end
+        stillLive: async (name, start, end) => {
+          // the board of the game's own day (ESPN days run on US Eastern): a game that started at 10:30 PM is still on that board after midnight
+          const day = new Date(start - 5 * 3_600_000).toISOString().slice(0, 10);
+          const boards = await Promise.all(LEAGUES.map((l) => espn.scoreboard(l.id, day).catch(() => undefined)));
+          return stillOnByScores(name, start, end, boards.flatMap((b) => b?.games ?? []));
+        },
         cap: (profile) => {
           const r = catalog.state.getSettings(profile);
           try { return r ? saveCap((JSON.parse(r.json) as { liveSaveQuality?: unknown }).liveSaveQuality) : undefined; } catch { return undefined; }

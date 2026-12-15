@@ -938,6 +938,12 @@ export interface LiveProgram {
   isMovie?: boolean;
   /** first airing (not a rerun) */
   isNew?: boolean;
+  /** the guide marks it a rerun / a premiere (live sports keeping: a rerun is never kept as a game) */
+  isRepeat?: boolean;
+  isPremiere?: boolean;
+  /** from the guide's genres: 'event' = listed under "Sports" (a game, race, match), 'talk' = a sports talk show, documentary or
+   *  classic replay. Unset when the guide gives no sports genre. */
+  sportKind?: 'event' | 'talk';
   /** recurring series (series recordings) */
   seriesId?: string;
   /** a recording is scheduled / running for this airing */

@@ -45,6 +45,15 @@ const shortTime = (t: string | null | undefined): string => (t ?? '').replace(/\
  * is optional and read as truthy) and `overview` is left out unless asked for: it was a third of the bytes and is only
  * shown for the one focused / opened programme, which fetches it on demand (GET /api/live/program/:id).
  */
+/** guide genres that mean "not a live game" even under Sports (seen in Edison's real guide, 15 Dec 2026) */
+const SPORT_TALK = new Set(['sports talk', 'talk show', 'classic sport event', 'documentary', 'anthology', 'news']);
+/** what the guide's genres say about a sports programme (see LiveProgram.sportKind) */
+export function sportKindOf(genres: readonly (string | null | undefined)[] | null | undefined): LiveProgram['sportKind'] {
+  const g = (genres ?? []).map((x) => (x ?? '').toLowerCase());
+  if (g.some((x) => SPORT_TALK.has(x))) return 'talk';
+  return g.includes('sports') ? 'event' : undefined;
+}
+
 export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
   const ep = p.EpisodeTitle ? `${p.ParentIndexNumber && p.IndexNumber ? `S${p.ParentIndexNumber} · E${p.IndexNumber} · ` : ''}${p.EpisodeTitle}` : undefined;
   return {
@@ -52,6 +61,9 @@ export function programFrom(p: BaseItemDto, withOverview = false): LiveProgram {
     ...(withOverview && p.Overview ? { overview: p.Overview } : {}),
     ...(p.IsSports ? { isSports: true } : {}), ...(p.IsNews ? { isNews: true } : {}), ...(p.IsKids ? { isKids: true } : {}), ...(p.IsMovie ? { isMovie: true } : {}),
     ...(p.IsPremiere || (p.IsSeries === true && p.IsRepeat === false) ? { isNew: true } : {}),
+    ...(p.IsRepeat ? { isRepeat: true } : {}), ...(p.IsPremiere ? { isPremiere: true } : {}),
+    // sports listings only (news and talk channels would otherwise all carry it: the guide payload is the page-load cost)
+    ...(p.IsSports && sportKindOf(p.Genres) ? { sportKind: sportKindOf(p.Genres) } : {}),
     seriesId: p.SeriesId ?? undefined, timerId: p.TimerId ?? undefined, seriesTimerId: p.SeriesTimerId ?? undefined,
   };
 }

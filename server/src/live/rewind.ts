@@ -13,7 +13,7 @@
 //  - time-based retention (LIVE_REWIND_HOURS, default 4) and a size cap for the whole store (LIVE_REWIND_GB, default 24); a channel nobody has asked for in
 //    LIVE_REWIND_IDLE_MIN (default 5) minutes stops and its files are deleted. Nothing is kept for long (Edison: store as little as possible).
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export interface RewindConfig {
@@ -254,6 +254,27 @@ interface Kept extends Omit<UpSeg, 'uri' | 'key' | 'map'> {
   buf?: Buffer;
 }
 
+/** what a held track (a starred game) writes next to its pieces, so a restart or deploy picks the game up again (index.json) */
+export interface SavedTrack {
+  key: string;
+  src: string;
+  version: number;
+  targetDuration: number;
+  independent: boolean;
+  holdFrom: number;
+  holdUntil: number;
+  dseqShift: number;
+  keys: { uri: string; file: string }[];
+  maps: { uri: string; file: string }[];
+  segs: (Omit<Kept, 'ready' | 'buf'>)[];
+}
+
+/** a forward jump in numbering (the server fell behind the channel's window: a network blip, a restart) is bridged with gap pieces up to
+ *  this long, so the copy from kickoff survives; a longer hole, or numbering that went back, starts again */
+const MAX_BRIDGE_S = 3 * 3600;
+/** a held piece is never kept longer than this, whatever the guide says */
+const MAX_HOLD_MS = 8 * 3_600_000;
+
 export interface RewindDeps {
   fetchText: (url: string) => Promise<{ text: string; url: string } | null>;
   fetchBytes: (url: string) => Promise<Buffer | null>;
@@ -378,12 +399,66 @@ export class RewindTrack {
     private readonly cfg: RewindConfig,
     private readonly deps: RewindDeps,
     seed?: { text: string; url: string },
-    /** bytes kept by every track together (the size cap is for the whole store) */
-    private readonly total: () => number = () => this.bytes,
+    /** is the store over its size cap with this track among those that should give way? (the cap is for the whole store) */
+    private readonly overCap: (t: RewindTrack) => boolean = () => this.bytes > this.cfg.maxBytes,
+    restored?: SavedTrack,
   ) {
     this.id = trackId(key);
     this.lastAccess = this.now();
+    if (restored) this.restore(restored);
     this.firstPoll = this.poll(seed);
+  }
+
+  /** a starred game: pieces listed from `from` on are kept until `until` whatever the hours limit (LIVE_REWIND_HOURS) */
+  private holdFrom?: number;
+  private holdUntil = 0;
+  hold(from: number, until: number): void {
+    const same = this.holdFrom === from;
+    this.holdFrom = from;
+    this.holdUntil = same ? Math.max(until, this.holdUntil) : until;
+    this.saveSoon();
+  }
+  get held(): boolean { return this.holdFrom !== undefined && this.now() < this.holdUntil; }
+  private isHeld(s: Kept, now: number): boolean {
+    return this.holdFrom !== undefined && now < this.holdUntil && s.at >= this.holdFrom && now - s.at < MAX_HOLD_MS;
+  }
+
+  private restore(r: SavedTrack): void {
+    this.version = r.version;
+    this.targetDuration = r.targetDuration;
+    this.independent = r.independent;
+    this.holdFrom = r.holdFrom;
+    this.holdUntil = r.holdUntil;
+    this.keys = r.keys.map((k) => ({ ...k, ready: Promise.resolve(true) }));
+    this.maps = r.maps.map((m) => ({ ...m, ready: Promise.resolve(true) }));
+    this.segs = r.segs.map((x) => ({ ...x, ok: x.ok === true ? true : false, ready: Promise.resolve(x.ok === true) }));
+    this.bytes = this.segs.reduce((a, x) => a + x.bytes, 0);
+    this.lastSn = this.segs.length ? this.segs[this.segs.length - 1]!.sn : -1;
+    this.dseqShift = r.dseqShift ?? 0;
+  }
+
+  /** write index.json (held tracks only, at most every 10 s): what a restart needs to list the kept pieces again */
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private saveSoon(): void {
+    if (this.saveTimer || this.stopped || !this.held) return;
+    this.saveTimer = setTimeout(() => { this.saveTimer = undefined; void this.saveNow(); }, 10_000);
+    this.saveTimer.unref?.();
+  }
+  /** @internal */ async saveNow(): Promise<void> {
+    if (this.stopped || !this.held) return;
+    const data: SavedTrack = {
+      key: this.key, src: this.src, version: this.version, targetDuration: this.targetDuration, independent: this.independent,
+      holdFrom: this.holdFrom!, holdUntil: this.holdUntil, dseqShift: this.dseqShift,
+      keys: this.keys.map(({ uri, file }) => ({ uri, file })), maps: this.maps.map(({ uri, file }) => ({ uri, file })),
+      // a piece still downloading is written as missing (a restart lists it as a gap)
+      segs: this.segs.map(({ ready: _r, buf: _b, ...x }) => ({ ...x, ok: x.ok === true })),
+    };
+    try {
+      await mkdir(this.dir, { recursive: true });
+      const tmp = join(this.dir, 'index.json.tmp');
+      await writeFile(tmp, JSON.stringify(data));
+      if (!this.stopped) await rename(tmp, join(this.dir, 'index.json'));
+    } catch { /* the next save tries again */ }
   }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
@@ -434,22 +509,36 @@ export class RewindTrack {
     if (!pl.segs.length) return;
     // the channel restarted its numbering, went back, or we fell behind its window: what is kept no longer joins up. Start again from its
     // window (a player keeps playing: the next playlist simply starts later) rather than list a hole the player would stall in.
+    const now = this.now();
+    const added: Kept[] = [];
     if (this.lastSn >= 0) {
       const newest = pl.segs[pl.segs.length - 1]!.sn;
       const next = pl.segs.find((s) => s.sn > this.lastSn);
-      if (newest < this.lastSn - 3 || (next && next.sn !== this.lastSn + 1)) {
+      const missing = next ? next.sn - this.lastSn - 1 : 0;
+      const avg = this.segs.length ? this.span / this.segs.length : this.targetDuration || 6;
+      if (newest < this.lastSn - 3 || (missing > 0 && (missing * avg > MAX_BRIDGE_S || !this.segs.length))) {
         this.deps.log?.(`rewind ${this.key}: sequence ${this.lastSn} -> ${next?.sn ?? newest}, starting again`);
         this.dropAll();
+      } else if (missing > 0 && next) {
+        // fell behind the channel's window (a blip, a restart): the missing pieces are gone upstream. List them as gaps (players skip a
+        // gap cleanly) and restart the timeline after them, so everything kept since kickoff stays playable.
+        this.deps.log?.(`rewind ${this.key}: ${missing} pieces missed (${this.lastSn + 1}..${next.sn - 1}), bridged with a gap`);
+        const last = this.segs[this.segs.length - 1]!;
+        const bridgeDseq = last.dseq + 1;
+        for (let sn = this.lastSn + 1; sn < next.sn; sn++) {
+          const g: Kept = { sn, dur: avg, title: '', uri: '', dseq: bridgeDseq, key: null, map: last.map, tags: [], gap: true, ext: last.ext, at: now, bytes: 0, ok: false, ready: Promise.resolve(false) };
+          this.segs.push(g);
+        }
+        this.lastSn = next.sn - 1;
+        this.dseqShift = bridgeDseq + 1 - next.dseq;
       }
     }
     const fresh = pl.segs.filter((s) => s.sn > this.lastSn);
-    const now = this.now();
-    const added: Kept[] = [];
     for (const s of fresh) {
       const ext = extOf(s.uri);
       const key = s.key ? { ...s.key, k: this.keyIndex(s.key.uri) } : null;
       const map = s.map ? { m: this.mapIndex(s.map.uri), ...(s.map.range ? { range: s.map.range } : {}) } : null;
-      const seg: Kept = { ...s, ext, key, map, at: now, bytes: 0, ok: s.gap ? false : null, ready: Promise.resolve(false) };
+      const seg: Kept = { ...s, dseq: s.dseq + this.dseqShift, ext, key, map, at: now, bytes: 0, ok: s.gap ? false : null, ready: Promise.resolve(false) };
       this.segs.push(seg);
       added.push(seg);
       this.lastSn = s.sn;
@@ -459,7 +548,10 @@ export class RewindTrack {
     const order = added.length > START_PIECES ? [...added.slice(-START_PIECES), ...added.slice(0, -START_PIECES)] : added;
     for (const seg of order) if (!seg.gap) seg.ready = this.download(seg);
     this.trim();
+    if (added.length) this.saveSoon();
   }
+  /** discontinuity numbers added after a bridged gap (the channel's own count is kept, shifted past the gap's own step) */
+  private dseqShift = 0;
 
   private keyIndex(uri?: string): number {
     if (!uri) return -1;
@@ -553,7 +645,7 @@ export class RewindTrack {
   private trim(): void {
     const keepMs = this.cfg.hours * 3_600_000;
     const now = this.now();
-    while (this.segs.length > 3 && (now - this.segs[0]!.at > keepMs || this.total() > this.cfg.maxBytes)) {
+    while (this.segs.length > 3 && ((now - this.segs[0]!.at > keepMs && !this.isHeld(this.segs[0]!, now)) || this.overCap(this))) {
       const s = this.segs.shift()!;
       this.bytes -= s.bytes;
       void s.ready.then(() => rm(this.fileOf(s), { force: true })).catch(() => undefined);
@@ -565,6 +657,7 @@ export class RewindTrack {
     this.segs = [];
     this.bytes = 0;
     this.lastSn = -1;
+    this.dseqShift = 0;
     this.gen++;
   }
 
@@ -572,6 +665,7 @@ export class RewindTrack {
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.timer);
+    clearTimeout(this.saveTimer);
     this.segs = [];
     this.gen++;
     await Promise.allSettled([...this.dl]);
@@ -623,11 +717,35 @@ export class RewindStore {
   private tracks = new Map<string, RewindTrack>();
   private sweeper: ReturnType<typeof setInterval>;
 
+  /** starred games kept before a restart or deploy, waiting for the game keeper to ask for them again (by track key) */
+  private restored = new Map<string, SavedTrack>();
+  /** the leftovers of a previous run have been sorted (restored or deleted) */
+  readonly loaded: Promise<void>;
+
   constructor(private readonly cfg: RewindConfig, private readonly deps: RewindDeps) {
-    // leftovers from a previous run (a restart) are never valid: their numbering can't be joined to a new keeping
-    void rm(cfg.dir, { recursive: true, force: true }).catch(() => undefined);
+    this.loaded = this.load();
     this.sweeper = setInterval(() => this.sweep(), 30_000);
     this.sweeper.unref?.();
+  }
+
+  /** leftovers of a previous run: a starred game still on (index.json, hold not over) is kept for the keeper; everything else is deleted */
+  private async load(): Promise<void> {
+    const names = await readdir(this.cfg.dir).catch(() => [] as string[]);
+    const now = this.now();
+    for (const n of names) {
+      const dir = join(this.cfg.dir, n);
+      if ([...this.tracks.values()].some((t) => t.id === n)) continue; // already kept again by a play that started during the load
+      const saved = await readFile(join(dir, 'index.json'), 'utf8').then((t) => JSON.parse(t) as SavedTrack).catch(() => null);
+      if (saved && saved.key && trackId(saved.key) === n && saved.holdUntil > now && Array.isArray(saved.segs) && saved.segs.length) {
+        if (!this.tracks.has(saved.key)) this.restored.set(saved.key, saved);
+        this.deps.log?.(`rewind ${saved.key}: kept game found after a restart (${saved.segs.length} pieces)`);
+      } else await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+    // not asked for again within 10 min (unstarred, guide changed): deleted
+    setTimeout(() => {
+      for (const [k] of this.restored) void rm(join(this.cfg.dir, trackId(k)), { recursive: true, force: true }).catch(() => undefined);
+      this.restored.clear();
+    }, 10 * 60_000).unref?.();
   }
 
   private now(): number { return (this.deps.now ?? Date.now)(); }
@@ -645,7 +763,9 @@ export class RewindStore {
       t = undefined;
     }
     if (!t) {
-      t = new RewindTrack(key, src, join(this.cfg.dir, trackId(key)), this.cfg, this.deps, seed, () => this.bytesNow());
+      const restored = this.restored.get(key);
+      this.restored.delete(key);
+      t = new RewindTrack(key, src, join(this.cfg.dir, trackId(key)), this.cfg, this.deps, seed, (x) => this.overCap(x), restored);
       this.tracks.set(key, t);
     }
     t.touch();
@@ -677,6 +797,13 @@ export class RewindStore {
 
   totalBytes = 0;
   private bytesNow(): number { let n = 0; for (const t of this.tracks.values()) n += t.size; return n; }
+  /** over the size cap: a watched-only copy gives way first; a starred game sheds only when nothing else is left to shed */
+  private overCap(t: RewindTrack): boolean {
+    if (this.bytesNow() <= this.cfg.maxBytes) return false;
+    if (!t.held) return true;
+    for (const o of this.tracks.values()) if (o !== t && !o.held && o.count > 3) return false;
+    return true;
+  }
 
   stats(): { tracks: number; bytes: number; spans: Record<string, number> } {
     const spans: Record<string, number> = {};

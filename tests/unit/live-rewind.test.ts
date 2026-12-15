@@ -194,6 +194,102 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     expect(existsSync(tdir)).toBe(false);
     expect(s.byId(t.id)).toBeUndefined();
   });
+  it('a starred game is held whole: pieces since kickoff outlive the hours limit until the game ends, then age out as usual', async () => {
+    let now = 1_000_000;
+    const ch = channel();
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const s = new RewindStore({ dir: join(dir, 's'), hours: 0.01, maxBytes: 1e9, idleMs: 600_000 }, { fetchText: async () => ({ text: ch.text(), url: `${ch.base}i.m3u8` }), fetchBytes: async (u) => Buffer.from(u), now: () => now });
+    stores.push(s);
+    const t = s.track('ESPN', 's', `${ch.base}i.m3u8`);
+    t.hold(now - 60_000, now + 3_600_000); // kickoff a minute ago, ends in an hour
+    await t.ready();
+    await sleep(30);
+    const poll = () => (t as unknown as { poll: () => Promise<void> }).poll();
+    now += 40_000; // past 36 s of retention
+    ch.advance(5);
+    await poll();
+    expect(t.playlist((n) => n)).toContain('\n96.ts'); // kept: it is part of the game
+    now += 3_700_000; // the game (and its hold) is over
+    ch.advance(1);
+    await poll();
+    expect(t.playlist((n) => n)).not.toContain('\n96.ts');
+  });
+
+  it('falling behind the channel (a network blip) keeps the game: the missed pieces are listed as a gap with a discontinuity after it', async () => {
+    const ch = channel();
+    const { s } = store(ch);
+    stores.push(s);
+    const t = s.track('ESPN', 'v', `${ch.base}index.m3u8`);
+    await t.ready();
+    ch.advance(12); // 101..112 published while we weren't looking; the channel now lists 108..112
+    await (t as unknown as { poll: () => Promise<void> }).poll();
+    const pl = t.playlist((n) => `/rw/${n}`);
+    const lines = pl.split('\n');
+    expect(pl).toContain('#EXT-X-MEDIA-SEQUENCE:96');
+    expect(lines).toContain('/rw/100.ts');
+    expect(lines).toContain('/rw/112.ts');
+    // 101..107 are gaps, then one discontinuity before 108; numbering stays contiguous for players
+    const at = (n: string) => lines.indexOf(n);
+    for (let sn = 101; sn <= 107; sn++) expect(lines[at(`/rw/${sn}.ts`) - 2]).toBe('#EXT-X-GAP');
+    expect(lines.slice(at('/rw/101.ts'), at('/rw/108.ts')).filter((l) => l === '#EXT-X-DISCONTINUITY')).toHaveLength(1);
+    expect(lines.slice(at('/rw/100.ts'), at('/rw/101.ts') + 1)).toContain('#EXT-X-DISCONTINUITY');
+  });
+
+  it('a restart or deploy picks a starred game up again: the kept pieces are listed and still play, and keeping carries on', async () => {
+    const ch = channel();
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const cfg = { dir: join(dir, 's'), hours: 4, maxBytes: 1e9, idleMs: 600_000 };
+    const deps = { fetchText: async () => ({ text: ch.text(), url: `${ch.base}i.m3u8` }), fetchBytes: async (u: string) => Buffer.from(`bytes of ${u}`) };
+    const a = new RewindStore(cfg, deps);
+    await a.loaded;
+    const t = a.track('ESPN', 's', `${ch.base}i.m3u8`);
+    t.hold(Date.now() - 60_000, Date.now() + 3_600_000);
+    const watched = a.track('NBA TV', 'v', `${ch.base}i.m3u8`); // watched only: not kept across a restart
+    await Promise.all([t.ready(), watched.ready()]);
+    await sleep(50);
+    await t.saveNow();
+    // the process stops without deleting anything (a container restart): no close()
+    (a as unknown as { sweeper: ReturnType<typeof setInterval> }).sweeper && clearInterval((a as unknown as { sweeper: ReturnType<typeof setInterval> }).sweeper);
+    (t as unknown as { stopped: boolean }).stopped = true;
+    (watched as unknown as { stopped: boolean }).stopped = true;
+    ch.advance(2);
+    const b = new RewindStore(cfg, deps);
+    stores.push(b);
+    await b.loaded;
+    expect(existsSync(join(cfg.dir, watched.id))).toBe(false);
+    const t2 = b.track('ESPN', 's', `${ch.base}i.m3u8?new-session`);
+    await t2.ready();
+    await sleep(30);
+    const pl = t2.playlist((n) => `/rw/${n}`);
+    expect(pl).toContain('#EXT-X-MEDIA-SEQUENCE:96');
+    expect(pl).toContain('/rw/102.ts');
+    expect(pl).not.toContain('#EXT-X-GAP');
+    expect((await t2.file('96.ts'))?.buf.toString()).toBe(`bytes of ${ch.base}seg96.ts?tok=abc`);
+    expect(t2.held).toBe(true);
+  });
+
+  it('over the size cap, a watched-only copy gives way before a starred game', async () => {
+    const ch = channel();
+    const dir = mkdtempSync(join(tmpdir(), 'rw-'));
+    const s = new RewindStore({ dir: join(dir, 's'), hours: 4, maxBytes: 1e9, idleMs: 600_000 }, { fetchText: async () => ({ text: ch.text(), url: `${ch.base}i.m3u8` }), fetchBytes: async () => Buffer.alloc(1000) });
+    stores.push(s);
+    const game = s.track('ESPN', 's', `${ch.base}i.m3u8`);
+    game.hold(Date.now() - 60_000, Date.now() + 3_600_000);
+    const other = s.track('NBA TV', 'v', `${ch.base}i.m3u8`);
+    await Promise.all([game.ready(), other.ready()]);
+    await sleep(30);
+    (s as unknown as { cfg: RewindConfig }).cfg.maxBytes = 9000; // 12 pieces by now, room for 9
+    ch.advance(1);
+    const poll = (t: typeof game) => (t as unknown as { poll: () => Promise<void> }).poll();
+    await poll(game);
+    await poll(other);
+    await sleep(30); // both new pieces downloaded: 12 kept
+    await poll(other);
+    await poll(game);
+    expect(game.count).toBe(6);
+    expect(other.count).toBe(3); // the watched-only copy shed down to its last three pieces
+  });
+
   it('a piece a player asks for never waits behind the backlog (cold start is not slower than the plain relay)', async () => {
     const ch = channel({ win: 12 });
     const dir = mkdtempSync(join(tmpdir(), 'rw-'));
