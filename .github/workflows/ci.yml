@@ -23,8 +23,16 @@ jobs:
     name: Pinned image tags exist
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v6
+      # signed-in lookups: ghcr.io turns anonymous ones away in bursts (a different few linuxserver tags "missing" per run)
+      - name: Sign in to ghcr.io
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin \
+            || echo "::warning::ghcr.io sign-in failed, checking anonymously"
       - run: bash deploy/check-tags.sh --env deploy/.env.example --skip-app
   test:
     name: Typecheck · unit/contract · compat lint

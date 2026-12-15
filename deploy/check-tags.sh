@@ -52,16 +52,33 @@ images=(
 am="$(vald ALTMOUNT_IMAGE ghcr.io/evsiu/evsiu-cinema-altmount):$(val ALTMOUNT_TAG)"
 case $am in ghcr.io/evsiu/*) [ "$SKIP_APP" = 1 ] || images+=("$am") ;; *) images+=("$am") ;; esac
 missing=0
+unsure=0
+# one lookup: 0 = there, 1 = the registry says it doesn't exist, 2 = no clear answer (rate limit, timeout, refused)
+lookup() {
+  local out
+  if out=$(docker manifest inspect "$1" 2>&1 >/dev/null); then return 0; fi
+  last_err=$(printf '%s' "$out" | tail -1 | cut -c1-160)
+  case $out in *"no such manifest"*|*"manifest unknown"*|*"MANIFEST_UNKNOWN"*|*"NAME_UNKNOWN"*) return 1 ;; esac
+  return 2
+}
 for img in "${images[@]}"; do
   if [ "$DRY_RUN" = 1 ]; then echo "    $img"; continue; fi
   # lscr.io is a redirect service in front of ghcr.io/linuxserver and refuses lookups now and then (13 Dec: a different
-  # 1-4 linuxserver tags "missing" on each run while ghcr.io had them all): ask ghcr.io directly, and try twice
+  # 1-4 linuxserver tags "missing" on each run while ghcr.io had them all): ask ghcr.io directly. ghcr.io itself also
+  # turns anonymous lookups away in bursts (15 Dec: a different 1-4 linuxserver tags each run, all there). So only the
+  # registry's own "doesn't exist", seen twice, counts as missing; anything else is tried again with a growing wait.
   look=$img; case $img in lscr.io/linuxserver/*) look=ghcr.io/${img#lscr.io/} ;; esac
-  if docker manifest inspect "$look" >/dev/null 2>&1 || { sleep 3; docker manifest inspect "$look" >/dev/null 2>&1; }; then
-    echo "    ok       $img"
-  else
-    echo "    MISSING  $img   (try the tag with/without a leading v; update .env)"
-    missing=$((missing + 1))
-  fi
+  res=2 notfound=0 last_err=
+  for wait in 0 3 6 12 24; do
+    sleep "$wait"
+    lookup "$look" && { res=0; break; } || res=$?
+    if [ "$res" = 1 ]; then notfound=$((notfound + 1)); [ "$notfound" -ge 2 ] && break; fi
+  done
+  case $res in
+    0) echo "    ok       $img" ;;
+    1) echo "    MISSING  $img   (try the tag with/without a leading v; update .env)"; missing=$((missing + 1)) ;;
+    *) echo "    UNSURE   $img   (no answer after 5 tries: $last_err)"; unsure=$((unsure + 1)) ;;
+  esac
 done
+[ "$unsure" -eq 0 ] || echo "::warning::$unsure image tag(s) couldn't be checked (registry busy): not counted as missing"
 [ "$missing" -eq 0 ] || { echo "$missing tag(s) not found"; exit 1; }
