@@ -17,7 +17,7 @@
 // Persisted in the kv store so a deploy / restart does not hand out a fresh allowance.
 //
 // The Researcher (research.ts) and the indexer keeper adopt it later with `sharedIndexerBudget().take('research')` / `take('keeper')`.
-export type BudgetConsumer = 'user' | 'research' | 'heal' | 'prober' | 'audit' | 'keeper' | 'findable' | 'resolve' | 'canary' | 'stats' | 'gaps';
+export type BudgetConsumer = 'user' | 'research' | 'heal' | 'prober' | 'audit' | 'keeper' | 'findable' | 'resolve' | 'canary' | 'stats' | 'gaps' | 'repost';
 
 export interface ConsumerSpec {
   /** 0 = highest */
@@ -30,7 +30,7 @@ export interface ConsumerSpec {
 
 export interface BudgetConfig {
   total: number;
-  consumers: Record<Exclude<BudgetConsumer, 'resolve' | 'canary' | 'stats' | 'gaps'>, ConsumerSpec> & Partial<Record<'resolve' | 'canary' | 'stats' | 'gaps', ConsumerSpec>>;
+  consumers: Record<Exclude<BudgetConsumer, 'resolve' | 'canary' | 'stats' | 'gaps' | 'repost'>, ConsumerSpec> & Partial<Record<'resolve' | 'canary' | 'stats' | 'gaps' | 'repost', ConsumerSpec>>;
 }
 
 const envInt = (env: NodeJS.ProcessEnv, k: string, d: number): number => {
@@ -55,6 +55,8 @@ export function budgetConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Budge
       canary: { priority: 3, reserve: 0.2, cap: envInt(env, 'INDEXER_CAP_CANARY', 20) },
       stats: { priority: 3, reserve: 0.3, cap: envInt(env, 'INDEXER_CAP_STATS', 100) },
       gaps: { priority: 3, reserve: 0.3, cap: envInt(env, 'INDEXER_CAP_GAPS', 60) },
+      // the re-post feed watch (repost-feed.ts): 2-6 feed pages an hour per indexer and kind (at most ~200 a day with two indexers) while a takedown is watched
+      repost: { priority: 3, reserve: 0.3, cap: envInt(env, 'INDEXER_CAP_REPOST', 300) },
     },
   };
 }

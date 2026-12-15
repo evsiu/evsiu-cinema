@@ -3,7 +3,7 @@
 // the filters (subtitle-only / erotica / book spots), and that a Spotnet hit never costs indexer budget.
 import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { SPOTNET_INDEXER, SpotnetIndex, decodeSpotNzb, parseOverview, parseSpotHead, prefilterWords, spotIdOfKey, spotKey, spotTitle, spotnetConfigFromEnv, unspecial, type SpotSource } from '../../server/src/usenet/spotnet';
+import { SPOTNET_INDEXER, SpotnetIndex, spotJunk, decodeSpotNzb, parseOverview, parseSpotHead, prefilterWords, spotIdOfKey, spotKey, spotTitle, spotnetConfigFromEnv, unspecial, type SpotSource } from '../../server/src/usenet/spotnet';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
 import { ReleaseTriage, triageConfigFromEnv } from '../../server/src/pipeline/release-triage';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
@@ -64,6 +64,23 @@ describe('Spotnet listing parse', () => {
     expect(h).toMatchObject({ title: 'Clayface.2026.2160p-KyoGo', category: '01', kindZ: 0, size: 14_000_000_000, segments: ['a@spot.net', 'b@spot.net'], poster: 'Bart' });
     expect(parseSpotHead('Subject: x\nFrom: y')).toBeNull();
   });
+  it('drops listings no profile takes before reading their HEAD (live titles, 15 Dec 2026)', () => {
+    const junk = [
+      'Street.Fighter.2026.1080p.TS.x.264-GP-M-NLsubs', 'Avatar Fire and Ash (2025) 1080p TELESYNC H264-SyncUP NL SUBS', 'Avatar.Fire.and.Ash.2025.TS2DVD DVD 5 Nl SubS',
+      'The Odyssey (2026) Complete Blu-Ray AVC DTS-HD 5.1 (BD50) - NL-RetailSub', 'Wicked.For.Good.2025.COMPLETE.UHD.BLURAY-DOUHD', 'Superman 2025 WEB2DVD DVD 5 Nl SubS Retail',
+      'Dune: Part Two (2023) 2160p 4k UHD Rife 60fps AI-Enhanced Dolby True-HD Atmos', 'Zootopia.2.2025.3D.DSNP.ReEncoded.1080p.MVC.Dolby.Atmos.7.1.mjj',
+      'Mission Impossible The Final Reckoning (2025) BONUS DISK Complete Blu-Ray AVC Dolby 2.0 BD25 - NL-RetailSub', 'The Odyssey (2026) Special Features Complete Blu-Ray AVC Dolby Digital Audio 2.0 (BD50) - NL-RetailSub',
+      'Some.Film.2025.HDCAM.x264-GRP', 'Some.Film.2025.1080p.Upscaled.WEB-DL-GRP',
+    ];
+    const good = [
+      'Clayface.2026.2160p.iT.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-KyoGo', 'Dune.Part.Two.2024.UHD.BluRay.2160p.TrueHD.Atmos.7.1.DV.HEVC.REMUX-FraMeSToR', 'Project.Hail.Mary.2026.2160p.UHD.BluRay.H265-GAZPROM',
+      'Spider-Man.Brand.New.Day.2026.Hybrid.1080p.BluRay.x264-BRUTE', 'Toy.Story.5.2026.BluRay.1080p.ReMuX.AVC.DTS-HD.MA.7.1-RFX', 'Alien.1979.Directors.Cut.BluRay.Remux.1080p.AVC.DTS-HD.MA.5.1-ILHM',
+      'Superman (2025) 2160p DV HDR WEB-DL DDP5.1 Atmos HEVC NL-RetailSub-KaPPa', 'Fallout.S02E01.2025.The.Innovator.2160p.AMZN.WEB-DL.DDP5.1.Atmos.DV.HDR-H.265-GP-TV-NLsubs', 'Wonka.2023.2160p.UHD.BluRay.REMUX.HEVC.HDR10.10bit.TrueHD.7.1.Multi.PT-BR-GuyZo',
+    ];
+    expect(junk.filter((t) => !spotJunk(t))).toEqual([]);
+    expect(good.filter((t) => spotJunk(t))).toEqual([]);
+  });
+
   it('prefilters on the longest word of each name', () => {
     expect(prefilterWords(['The Lord of the Rings', 'Clayface'])).toEqual(['rings', 'clayface']);
     expect(prefilterWords(['Dune: Part Two'])).toEqual(['dune']);
@@ -161,6 +178,51 @@ describe('Spotnet index', () => {
     const fresh = w.idx.matches({ kind: 'movie', title: 'Street Fighter', year: 2026 }).slice(0, 1);
     expect(w.idx.matches({ kind: 'movie', title: 'Street Fighter', year: 2026 }, fresh).map((r) => r.id)).toEqual(['sf@spot.net']);
     expect(w.idx.matches({ kind: 'movie', title: 'Clayface', year: 2026 }, fresh)).toEqual([]);
+  });
+
+  it('a big backfill is read in chunks two at a time, newest first; a failed read changes nothing and the next one has no doubles', async () => {
+    const N = 205_000; // more than one spread call can take (150,000 overflowed live)
+    const line = (n: number) => [String(n), `Film.${n}.2020.1080p.WEB.h264-GRP | p`, 'p <k@spot.net>', 'Mon, 14 Dec 2026 10:00:00 GMT', `<s${n}@spot.net>`, '', '1', '1'].join('\t');
+    let inFlight = 0;
+    let most = 0;
+    const asked: [number, number][] = [];
+    let failAt = 185_001;
+    const src: SpotSource = {
+      overview: async (_g, from, to) => {
+        if (from === undefined) return { low: 1, high: N, lines: [] };
+        asked.push([from, to!]);
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((r) => setTimeout(r, 5));
+        inFlight--;
+        if (from <= failAt && failAt <= to!) throw new Error('read timeout');
+        return { low: 1, high: N, lines: Array.from({ length: to! - from + 1 }, (_, i) => line(from + i)) };
+      },
+      head: async () => ({ state: 'missing' }),
+      body: async () => ({ state: 'missing' }),
+    };
+    const idx = new SpotnetIndex({ ...spotnetConfigFromEnv({ NNTP_HOST: 'news', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2', SPOTNET_BACKFILL: '205000', SPOTNET_KEEP: '300000' }), file: undefined }, { src });
+    await idx.refresh(true);
+    expect(idx.size).toBe(0);
+    expect(idx.ready).toBe(false);
+    failAt = -1;
+    asked.length = 0;
+    await idx.refresh(true);
+    expect(idx.size).toBe(N);
+    expect(idx.matches({ kind: 'movie', title: 'Film 204999', year: 2020 }).map((r) => r.id)).toEqual(['s204999@spot.net']);
+    expect(asked.slice(0, 2)).toEqual([[185_001, 205_000], [165_001, 185_000]]);
+    expect(asked).toHaveLength(11);
+    expect(asked[10]).toEqual([1, 5_000]);
+    expect(most).toBe(2);
+    expect(idx.ready).toBe(true);
+  });
+
+  it('SPOTNET_NNTP_HOST picks another server of the same provider; SPOTNET_CONNS is 1-4', () => {
+    const base = { NNTP_HOST: 'news.newshosting.com', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2' };
+    expect(spotnetConfigFromEnv(base).host).toBeUndefined();
+    expect(spotnetConfigFromEnv({ ...base, SPOTNET_NNTP_HOST: ' news.ams.newshosting.com ' }).host).toBe('news.ams.newshosting.com');
+    expect(spotnetConfigFromEnv({ ...base, SPOTNET_CONNS: '9' }).parallel).toBe(4);
+    expect(spotnetConfigFromEnv(base).parallel).toBe(2);
   });
 
   it('decodes a hit\'s NZB from its link; a gone NZB article is null, not an error', async () => {
