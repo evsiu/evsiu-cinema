@@ -189,7 +189,7 @@ export class MockSource implements CinemaSource {
   setupStorage = mockSetup.storage;
   setupStorageSave = mockSetup.storageSave;
   setupStorageMeasure = mockSetup.storageMeasure;
-  setupSend = (what: string, body: { auto?: boolean; key?: string; name?: string }) => (what === 'updates' ? mockSetup.updates(!!body.auto) : what === 'update-now' ? mockSetup.updateNow() : what === 'indexer' ? mockSetup.addIndexer(body.name ?? '', body.key ?? '') : mockSetup.githubKey(body.key ?? ''));
+  setupSend = (what: string, body: { auto?: boolean; key?: string; name?: string; host?: string; user?: string; pass?: string; backup?: boolean }) => (what === 'updates' ? mockSetup.updates(!!body.auto) : what === 'update-now' ? mockSetup.updateNow() : what === 'indexer' ? mockSetup.addIndexer(body.name ?? '', body.key ?? '') : what === 'provider' ? mockSetup.addProvider(body) : mockSetup.githubKey(body.key ?? ''));
   /** the sports art switches to synthetic logos / portraits (components/artMode.ts): nothing may leave the machine in the demo */
   readonly artOn = (artMode.mock = true);
   private catalog = buildCatalog();

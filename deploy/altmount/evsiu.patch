@@ -851,11 +851,110 @@ index 0000000..b932423
 +		}
 +	}
 +}
+diff --git a/internal/api/evsiu_providers.go b/internal/api/evsiu_providers.go
+new file mode 100644
+index 0000000..23677bc
+--- /dev/null
++++ b/internal/api/evsiu_providers.go
+@@ -0,0 +1,61 @@
++package api
++
++import (
++	"github.com/gofiber/fiber/v2"
++	"github.com/kipsilabs/altmount/internal/config"
++)
++
++// evsiuKeyOnly answers a machine-to-machine route only for a valid API key (X-Api-Key header or ?apikey=);
++// anything else gets 401 and never reaches the handler.
++func (s *Server) evsiuKeyOnly(h fiber.Handler) fiber.Handler {
++	return func(c *fiber.Ctx) error {
++		key := c.Get("X-Api-Key")
++		if key == "" {
++			key = c.Query("apikey")
++		}
++		if key == "" || !s.validateAPIKey(c, key) {
++			return c.Status(fiber.StatusUnauthorized).JSON(fiber.Map{"error": "api key required"})
++		}
++		return h(c)
++	}
++}
++
++// EvsiuProvider is one Usenet provider as the app's Setup page shows it: no user name, no password.
++type EvsiuProvider struct {
++	ID             string `json:"id"`
++	Name           string `json:"name,omitempty"`
++	Host           string `json:"host"`
++	Port           int    `json:"port"`
++	MaxConnections int    `json:"max_connections"`
++	Enabled        bool   `json:"enabled"`
++	Backup         bool   `json:"is_backup_provider"`
++}
++
++// handleEvsiuProviders lists the configured providers (in their order) without any credential.
++func (s *Server) handleEvsiuProviders(c *fiber.Ctx) error {
++	if s.configManager == nil {
++		return RespondServiceUnavailable(c, "Configuration management not available", "CONFIG_UNAVAILABLE")
++	}
++	cfg := s.configManager.GetConfig()
++	if cfg == nil {
++		return RespondInternalError(c, "Configuration not available", "CONFIG_NOT_FOUND")
++	}
++	return RespondSuccess(c, evsiuProviders(cfg.Providers))
++}
++
++func evsiuProviders(ps []config.ProviderConfig) []EvsiuProvider {
++	out := make([]EvsiuProvider, 0, len(ps))
++	for _, p := range ps {
++		out = append(out, EvsiuProvider{
++			ID:             p.ID,
++			Name:           p.Name,
++			Host:           p.Host,
++			Port:           p.Port,
++			MaxConnections: p.MaxConnections,
++			// unset counts as on, the way the pool reads it
++			Enabled: p.Enabled == nil || *p.Enabled,
++			Backup:  p.IsBackupProvider != nil && *p.IsBackupProvider,
++		})
++	}
++	return out
++}
+diff --git a/internal/api/evsiu_providers_test.go b/internal/api/evsiu_providers_test.go
+new file mode 100644
+index 0000000..1db4760
+--- /dev/null
++++ b/internal/api/evsiu_providers_test.go
+@@ -0,0 +1,26 @@
++package api
++
++import (
++	"encoding/json"
++	"strings"
++	"testing"
++
++	"github.com/kipsilabs/altmount/internal/config"
++)
++
++func TestEvsiuProvidersNeverCarryCredentials(t *testing.T) {
++	off, on := false, true
++	got := evsiuProviders([]config.ProviderConfig{
++		{ID: "p1", Host: "news.one.example", Port: 563, Username: "user-one", Password: "secret-one", MaxConnections: 20},
++		{ID: "p2", Name: "AMS", Host: "news.two.example", Port: 563, Username: "user-two", Password: "secret-two", MaxConnections: 10, Enabled: &off, IsBackupProvider: &on},
++	})
++	if len(got) != 2 || !got[0].Enabled || got[0].Backup || got[1].Enabled || !got[1].Backup || got[1].Name != "AMS" {
++		t.Fatalf("unexpected: %+v", got)
++	}
++	b, _ := json.Marshal(got)
++	for _, s := range []string{"secret-one", "secret-two", "user-one", "user-two", "password", "username"} {
++		if strings.Contains(string(b), s) {
++			t.Fatalf("%q leaked: %s", s, b)
++		}
++	}
++}
 diff --git a/internal/api/server.go b/internal/api/server.go
-index 33790dc..ff2ea35 100644
+index 33790dc..0b9ff9e 100644
 --- a/internal/api/server.go
 +++ b/internal/api/server.go
-@@ -233,6 +233,31 @@ func (s *Server) SetupRoutes(app *fiber.App) {
+@@ -233,6 +233,37 @@ func (s *Server) SetupRoutes(app *fiber.App) {
  	// when interactive login is disabled. Register before the JWT middleware.
  	api.Post("/files/duplicate-lookup", s.handleDuplicateLookup)
  
@@ -883,6 +982,12 @@ index 33790dc..ff2ea35 100644
 +		}
 +		return s.handleEvsiuPin(c)
 +	})
++
++	// evsiu.13: API-key list / test / add of Usenet providers, for Settings › Setup in the app (evsiu_providers.go).
++	// The list never carries a password; test and add are the UI's own handlers behind the key instead of a login.
++	api.Get("/evsiu/providers", s.evsiuKeyOnly(s.handleEvsiuProviders))
++	api.Post("/evsiu/providers/test", s.evsiuKeyOnly(s.handleTestProvider))
++	api.Post("/evsiu/providers", s.evsiuKeyOnly(s.handleCreateProvider))
 +
  	// Apply JWT authentication middleware globally except for public auth routes
  	// Only apply if login is required (default: true)
