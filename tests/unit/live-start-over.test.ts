@@ -67,6 +67,11 @@ describe('live Start from beginning / Watch live (web/src/player/liveTimeshift.t
     const kept: ClockedPiece[] = Array.from({ length: 120 }, (_, i) => ({ start: 0.03 + i * 10, duration: 10, programDateTime: ws + i * 10_000 }));
     const so = startOverTarget(Date.parse(nx.start), { a: 0.33, b: 1060 }, 1065, { pieces: kept })!;
     expect(timeOfPosition(so.to, kept)).toBe(Date.parse(nx.start));
+    // measured 06:30Z: a fresh copy plays ahead of hls.js's sync point; the change at 748 s is behind the viewer (768) but past sync (723)
+    const ws2 = Date.parse('2026-12-15T06:17:30Z');
+    const fresh: ClockedPiece[] = Array.from({ length: 80 }, (_, i) => ({ start: i * 10, duration: 10, programDateTime: ws2 + i * 10_000 }));
+    const at630 = startOverTarget(Date.parse('2026-12-15T06:30:00Z'), { a: 0.3, b: 723.7 }, 768.6, { pieces: fresh });
+    expect(at630?.to).toBe(750);
   });
 
   it('a fresher listing replaces a re-scheduled programme; long-ended ones drop', () => {

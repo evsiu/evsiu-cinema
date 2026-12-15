@@ -146,7 +146,8 @@ export function startOverTarget(programStartMs: number, win: Span | null, pos: n
   let at: number | null = null;
   if (clock.pieces?.some((f) => f.programDateTime != null)) at = positionOfTime(programStartMs, clock.pieces);
   else if (clock.startDateMs != null && Number.isFinite(clock.startDateMs)) at = (programStartMs - clock.startDateMs) / 1000;
-  if (at === null || at < win.a - 1 || at >= win.b) return null;
+  // (before the live position, or where the viewer already plays: hls.js can run ahead of its own sync point)
+  if (at === null || at < win.a - 1 || at >= Math.max(win.b, pos)) return null;
   const to = Math.max(win.a, at);
   if (Math.abs(pos - to) < 3) return null;
   return { to };
