@@ -212,6 +212,108 @@ describe('Setup page: Usenet indexer goes into Prowlarr', () => {
   });
 });
 
+describe('Setup page: indexers are read from Prowlarr, and Add puts more in', () => {
+  it('shows what Prowlarr has on (not the boxes on the page), adds another without keeping its key here, refuses a bad key', async () => {
+    const KEY2 = 'e'.repeat(32);
+    let list: Array<Record<string, unknown>> = [{ id: 1, name: 'NZBgeek', protocol: 'usenet', enable: true, fields: [{ name: 'baseUrl', value: 'https://api.nzbgeek.info' }] }, { id: 2, name: 'OldTracker', protocol: 'torrent', enable: true }, { id: 3, name: 'Usenet-Crawler', protocol: 'usenet', enable: true }, { id: 4, name: 'OffOne', protocol: 'usenet', enable: false }];
+    const posted: string[] = [];
+    const pr = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        if (req.headers['x-api-key'] !== 'prowlarr-key-0123456789') return void res.writeHead(401).end();
+        const json = (code: number, b: unknown) => res.writeHead(code, { 'Content-Type': 'application/json' }).end(JSON.stringify(b));
+        const b = raw ? (JSON.parse(raw) as { name?: string; fields?: Array<{ name: string; value?: unknown }> }) : {};
+        if (req.url === '/api/v1/indexer/schema') return json(200, [{ name: 'NZBgeek', protocol: 'usenet', fields: [{ name: 'baseUrl', value: 'https://api.nzbgeek.info' }, { name: 'apiKey' }] }, { name: 'NZBFinder', protocol: 'usenet', fields: [{ name: 'baseUrl', value: 'https://nzbfinder.ws' }, { name: 'apiKey' }] }]);
+        if (req.url === '/api/v1/appprofile') return json(200, [{ id: 1 }]);
+        if (req.url === '/api/v1/indexer' && req.method === 'GET') return json(200, list);
+        if (req.url === '/api/v1/indexer' && req.method === 'POST') {
+          if (b.fields?.find((f) => f.name === 'apiKey')?.value !== KEY2) return json(400, [{ errorMessage: `Invalid API Key ${String(b.fields?.find((f) => f.name === 'apiKey')?.value)}` }]);
+          posted.push(String(b.name));
+          list = [...list, { ...b, id: 9, protocol: 'usenet', enable: true }];
+          return json(201, { ...b, id: 9 });
+        }
+        res.writeHead(404).end();
+      });
+    });
+    await new Promise<void>((r) => pr.listen(0, '127.0.0.1', r));
+    const prUrl = `http://127.0.0.1:${(pr.address() as { port: number }).port}`;
+    type G = { id: string; live?: { set: boolean; detail: string }; names?: string[]; fields: Array<{ env: string; set: boolean }> };
+    const indexerRow = async () => ((await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { groups: G[] }).groups.find((g) => g.id === 'indexer')!;
+    try {
+      // no Prowlarr: nothing to say, the row stays as it was
+      expect((await indexerRow()).live).toBeUndefined();
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_URL: prUrl, PROWLARR_API_KEY: 'prowlarr-key-0123456789' } } });
+      const row = await indexerRow();
+      // Edison's server: two indexers added in Prowlarr itself, nothing typed on the page -> set up (it said "not set up")
+      expect(row.fields.some((f) => f.set)).toBe(false);
+      expect(row.live).toEqual({ set: true, detail: 'NZBgeek, Usenet-Crawler in Prowlarr' });
+      expect(row.names).toEqual(['NZBgeek', 'Usenet-Crawler']);
+      const add = (name: string, key: string) => app.inject({ method: 'POST', url: SETUP_API.addIndexer, headers: H(admin), payload: { name, key } });
+      const bad = await add('NZBFinder', 'wrong-wrong-wrong-key');
+      expect(bad.statusCode).toBe(400);
+      expect(bad.body).toMatch(/refused the key/);
+      expect(bad.body).not.toContain('wrong-wrong-wrong-key');
+      expect((await add('', KEY2)).statusCode).toBe(400);
+      const ok = await add('NZBFinder', KEY2);
+      expect(ok.statusCode).toBe(200);
+      const j = ok.json() as { ok: boolean; detail: string; view: { groups: G[] } };
+      expect(j.detail).toBe('NZBFinder added to Prowlarr');
+      expect(posted).toEqual(['NZBFinder']);
+      // the answer already lists it (the list is read again after an Add), and the key is not kept on the page
+      expect(j.view.groups.find((g) => g.id === 'indexer')!.names).toEqual(['NZBgeek', 'Usenet-Crawler', 'NZBFinder']);
+      expect(ok.body).not.toContain(KEY2);
+      expect((await indexerRow()).fields.some((f) => f.set)).toBe(false);
+      // Kids can't add
+      expect((await app.inject({ method: 'POST', url: SETUP_API.addIndexer, headers: H(kids), payload: { name: 'NZBFinder', key: KEY2 } })).statusCode).toBe(403);
+      // none on in Prowlarr: said plainly
+      list = [];
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_API_KEY: 'prowlarr-key-0123456789' } } });
+      expect((await indexerRow()).live).toEqual({ set: false, detail: 'None in Prowlarr yet' });
+    } finally {
+      await app.inject({ method: 'PUT', url: SETUP_API.setup, headers: H(admin), payload: { values: { PROWLARR_URL: null, PROWLARR_API_KEY: null } } });
+      pr.close();
+    }
+  });
+  it('the provider row counts as set up without a port or a connection count (they have defaults)', async () => {
+    const v = (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { groups: Array<{ id: string; fields: Array<{ env: string; optional: boolean }> }> };
+    const opt = v.groups.find((g) => g.id === 'usenet')!.fields.filter((f) => f.optional).map((f) => f.env);
+    expect(opt).toEqual(['NNTP_PORT', 'USENET_CONNECTIONS']);
+  });
+});
+
+describe('Setup page: progress of the long jobs', () => {
+  it('reads the bars the updater writes, ignores a stale or broken one, and shows the provider being applied', async () => {
+    const upd = join(dir, 'updater');
+    mkdirSync(upd, { recursive: true });
+    writeFileSync(join(upd, 'status.json'), JSON.stringify({ current: 'v1.2.3', latest: 'v1.3.0', checkedAt: 5 }));
+    const view = async () => (await app.inject({ method: 'GET', url: SETUP_API.setup, headers: H(admin) })).json() as { updates: { progress?: unknown }; provider?: { pending: boolean; progress?: unknown } };
+    const write = (job: string, p: Record<string, unknown>) => writeFileSync(join(upd, `progress-${job}.json`), JSON.stringify(p));
+    try {
+      write('update', { job: 'update', step: 3, steps: 6, label: 'Building', frac: 0.42, at: Date.now() });
+      expect((await view()).updates.progress).toEqual({ step: 3, steps: 6, label: 'Building', frac: 0.42 });
+      write('update', { job: 'update', step: 5, steps: 6, label: 'Starting up', frac: null, at: Date.now() });
+      expect((await view()).updates.progress).toEqual({ step: 5, steps: 6, label: 'Starting up' });
+      // an updater that died mid-job long ago: no bar forever
+      write('update', { step: 2, steps: 6, label: 'Downloading', at: Date.now() - 3_600_000 });
+      expect((await view()).updates.progress).toBeUndefined();
+      write('update', { step: 9, steps: 6, label: 'x', at: Date.now() });
+      expect((await view()).updates.progress).toBeUndefined();
+      rmSync(join(upd, 'progress-update.json'));
+      // after an update, connecting the services shows on the same row
+      write('finish', { step: 1, steps: 1, label: 'Connecting the services', frac: 0.5, at: Date.now() });
+      expect((await view()).updates.progress).toEqual({ step: 1, steps: 1, label: 'Connecting the services', frac: 0.5 });
+      rmSync(join(upd, 'progress-finish.json'));
+      write('provider', { step: 2, steps: 2, label: 'Updating AltMount', at: Date.now() });
+      expect((await view()).provider).toEqual({ pending: true, progress: { step: 2, steps: 2, label: 'Updating AltMount' } });
+      rmSync(join(upd, 'progress-provider.json'));
+      expect((await view()).provider).toBeUndefined();
+    } finally {
+      rmSync(join(upd, 'status.json'), { force: true });
+    }
+  });
+});
+
 describe('Setup page: Usenet provider reaches AltMount through the updater', () => {
   it('queues the change (mode 600, newest value wins, replaced host named), and shows where it stands', async () => {
     const upd = join(dir, 'updater');

@@ -1,0 +1,91 @@
+/* WorkBar (components/WorkBar.tsx): thin glass track, white fill grown with transform, a soft light for the part that
+   can't be measured. Chromium 85 safe (no inset/aspect-ratio/:is). No border on any state. */
+.work-bar {
+  position: relative;
+  display: block;
+  height: 3px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+  /* its own layer: the fill and the light never repaint what is around it */
+  transform: translateZ(0);
+}
+html[data-theme='day'] .work-bar {
+  background: rgba(0, 0, 0, 0.1);
+}
+.work-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.88);
+  transform-origin: 0 50%;
+  transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html[data-theme='day'] .work-bar-fill {
+  background: rgba(0, 0, 0, 0.72);
+}
+.work-bar-run {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.work-bar-run > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.7) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: translateX(-100%);
+  animation: work-bar-run 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+html[data-theme='day'] .work-bar-run > span {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.45) 50%, rgba(0, 0, 0, 0) 100%);
+}
+@keyframes work-bar-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+/* no sliding light for reduced motion: the running stretch glows steadily instead (still says "working", never frozen-looking) */
+@media (prefers-reduced-motion: reduce) {
+  .work-bar-run > span {
+    animation: none;
+    transform: none;
+    opacity: 0.45;
+    background: rgba(255, 255, 255, 0.7);
+  }
+  .work-bar-fill {
+    transition: none;
+  }
+}
+
+/* where it sits: under a Settings row's words, and under the Watch replay chip */
+.setup-page .setting .work-bar {
+  margin-top: 0.45rem;
+  max-width: 22rem;
+}
+.setup-page .setup-form > .work-bar {
+  margin: 0 0 0.8rem;
+  max-width: 22rem;
+}
+/* the replay chip keeps its exact place: the bar hangs just under it, out of the layout (no shift when it appears) */
+.gp-replay-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+}
+.gp-replay-wrap > .work-bar {
+  position: absolute;
+  left: 0.9rem;
+  right: 0.9rem;
+  bottom: -0.45rem;
+  height: 2px;
+}

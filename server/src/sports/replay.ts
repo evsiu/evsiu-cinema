@@ -11,7 +11,7 @@
 //   GET  /api/events/{id}                      hasFile + filePath once imported (24 s after the grab for an F1 race)
 // Sportarr runs its own tasks one at a time and a newly added league starts with a long history sync, so its automatic search would wait
 // behind it; the interactive search + grab above does not.
-import type { ReplayRequest, ReplayState } from '../../../shared/replay';
+import { REPLAY_STEPS, type ReplayRequest, type ReplayState } from '../../../shared/replay';
 
 /** the app's leagues (ESPN ids) → the sportarr.net league (stable ids, read from Sportarr's league search on 11 Dec 2026). Golf and tennis are
  *  left out (a multi-day tournament is not one game); college basketball has no sportarr.net league. */
@@ -214,7 +214,7 @@ export class SportsReplay {
     const cur = this.status(g.league, g.id);
     if (cur.state !== 'idle' && cur.state !== 'none') return cur;
     const key = `${g.league}:${g.id}`;
-    const job: Job = { state: { state: 'finding' }, at: this.now() };
+    const job: Job = { state: { state: 'finding', step: 1, steps: REPLAY_STEPS }, at: this.now() };
     this.jobs.set(key, job);
     const set = (s: ReplayState) => {
       job.state = s;
@@ -293,7 +293,7 @@ export class SportsReplay {
   }
 
   /** the game's event and its approved copies (Sportarr's own matching and quality scoring; nothing is grabbed) */
-  private async find(g: ReplayRequest): Promise<Prepared | null> {
+  private async find(g: ReplayRequest, onSearch?: () => void): Promise<Prepared | null> {
     const key = `${g.league}:${g.id}`;
     const lid = await this.league(g);
     const ev = await this.event(lid, g);
@@ -303,6 +303,7 @@ export class SportsReplay {
     }
     if (ev.hasFile && ev.filePath) return { eventId: ev.id, title: ev.title ?? g.name, filePath: ev.filePath, releases: [] };
     const t0 = this.now();
+    onSearch?.();
     const found = await this.call<{ results?: SpRelease[] } | SpRelease[]>(`/api/event/${ev.id}/search`, { method: 'POST', body: {}, timeoutMs: 150_000 });
     const releases = rankReleases(Array.isArray(found) ? found : (found.results ?? []));
     this.d.log?.(`replay ${key}: search ${Math.round((this.now() - t0) / 100) / 10} s, ${releases.length} approved`);
@@ -313,7 +314,10 @@ export class SportsReplay {
     const key = `${g.league}:${g.id}`;
     const t0 = this.now();
     const lap = (what: string) => this.d.log?.(`replay ${key}: ${what} at +${Math.round((this.now() - t0) / 100) / 10} s`);
-    const p = (prepared ? await prepared : null) ?? (await this.find(g));
+    const step = (state: 'finding' | 'fetching', n: number) => set({ state, step: n, steps: REPLAY_STEPS });
+    // an early search still running is most of its time in Sportarr's search (step 2); a fresh one says when it gets there
+    if (prepared) step('finding', 2);
+    const p = (prepared ? await prepared : null) ?? (await this.find(g, () => step('finding', 2)));
     if (!p) return set({ state: 'none' });
     let file = p.filePath;
     if (!file) {
@@ -326,7 +330,7 @@ export class SportsReplay {
         this.d.log?.(`replay ${key}: no copy of "${p.title}" yet`);
         return set({ state: 'none' });
       }
-      set({ state: 'fetching' });
+      step('fetching', 3);
       // the best copy first; a copy the download client refuses or that never imports gives way to the next one (three at most)
       for (const rel of p.releases.slice(0, 3)) {
         const ok = await this.call('/api/release/grab', { method: 'POST', body: { ...rel, eventId: p.eventId }, timeoutMs: 60_000 }).then(() => true, () => false);
@@ -338,7 +342,7 @@ export class SportsReplay {
       if (!file) return set({ state: 'none' });
       lap('imported');
     }
-    set({ state: 'fetching' });
+    step('fetching', 4);
     const item = await this.waitItem(file, findItem);
     if (item) lap('listed');
     set(item ? { state: 'ready', titleId: `jf-${item}` } : { state: 'none' });

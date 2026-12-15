@@ -6,6 +6,8 @@
 import { mkdirSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
+import type { JobProgress } from '../../../shared/progress';
+import { readJob } from './jobs';
 import { clampPlan, estimate, pinsFromEnv, planEnv, planFromEnv, recommend, type Estimate, type Machine, type Plan } from '../../../shared/storage-plan';
 
 export interface StorageView {
@@ -16,6 +18,8 @@ export interface StorageView {
   /** saved here, waiting for the updater */
   pending?: { plan: Plan; stuck?: boolean };
   result?: { ok: boolean; detail?: string; at?: number };
+  /** the updater is switching over right now (it took the plan off the waiting list) */
+  progress?: JobProgress;
   estimates: { recommended: Estimate; current?: Estimate };
   /** an updater runs: Save applies it */
   canApply: boolean;
@@ -81,6 +85,7 @@ export function storageView(d: StorageDeps): StorageView {
   const env = d.env ?? process.env;
   const current = planFromEnv(env);
   const pending = readPending(d.updaterDir);
+  const progress = pending ? undefined : readJob(d.updaterDir, 'storage');
   // what the caches may hold already counts as available: the recommendation doesn't shrink as they fill
   const held = (pending?.plan ?? current) ? sum(pending?.plan ?? current!) : 0;
   const machine: Machine = {
@@ -96,7 +101,8 @@ export function storageView(d: StorageDeps): StorageView {
     recommended,
     current,
     pending,
-    result: pending ? undefined : readResult(d.updaterDir),
+    progress,
+    result: pending || progress ? undefined : readResult(d.updaterDir),
     estimates: { recommended: estimate(recommended, machine), current: current ? estimate(current, machine) : undefined },
     canApply: d.canApply(),
   };

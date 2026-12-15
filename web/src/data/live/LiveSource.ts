@@ -619,8 +619,9 @@ export class LiveSource implements CinemaSource {
     return URL.createObjectURL(await res.blob());
   }
   // Settings > Setup (admin): write-only keys, Test buttons, restart, automatic updates (server/src/routes/setup.ts)
-  setupView<T = unknown>(): Promise<T> {
-    return this.call('/api/admin/setup');
+  /** quiet: a poll while a bar is on screen (never asks to sign in again by itself) */
+  setupView<T = unknown>(quiet = false): Promise<T> {
+    return this.call('/api/admin/setup', quiet ? { background: true } : undefined);
   }
   setupSave<T = unknown>(values: Record<string, string | null>): Promise<T> {
     return this.call('/api/admin/setup', { method: 'PUT', body: JSON.stringify({ values }) });
