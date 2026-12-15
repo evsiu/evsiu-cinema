@@ -164,12 +164,12 @@ describe('Spotnet index', () => {
   });
 
   it('a big backfill is read in chunks two at a time, newest first; a failed read changes nothing and the next one has no doubles', async () => {
-    const N = 45_000;
+    const N = 205_000; // more than one spread call can take (150,000 overflowed live)
     const line = (n: number) => [String(n), `Film.${n}.2020.1080p.WEB.h264-GRP | p`, 'p <k@spot.net>', 'Mon, 14 Dec 2026 10:00:00 GMT', `<s${n}@spot.net>`, '', '1', '1'].join('\t');
     let inFlight = 0;
     let most = 0;
     const asked: [number, number][] = [];
-    let failAt = 25_001;
+    let failAt = 185_001;
     const src: SpotSource = {
       overview: async (_g, from, to) => {
         if (from === undefined) return { low: 1, high: N, lines: [] };
@@ -184,7 +184,7 @@ describe('Spotnet index', () => {
       head: async () => ({ state: 'missing' }),
       body: async () => ({ state: 'missing' }),
     };
-    const idx = new SpotnetIndex({ ...spotnetConfigFromEnv({ NNTP_HOST: 'news', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2', SPOTNET_BACKFILL: '45000' }), file: undefined }, { src });
+    const idx = new SpotnetIndex({ ...spotnetConfigFromEnv({ NNTP_HOST: 'news', ARR_WEBHOOK_TOKEN: 'tok', NAS_IP: '10.0.0.2', SPOTNET_BACKFILL: '205000', SPOTNET_KEEP: '300000' }), file: undefined }, { src });
     await idx.refresh(true);
     expect(idx.size).toBe(0);
     expect(idx.ready).toBe(false);
@@ -192,8 +192,10 @@ describe('Spotnet index', () => {
     asked.length = 0;
     await idx.refresh(true);
     expect(idx.size).toBe(N);
-    expect(new Set(idx.matches({ kind: 'movie', title: 'Film 44999', year: 2020 }).map((r) => r.id))).toEqual(new Set(['s44999@spot.net']));
-    expect(asked).toEqual([[25_001, 45_000], [5_001, 25_000], [1, 5_000]]);
+    expect(idx.matches({ kind: 'movie', title: 'Film 204999', year: 2020 }).map((r) => r.id)).toEqual(['s204999@spot.net']);
+    expect(asked.slice(0, 2)).toEqual([[185_001, 205_000], [165_001, 185_000]]);
+    expect(asked).toHaveLength(11);
+    expect(asked[10]).toEqual([1, 5_000]);
     expect(most).toBe(2);
     expect(idx.ready).toBe(true);
   });

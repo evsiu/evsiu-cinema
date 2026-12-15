@@ -338,7 +338,8 @@ export class SpotnetIndex {
         const known = this.high;
         const fresh = read.flat().filter((x) => x.num > known);
         const got = fresh.length;
-        this.rows.push(...fresh);
+        // no push(...fresh): a 150,000-row spread overflows the call stack (live 15 Dec)
+        for (const r of fresh) this.rows.push(r);
         const added = first || !known ? [] : fresh;
         this.rows.sort((x, y) => x.num - y.num);
         if (this.rows.length > this.cfg.keep) this.rows = this.rows.slice(this.rows.length - this.cfg.keep);
