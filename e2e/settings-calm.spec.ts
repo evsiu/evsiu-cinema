@@ -191,6 +191,7 @@ test('TV remote: Right enters the open category, Left from its rows returns to i
   }
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/settings\/language/);
+  await expect(page.getByTestId('setting-defaultAudioLang')).toBeVisible(); // the pane's rows load lazily; Right waits for them
   await page.keyboard.press('ArrowRight');
   await expect.poll(focused).toBe('setting-defaultAudioLang');
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
