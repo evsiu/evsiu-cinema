@@ -121,4 +121,26 @@ describe('ReadyProbe', () => {
     expect((await mk(async () => ({ ok: true }), undefined, (async () => { throw new Error('down'); }) as unknown as typeof fetch).rp.check(q)).verdict).toBe('skip');
     expect(readyProbeConfigFromEnv({ READY_PROBE: 'off' }).mode).toBe('off');
   });
+  it('a file the app cannot see (library folder not mounted) is skipped, never healed', async () => {
+    const { rp, healed } = mk(async () => ({ ok: false, skipped: true, reason: 'library path not visible to the app' }));
+    expect((await rp.check(q)).verdict).toBe('skip');
+    expect(healed).toHaveLength(0);
+  });
+  it('stops replacing one item after READY_PROBE_MAX_HEALS bad copies in a row and lets the next one through', async () => {
+    let fileId = 900;
+    const f = (async (url: string) => {
+      const u = new URL(url);
+      const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
+      if (u.pathname === '/api/v3/series') return ok([{ id: 7, tmdbId: 55, title: 'Avatar' }]);
+      if (u.pathname === '/api/v3/episode') return ok([{ id: 103, seasonNumber: 1, episodeNumber: 3, hasFile: true, episodeFileId: fileId }]);
+      if (u.pathname.startsWith('/api/v3/episodefile/')) return ok({ id: fileId, path: `/mnt/remote/Avatar/S01E03.${fileId}.mkv`, dateAdded: new Date().toISOString() });
+      return new Response('?', { status: 404 });
+    }) as unknown as typeof fetch;
+    const { rp, healed } = mk(async () => ({ ok: false, reason: 'target missing' }), undefined, f);
+    const verdicts: string[] = [];
+    for (let i = 0; i < 4; i++) { verdicts.push((await rp.check(q)).verdict); fileId++; }
+    expect(verdicts).toEqual(['bad', 'bad', 'bad', 'slow']);
+    expect(healed).toHaveLength(3);
+    expect(rp.counters.giveup).toBe(1);
+  });
 });
