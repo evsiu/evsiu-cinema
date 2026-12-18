@@ -35,7 +35,7 @@ body .hero .hero-title, body .title-hero h1, body .title-name, body .title-page 
   font-family: var(--font-display); font-weight: 300; letter-spacing: -0.015em;
 }
 body .hero .hero-title { font-size: 5.4rem; }
-html.layout-tv body .hero .hero-title { font-size: 6.6rem; }
+html.layout-tv body .hero .hero-title { font-size: 6.6rem; overflow-wrap: normal; } /* at 6.6rem a one-word title wider than its 36rem box ("UNABOMBER") was cut mid-word; a TV has room for it to run on */
 @media (max-width: 760px) { body .hero .hero-title { font-size: 3.4rem; } }
 
 /* quality / rating tags: a soft tinted plate instead of a white outline box */

@@ -13,10 +13,14 @@
   color: var(--ink);
   pointer-events: none;
   width: max-content;
-  /* it sits on the guide's own text, not on art: a denser tint and a softer blur than a sheet, so the cells behind turn to quiet shapes */
+  animation: gpk-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+/* it sits on the guide's own text, not on art: a denser tint and a softer blur than a sheet, so the cells behind turn to quiet shapes.
+   Written as one class (.guide-peek) these two lost to glass.css's READING rule (:root:not(.glass-lite) :is(...), 0-3-0), so the card had a
+   sheet's 24 % tint over the cells and their titles ghosted through its text; the .above / .below class (always one of them) lifts it over that */
+:root:not(.glass-lite) .guide-peek.below, :root:not(.glass-lite) .guide-peek.above {
   --gl-def: 0.62;
   --gl-blur: 14px;
-  animation: gpk-in 0.2s cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 .guide-peek.above {
   animation-name: gpk-in-up;
@@ -70,16 +74,9 @@ html.layout-tv .guide-peek {
 html.layout-tv .gpk-title { font-size: max(var(--tv-dat), 1.25rem) !important; }
 html.layout-tv .gpk-meta { font-size: max(var(--tv-lab), 0.9rem) !important; }
 html.layout-tv .gpk-ov { font-size: max(var(--tv-lab), 0.92rem) !important; }
-/* TVs and low-end devices: no backdrop blur, so the tint carries legibility over the cells behind (the card sits on busy text, not art) */
-html.glass-lite .guide-peek {
-  background: var(--lg-sheen), rgba(24, 26, 34, 0.96);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 0 0 1px rgba(255, 255, 255, 0.08), var(--lg-chroma), 0 18px 40px -12px rgba(0, 0, 0, 0.75);
-  text-shadow: none;
-}
-:root[data-theme='day'].glass-lite .guide-peek {
-  background: var(--lg-sheen), rgba(248, 245, 239, 0.96);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(30, 30, 40, 0.08), 0 18px 40px -14px rgba(30, 30, 40, 0.3);
-}
+/* TVs and low-end devices: no backdrop blur. The fill (opaque: at 96 % the cell titles behind still showed through the card's text) and the
+   elevation are the shared floating-layer material in glass.css (--lg-float-fill, --lg-shadow-pop), like every menu, sheet and toast */
+html.glass-lite .guide-peek { text-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
   .guide-peek { animation: none; }
 }

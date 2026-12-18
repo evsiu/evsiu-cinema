@@ -443,6 +443,8 @@ html.layout-tv .poster-card .card-meta,
 html.layout-tv .top10-card .card-meta {
   max-width: calc(var(--poster-w) + 3rem);
 }
+/* ...but the (hidden) caption must not widen its card: a long one ("Harbourmaster Quinn · 2024" on a person page) pushed the next poster 48 px right */
+html.layout-tv .row-track > .poster-card { width: var(--poster-w); }
 
 /* ---------- Phone: legible tab labels and chips ---------- */
 @media (max-width: 760px) {

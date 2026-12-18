@@ -290,7 +290,7 @@ html body .settings-page.settings-calm .stat-tile:focus-visible {
   outline: 0;
 }
 html body .settings-page.settings-calm .stat-tile {
-  transition: transform 0.18s ease, background-color 0.18s ease;
+  transition: transform 0.18s var(--ease-out), background-color 0.18s ease;
 }
 /* text floors (e2e appLayout): 14 px on web / phones, 22 px labels on a 1080p TV (15 px at 720p) */
 html body .settings-page.settings-calm .stat-sub,

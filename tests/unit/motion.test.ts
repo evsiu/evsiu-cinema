@@ -3,6 +3,7 @@
 // tokens themselves have the tvOS values. `INVENTORY=1` prints the full table (BENCHMARKS.md quotes it).
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
+import postcss from 'postcss';
 
 const dir = new URL('../../web/src/styles/', import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith('.css'));
@@ -56,9 +57,19 @@ describe('motion tokens', () => {
     expect(bad).toEqual([]);
   });
 
-  it('round-9 rules never transition a layout property (width / height / top / left / margin / padding)', () => {
-    const bad = all.filter((d) => d.file === 'round9.css' && d.prop === 'transition' && /(^|,\s*)(width|height|top|left|right|bottom|margin|padding)\b/.test(d.value));
-    expect(bad.map((d) => `${d.file}:${d.line} ${d.value}`)).toEqual([]);
+  it('no stylesheet transitions a layout property (width / height / top / left / margin / padding): bars fill by transform', () => {
+    // one-line rules too (the line scan above only sees multi-line ones). Known, left on purpose: the hero dots (round9.css
+    // overrides that transition) and the volume slider's expand / knob.
+    const layout = /(^|[\s,])(width|height|(min|max)-(width|height)|top|left|right|bottom|inset|margin(-[a-z]+)?|padding(-[a-z]+)?|flex-basis|all)(?=[\s,]|$)/;
+    const known = new Set(['apple.css .hero-dots button', 'round10.css .vol-track-wrap', 'round10.css .vol-knob']);
+    const bad: string[] = [];
+    for (const file of files) {
+      postcss.parse(readFileSync(new URL(file, dir), 'utf8')).walkDecls(/^transition(-property)?$/, (d) => {
+        const sel = (d.parent as { selector?: string } | undefined)?.selector ?? '';
+        if (layout.test(d.value) && !known.has(`${file} ${sel}`)) bad.push(`${file}:${d.source?.start?.line} ${sel} { ${d.prop}: ${d.value} }`);
+      });
+    }
+    expect(bad).toEqual([]);
   });
 
   it('inventory', () => {

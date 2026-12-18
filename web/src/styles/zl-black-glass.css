@@ -152,6 +152,8 @@ html.layout-tv .state-actions .btn:not(.btn-circle), html.layout-tv .dl-actions 
 .season-picker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .season-picker .season-select { display: flex; align-items: center; }
 .season-btn, .dl-menu-btn, .dl-btn:not(.dl-ep) { height: 2.6rem; min-height: 2.6rem; padding-block: 0; display: inline-flex; align-items: center; box-sizing: border-box; }
+/* a movie's Download pill has no season picker beside it: it sits in the Play row, so it takes that row's height (it was 44 px between 58 px circles on a TV) */
+@media (min-width: 761px) { .title-actions > .dl-btn:not(.dl-ep) { height: 3.6rem; min-height: 3.6rem; } }
 .dl-menu-wrap { align-items: center; }
 .dl-ep { margin-left: 0 !important; }
 .ep-cell .dl-ep { align-self: flex-start; }

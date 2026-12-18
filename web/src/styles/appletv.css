@@ -206,15 +206,8 @@ html.kbd .page:not(.sx2) .seg[data-focused="true"] {
   box-shadow: var(--atv-top-light), var(--atv-glow);
   transform: scale(1.05);
 }
-/* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim */html.glass-lite .tabbar,
+/* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim (the floating layers, toasts to sheets, float higher: glass.css) */html.glass-lite .tabbar,
 html.glass-lite .phonebar,
-html.glass-lite .toast,
-html.glass-lite .modal,
-html.glass-lite .actions-menu,
-html.glass-lite .season-menu,
-html.glass-lite .top-search-sheet,
-html.glass-lite .reauth-sheet,
-html.glass-lite .program-sheet,
 html.glass-lite .page:not(.sx2) .chip:not(.on),
 html.glass-lite .page:not(.sx2) .btn:not(.btn-primary):not(.btn-capsule) {
   box-shadow: var(--atv-top-light), var(--atv-shadow-card);
