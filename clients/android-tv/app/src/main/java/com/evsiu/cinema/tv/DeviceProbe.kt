@@ -24,11 +24,13 @@ import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.CodecLevels
 import com.evsiu.cinema.core.DeviceReport
 import com.evsiu.cinema.core.DisplayMode
+import com.evsiu.cinema.core.HdrResolver
 import com.evsiu.cinema.core.HdrType
 import com.evsiu.cinema.core.MediaCaps
 import com.evsiu.cinema.core.Passthrough
 import com.evsiu.cinema.core.PassthroughEvidence
 import com.evsiu.cinema.core.PassthroughResolver
+import com.evsiu.cinema.core.SinkHdr
 import com.evsiu.cinema.core.VideoDecoder
 
 /**
@@ -68,6 +70,28 @@ object DeviceProbe {
                 else -> null
             }
         }.toSet()
+    }
+
+    /** Amlogic's HDMI driver: what the TV itself lists (EDID). Unreadable (other SoCs, SELinux) = unknown. */
+    private fun sysText(path: String): String? = try {
+        java.io.File(path).takeIf { it.canRead() }?.readText()?.take(4000)
+    } catch (_: Throwable) { null }
+
+    fun sinkHdr(): SinkHdr = SinkHdr.parse(
+        sysText("/sys/class/amhdmitx/amhdmitx0/dv_cap"),
+        sysText("/sys/class/amhdmitx/amhdmitx0/hdr_cap"),
+    )
+
+    /** Android's HDR list, corrected by the HDMI driver where it can be read (core/HdrEvidence.kt) */
+    fun resolvedHdrTypes(display: Display?): Set<HdrType> = HdrResolver.resolve(hdrTypes(display), sinkHdr())
+
+    /**
+     * Android claims Dolby Vision but the TV has none (the Zidoo with VS10 on the Samsung S95C): the player keeps the Dolby
+     * Vision decoder out, so Media3 decodes DV 8.x on the HEVC decoder (HDR10 + HDR10+ metadata, which the TV shows).
+     */
+    fun dvDecoderBlocked(context: Context): Boolean {
+        val d = display(context)
+        return HdrType.DOLBY_VISION in hdrTypes(d) && HdrType.DOLBY_VISION !in resolvedHdrTypes(d)
     }
 
     private fun isHardware(info: MediaCodecInfo): Boolean {
@@ -225,6 +249,9 @@ object DeviceProbe {
         "firmware" to Build.DISPLAY,
         "webView" to webView(),
         "hdrTypes" to hdrTypes(d).map { it.name },
+        // the TV's own list from the HDMI driver (Amlogic) and what the app uses after it: DV claimed by the box but not the TV
+        "hdrSink" to sinkHdr().let { listOf("dv=${it.dv}", "hdr10=${it.hdr10}", "hdr10plus=${it.hdr10plus}", "hlg=${it.hlg}") },
+        "hdrUsed" to resolvedHdrTypes(d).map { it.name },
         "passthrough" to pt.map { it.name },
         "maxChannels" to ch,
         // where the passthrough list came from: Media3 / AudioTrack direct check (most channels) / HDMI sink (EDID) / added / refused
@@ -256,7 +283,7 @@ object DeviceProbe {
             appVersion = BuildConfig.VERSION_NAME,
             displayMaxWidth = modes.maxOfOrNull { it.width } ?: 1920,
             displayMaxHeight = modes.maxOfOrNull { it.height } ?: 1080,
-            hdrTypes = hdrTypes(d),
+            hdrTypes = resolvedHdrTypes(d),
             videoDecoders = video,
             passthrough = pt,
             maxChannels = ch,

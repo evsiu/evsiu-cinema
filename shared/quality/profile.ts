@@ -39,20 +39,26 @@ const RANGES = {
  * Ranges a client direct-plays, following jellyfin-web's browserDeviceProfile.js (10.11):
  * - Samsung (Tizen ≥ 3) has no Dolby Vision decoder but safely shows the base layer, so DV with an HDR10/HDR10+/HLG/SDR
  *   base — and profile 7 (EL) / "DOVIInvalid" streams, whose base layer is HDR10 — are advertised to avoid a remux.
+ * - The Android TV app (`baseLayer`) gets the same for DV 8.x (not profile 7): Media3 decodes the HEVC base layer.
  * - Other HDR10 clients without DV get no DOVI* ranges (Jellyfin strips the DV layer while remuxing).
  * - DV-capable clients: profile 8.x always; profile 5 (DOVI) only without `dvRequiresFallback`.
  */
 export function allowedRanges(c: MediaCaps): string[] {
   const tizen = c.cls === 'tizen';
+  // Media3 (Android TV app) decodes DV 8.x on the HEVC decoder when the display has no DV: the HDR10 picture with its HDR10+
+  // metadata, untouched. Without this the server remuxed those files to strip DV, and a remux turned TrueHD into E-AC-3.
+  // Profile 7 (EL) stays Tizen-only: Media3 has no HEVC fallback for it.
+  const base = tizen || !!c.hdr.baseLayer;
   const r: string[] = [...RANGES.sdr];
-  if (tizen) r.push('DOVIWithSDR');
+  if (base) r.push('DOVIWithSDR');
   if (c.hdr.hdr10) {
     r.push('HDR10', 'HDR10Plus'); // HDR10+ plays as HDR10 on HDR10-only displays
-    if (tizen) r.push('DOVIWithHDR10', 'DOVIWithHDR10Plus', 'DOVIWithEL', 'DOVIWithELHDR10Plus', 'DOVIInvalid');
+    if (base) r.push('DOVIWithHDR10', 'DOVIWithHDR10Plus');
+    if (tizen) r.push('DOVIWithEL', 'DOVIWithELHDR10Plus', 'DOVIInvalid');
   }
   if (c.hdr.hlg) {
     r.push('HLG');
-    if (tizen) r.push('DOVIWithHLG');
+    if (base) r.push('DOVIWithHLG');
   }
   if (c.hdr.dv) {
     if (!c.hdr.dvRequiresFallback) r.push('DOVI');

@@ -57,6 +57,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -678,6 +679,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .build(),
         )
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
+        // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
+        // decoder for DV 8.x (HDR10 + HDR10+ reach the TV untouched) instead of a conversion on the box (core/HdrEvidence.kt)
+        if (DeviceProbe.dvDecoderBlocked(this)) renderers.setMediaCodecSelector { mime, secure, tunneling ->
+            if (mime == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        }
         val builder = ExoPlayer.Builder(this, renderers)
         // a live channel starts on the best rendition the LAN can carry (the web player: abrEwmaDefaultEstimate 20 Mbit/s), not on a cautious first guess
         if (isLive) builder.setBandwidthMeter(DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(20_000_000L).build())

@@ -13,7 +13,11 @@ val keystorePath: String? = System.getenv("EVSIU_KEYSTORE")?.takeIf { file(it).e
 
 android {
     namespace = "com.evsiu.cinema.tv"
-    compileSdk = 36
+    // 37.2: GeckoView 162 (gecko flavor) and the androidx.core it brings compile against API 37.2. Compiling against a newer
+    // API changes nothing at run time (targetSdk stays 36, minSdk 25).
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.evsiu.cinema.tv"

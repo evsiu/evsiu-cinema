@@ -120,7 +120,7 @@ class CapabilityMapperTest {
         val m = Json.parse(CapabilityMapper.map(Fixtures.fireTvStick4k).toJson()).obj()!!
         assertEquals(setOf("cls", "video", "hdr", "audio", "passthrough", "losslessBitstream", "nativeHls", "containers", "native"), m.keys)
         assertEquals(setOf("h264", "hevc", "hevcMain10", "av1", "vp9", "maxWidth", "h264Level", "hevcLevel"), m["video"].obj()!!.keys)
-        assertEquals(setOf("hdr10", "hdr10plus", "hlg", "dv", "dvRequiresFallback"), m["hdr"].obj()!!.keys)
+        assertEquals(setOf("hdr10", "hdr10plus", "hlg", "dv", "dvRequiresFallback", "baseLayer"), m["hdr"].obj()!!.keys)
         assertEquals(setOf("aac", "opus", "flac", "ac3", "eac3", "eac3Atmos", "truehd", "dts", "maxChannels", "ac4", "lpcm", "dtsHd"), m["audio"].obj()!!.keys)
     }
 

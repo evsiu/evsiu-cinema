@@ -57,7 +57,9 @@ class GeckoPage(
             }
             port = p
             p.setDelegate(object : WebExtension.PortDelegate {
-                override fun onPortMessage(message: Any, port: WebExtension.Port) = onMessage(message as? JSONObject ?: return)
+                override fun onPortMessage(message: Any, port: WebExtension.Port) {
+                    onMessage(message as? JSONObject ?: return)
+                }
                 override fun onDisconnect(dropped: WebExtension.Port) {
                     if (port === dropped) port = null
                 }

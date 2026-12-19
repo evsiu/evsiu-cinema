@@ -46,8 +46,7 @@ test('every page on this engine: no script errors, rows keep their spacing', asy
   test.setTimeout(8 * 60_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
-  await page.goto('/profiles?layout=tv&mockSpeed=6');
-  await page.evaluate(() => localStorage.clear());
+  // a fresh context per test: storage is already empty (a second goto to the same URL failed on Firefox with NS_ERROR_FAILURE)
   await page.goto('/profiles?layout=tv&mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.locator('html')).toHaveClass(/layout-tv/);

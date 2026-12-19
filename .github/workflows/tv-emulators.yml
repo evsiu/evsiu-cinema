@@ -59,7 +59,7 @@ jobs:
           EVSIU_DEFAULT_SERVER: http://10.0.2.2:4319
           EVSIU_VERSION_NAME: 0.0.0-emulator
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
           ./gradlew --no-daemon :app:assembleStandardDebug
       - name: Which TV system image
         id: img

@@ -26,7 +26,9 @@ data class VideoCaps(
     val hevcLevel: Int,
 )
 
-data class HdrCaps(val hdr10: Boolean, val hdr10plus: Boolean, val hlg: Boolean, val dv: Boolean, val dvRequiresFallback: Boolean)
+/** @param baseLayer the player shows a Dolby Vision stream's HDR10 / HDR10+ / HLG / SDR base layer when it can't show Dolby
+ *  Vision (Media3 decodes DV profile 8.x on the HEVC decoder), so the server may send DV 8.x files as they are */
+data class HdrCaps(val hdr10: Boolean, val hdr10plus: Boolean, val hlg: Boolean, val dv: Boolean, val dvRequiresFallback: Boolean, val baseLayer: Boolean = true)
 
 data class AudioCaps(
     val aac: Boolean,
@@ -78,7 +80,7 @@ data class MediaCaps(
             "h264" to video.h264, "hevc" to video.hevc, "hevcMain10" to video.hevcMain10, "av1" to video.av1, "vp9" to video.vp9,
             "maxWidth" to video.maxWidth, "h264Level" to video.h264Level, "hevcLevel" to video.hevcLevel,
         )
-        m["hdr"] = linkedMapOf("hdr10" to hdr.hdr10, "hdr10plus" to hdr.hdr10plus, "hlg" to hdr.hlg, "dv" to hdr.dv, "dvRequiresFallback" to hdr.dvRequiresFallback)
+        m["hdr"] = linkedMapOf("hdr10" to hdr.hdr10, "hdr10plus" to hdr.hdr10plus, "hlg" to hdr.hlg, "dv" to hdr.dv, "dvRequiresFallback" to hdr.dvRequiresFallback, "baseLayer" to hdr.baseLayer)
         m["audio"] = linkedMapOf(
             "aac" to audio.aac, "opus" to audio.opus, "flac" to audio.flac, "ac3" to audio.ac3, "eac3" to audio.eac3, "eac3Atmos" to audio.eac3Atmos,
             "truehd" to audio.truehd, "dts" to audio.dts, "maxChannels" to audio.maxChannels, "ac4" to audio.ac4, "lpcm" to audio.lpcm, "dtsHd" to audio.dtsHd,
