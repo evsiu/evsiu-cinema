@@ -45,7 +45,7 @@ cleanup
 echo "Docker $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), updater image docker:$CLI"
 
 # ---- the stand-in releases: v1.0.0 (installed), v1.1.0 (good, and a changed updater.sh), v1.2.0 (never turns healthy)
-rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata"
+rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata" "$W/private"
 mkdir -p "$W/work/deploy/home" "$W/work/app" "$W/status" "$W/appdata" "$W/api/repos/$REPO/releases"
 cp "${FROM_UPDATER:-$SRC/deploy/home/updater.sh}" "$W/work/deploy/home/updater.sh"
 echo "JELLYFIN_TAG=1.0" > "$W/work/deploy/.env.example"
@@ -109,6 +109,7 @@ rel v1.0.0
 rel v1.2.0 bad
 rel v1.3.0
 rel v1.4.0
+rel v1.5.0
 git init -q --bare "$W/origin.git"
 g push -q "$W/origin.git" HEAD:refs/heads/main --tags
 git clone -q -c advice.detachedHead=false --branch v1.0.0 "$W/origin.git" "$W/evsiu"
@@ -125,6 +126,8 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         p = self.translate_path(self.path)
+        # a private copy ($W/private): only a request carrying a key sees it, like GitHub
+        if os.path.exists('$W/private') and not self.headers.get('Authorization'): self.send_response(404); self.end_headers(); self.wfile.write(b'{}'); return
         if os.path.isdir(p): p = os.path.join(p, 'index.html')
         if not os.path.isfile(p): self.send_response(404); self.end_headers(); self.wfile.write(b'{}'); return
         b = open(p, 'rb').read(); self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers(); self.wfile.write(b)
@@ -206,7 +209,8 @@ step7() {
   docker logs evsiu-updater 2>&1 | grep "isn't shared with this GitHub key" >/dev/null && ok "log says why it built here" || fail "log does not say why"
 }
 step8() {
-  echo "8. The automatic run, with the key: installs the next release in the window, no command"
+  echo "8. The copy goes private; the automatic run, with the key: installs the next release in the window, no command"
+  touch "$W/private"
   # the last install's helper brings the updater's container up to date a few seconds after it: let it finish first
   sleep 5
   wait_for 90 "the updater's helper finishes" helper_done
@@ -217,6 +221,19 @@ step8() {
   wait_for 60 "v1.4.0 healthy" healthy
   [ "$(app_version)" = v1.4.0 ] && ok "automatic run installed v1.4.0 with the friend's key" || fail "app is $(app_version)"
   [ -s "$W/status/github-key" ] && ok "the key is still saved" || fail "key gone"
+  echo "9. Private, with the key: Update now installs the next release too"
+  latest v1.5.0
+  date +%s > "$W/status/now"
+  wait_for 300 "v1.5.0 installed (private, key)" is current v1.5.0
+  wait_for 60 "v1.5.0 healthy" healthy
+  [ "$(app_version)" = v1.5.0 ] && ok "private copy: Update now installed v1.5.0 with the key" || fail "app is $(app_version)"
+  echo "10. Private, the key removed on Setup: says a key is needed, nothing breaks"
+  rm -f "$W/status/github-key"
+  date +%s > "$W/status/now"
+  wait_for 60 "says a key is needed" is last.detail "Updates need your GitHub key (SELF-HOSTING.md)"
+  ok "Settings says: Updates need your GitHub key"
+  [ "$(app_version)" = v1.5.0 ] && healthy && ok "still running v1.5.0"
+  rm -f "$W/private"
 }
 if [ -n "${FROM_UPDATER:-}" ]; then
   # an already-installed updater may still be the old container (helper recreate) or reloaded: either runs the new script
@@ -256,4 +273,5 @@ wait_for 60 "watch restarts the updater" upd_running
 ok "updater running again"
 
 step7
+step8
 echo "All $pass checks passed."
