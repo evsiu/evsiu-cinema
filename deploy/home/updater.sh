@@ -413,11 +413,14 @@ post_update() {
 # container first, which kills this script (and the compose call) before the new one is started, leaving no updater.
 # A one-off helper container does it a few seconds later; when nothing changed compose leaves us running, and the
 # loop reloads its own script.
+# that helper replaces this container (and this process) within seconds: start nothing while it is about, or it cuts an
+# install off half way and leaves the app stopped (seen 19 Dec when Update now came right after an update)
+helper_pending() { [ -n "$(docker ps -q --filter name=^evsiu-updater-recreate$ 2>/dev/null)" ]; }
 recreate_self() {
   img=$(docker inspect -f '{{.Config.Image}}' evsiu-updater 2>/dev/null) || return 0
   docker rm -f evsiu-updater-recreate > /dev/null 2>&1 || true
   docker run -d --rm --name evsiu-updater-recreate -v /var/run/docker.sock:/var/run/docker.sock \
-    -v "$EVSIU_BUNDLE:$EVSIU_BUNDLE" -w "$(pwd)" --entrypoint sh "$img" -c 'sleep 3; docker compose up -d updater' > /dev/null 2>&1 || true
+    -v "$EVSIU_BUNDLE:$EVSIU_BUNDLE" -w "$(pwd)" --entrypoint sh "$img" -c 'sleep 3; timeout 300 docker compose up -d updater' > /dev/null 2>&1 || true
 }
 
 rollback() {
@@ -431,6 +434,7 @@ rollback() {
 }
 
 check() { # check [force]
+  if helper_pending; then log "the updater is being brought up to date: looking again in a minute"; return 0; fi
   load_token
   [ "${1:-}" != force ] || progress update 1 6 "Checking for a new version"
   cur=$(envget EVSIU_VERSION)
@@ -498,7 +502,7 @@ case ${1:-loop} in
     # start again from the new one once it changes (the same process, so the container keeps running)
     self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
     while true; do
-      post_update || true
+      helper_pending || post_update || true
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
       if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || in_window; then
@@ -509,7 +513,8 @@ case ${1:-loop} in
       # "Update now" on Settings > Setup leaves a request file: looked for every minute
       i=0
       while [ "$i" -lt 30 ]; do
-        if [ -f "$STATUS_DIR/now" ]; then
+        # (left in place while the helper replaces this updater: the new one picks it up)
+        if [ -f "$STATUS_DIR/now" ] && ! helper_pending; then
           rm -f "$STATUS_DIR/now"
           log "update requested on Settings > Setup"
           check force || true

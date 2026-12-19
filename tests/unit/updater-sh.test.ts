@@ -42,6 +42,7 @@ case "$1" in
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
+  ps) [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)
     img=$(grep -E '^EVSIU_IMAGE=' .env | tail -1 | cut -d= -f2-)
@@ -369,6 +370,17 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(await run('now')).toMatch(/can't be reached/);
     expect(existsSync(join(box.status, 'last.json'))).toBe(false);
     expect(head()).toBe('v1.0.0');
+  });
+
+  // 19 Dec (CI): Update now right after an update started an install while the helper replaced the updater, which cut the
+  // install off half way and left the app stopped
+  it('while the helper is bringing the updater up to date: starts nothing, the next look installs', async () => {
+    fake('helper', '1');
+    expect(await run('now')).toMatch(/being brought up to date/);
+    expect(head()).toBe('v1.0.0');
+    expect(calls()).not.toMatch(/pull/);
+    rmSync(join(box.fake, 'helper'));
+    expect(await run('now')).toMatch(/now on v1\.1\.0/);
   });
 
   it('release published, image not built yet: tries again later, no failure', async () => {
