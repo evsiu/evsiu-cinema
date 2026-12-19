@@ -21,6 +21,46 @@ export function nextVersion(prev, bump) {
   return bump === 'minor' ? `v${a}.${b + 1}.0` : `v${a}.${b}.${c + 1}`;
 }
 
+// Approved work must not be left out of a release (15 Dec: a contributor's approved PRs looked "missing"). An open,
+// non-draft PR counts as approved when some reviewer's latest review approves it and nobody's latest asks for changes.
+export function isApproved(reviews) {
+  const last = new Map();
+  for (const r of reviews) if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) last.set(r.user?.login, r.state);
+  const states = [...last.values()];
+  return states.includes('APPROVED') && !states.includes('CHANGES_REQUESTED');
+}
+// held = approved PRs into integration (they block the release: merge or close them first); elsewhere = approved PRs into
+// another branch, which a release never ships (warned, so someone retargets them at integration)
+export function pendingApproved(prs, base = 'integration') {
+  const held = [], elsewhere = [];
+  for (const p of prs) {
+    if (p.draft || !p.approved) continue;
+    (p.base === base ? held : elsewhere).push(p);
+  }
+  return { held, elsewhere };
+}
+const prLine = (p) => `#${p.number} "${p.title}" by ${p.author}${p.base === 'integration' ? '' : ` (into ${p.base})`}`;
+
+async function gh(path) {
+  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/${path}`, {
+    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status} on ${path}`);
+  return r.json();
+}
+async function openApprovedPrs() {
+  const prs = [];
+  for (let page = 1; page <= 5; page++) {
+    const batch = await gh(`pulls?state=open&per_page=100&page=${page}`);
+    for (const p of batch) {
+      const reviews = await gh(`pulls/${p.number}/reviews?per_page=100`);
+      prs.push({ number: p.number, title: p.title, author: p.user?.login, base: p.base.ref, draft: p.draft, approved: isApproved(reviews) });
+    }
+    if (batch.length < 100) break;
+  }
+  return prs;
+}
+
 async function ciPassed(sha) {
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=push&per_page=50`, {
     headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
@@ -46,6 +86,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!manual && ageDays < every) skip(`${prev} is ${ageDays.toFixed(1)} days old (a release goes out every ${every} days; "Run workflow" ships now)`);
   const ci = await ciPassed(head);
   if (ci) skip(`integration ${head.slice(0, 7)}: ${ci} (tried again tomorrow)`);
+  let pending;
+  try { pending = pendingApproved(await openApprovedPrs()); }
+  catch (e) { skip(`couldn't list open pull requests to check for approved work (${e.message}); tried again tomorrow`); }
+  for (const p of pending.elsewhere) {
+    say(`::warning::Approved ${prLine(p)} targets ${p.base}, not integration, so no release will ship it. Retarget it at integration.`);
+  }
+  if (pending.held.length && env.SHIP_WITHOUT_APPROVED !== 'true') {
+    skip(`approved pull request(s) are not merged yet: ${pending.held.map(prLine).join('; ')}. Merge them (or close them) so `
+      + `they ship in this release; "Run workflow" with ship_without_approved=true releases without them`);
+  }
   const tag = nextVersion(prev, env.BUMP === 'minor' ? 'minor' : 'patch');
   say(`Releasing ${tag}: ${changes} change(s) since ${prev || 'the start'}, CI green on ${head.slice(0, 7)}.`);
   out({ tag, prev, count: changes });
