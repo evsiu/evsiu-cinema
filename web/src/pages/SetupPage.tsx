@@ -16,7 +16,7 @@ import type { JobProgress } from '../../../shared/progress';
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; optional?: boolean; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 /** live: what the service that really holds it says (the Usenet indexers are in Prowlarr, not typed here) */
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[]; live?: { set: boolean; detail: string }; names?: string[] };
-type Updates = { auto: boolean; present: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean; progress?: JobProgress };
+type Updates = { auto: boolean; present: boolean; expected?: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean; progress?: JobProgress };
 type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string }; provider?: { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string; progress?: JobProgress } };
 type Api = {
   setupView: (quiet?: boolean) => Promise<View>;
@@ -92,6 +92,8 @@ export function SetupPage() {
   };
 
   const u = v?.updates;
+  // the owner's own server: no updater by design (its deploys keep it current)
+  const deploys = !!u && !u.present && !u.expected;
   return (
     <div className="page settings-page settings-calm setup-page" data-testid="setup-page">
       <h1 className="page-title">Setup</h1>
@@ -110,8 +112,9 @@ export function SetupPage() {
                 focusKey="SETUP-updates"
                 className="setting"
                 testId="setup-updates"
-                label={`Automatic updates: ${u?.auto ? 'On' : 'Off'}`}
+                label={`Automatic updates: ${deploys ? 'On' : u?.auto ? 'On' : 'Off'}`}
                 onEnter={async () => {
+                  if (deploys) return; // updated by its deploys: there is no switch to flip here
                   try {
                     const next = await api.setupSend!<Updates>('updates', { auto: !u?.auto });
                     setV({ ...v, updates: next });
@@ -124,7 +127,7 @@ export function SetupPage() {
                   Automatic updates
                   <small data-testid="setup-version">{versionLine(u)}</small>
                 </span>
-                <span className="setting-val">{u?.auto ? 'On' : 'Off'} <Icon name="chevronRight" size={16} /></span>
+                <span className="setting-val">{deploys ? 'On' : <>{u?.auto ? 'On' : 'Off'} <Icon name="chevronRight" size={16} /></>}</span>
               </Focusable>
               {u?.present && api.setupSend && (
                 <Focusable
@@ -272,7 +275,9 @@ function newer(u?: Updates): boolean {
 }
 
 function versionLine(u?: Updates): string {
-  if (!u?.present) return 'Updater not running';
+  // no updater here by design (the owner's own server, updated by its deploys): nothing is wrong, say so calmly
+  if (u && !u.present && !u.expected) return u.current ? `Version ${u.current.replace(/^v/, '')} · Kept up to date automatically` : 'Kept up to date automatically';
+  if (!u?.present) return 'Updater not running: on the server, run sudo docker restart evsiu-updater';
   const cur = u.current ? `Version ${u.current.replace(/^v/, '')}` : 'Version unknown';
   // a newer release that could not be installed: say why (a missing GitHub key, a rollback), not only that it exists
   if (u.latest && u.current && u.latest !== u.current) return u.last && !u.last.ok && u.last.to === u.latest ? `${cur} · ${u.last.detail || 'last update rolled back'}` : `${cur} · ${u.latest.replace(/^v/, '')} available`;

@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const SCRIPT = resolve(__dirname, '../../deploy/home/updater.sh');
+const SCRIPT = process.env.UPDATER_SH ?? resolve(__dirname, '../../deploy/home/updater.sh');
 const REPO = 'friend/evsiu-cinema';
 const KEY = 'ghp_' + 'k'.repeat(36);
 const hasWget = (() => {
@@ -42,6 +42,7 @@ case "$1" in
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
+  ps) [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)
     img=$(grep -E '^EVSIU_IMAGE=' .env | tail -1 | cut -d= -f2-)
@@ -318,17 +319,38 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(readFileSync(join(box.fake, 'login-secret'), 'utf8')).toBe(KEY);
   });
 
-  it('a key that is set but refused by the registry: says so, changes nothing', async () => {
+  // Dec 2026: a friend's key read the repository but the app image wasn't shared with it, and every update stopped
+  // here with "GitHub key refused" (no "Update available" on Settings either). The release's own files are enough.
+  it('a key the app image is not shared with: builds the release here instead (public or private copy)', async () => {
     fake('pull', 'Error response from daemon: denied: denied');
-    await run('now', { GITHUB_TOKEN: KEY });
-    expect(head()).toBe('v1.0.0');
-    expect(statusJson().last).toMatchObject({ ok: false, detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
+    const out = await run('now', { GITHUB_TOKEN: KEY });
+    expect(out).toMatch(/isn't shared with this GitHub key: building v1\.1\.0 here/);
+    expect(out).toMatch(/now on v1\.1\.0/);
+    expect(head()).toBe('v1.1.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:local');
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', last: { ok: true } });
+    box = makeBox();
+    fake('pull', 'Error response from daemon: unauthorized');
+    gh.repo = 404; // private: only the key sees the release and its files
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
+    expect(calls()).toMatch(/compose build app/);
   });
 
-  it('a key GitHub refuses (expired, left the repo): Settings › Setup says to make a new one', async () => {
+  it('a key GitHub refuses on a public copy: updates without it (a stale key never hides a release)', async () => {
     gh.keyRefused = true;
+    fake('pull', 'Error response from daemon: unauthorized');
+    const out = await run('now', { GITHUB_TOKEN: KEY });
+    expect(out).toMatch(/refused the key, but this copy is public/);
+    expect(out).toMatch(/now on v1\.1\.0/);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', last: { ok: true } });
+  });
+
+  it('a key GitHub refuses on a private copy (expired, left the repo): Settings › Setup says to make a new one', async () => {
+    gh.keyRefused = true;
+    gh.repo = 404;
     expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/GitHub refused the key/);
     expect(statusJson().last).toMatchObject({ ok: false, detail: 'GitHub key refused: make a new one (SELF-HOSTING.md)' });
+    expect(head()).toBe('v1.0.0');
   });
 
   it('the copy went private and there is no key: "Updates need your GitHub key", and it clears once a key works', async () => {
@@ -348,6 +370,17 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(await run('now')).toMatch(/can't be reached/);
     expect(existsSync(join(box.status, 'last.json'))).toBe(false);
     expect(head()).toBe('v1.0.0');
+  });
+
+  // 19 Dec (CI): Update now right after an update started an install while the helper replaced the updater, which cut the
+  // install off half way and left the app stopped
+  it('while the helper is bringing the updater up to date: starts nothing, the next look installs', async () => {
+    fake('helper', '1');
+    expect(await run('now')).toMatch(/being brought up to date/);
+    expect(head()).toBe('v1.0.0');
+    expect(calls()).not.toMatch(/pull/);
+    rmSync(join(box.fake, 'helper'));
+    expect(await run('now')).toMatch(/now on v1\.1\.0/);
   });
 
   it('release published, image not built yet: tries again later, no failure', async () => {

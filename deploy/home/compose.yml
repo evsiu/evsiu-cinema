@@ -288,6 +288,8 @@ services:
       seerr: { condition: service_healthy }
     environment:
       MODE: live
+      # this install updates itself (the updater below): Settings warns if it ever stops running
+      EVSIU_UPDATER: home
       PORT: "8080"
       TZ: ${TZ:-UTC}
       SERVER_NAME: ${SERVER_NAME:-evsiu}

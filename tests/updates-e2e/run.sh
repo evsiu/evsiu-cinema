@@ -3,10 +3,17 @@
 # real compose builds and health checks, against a small stand-in app and a stand-in GitHub (a local release API and
 # a local git origin), so it runs anywhere Docker runs (CI on every release and PR touching deploy/home, or a test box).
 #   tests/updates-e2e/run.sh [workdir]     (needs: docker with compose, git, python3, curl)
+#   FROM_UPDATER=FILE run.sh [workdir]     the installed v1.0.0 runs FILE (a released updater.sh, e.g. v0.18.4's) and
+#                                          updates to a release carrying this checkout's updater: checks 1, 2 and 7 only
+#   FROM_UPDATER_KEY=1                     ...with a GitHub key saved on Settings › Setup that the app image isn't shared
+#                                          with (a friend's key): shows what the old updater does with it, removes it the
+#                                          way Setup's Remove does, updates with Update now, saves it again, then Update now
+#                                          and the automatic run each reach a newer release with the key and no command
 # Checks, in order: a fresh install sees "update available"; "Update now" (the Settings button's request file) installs
 # it by building locally (no key), keeps the old build, and the updater reloads its own new script; the automatic run
 # waits while someone is watching, then installs in the window; an update that won't turn healthy rolls back by itself;
-# a copy gone private with no key says "Updates need your GitHub key".
+# a copy gone private with no key says "Updates need your GitHub key"; a friend's key that the app image isn't shared
+# with still updates (built here).
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 W=${1:-$(mktemp -d /tmp/evsiu-upd-e2e.XXXXXX)}
@@ -38,9 +45,9 @@ cleanup
 echo "Docker $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), updater image docker:$CLI"
 
 # ---- the stand-in releases: v1.0.0 (installed), v1.1.0 (good, and a changed updater.sh), v1.2.0 (never turns healthy)
-rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata"
+rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata" "$W/private"
 mkdir -p "$W/work/deploy/home" "$W/work/app" "$W/status" "$W/appdata" "$W/api/repos/$REPO/releases"
-cp "$SRC/deploy/home/updater.sh" "$W/work/deploy/home/updater.sh"
+cp "${FROM_UPDATER:-$SRC/deploy/home/updater.sh}" "$W/work/deploy/home/updater.sh"
 echo "JELLYFIN_TAG=1.0" > "$W/work/deploy/.env.example"
 cat > "$W/work/app/Dockerfile" <<'D'
 FROM busybox:1.37
@@ -98,8 +105,11 @@ g() { git -C "$W/work" -c user.name=e2e -c user.email=e2e@e2e -c core.hooksPath=
 g init -q
 rel() { echo "$1" > "$W/work/app/version"; : > "$W/work/app/bad"; [ "${2:-}" = bad ] && echo bad > "$W/work/app/bad"; g add -A; g commit -qm "$1"; g tag "$1"; }
 rel v1.0.0
-echo "# v1.1.0 changed the updater" >> "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"; rel v1.1.0
+{ cat "$SRC/deploy/home/updater.sh"; echo "# v1.1.0 changed the updater"; } > "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"; rel v1.1.0
 rel v1.2.0 bad
+rel v1.3.0
+rel v1.4.0
+rel v1.5.0
 git init -q --bare "$W/origin.git"
 g push -q "$W/origin.git" HEAD:refs/heads/main --tags
 git clone -q -c advice.detachedHead=false --branch v1.0.0 "$W/origin.git" "$W/evsiu"
@@ -116,6 +126,8 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         p = self.translate_path(self.path)
+        # a private copy ($W/private): only a request carrying a key sees it, like GitHub
+        if os.path.exists('$W/private') and not self.headers.get('Authorization'): self.send_response(404); self.end_headers(); self.wfile.write(b'{}'); return
         if os.path.isdir(p): p = os.path.join(p, 'index.html')
         if not os.path.isfile(p): self.send_response(404); self.end_headers(); self.wfile.write(b'{}'); return
         b = open(p, 'rb').read(); self.send_response(200); self.send_header('content-type', 'application/json'); self.end_headers(); self.wfile.write(b)
@@ -140,8 +152,12 @@ envset() { sed -i "s|^$1=.*|$1=$2|" "$H/.env"; }
 dc() { (cd "$H" && docker compose "$@"); }
 app_version() { docker exec evsiu-cinema cat /version; }
 healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ]; }
+# the app container really runs VERSION (status.json's "current" follows .env, which changes a moment before the switch)
+app_is() { [ "$(docker exec evsiu-cinema cat /version 2>/dev/null)" = "$1" ]; }
 
-echo "1. Fresh install of v1.0.0 (built here, no GitHub key)"
+# a friend's key: GitHub takes it (the stand-in answers anyone), the registry refuses it for this image
+[ -z "${FROM_UPDATER_KEY:-}" ] || echo "ghp_e2e_friend_key_the_image_is_not_shared_with_" > "$W/status/github-key"
+echo "1. Fresh install of v1.0.0 (built here, ${FROM_UPDATER_KEY:+with a friend GitHub key, }${FROM_UPDATER:+updater from $FROM_UPDATER, }no image access)"
 dc build -q app
 dc up -d
 wait_for 60 "v1.0.0 healthy" healthy
@@ -150,12 +166,21 @@ wait_for 60 "the updater's first look" is latest v1.1.0
 [ "$(st current)" = v1.0.0 ] && ok "update available: v1.1.0 (Settings shows it)" || fail "current=$(st current)"
 [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ] && [ "$(app_version)" = v1.0.0 ] && ok "outside the install window: nothing installed by itself"
 
+if [ -n "${FROM_UPDATER_KEY:-}" ]; then
+  echo "1b. Update now with the friend's key, on the released updater"
+  date +%s > "$W/status/now"
+  wait_for 120 "the old updater answers" sh -c "[ ! -e '$W/status/now' ] && grep -q '\"last\":{' '$W/status/status.json'"
+  sleep 3
+  echo "  old updater: current=$(st current), last ok=$(st last.ok), detail=$(st last.detail)"
+  if [ "$(st current)" = v1.1.0 ]; then ok "the released updater updated with the key by itself"
+  else ok "the released updater can't update with this key (stays on $(st current)): removing it on Setup"; rm -f "$W/status/github-key"; fi
+fi
 echo "2. Update now (Settings › Setup)"
 upd_id=$(docker inspect -f '{{.Id}}' evsiu-updater)
 date +%s > "$W/status/now"
 wait_for 300 "v1.1.0 installed" is current v1.1.0
 wait_for 60 "v1.1.0 healthy" healthy
-[ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here, no key)" || fail "app is $(app_version)"
+[ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here$([ -s "$W/status/github-key" ] && echo ' with a friend GitHub key'))" || fail "app is $(app_version)"
 [ ! -e "$W/status/now" ] && ok "request picked up" || fail "request file left behind"
 docker image inspect evsiu-cinema:prev >/dev/null && ok "old build kept as evsiu-cinema:prev"
 grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the release's" || fail "JELLYFIN_TAG not moved"
@@ -173,6 +198,52 @@ wait_for 60 "updater runs the new script" reloaded
 if upd_new; then ok "updater running the v1.1.0 script (container brought up to date)"; else ok "updater running the v1.1.0 script (reloaded itself)"; fi
 if docker ps -a --format '{{.Names}}' | grep -q '_evsiu-updater$'; then fail "a half-made updater container was left behind"; fi
 ok "no half-made updater container left"
+
+step7() {
+  echo "7. A friend's GitHub key the app image isn't shared with: still updates (built here), no false alarm"
+  echo "ghp_e2e_friend_key_the_image_is_not_shared_with_" > "$W/status/github-key"
+  latest v1.3.0
+  date +%s > "$W/status/now"
+  wait_for 300 "v1.3.0 installed with the key" is current v1.3.0
+  wait_for 120 "v1.3.0 running" app_is v1.3.0
+  wait_for 60 "v1.3.0 healthy" healthy
+  [ "$(app_version)" = v1.3.0 ] && ok "installed v1.3.0 with the friend's key (built here)" || fail "app is $(app_version)"
+  is last.ok True && ok "Settings: last update ok" || fail "last=$(st last.detail)"
+  docker logs evsiu-updater 2>&1 | grep "isn't shared with this GitHub key" >/dev/null && ok "log says why it built here" || fail "log does not say why"
+}
+step8() {
+  echo "8. The copy goes private; the automatic run, with the key: installs the next release in the window, no command"
+  touch "$W/private"
+  # the last install's helper brings the updater's container up to date a few seconds after it: let it finish first
+  sleep 5
+  wait_for 90 "the updater's helper finishes" helper_done
+  latest v1.4.0
+  envset UPDATE_HOUR "$(date -u +%H | sed 's/^0//')"
+  dc up -d updater
+  wait_for 600 "v1.4.0 installed by the automatic run" is current v1.4.0
+  wait_for 120 "v1.4.0 running" app_is v1.4.0
+  wait_for 60 "v1.4.0 healthy" healthy
+  [ "$(app_version)" = v1.4.0 ] && ok "automatic run installed v1.4.0 with the friend's key" || fail "app is $(app_version)"
+  [ -s "$W/status/github-key" ] && ok "the key is still saved" || fail "key gone"
+  echo "9. Private, with the key: Update now installs the next release too"
+  latest v1.5.0
+  date +%s > "$W/status/now"
+  wait_for 300 "v1.5.0 installed (private, key)" is current v1.5.0
+  wait_for 120 "v1.5.0 running" app_is v1.5.0
+  wait_for 60 "v1.5.0 healthy" healthy
+  [ "$(app_version)" = v1.5.0 ] && ok "private copy: Update now installed v1.5.0 with the key" || fail "app is $(app_version)"
+  echo "10. Private, the key removed on Setup: says a key is needed, nothing breaks"
+  rm -f "$W/status/github-key"
+  date +%s > "$W/status/now"
+  wait_for 60 "says a key is needed" is last.detail "Updates need your GitHub key (SELF-HOSTING.md)"
+  ok "Settings says: Updates need your GitHub key"
+  [ "$(app_version)" = v1.5.0 ] && healthy && ok "still running v1.5.0"
+  rm -f "$W/private"
+}
+if [ -n "${FROM_UPDATER:-}" ]; then
+  # an already-installed updater may still be the old container (helper recreate) or reloaded: either runs the new script
+  step7; step8; echo "All $pass checks passed (from $FROM_UPDATER)."; exit 0
+fi
 
 echo "3. Automatic run while someone is watching, then after"
 latest v1.2.0
@@ -206,4 +277,6 @@ docker stop evsiu-updater >/dev/null
 wait_for 60 "watch restarts the updater" upd_running
 ok "updater running again"
 
+step7
+step8
 echo "All $pass checks passed."

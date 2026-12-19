@@ -43,3 +43,46 @@ jobs:
       - run: docker version && docker compose version
       - name: Install, notice, Update now, self-reload, wait for a viewer, automatic run, rollback, private copy
         run: tests/updates-e2e/run.sh "$RUNNER_TEMP/upd"
+
+  # Every friend's install is updated by the updater it already runs, not by the newest one: the last three released
+  # updaters must each reach a release carrying this checkout's updater (Dec 2026: a friend on 0.18.4 saw no update).
+  from-released:
+    name: Update from the last 3 released updaters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docker version && docker compose version
+      - name: Each of the last three v* releases, with a saved friend key, updates to this one and then to two more (Update now + automatic)
+        run: |
+          tags=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -3)
+          echo "from: $(echo $tags)"
+          for t in $tags; do
+            git show "$t:deploy/home/updater.sh" > "$RUNNER_TEMP/updater-$t.sh"
+            echo "::group::from $t"
+            FROM_UPDATER="$RUNNER_TEMP/updater-$t.sh" FROM_UPDATER_KEY=1 tests/updates-e2e/run.sh "$RUNNER_TEMP/upd-$t"
+            echo "::endgroup::"
+          done
+
+  # A key the app image IS shared with (the workflow's own key reads this repo's image), for real: the newest release's
+  # signed image checked by the updater's verify as a friend's install runs it. The last released updater before #336
+  # must fail it (cosign couldn't read the login), this one must pass.
+  keyed-verify:
+    name: Keyed signature check of the real image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: This updater passes with a key the image is shared with
+        env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: tests/updates-e2e/keyed-verify.sh
+      - name: The v0.18.6 updater fails it (the bug #336 fixed), so the check really catches it
+        env: { GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}', OLD: '1' }
+        run: |
+          git show v0.18.6:deploy/home/updater.sh > "$RUNNER_TEMP/updater-v0.18.6.sh"
+          tests/updates-e2e/keyed-verify.sh "$RUNNER_TEMP/updater-v0.18.6.sh"
