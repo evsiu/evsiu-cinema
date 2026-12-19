@@ -184,9 +184,19 @@ verify() { # keyless Sigstore: the certificate must name this repo's docker.yml 
     --certificate-oidc-issuer https://token.actions.githubusercontent.com "$vref" > /dev/null
 }
 
-latest_tag() {
-  wget -qO- --header 'Accept: application/vnd.github+json' ${TOKEN:+--header "Authorization: token $TOKEN"} "$API/repos/$REPO/releases/latest" 2>/dev/null \
+release_tag() { # release_tag [KEY]
+  wget -qO- --header 'Accept: application/vnd.github+json' ${1:+--header "Authorization: token $1"} "$API/repos/$REPO/releases/latest" 2>/dev/null \
     | sed -n 's/.*"tag_name": *"\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' | head -1
+}
+latest_tag() {
+  t=$(release_tag "$TOKEN")
+  # a key GitHub refuses (expired, typed wrong, invite not accepted yet) must never hide a release a public copy can
+  # see: ask again without it (Dec 2026: friends with such a key saw no update at all)
+  if [ -z "$t" ] && [ -n "$TOKEN" ]; then
+    t=$(release_tag)
+    [ -z "$t" ] || log "GitHub refused the key, but this copy is public: updating without it" >&2
+  fi
+  echo "$t"
 }
 
 # the HTTP status GitHub answers for URL (empty: no answer at all)
@@ -281,16 +291,13 @@ install() { # install TAG
   if ! watch_run update 2 6 "Downloading" pull_frac "$STATUS_DIR/pull.log" docker pull "$IMAGE:${tag#v}"; then
     out=$(tail -5 "$STATUS_DIR/pull.log" 2>/dev/null)
     case $out in
-      # a private image refuses a pull without a working key. With no key at all (a public copy), build the release here
-      # instead, like install.sh does; a key that is set but refused is something the owner must fix: say so on Settings > Setup
+      # the app image is private: it refuses a pull without a key, and also with a key it isn't shared with (a friend's
+      # key reads the repository but not the image). Either way the release's own files are enough: build it here, like
+      # install.sh does. Only a key that can't fetch the release files either is the owner's to fix (step 2 says so).
+      # (Until Dec 2026 a set-but-refused key stopped every update here, with "GitHub key refused" on Settings.)
       *nauthorized*|*denied*|*DENIED*)
-        if [ -n "$TOKEN" ]; then
-          d="GitHub key refused: make a new one (SELF-HOSTING.md)"
-          log "$tag: $d"
-          status "$cur" "$tag" false "$cur" "$tag" "$d"
-          return 1
-        fi
-        log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"
+        if [ -n "$TOKEN" ]; then log "$tag: the app image isn't shared with this GitHub key: building $tag here instead"
+        else log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"; fi
         build=1 ;;
       *"manifest unknown"*|*"not found"*|*"NotFound"*) log "$tag: image not published yet"; return 0 ;;
       *"no space left"*)
@@ -315,9 +322,13 @@ install() { # install TAG
   # 2. the bundle (compose files, setup CLI) at the release tag
   if [ "$build" = 1 ]; then progress update 2 6 "Getting the release"; fi
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
-  if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; then
-    log "$tag: couldn't download the release from GitHub"
-    status "$cur" "$tag" false "$cur" "$tag" "couldn't download the update from GitHub"
+  # with the key, else (a public copy, a key GitHub refuses) without it
+  if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag" \
+    && ! { [ -n "$TOKEN" ] && git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; }; then
+    d="couldn't download the update from GitHub"
+    if [ -n "$TOKEN" ]; then case $(http_code "$API/repos/$REPO") in 401|404) d="GitHub key refused: make a new one (SELF-HOSTING.md)" ;; esac; fi
+    log "$tag: $d"
+    status "$cur" "$tag" false "$cur" "$tag" "$d"
     return 1
   fi
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"

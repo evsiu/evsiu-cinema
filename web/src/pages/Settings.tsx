@@ -18,6 +18,7 @@ import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
+import { setupLine } from './setupLine';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
@@ -373,14 +374,16 @@ function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void
   const [need, setNeed] = useState<string[]>([]);
   const [update, setUpdate] = useState('');
   const [current, setCurrent] = useState('');
+  const [deploys, setDeploys] = useState(false);
   useEffect(() => {
     let live = true;
-    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string; current?: string }> };
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string; current?: string; managed?: string }> };
     api.setupHealth?.().then((h) => {
       if (!live) return;
       setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]);
       setUpdate(h.update?.replace(/^v/, '') ?? '');
       setCurrent(h.current?.replace(/^v/, '') ?? '');
+      setDeploys(h.managed === 'deploys');
     }, () => undefined);
     return () => { live = false; };
   }, [source]);
@@ -388,7 +391,7 @@ function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void
     <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
       <span className="setting-label">
         Setup
-        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : update ? `Update available: ${update}` : current ? `Version ${current} · Up to date` : 'Keys and updates'}</small>
+        <small data-testid="setup-attention">{setupLine(need, update, current, deploys)}</small>
       </span>
       {(need.length > 0 || !!update) && <span className="setup-attn-dot" aria-hidden />}
       <Icon name="chevronRight" size={16} />

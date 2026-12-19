@@ -43,3 +43,24 @@ jobs:
       - run: docker version && docker compose version
       - name: Install, notice, Update now, self-reload, wait for a viewer, automatic run, rollback, private copy
         run: tests/updates-e2e/run.sh "$RUNNER_TEMP/upd"
+
+  # Every friend's install is updated by the updater it already runs, not by the newest one: the last three released
+  # updaters must each reach a release carrying this checkout's updater (Dec 2026: a friend on 0.18.4 saw no update).
+  from-released:
+    name: Update from the last 3 released updaters
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docker version && docker compose version
+      - name: Each of the last three v* releases updates to this one
+        run: |
+          tags=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -3)
+          echo "from: $(echo $tags)"
+          for t in $tags; do
+            git show "$t:deploy/home/updater.sh" > "$RUNNER_TEMP/updater-$t.sh"
+            echo "::group::from $t"
+            FROM_UPDATER="$RUNNER_TEMP/updater-$t.sh" tests/updates-e2e/run.sh "$RUNNER_TEMP/upd-$t"
+            echo "::endgroup::"
+          done

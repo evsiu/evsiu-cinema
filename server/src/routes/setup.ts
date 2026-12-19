@@ -70,6 +70,9 @@ export interface UpdateStatus {
   auto: boolean;
   /** the updater has reported at least once (it runs as its own container) */
   present: boolean;
+  /** this install is meant to have one (the home stack sets EVSIU_UPDATER=home): a missing one is a problem. Elsewhere
+   * (the owner's own server, updated by its deploys) there is none by design and Settings says so calmly */
+  expected?: boolean;
   current?: string;
   latest?: string;
   checkedAt?: number;
@@ -137,6 +140,7 @@ function readUpdateFile(dir: string): UpdateStatus {
     return {
       auto,
       present: true,
+      expected: true,
       current: v(raw.current),
       latest: v(raw.latest),
       checkedAt: n(raw.checkedAt),
@@ -145,7 +149,7 @@ function readUpdateFile(dir: string): UpdateStatus {
       ...withProgress(dir),
     };
   } catch {
-    return { auto, present: false, ...request(dir) };
+    return { auto, present: false, expected: process.env.EVSIU_UPDATER === 'home', ...request(dir) };
   }
 }
 
@@ -421,7 +425,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
         // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
         const u = readUpdateStatus(d.updaterDir);
         if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
-        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u), current: u.present ? u.current || undefined : undefined };
+        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u), current: u.current || undefined, managed: u.present || u.expected ? 'updater' : 'deploys' };
       })();
       health = { at, run };
       run.catch(() => { if (health?.run === run) health = undefined; });
