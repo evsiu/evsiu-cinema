@@ -35,6 +35,8 @@ interface EvsiuNative {
   /** Soundbar audio ("sound:1"): JSON {"choice":"auto"|"best"|"dd"|"pcm","fallback":boolean} */
   soundOutput?(): string;
   setSoundOutput?(choice: string): void;
+  /** the Zidoo's debugging check on/off (clients/android-tv core/AdbProbe.kt) */
+  setDebugProbe?(on: boolean): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
   /** watch party ("party:1"): a command for the open native player (party/native.ts) */
@@ -277,6 +279,27 @@ export function nativeReady(maxMs = 3000): Promise<void> {
 }
 
 /** The shell's measured capabilities, or null (then detect.ts probes the browser engine as usual). */
+/** the Zidoo's debugging check: null = not this box (or an older app); else its last answer ("off", "pending", "silent", "AUTH"...) */
+export function nativeDebugProbe(): string | null {
+  const n = native();
+  if (!n?.setDebugProbe) return null;
+  try {
+    const c = JSON.parse(n.capabilities()) as { native?: { deviceClass?: string; detail?: { adbLocal?: unknown } } };
+    if (c.native?.deviceClass !== 'zidoo') return null;
+    return typeof c.native.detail?.adbLocal === 'string' ? c.native.detail.adbLocal : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setNativeDebugProbe(on: boolean): void {
+  try {
+    native()?.setDebugProbe?.(on);
+  } catch {
+    /* an older app */
+  }
+}
+
 export function nativeCaps(): MediaCaps | null {
   const n = native();
   if (!n) return null;

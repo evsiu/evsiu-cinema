@@ -196,6 +196,13 @@ class NativeBridge(private val activity: MainActivity) {
         activity.runOnUiThread { activity.finish() }
     }
 
+    /** Settings > About > Debugging check (the Zidoo only): on/off; the caps are measured again so diagnostics show it */
+    @JavascriptInterface
+    fun setDebugProbe(on: Boolean) {
+        Prefs(activity).debugProbe = on
+        invalidate()
+    }
+
     /** the methods whose answer the GeckoView page keeps a copy of (they never take an argument): pushed again after every call */
     val snapshotNames = listOf("capabilities", "version", "features", "soundOutput", "dlStorage", "pvMax")
 
@@ -231,6 +238,7 @@ class NativeBridge(private val activity: MainActivity) {
             "pvVolume" -> pvVolume((a.getOrNull(0) as? Number)?.toDouble() ?: 0.0)
             "pvStop" -> pvStop()
             "exitApp" -> exitApp()
+            "setDebugProbe" -> setDebugProbe(a.getOrNull(0) == true)
             else -> null
         }.let { if (it is Unit) null else it }
     }

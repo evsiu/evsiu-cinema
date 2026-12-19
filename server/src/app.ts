@@ -1,5 +1,7 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
+import { TestModes } from './testmode';
+import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
 import { PartyGifs, registerGifs } from './party/gifs';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
@@ -1242,6 +1244,33 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       ? crumbs.slice(-20).map((c) => { const e = (c ?? {}) as { t?: unknown; k?: unknown; d?: unknown }; return `${String(e.t ?? '').slice(0, 8)} ${String(e.k ?? '').slice(0, 24)}${e.d ? ' ' + String(e.d).slice(0, 64) : ''}`; }).join(' | ').slice(0, 1600)
       : undefined;
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
+    return { ok: true };
+  });
+  // Test mode (shared/testmode.ts): a device the viewer switched on (max 1 h) takes "open this screen" / "play this title"
+  // from an admin, nothing else. The device polls; commands for a device not in test mode are refused.
+  const testModes = new TestModes();
+  const deviceId = (v: unknown) => { const d = String(v ?? ''); if (!/^[A-Za-z0-9_-]{8,64}$/.test(d)) throw new HttpError(400, 'bad device'); return d; };
+  app.post<{ Body: { device?: string; name?: string; minutes?: number } }>('/api/testmode/arm', { bodyLimit: 1024 }, async (req) => {
+    const s = session(req);
+    const d = testModes.arm(deviceId(req.body?.device), String(req.body?.name ?? 'device'), s.profile.id, Number(req.body?.minutes ?? 0) || 0);
+    req.log.info({ device: req.body?.device, name: req.body?.name, until: d?.until ?? null }, d ? 'test mode on' : 'test mode off');
+    return { until: d?.until ?? null };
+  });
+  app.get<{ Querystring: { device?: string } }>('/api/testmode/next', async (req) => {
+    session(req);
+    return testModes.next(deviceId(req.query.device)) ?? { until: null };
+  });
+  app.get('/api/testmode/devices', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    return { devices: testModes.list() };
+  });
+  app.post<{ Body: { device?: string; cmd?: unknown } }>('/api/testmode/send', { bodyLimit: 1024 }, async (req) => {
+    const s = session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const cmd = parseTestCommand(req.body?.cmd);
+    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app) or "play" (a title)');
+    if (!testModes.send(deviceId(req.body?.device), cmd)) throw new HttpError(409, 'That device is not in test mode');
+    req.log.info({ device: req.body?.device, cmd, by: s.profile.id }, 'test mode command');
     return { ok: true };
   });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)

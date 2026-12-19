@@ -1,4 +1,5 @@
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
+import { onTestMode, runTestMode, testModeUntil } from './app/testMode';
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
 import { flipBack, zoomBackPending } from './nav/flip';
@@ -264,9 +265,19 @@ function Shell() {
     if (sidebar.isOpen()) sidebar.close(false);
   }, [loc.pathname, visitKey]); // (a tab press back onto the page still on screen is a new visit on the same path: it starts at the top too)
 
+  // test mode (Settings > About, max 1 h): an admin's "open this screen" / "play this title" for this device (app/testMode.ts)
+  const [testUntil, setTestUntil] = useState(testModeUntil);
+  useEffect(() => onTestMode(setTestUntil), []);
+  useEffect(() => runTestMode(source, (path) => nav(path)), [source, nav]);
+
   if (!profile && !loc.pathname.startsWith('/profiles') && !loc.pathname.startsWith('/invite')) return <Navigate to="/profiles" replace />;
   return (
     <div className={`app${bare ? ' bare' : ''}`}>
+      {testUntil && !loc.pathname.startsWith('/play') && (
+        <div className="small" data-testid="test-mode-badge" style={{ position: 'fixed', left: 16, bottom: 16, zIndex: 60, padding: '6px 12px', borderRadius: 999, background: 'rgba(20,20,24,0.72)', color: '#fff', pointerEvents: 'none' }}>
+          Test mode · ends {new Date(testUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+        </div>
+      )}
       {!bare && <TabBar />}
       {!bare && <RouteBack />}
       {!bare && <PageBackdrop />}

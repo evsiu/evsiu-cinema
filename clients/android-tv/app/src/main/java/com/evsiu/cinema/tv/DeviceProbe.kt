@@ -20,6 +20,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioCapabilities
+import com.evsiu.cinema.core.AdbProbe
 import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.CodecLevels
 import com.evsiu.cinema.core.DeviceReport
@@ -70,6 +71,41 @@ object DeviceProbe {
                 else -> null
             }
         }.toSet()
+    }
+
+    /** the last debugging-check answer (core/AdbProbe.kt): "off", "pending", "closed", "silent", "AUTH", "CNXN"... */
+    @Volatile
+    private var adbLocal: String = "pending"
+    @Volatile
+    private var adbStarted = false
+
+    /** the answer so far, for the play report (the caps were sent before the check finished) */
+    fun adbLocalNow(): String? = if (adbStarted) adbLocal else null
+
+    /** Edison's Zidoo only, when switched on: a hello to the box's own debugging service from the box itself, once per launch */
+    fun adbLocal(context: Context, prefs: Prefs): String? {
+        if (!CapabilityMapper.isZidoo(Build.MANUFACTURER ?: "", Build.MODEL ?: "")) return null
+        if (!prefs.debugProbe) return "off"
+        if (!adbStarted) {
+            adbStarted = true
+            Thread {
+                adbLocal = try {
+                    java.net.Socket().use { s ->
+                        s.connect(java.net.InetSocketAddress("127.0.0.1", 5555), 800)
+                        s.soTimeout = 2000
+                        s.getOutputStream().apply { write(AdbProbe.hello()); flush() }
+                        val buf = ByteArray(4)
+                        val n = try { s.getInputStream().read(buf) } catch (_: java.net.SocketTimeoutException) { -1 }
+                        AdbProbe.describe(true, if (n >= 4) buf else null)
+                    }
+                } catch (_: java.net.ConnectException) {
+                    AdbProbe.describe(false, null)
+                } catch (_: Throwable) {
+                    "error"
+                }
+            }.apply { isDaemon = true; name = "evsiu-adb-check" }.start()
+        }
+        return adbLocal
     }
 
     /** Amlogic's HDMI driver: what the TV itself lists (EDID). Unreadable (other SoCs, SELinux) = unknown. */
@@ -265,6 +301,7 @@ object DeviceProbe {
         "modes" to modes.map { "${it.width}x${it.height}@${"%.3f".format(java.util.Locale.ROOT, it.refreshHz)}" }.distinct(),
         "decoders" to decoderNames(),
         "fireTv" to isFireTv(context),
+        "adbLocal" to adbLocal(context, Prefs(context)),
     )
 
     fun report(context: Context, prefs: Prefs): DeviceReport {

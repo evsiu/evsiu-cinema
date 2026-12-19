@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { TestCommand } from '../../../../shared/testmode';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
 import { clearPersistedPages } from '../pages';
@@ -341,6 +342,12 @@ export class LiveSource implements CinemaSource {
       if (it) this.prewarm(it.title, x.episodeId && newIds.has(x.episodeId) ? 'next-episode' : 'continue-watching', { episodeId: x.episodeId, season: x.season });
     }
     return h;
+  }
+  testModeArm(device: string, name: string, minutes: number): Promise<{ until: number | null }> {
+    return this.call('/api/testmode/arm', { method: 'POST', body: JSON.stringify({ device, name, minutes }) });
+  }
+  testModeNext(device: string): Promise<{ cmd?: TestCommand; until: number | null }> {
+    return this.call('/api/testmode/next', { query: { device }, background: true });
   }
   getBrandArt(): Promise<BrandArt> {
     return this.call<BrandArt>('/api/brands');

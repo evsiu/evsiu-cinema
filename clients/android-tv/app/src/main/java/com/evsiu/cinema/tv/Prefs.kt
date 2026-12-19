@@ -44,6 +44,11 @@ class Prefs(context: Context) {
         get() = PassthroughResolver.parseRefused(sp.getString(KEY_PT_REFUSED, null))
         set(v) = sp.edit().putString(KEY_PT_REFUSED, PassthroughResolver.formatRefused(v)).apply()
 
+    /** the Zidoo's debugging check (core/AdbProbe.kt); Settings > About > Debugging check switches it */
+    var debugProbe: Boolean
+        get() = sp.getBoolean(KEY_DEBUG_PROBE, true)
+        set(v) = sp.edit().putBoolean(KEY_DEBUG_PROBE, v).apply()
+
     val effectiveSoundOutput: SoundOutput
         get() = AudioHealth.effective(soundOutput, audioFallback)
 
@@ -92,5 +97,6 @@ class Prefs(context: Context) {
         const val KEY_SOUND = "sound_output"
         const val KEY_AUDIO_FALLBACK = "audio_fallback"
         const val KEY_PT_REFUSED = "pt_refused"
+        const val KEY_DEBUG_PROBE = "debug_probe"
     }
 }

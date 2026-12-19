@@ -1552,6 +1552,9 @@ export interface CinemaSource {
   /** a curated collection's row (shared/catalog/collections.ts) — Home / Movies / Shows load these lazily; `date` = ?date= override */
   /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
   getBrandArt?(): Promise<BrandArt>;
+  /** test mode (shared/testmode.ts): switch this device on/off (minutes 0), and ask for its next command; live only */
+  testModeArm?(device: string, name: string, minutes: number): Promise<{ until: number | null }>;
+  testModeNext?(device: string): Promise<{ cmd?: import('./testmode').TestCommand; until: number | null }>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
   getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;

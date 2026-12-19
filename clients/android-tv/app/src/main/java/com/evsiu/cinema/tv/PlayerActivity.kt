@@ -878,7 +878,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun reportExtra(): Map<String, Any?> {
         passthroughFormat()?.name?.let { playReport.passthrough = it }
-        return mapOf("report" to playReport.toMap(SystemClock.elapsedRealtime(), player?.currentPosition ?: 0L))
+        val r = playReport.toMap(SystemClock.elapsedRealtime(), player?.currentPosition ?: 0L)
+        return mapOf("report" to (DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r))
     }
 
     private fun close(extra: Map<String, Any?> = emptyMap()) {
