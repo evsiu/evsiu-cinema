@@ -53,12 +53,23 @@ export function scopeOf(p: URLSearchParams, o: { at: Date; kids: boolean; filled
   return null;
 }
 
+/** re-reads of a collection the server answered partial, PARTIAL_WAIT_MS × round apart (1.5 + 3 + 4.5 s at most) */
+export const PARTIAL_RETRIES = 3;
+export const PARTIAL_WAIT_MS = 1500;
+
 /** one page of a scoped list. Collection scopes answer the WHOLE list so far (page n = the first n × SCOPE_PAGE of each collection), so the page replaces, not appends */
 export async function browseScoped(source: CinemaSource, scope: BrowseScope, f: BrowseFilters, page: number, date?: string): Promise<BrowseResult & { replace?: boolean }> {
   if (scope.service) return source.browse({ ...f, where: 'all', service: scope.service, page });
   if (!scope.collections.length || !source.getCuratedCollection) return { items: [], total: 0, page: 1, hasMore: false };
   const limit = Math.min(SCOPE_MAX, SCOPE_PAGE * page);
-  const reads = await Promise.all(scope.collections.map((id) => source.getCuratedCollection!(id, { limit, date }).catch(() => null)));
+  const read = (id: string) => source.getCuratedCollection!(id, { limit, date }).catch(() => null);
+  const reads = await Promise.all(scope.collections.map(read));
+  // a big list the server is still building answers partial (on 19 Dec Marvel's 5,000 read came back partial with 0 titles, complete 5 s
+  // later): ask those again a few times before showing a short or empty list as the whole tile
+  for (let round = 1; round <= PARTIAL_RETRIES && reads.some((r) => r?.partial); round++) {
+    await new Promise((ok) => setTimeout(ok, PARTIAL_WAIT_MS * round));
+    await Promise.all(reads.map(async (r, i) => { if (r?.partial) reads[i] = (await read(scope.collections[i]!)) ?? r; }));
+  }
   // every read failed: say so (Browse shows "couldn't load" with Try again), never an empty "no titles match"
   if (reads.every((r) => r === null)) throw new Error('The collections behind this page did not load');
   const seen = new Set<string>();

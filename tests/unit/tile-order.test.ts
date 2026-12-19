@@ -33,3 +33,14 @@ describe('tile Browse all lists only titles that are out', () => {
     expect(r.items.map((x) => x.id)).toEqual(['ironman']);
   });
 });
+
+describe('tile Browse all waits out a list the server is still building', () => {
+  it('a partial empty read is asked again, and the complete answer is what Browse shows', async () => {
+    const { browseScoped } = await import('../../web/src/pages/browseScope');
+    let calls = 0;
+    const source = { getCuratedCollection: async () => (++calls === 1 ? { row: { id: 'c', title: 'c', items: [] }, partial: true } : { row: { id: 'c', title: 'c', items: [{ title: t('ironman', 2008, '2008-05-02') }] }, hasMore: false }) };
+    const r = await browseScoped(source as never, scope('tile=a24')!, { sort: 'newest' }, 1);
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(r.items.map((x) => x.id)).toEqual(['ironman']);
+  });
+});
