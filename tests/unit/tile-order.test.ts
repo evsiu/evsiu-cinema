@@ -22,3 +22,14 @@ describe('tile list order', () => {
     expect(applyFilters(list, { sort: 'newest' }).map((x) => x.id)).toEqual(['avengers', 'undated', 'hulk', 'ironman']);
   });
 });
+
+describe('tile Browse all lists only titles that are out', () => {
+  it('drops a title with a release date ahead (Avengers: Doomsday on 19 Dec 2026), keeps released ones', async () => {
+    const { browseScoped } = await import('../../web/src/pages/browseScope');
+    const coming = { ...t('doomsday', 2026), unreleased: { until: '2099-12-18', label: 'Coming Dec 18' } } as unknown as TitleSummary;
+    const source = { getCuratedCollection: async () => ({ row: { id: 'c', title: 'c', items: [{ title: t('ironman', 2008, '2008-05-02') }, { title: coming }] }, hasMore: false }) };
+    const s = scope('tile=marvel')!;
+    const r = await browseScoped(source as never, s, { sort: 'oldest' }, 1);
+    expect(r.items.map((x) => x.id)).toEqual(['ironman']);
+  });
+});

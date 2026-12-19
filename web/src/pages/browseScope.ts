@@ -11,6 +11,7 @@
 import { brandById, seasonTileById } from '../../../shared/catalog/brands';
 import { serviceById } from '../../../shared/catalog/services';
 import { applyFilters } from '../../../shared/filters';
+import { isUnreleased } from '../../../shared/release-gate';
 import type { BrowseFilters, BrowseResult, CinemaSource, TitleSummary } from '../../../shared/types';
 
 export interface BrowseScope {
@@ -62,7 +63,8 @@ export async function browseScoped(source: CinemaSource, scope: BrowseScope, f: 
   if (reads.every((r) => r === null)) throw new Error('The collections behind this page did not load');
   const seen = new Set<string>();
   const all: TitleSummary[] = [];
-  for (const r of reads) for (const it of r?.row?.items ?? []) if (!seen.has(it.title.id) && !!seen.add(it.title.id)) all.push(it.title);
+  // Browse lists only titles that are out (like the server's own browse): a tile page's rows may show one greyed with its date, Browse all never
+  for (const r of reads) for (const it of r?.row?.items ?? []) if (!isUnreleased(it.title) && !seen.has(it.title.id) && !!seen.add(it.title.id)) all.push(it.title);
   // '' and 'any' = every language on a scoped list (a studio or a service is not an English-only list)
   const items = applyFilters(all, { ...f, language: f.language && f.language !== 'any' ? f.language : undefined });
   return { items, total: items.length, page, hasMore: limit < SCOPE_MAX && reads.some((r) => !!r?.hasMore), replace: true };
