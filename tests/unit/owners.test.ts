@@ -230,16 +230,23 @@ describe('a studio row from the catalog', () => {
     expect(await ids(before(DATES.comcastDwa))).not.toContain(521);
     expect(await ids(at(DATES.comcastDwa))).toContain(521);
   });
-  it('a network seed keeps series on the network (National Geographic): no company filter on its series', async () => {
+  it('a network seed keeps its network series (National Geographic), and its own series that aired elsewhere come in by company (TMDB only)', async () => {
     const def = collectionById('natgeo')!;
     expect(def.source.owner).toBe('natgeo');
     const b = new TmdbLike() as TmdbLike & { seed: () => Promise<{ networks: number[] }> };
     b.seed = async () => ({ networks: [43] });
     await planCollection(b, 'natgeo', { now });
-    for (const q of b.queries.filter((x) => x.kind === 'tv')) {
-      expect(q.network).toBe(43);
-      expect(q.companies).toBeUndefined();
-    }
+    const tv = b.queries.filter((x) => x.kind === 'tv');
+    // never a network AND a company on one query (that would be the intersection)
+    for (const q of tv) expect(q.network !== undefined && q.companies !== undefined).toBe(false);
+    expect(tv.some((q) => q.network === 43)).toBe(true);
+    // Welcome to Earth (Disney+) carries Nat Geo's company, not its network
+    expect(tv.some((q) => q.companies?.length)).toBe(true);
+    // Seerr's discover can't filter series by company: there, network only (Love Boat on the Nat Geo page otherwise)
+    const s = new TmdbLike(false) as TmdbLike & { seed: () => Promise<{ networks: number[] }> };
+    s.seed = async () => ({ networks: [43] });
+    await planCollection(s, 'natgeo', { now });
+    for (const q of s.queries.filter((x) => x.kind === 'tv')) expect(q.network).toBe(43);
   });
 });
 

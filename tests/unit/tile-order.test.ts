@@ -44,3 +44,12 @@ describe('tile Browse all waits out a list the server is still building', () => 
     expect(r.items.map((x) => x.id)).toEqual(['ironman']);
   });
 });
+
+describe('same title, same year, another language is another film', () => {
+  it("Universal's Spanish Drácula (1931) stays beside the English Dracula (1931); a true twin still merges", async () => {
+    const { dedupeSameTitle } = await import('../../shared/catalog/collections-plan');
+    const c = (id: number, title: string, language: string, voteCount: number) => ({ key: `movie:${id}`, kind: 'movie' as const, tmdbId: id, title, language, voteCount, hasPoster: true, date: '1931-03-01' });
+    expect(dedupeSameTitle([c(138, 'Dracula', 'en', 2000), c(13666, 'Drácula', 'es', 147)]).map((x) => x.tmdbId)).toEqual([138, 13666]);
+    expect(dedupeSameTitle([c(138, 'Dracula', 'en', 2000), c(999, 'Dracula', 'en', 3)]).map((x) => x.tmdbId)).toEqual([138]);
+  });
+});

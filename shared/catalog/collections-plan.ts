@@ -67,7 +67,8 @@ const yearKey = (c: Candidate): string => (c.date ?? '').slice(0, 4);
 export function dedupeSameTitle<T extends Candidate>(items: T[]): T[] {
   const best = new Map<string, T>();
   const better = (a: T, b: T) => (b.voteCount ?? 0) - (a.voteCount ?? 0) > 0 || ((b.voteCount ?? 0) === (a.voteCount ?? 0) && (b.hasPoster ? 1 : 0) - (a.hasPoster ? 1 : 0) > 0);
-  const keyOf = (c: T) => (yearKey(c) && normTitle(c.title) ? `${c.kind}|${normTitle(c.title)}|${yearKey(c)}` : '');
+  // the original language too: Universal's Spanish-language Drácula (1931) is its own film, shot beside the English Dracula (1931)
+  const keyOf = (c: T) => (yearKey(c) && normTitle(c.title) ? `${c.kind}|${normTitle(c.title)}|${yearKey(c)}|${c.language ?? ''}` : '');
   for (const c of items) {
     const k = keyOf(c);
     if (!k) continue;
@@ -236,7 +237,11 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}),
       };
       let variants: DiscoverQuery[] = [base];
-      if (kind === 'tv' && networks.length) variants = variants.flatMap((v) => networks.map((network) => ({ ...v, network })));
+      if (kind === 'tv' && networks.length) {
+        variants = variants.flatMap((v) => networks.map((network) => ({ ...v, network })));
+        // a studio's own series that aired elsewhere (Nat Geo's Welcome to Earth on Disney+) come in by company too, where discover can (TMDB)
+        if (companyRefs?.length && orCompanies && companies.length) variants.push({ ...base, companies: [...companies].sort((x, y) => x - y) });
+      }
       else if (companyRefs?.length && (kind === 'movie' || orCompanies)) {
         if (!companies.length) continue;
         // one query for every company (TMDB ORs them: one popularity order for the whole studio), or one per company (Seerr)
