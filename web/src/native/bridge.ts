@@ -66,6 +66,8 @@ interface NativeEvent {
   auto?: boolean;
   /** "Still watching?" answered Yes: the autoplay streak starts again */
   reset?: boolean;
+  /** on `closed`: this play summed up by the TV app (core/PlayReport.kt): decoders, formats, passthrough, stalls, mode switches */
+  report?: Record<string, unknown>;
   message?: string;
   code?: string;
   /** on `zap` (live): the channel the viewer tuned with the native channel keys */
@@ -554,6 +556,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         }
         break;
       case 'closed':
+        // one line per play in the server log ("play-report"): what really decoded and reached the TV and soundbar
+        if (e.report) sendClientLog('play-report', { ...e.report, live: !!s.live, protocol: s.protocol, quality: s.quality });
         if (e.next) {
           next = e.next;
           auto = e.auto ?? auto;

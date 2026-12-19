@@ -57,6 +57,8 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.evsiu.cinema.core.PlayReport
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
@@ -681,7 +683,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
         // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
         // decoder for DV 8.x (HDR10 + HDR10+ reach the TV untouched) instead of a conversion on the box (core/HdrEvidence.kt)
-        if (DeviceProbe.dvDecoderBlocked(this)) renderers.setMediaCodecSelector { mime, secure, tunneling ->
+        playReport.dvDecoderBlocked = DeviceProbe.dvDecoderBlocked(this)
+        if (playReport.dvDecoderBlocked) renderers.setMediaCodecSelector { mime, secure, tunneling ->
             if (mime == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
         }
         val builder = ExoPlayer.Builder(this, renderers)
@@ -728,7 +731,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         p.addListener(this)
         p.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                playReport.underruns++
                 onAudioUnderrun()
+            }
+            // the play report: what really decoded (core/PlayReport.kt)
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                playReport.videoDecoder = decoderName
+            }
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                playReport.audioDecoder = decoderName
+            }
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                playReport.video = PlayReport.videoLine(format.sampleMimeType, format.codecs, format.width, format.height, format.frameRate, format.colorInfo?.colorTransfer ?: 0)
+            }
+            override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                playReport.audio = PlayReport.audioLine(format.sampleMimeType, format.channelCount)
+            }
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                playReport.droppedFrames += droppedFrames
+            }
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                playReport.firstFrame(SystemClock.elapsedRealtime())
+                passthroughFormat()?.name?.let { playReport.passthrough = it }
             }
         })
         playerView.player = p
@@ -849,11 +873,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
         emit(PlayerEvents.STOP)
     }
 
+    /** this play summed up for the server log (core/PlayReport.kt), sent with `closed` */
+    private val playReport = PlayReport(SystemClock.elapsedRealtime())
+
+    private fun reportExtra(): Map<String, Any?> {
+        passthroughFormat()?.name?.let { playReport.passthrough = it }
+        return mapOf("report" to playReport.toMap(SystemClock.elapsedRealtime(), player?.currentPosition ?: 0L))
+    }
+
     private fun close(extra: Map<String, Any?> = emptyMap()) {
         if (closing) return
         closing = true
         sendStop()
-        emit(PlayerEvents.CLOSED, extra)
+        emit(PlayerEvents.CLOSED, extra + reportExtra())
         finish()
     }
 
@@ -985,6 +1017,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // ---------------------------------------------------------------- recovery (core/Recovery.kt decides, this carries it out)
 
     override fun onPlayerError(error: PlaybackException) {
+        playReport.error(error.errorCodeName)
         rememberRefusedBitstream(error)
         // live: the paused spot (or a slow load) fell out of the window the relay serves. Rejoin live; not a fault, until it keeps happening
         if (isLive && !tuning && error.errorCode == ExoFault.BEHIND_LIVE_WINDOW && behindWindowRetries < 5) {
@@ -1120,6 +1153,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun onRebuffer() {
+        playReport.rebuffers++
         val levels = videoLevels()
         if (levels.size < 2) return
         governor.stall(SystemClock.elapsedRealtime(), currentLevel(levels), levels.size)?.let { applyCap(it.cap, levels, true) }
@@ -1282,6 +1316,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             if (surface != null && surface.isValid) {
                 // ALWAYS = also non-seamless switches (a brief HDMI blank), as the user's "match content frame rate" allows
                 surface.setFrameRate(nominal, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+                playReport.modeSwitches++
                 return
             }
         }
@@ -1289,6 +1324,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val d = DeviceProbe.display(this) ?: return
         val cur = DeviceProbe.currentMode(d) ?: return
         val mode = FrameRateMatcher.pick(DeviceProbe.modes(d), cur, nominal) ?: return
+        if (mode.id != cur.id) playReport.modeSwitches++
         window.attributes = window.attributes.also { it.preferredDisplayModeId = mode.id }
     }
 
@@ -3417,7 +3453,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         ui.removeCallbacksAndMessages(null)
         if (::spec.isInitialized) {
             sendStop()
-            if (!closing) emit(PlayerEvents.CLOSED)
+            if (!closing) emit(PlayerEvents.CLOSED, reportExtra())
         }
         if (Build.VERSION.SDK_INT >= 31 && ::playerView.isInitialized) {
             (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface?.takeIf { it.isValid }?.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
