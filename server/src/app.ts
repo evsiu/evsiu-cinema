@@ -2523,10 +2523,18 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (hold) t.hold(hold.from, hold.until);
     return t.unusable ? 'track unusable' : true;
   };
+  let keeperUsers: { at: number; ids: string[] } | undefined;
   if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
     const keeper = new GameKeeper(
       {
-        profiles: () => catalog.state.liveFavProfiles(),
+        // stars stored here OR only in Jellyfin's favourites (the guide counts both): every profile is asked, the list read at most every 10 min
+        profiles: async () => {
+          if (!keeperUsers || Date.now() - keeperUsers.at > 10 * 60_000) {
+            const ids = await catalog.profiles().then((ps) => ps.map((x) => x.id)).catch(() => keeperUsers?.ids ?? []);
+            keeperUsers = { at: Date.now(), ids };
+          }
+          return [...new Set([...catalog.state.liveFavProfiles(), ...keeperUsers.ids])];
+        },
         guide: (profile) => catalog.liveTv.guide({ token: cfg.jellyfinApiKey!, userId: profile }, 6),
         keep: keepChannel,
         // the Sports tab's own ESPN scoreboards (cached 20 s), read only for a kept game near or past its listed end

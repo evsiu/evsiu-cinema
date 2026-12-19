@@ -217,4 +217,12 @@ describe('whole games on starred channels (server/src/live/gamekeep.ts)', () => 
       vi.useRealTimers();
     }
   });
+
+  it('profiles may come from a promise: a profile whose stars are only Jellyfin favourites is checked too (19 Dec: keeper saw nobody)', async () => {
+    const kept: string[] = [];
+    const k = new GameKeeper({ profiles: async () => ['jf-user'], guide: async () => [ch('ESPN', true, [prog('Live: College Football', -10, 200, { isSports: true, sportKind: 'event', isPremiere: true })])], keep: async (n) => (kept.push(n), true), now: () => T });
+    await k.tick();
+    expect(kept).toEqual(['ESPN']);
+    expect(k.last?.seen).toEqual([{ channels: 1, starred: 1 }]);
+  });
 });
