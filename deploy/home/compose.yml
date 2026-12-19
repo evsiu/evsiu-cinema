@@ -288,6 +288,8 @@ services:
       seerr: { condition: service_healthy }
     environment:
       MODE: live
+      # this install updates itself (the updater below): Settings warns if it ever stops running
+      EVSIU_UPDATER: home
       PORT: "8080"
       TZ: ${TZ:-UTC}
       SERVER_NAME: ${SERVER_NAME:-evsiu}
@@ -369,6 +371,9 @@ services:
       - ${EVSIU_DATA}/cache/heads:/heads
       - ${EVSIU_DATA}/apk:/apk:ro
       - *remote
+      # the arrs' library (read only): the Ready probe and the library healer check the imported file at the path Sonarr/Radarr
+      # report. Without it every fresh copy looked missing and was thrown away (16 Dec 2026).
+      - { type: bind, source: "${EVSIU_DATA}/media", target: /mnt/media, read_only: true }
     ports: ["${APP_PORT:-8095}:8080"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]

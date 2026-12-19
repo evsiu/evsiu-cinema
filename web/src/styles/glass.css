@@ -37,6 +37,7 @@
   --lg-hair: rgba(150, 180, 230, 0.07);
   --lg-shadow: 0 1px 2px rgba(0, 0, 0, 0.38), 0 12px 30px -12px rgba(0, 0, 0, 0.6);
   --lg-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.32), 0 6px 14px -8px rgba(0, 0, 0, 0.5);
+  /* THE floating-layer elevation (menus, popovers, sheets, toasts, player panels), in every tier: deeper than cards (--atv-shadow-card) and plates */
   --lg-shadow-pop: 0 2px 6px rgba(0, 0, 0, 0.45), 0 26px 56px -18px rgba(0, 0, 0, 0.75);
   /* a lens element may only carry a SMALL shadow (about 8 px of reach): Chromium offsets a reference backdrop-filter by the element's shadow overflow, so the bend would land beside the bezel */
   --lg-shadow-lens: 0 1px 2px rgba(0, 0, 0, 0.32), 0 3px 7px -2px rgba(0, 0, 0, 0.3);
@@ -52,12 +53,14 @@
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.16);
   --lg-edge: var(--lg-chroma), var(--lg-glow);
   --lg-flat-fill: rgba(26, 28, 36, 0.52); /* glass-lite: no blur, so the tint alone carries legibility; thin enough that the art shows through */
+  --lg-float-fill: #1b1d27; /* glass-lite floating layers: opaque, so no guide cell, line of text or video frame ghosts through what they say */
 }
 :root[data-theme='day'] {
   --lg-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.2) 22%, rgba(255, 255, 255, 0) 46%), linear-gradient(332deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 28%);
   --lg-chroma: inset 1.5px 1.5px 0 -1px rgba(255, 140, 190, 0.14), inset -1.5px -1.5px 0 -1px rgba(90, 160, 240, 0.2);
   --lg-glow: inset 0 0 18px -8px rgba(255, 255, 255, 0.7);
   --lg-flat-fill: rgba(246, 243, 237, 0.94);
+  --lg-float-fill: #f6f3ed;
   --lg-rgb: 252, 250, 246;
   --lg-a: 0.2;
   --lg-a-bar: 0.3;
@@ -124,8 +127,10 @@
 /* hover on a chip or button: a little more tint, never a glow */
 :root:not(.glass-lite) :is(.chip, .btn):hover { --gl-def: 0.16; }
 /* READING surfaces (modals, sheets, menus, player panels, toasts): still clear glass (Edison prefers Apple's clear look to the frosted regular one), with a light
-   7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork */
-:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu, .ta-pop) {
+   7 px blur so the art behind turns soft rather than busy, a thin tint and the stronger tone curve, so text holds 4.5:1 over any artwork.
+   All of them float at ONE elevation (--lg-shadow-pop; toasts too, they used the smaller bar shadow). The Download menu was missing and wore the
+   10 % / 1.5 px bar glass, so the episode cards under it read through its rows */
+:root:not(.glass-lite) :is(.modal, .actions-menu, .season-menu, .dl-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .vp-panel, .tmenu, .ta-pop) {
   --gl-def: var(--lg-a-read);
   --gl-blur: 7px;
   --gl-dim: var(--lg-dim-read);
@@ -137,7 +142,6 @@
   box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow-pop);
   border: 0;
 }
-:root:not(.glass-lite) :is(.toast) { box-shadow: var(--lg-edge), 0 0 0 0.5px var(--lg-hair), var(--lg-shadow); }
 /* the title "..." menu keeps its own layout (title-menu.css); in full glass its violet body and decor are replaced by the shared material above */
 :root:not(.glass-lite) .tmenu::before { display: none; }
 /* CARDS: list rows and score cards (many on a page): regular tint, a lighter blur, a CSS-only corner-lit hairline, never a filter */
@@ -198,13 +202,20 @@ html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.gla
    backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
 html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .top-search-sheet,
 html.glass-lite .reauth-sheet, html.glass-lite .program-sheet, html.glass-lite .ta-pop {
-  background-color: #1b1d27;
+  background-color: var(--lg-float-fill);
   background-image: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.36), rgba(var(--lg-rgb), 0.36)), var(--pb-soft, none);
   background-size: 100% 100%, 100% 100%, 100% 100%, 100vw 100vh;
   background-repeat: no-repeat;
   background-position: 0 0;
   background-attachment: scroll, scroll, scroll, fixed;
 }
+/* the small floating layers with no baked backdrop (toasts, the Live guide's programme card, player panels, the Download menu): the sheets' fill without
+   the art (sheen + the same tint over the opaque float fill). At their old 52-96 % the guide cells, episode text or video behind read through what they say on a TV */
+html.glass-lite .toast, html.glass-lite .guide-peek, html.glass-lite .vp-panel, html.glass-lite .dl-menu { background: var(--lg-sheen), linear-gradient(rgba(var(--lg-rgb), 0.36), rgba(var(--lg-rgb), 0.36)), var(--lg-float-fill); }
+/* ONE elevation for every floating layer, as in the full tiers: the top light and --lg-shadow-pop, no white ring, clearly above the cards under it
+   (they had the cards' own shadow, so a menu or toast sat at the same depth as the tiles it covered) */
+html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .dl-menu, html.glass-lite .top-search-sheet,
+html.glass-lite .reauth-sheet, html.glass-lite .program-sheet, html.glass-lite .ta-pop, html.glass-lite .toast, html.glass-lite .guide-peek, html.glass-lite .vp-panel { box-shadow: var(--atv-top-light), var(--lg-shadow-pop); }
 /* (these two were never in the flat list: they keep their round-21 look in lite) */
 html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
 @media (prefers-reduced-transparency: reduce) {

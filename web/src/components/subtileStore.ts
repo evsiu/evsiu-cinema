@@ -70,7 +70,7 @@ export function openFor(el: HTMLElement, how: LayerState['how'], near?: LayerSta
   }
 }
 
-/** "No options": the tile shakes sideways (a class for 360 ms) and says so (a caption; reduced motion: an outline pulse and the caption) */
+/** "No options": the tile shakes sideways (a class for 360 ms) and says so (a caption; reduced motion: a dim pulse and the caption) */
 export function shakeTile(el: HTMLElement): void {
   el.classList.remove('subtile-shake');
   void el.offsetWidth; // restart the animation

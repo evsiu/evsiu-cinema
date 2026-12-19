@@ -1,0 +1,97 @@
+/* Sports v2, the league page's Stats tab (pages/leagueStats.tsx): the standings and the stat leaders on one page. Every rule is scoped to the
+   v2 league page (.lm-v2); v1's Standings and Leaders tabs share StandingsView and the chips and are left as they are. */
+
+/* the selected chip: older .chip.on rules fight (liquid.css: dark ink; the sports glass: a dark well), which left it dark on dark in Chrome
+   with full glass, and the same as its neighbours without it. One explicit look, as the game page's tabs: a white pill, dark ink */
+html body .lm-v2.sx2 .chip.on { background: linear-gradient(180deg, #fff, #dfe5ee); color: #0b1017; border-color: transparent; box-shadow: none; }
+/* (and focused: the remote's ring, which the line above would otherwise take away) */
+html.kbd body .lm-v2.sx2 .chip.on[data-focused='true'], html.layout-tv body .lm-v2.sx2 .chip.on[data-focused='true'] { box-shadow: 0 0 0 3px rgba(142, 193, 255, .85); }
+
+/* ---------- the page: side by side when there is room (the table, then a column of leader cards); one column on a tablet / phone ---------- */
+.lm-v2 .stx { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.8rem; align-items: start; }
+@media (min-width: 1100px) { .lm-v2 .stx.two { grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 29rem); gap: 1.8rem; } }
+/* (a TV is always wide; at 720p the column gives the table room for its names) */
+html.layout-tv .lm-v2 .stx.two { grid-template-columns: minmax(0, 1fr) clamp(20rem, 26vw, 30rem); gap: 2.2rem; }
+.lm-v2 .stx-sec { min-width: 0; display: flex; flex-direction: column; gap: .75rem; }
+.lm-v2 .stx-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; min-height: 2.5rem; }
+.lm-v2 .stx-head h2 { margin: 0; font-size: 1.3rem; font-weight: 500; letter-spacing: .01em; color: var(--sx-ink, #eef2f7); }
+.lm-v2 .stx-seg { display: flex; flex-wrap: wrap; gap: .4rem; }
+
+/* ---------- the standings, plain: the rows of a group on one plate with hairlines between them, no card per row, no bar under the names ---------- */
+.lm-v2 .st-v2 { display: flex; flex-direction: column; gap: 1rem; }
+.lm-v2 .stx.two .st-v2 .st-cols.multi { grid-template-columns: minmax(0, 1fr); }
+.lm-v2 .st-v2 .st-cols.multi { gap: 1rem; }
+.lm-v2 .st-v2 .st-group { padding: .55rem .5rem .45rem; border-radius: 20px; }
+.lm-v2 .st-v2 .st-titlebar { margin: 0; padding: .25rem .5rem .35rem; }
+.lm-v2 .st-v2 .st-title { font-size: 1.05rem; font-weight: 500; }
+.lm-v2 .st-v2 .st-head { position: static; min-height: 2.2rem; margin: 0; background: none; box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .08); }
+.lm-v2 .st-v2 .st-row { position: relative; min-height: 3.05rem; margin: 0; border: 0; border-radius: 12px; background: none; box-shadow: none; }
+.lm-v2 .st-v2 .st-row::after { content: ''; position: absolute; left: .9rem; right: .9rem; bottom: 0; height: 1px; background: rgba(255, 255, 255, .05); pointer-events: none; }
+.lm-v2 .st-v2 .st-row:last-child::after { display: none; }
+.lm-v2 .st-v2 .st-row:hover { background: rgba(255, 255, 255, .045); }
+.lm-v2 .st-v2 .st-row.fav { background: rgba(120, 170, 255, .1); }
+/* a qualification band (Champions League, relegation …): a short bar of its colour at the row's left edge, as the legend shows */
+.lm-v2 .st-v2 .st-row.band::before { content: ''; position: absolute; left: .3rem; top: .75rem; bottom: .75rem; width: 3px; border-radius: 2px; background: var(--edge); }
+.lm-v2 .st-v2 .st-rank { color: var(--sx-mute, #a3afc0); opacity: 1; }
+.lm-v2 .st-v2 .st-name { text-decoration: none; }
+.lm-v2 .st-v2 .st-name:hover { text-decoration: underline; text-underline-offset: .2em; }
+.lm-v2 .st-v2 .st-grid > span.strong { font-weight: 500; color: var(--sx-ink, #eef2f7); }
+
+/* the playoff picture: names read as names (no dotted underline), the note under the switch quieter */
+.lm-v2 .stx .b4-pp-name { text-decoration: none; }
+.lm-v2 .stx .b4-pp-name:hover { text-decoration: underline; text-underline-offset: .2em; }
+.lm-v2 .stx .b4-pp-note { margin: 0 0 .6rem; color: var(--sx-mute, #a3afc0); }
+
+/* ---------- the leaders: a card a category, its top five ---------- */
+.lm-v2 .stx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; }
+.lm-v2 .stx.two .stx-cards { grid-template-columns: minmax(0, 1fr); }
+.lm-v2 .stx-card { min-width: 0; padding: .85rem .5rem .45rem; border-radius: 20px; background: var(--sx-g2, rgba(18, 24, 34, .86)); border: 1px solid var(--sx-line, rgba(150, 180, 230, .09)); }
+.lm-v2 .stx-card h3 { margin: 0 .6rem .4rem; font-size: max(14px, .78rem); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
+.lm-v2 .stx-card ol { list-style: none; margin: 0; padding: 0; }
+.lm-v2 .stx-lr { display: grid; grid-template-columns: 1.3rem auto minmax(0, 1fr) auto; align-items: center; gap: .75rem; min-height: 44px; padding: .25rem .6rem; border-radius: 12px; cursor: pointer; color: inherit; }
+.lm-v2 .stx-lr:hover { background: rgba(255, 255, 255, .06); }
+html.kbd .lm-v2 .stx-lr[data-focused='true'], html.layout-tv .lm-v2 .stx-lr[data-focused='true'] { outline: none; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 2px rgba(142, 193, 255, .6); }
+.lm-v2 .stx-rk { font-style: normal; text-align: center; font-variant-numeric: tabular-nums; color: var(--sx-mute, #a3afc0); }
+.lm-v2 .stx-who { display: flex; flex-direction: column; gap: .1rem; min-width: 0; }
+.lm-v2 .stx-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.lm-v2 .stx-who small { font-size: max(14px, .78rem); line-height: 1.2; color: var(--sx-mute, #a3afc0); }
+.lm-v2 .stx-val { font-style: normal; font-weight: 500; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+/* the leader: a larger face, name and figure */
+.lm-v2 .stx-lr.top { padding-top: .45rem; padding-bottom: .45rem; }
+.lm-v2 .stx-lr.top .stx-who b { font-size: 1.1rem; }
+.lm-v2 .stx-lr.top .stx-val { font-size: 1.55rem; font-weight: 600; }
+
+/* ---------- TV: read from the sofa (figures at the TV data floor, words at the label floor: layout-floors.css) ---------- */
+html.layout-tv .lm-v2 .stx-head { min-height: 3.2rem; }
+html.layout-tv .lm-v2 .stx-head h2 { font-size: 1.7rem; }
+html.layout-tv .lm-v2 .stx-card { padding: 1.1rem .7rem .6rem; border-radius: 24px; }
+/* under a bracket the cards sit in a row: wide enough for a name at TV size */
+html.layout-tv .lm-v2 .stx-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr)); }
+html.layout-tv .lm-v2 .stx-card h3 { margin-bottom: .6rem; font-size: max(1.05rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-lr { grid-template-columns: 2rem auto minmax(0, 1fr) auto; gap: .85rem; min-height: 3.4rem; padding: .35rem .7rem; }
+html.layout-tv .lm-v2 .stx-rk, html.layout-tv .lm-v2 .stx-val { font-size: max(1.75rem, var(--tv-dat, 28px)); }
+html.layout-tv .lm-v2 .stx-who b { font-size: max(1.4rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-who small { font-size: max(1.05rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-lr.top .stx-who b { font-size: max(1.6rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-lr.top .stx-val { font-size: max(2.2rem, var(--tv-dat, 28px)); }
+html.layout-tv .lm-v2 .st-v2 .st-row { min-height: 3.6rem; }
+html.layout-tv .lm-v2 .st-v2 .st-title { font-size: 1.4rem; }
+/* 720p: side by side is tight. The leaders drop their faces, the table its last-ten column, so names stay whole */
+@media (max-width: 1500px) {
+  html.layout-tv .lm-v2 .stx-lr { grid-template-columns: 2rem minmax(0, 1fr) auto; }
+  html.layout-tv .lm-v2 .stx-lr .lg-face { display: none; }
+  html.layout-tv .lm-v2 .stx.two .st-grid.l10 { grid-template-columns: 3rem minmax(11rem, 1fr) var(--tpl); }
+  html.layout-tv .lm-v2 .stx.two .st-l10, html.layout-tv .lm-v2 .stx.two .st-l10c { display: none; }
+  /* the playoff picture's two conferences, one above the other */
+  html.layout-tv .lm-v2 .stx.two .b4-pp-cols { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- a phone ---------- */
+@media (max-width: 760px) {
+  .lm-v2 .stx { gap: 1.4rem; }
+  .lm-v2 .stx-head h2 { font-size: 1.15rem; }
+  .lm-v2 .st-v2 .st-group { padding: .45rem .25rem .35rem; border-radius: 16px; }
+  .lm-v2 .st-v2 .st-row { min-height: 2.9rem; }
+  .lm-v2 .st-v2 .st-row::after { left: .5rem; right: .5rem; }
+  .lm-v2 .stx-card { border-radius: 16px; }
+}

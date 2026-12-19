@@ -53,6 +53,8 @@ export const API = {
   sportsOpen: '/api/sports/open',
   /** Watch replay: GET ?league=&id= → ReplayState; POST ReplayRequest starts fetching a finished game (shared/replay.ts) */
   sportsReplay: '/api/sports/replay',
+  /** Sports v2 › Recording: the household's recording rules (teams, playoffs, days kept) and what they scheduled */
+  sportsAutoRec: '/api/sports/autorec',
   ads: '/api/ads',
   adFile: '/api/ads/file/:id',
   live: '/api/live',

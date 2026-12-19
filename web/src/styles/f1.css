@@ -107,7 +107,7 @@
 
 /* calendar */
 .f1p .f1-cal { grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: .6rem; }
-.f1p .f1-round { padding: .6rem .8rem; border-radius: 16px; background: rgba(255, 255, 255, .05); border-left: 4px solid transparent; text-align: left; color: inherit; font-size: .98rem; transition: transform .18s; }
+.f1p .f1-round { padding: .6rem .8rem; border-radius: 16px; background: rgba(255, 255, 255, .05); border-left: 4px solid transparent; text-align: left; color: inherit; font-size: .98rem; transition: transform .18s var(--ease-out); }
 .f1p .f1-round.done { border-left-color: var(--la); }
 .f1p .f1-round.on { background: rgba(255, 255, 255, .14); }
 .f1p .f1-round[data-focused="true"] { transform: translateY(-2px); }

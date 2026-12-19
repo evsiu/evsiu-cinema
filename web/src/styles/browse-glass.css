@@ -105,8 +105,9 @@ html.layout-tv .pill-lane .lane-pill { font-size: max(1.35rem, var(--tv-lab, 22p
 .browse-page.list-page .vgrid-wrap { margin-top: 1.8rem; }
 .browse-page.list-page .filter-chip .muted { color: var(--ink3, rgba(255, 255, 255, 0.55)); font-weight: 300; }
 
-/* ---- the poster grid of every listing page: titles only, a quiet caption ---- */
-.list-page .title-grid { gap: 2rem 1.1rem; grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) * 0.8), 1fr)); }
+/* ---- the poster grid of every listing page: titles only, a quiet caption. .page.list-page: it must win over sports.css's My List gap whichever
+   chunk loads last (opened directly My List had the wider sports gap, reached from another page the listing one) ---- */
+.page.list-page .title-grid { gap: 2rem 1.1rem; grid-template-columns: repeat(auto-fill, minmax(calc(var(--poster-w) * 0.8), 1fr)); }
 html:not(.layout-tv) .list-page .title-grid .card-caption { color: rgba(235, 235, 245, 0.42); font-size: max(0.85rem, 14px); font-weight: 300; }
 
 /* ---- Genre: no painted banner, the rows start under the header ---- */

@@ -356,7 +356,7 @@ export function PartyRemotePage() {
           {dur > 0 && (
             <>
               <i className="party-remote-bar" aria-hidden="true">
-                <b style={{ width: `${Math.min(100, (pos / dur) * 100)}%` }} />
+                <b style={{ transform: `translateX(${Math.min(100, (pos / dur) * 100) - 100}%)` }} />
               </i>
               <span>{`−${clock(Math.max(0, dur - pos))}`}</span>
             </>

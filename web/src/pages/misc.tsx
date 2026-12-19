@@ -20,6 +20,7 @@ import { stageItems } from '../../../shared/sports-live';
 import { buildTimelineCached, isAiringSport, timelineNow, timelineScopeKey } from '../../../shared/sports-timeline';
 import { SportsWatch, useSportsWatch } from './sportsWatch';
 import { SportsHome } from './sportsHome';
+import { SportsPageV2 } from './sportsV2';
 import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { multiviewIdFor } from '../../../shared/live/guide';
@@ -84,7 +85,13 @@ export function MyListPage() {
 
 type View = 'home' | 'watch' | 'scores';
 
+/** the Sports tab: v2 (only the league list) when the profile turned it on in Settings › Sports, otherwise the v1 hub */
 export function SportsPage() {
+  const { settings } = useApp();
+  return settings.sportsV2 ? <SportsPageV2 /> : <SportsPageV1 />;
+}
+
+function SportsPageV1() {
   const { source, version, settings, setSettings } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());

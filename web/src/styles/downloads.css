@@ -11,7 +11,7 @@
 .dl-state { font-size: .9rem; color: var(--ink2); }
 .dl-state.bad { color: #ff8f8f; }
 .dl-bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .12); overflow: hidden; margin-top: .35rem; }
-.dl-bar i { display: block; height: 100%; background: var(--accent, #fff); transition: width .4s; }
+.dl-bar i { display: block; height: 100%; background: var(--accent, #fff); transform-origin: 0 50%; transition: transform .4s; }
 .dl-actions { display: flex; gap: .5rem; align-items: center; }
 .dl-clear { margin: 1.4rem var(--gutter) 0; }
 .dl-empty { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 4rem var(--gutter); text-align: center; color: var(--ink2); }

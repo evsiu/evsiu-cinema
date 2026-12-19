@@ -6,11 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { LEAGUES, type League } from '../../../shared/sports';
+import { LEAGUES, leagueById, type League } from '../../../shared/sports';
+import { Icon } from '../components/Icon';
 import type { AroundGame } from '../../../shared/sports-live';
 import { LeagueLogo } from '../components/sportsArt';
 import { liveByLeague } from './sportsLive';
 import { SportReel } from './sportsReel';
+import { SportStill } from './sportsStill';
 import { moveRow, orderRows } from '../../../shared/league-order';
 import '../styles/sports-rows.css';
 import { fmtDate } from '../../../shared/date-format';
@@ -27,8 +29,14 @@ const ALL: RowItem[] = [...LEAGUES.map(rowOf), ...EXTRA.map((e) => ({ ...e }))];
 
 const clock = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 
-/** `editing` lives on the page: its Reorder switch sits with the page's other tools (pages/misc.tsx) */
-export function LeagueRows({ around, hide, editing, setEditing }: { around: AroundGame[] | undefined; hide: boolean; editing: boolean; setEditing: (on: boolean) => void }) {
+/** Sports v2 writes a game away @ home ("BOS @ WAS"); one-on-one sports (tennis, fights) have no home side, so they keep "v" */
+const atSep = (league: string) => (['tennis', 'mma'].includes(leagueById(league)?.sport ?? '') ? ' v ' : ' @ ');
+
+/**
+ * `editing` lives on the page: its Reorder (v1) / Edit (v2) switch sits with the page's other tools (pages/misc.tsx, pages/sportsV2.tsx).
+ * `v2` (Sports v2): the line lists every live game ("BOS @ WAS · CHI @ SEA"), and Edit can also remove and add leagues (settings.sportsLeaguesHidden).
+ */
+export function LeagueRows({ around, hide, editing, setEditing, v2 = false }: { around: AroundGame[] | undefined; hide: boolean; editing: boolean; setEditing: (on: boolean) => void; v2?: boolean }) {
   const { settings, setSettings } = useApp();
   const nav = useNavigate();
   const followed = useMemo(() => new Set((settings.favoriteTeams ?? []).map((k) => k.split(':')[0]!)), [settings.favoriteTeams]);
@@ -38,6 +46,19 @@ export function LeagueRows({ around, hide, editing, setEditing }: { around: Arou
   const [held, setHeld] = useState<string | null>(null);
   const [lit, setLit] = useState<string | null>(null);
   const live = useMemo(() => liveByLeague(around), [around]);
+  const hidden = useMemo(() => new Set(v2 ? settings.sportsLeaguesHidden ?? [] : []), [v2, settings.sportsLeaguesHidden]);
+  // v2: every game being played now, per league, away @ home, in start order
+  const liveList = useMemo(() => {
+    const out: Record<string, string> = {};
+    if (!v2) return out;
+    const games = (around ?? []).filter((a) => a.game.state === 'in' && a.game.sides).sort((x, y) => Date.parse(x.game.start) - Date.parse(y.game.start));
+    for (const a of games) {
+      const [aw, hm] = a.game.sides!;
+      const vs = `${aw.short || aw.name}${atSep(a.league)}${hm.short || hm.name}`;
+      out[a.league] = out[a.league] ? `${out[a.league]} · ${vs}` : vs;
+    }
+    return out;
+  }, [v2, around]);
   // each league's next game today (a live one first)
   const next = useMemo(() => {
     const out: Record<string, string> = {};
@@ -45,13 +66,20 @@ export function LeagueRows({ around, hide, editing, setEditing }: { around: Arou
     for (const a of sorted) {
       if (out[a.league]) continue;
       const g = a.game;
-      const vs = `${g.sides![0].short || g.sides![0].name} v ${g.sides![1].short || g.sides![1].name}`;
+      const vs = `${g.sides![0].short || g.sides![0].name}${v2 ? atSep(a.league) : ' v '}${g.sides![1].short || g.sides![1].name}`;
       out[a.league] = g.state === 'in' ? vs : `${clock(g.start)} · ${vs}`;
     }
     return out;
   }, [around]);
   const byId = useMemo(() => new Map(ALL.map((r) => [r.id, r])), []);
-  const rows = order.map((id) => byId.get(id)!).filter(Boolean);
+  // v2 leaves out the leagues the profile removed, except while editing (they show dimmed there, with Add)
+  const rows = order.map((id) => byId.get(id)!).filter((r) => r && (editing || !hidden.has(r.id)));
+  const toggleHidden = (id: string) => {
+    const next = new Set(hidden);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSettings({ ...settings, sportsLeaguesHidden: next.size ? [...next] : undefined });
+  };
 
   const save = useCallback((o: string[]) => setSettings({ ...settings, sportsLeagueOrder: o }), [settings, setSettings]);
   // every drop is kept at once (leaving the page mid-reorder keeps what was moved)
@@ -126,12 +154,13 @@ export function LeagueRows({ around, hide, editing, setEditing }: { around: Arou
   const litRow = lit ? byId.get(lit) : undefined;
   return (
     <div className={`lr${editing ? ' editing' : ''}`} data-testid="sports-leagues">
-      <SportReel league={litRow?.reel} settled={hide} />
+      {/* v2: a photo of the lit row's sport instead of a clip (pages/sportsStill.tsx) */}
+      {v2 ? <SportStill row={litRow?.id} rows={rows.map((r) => r.id)} /> : <SportReel league={litRow?.reel} settled={hide} />}
       {editing && (
         <FocusSection focusKey="LR-head" className="lr-head" row>
-          <span className="lr-hint" aria-live="polite">{held ? 'Move it up or down, then press again to drop it' : 'Drag a league, or press it and move it with Up and Down'}</span>
-          {saved?.length ? (
-            <Focusable className="chip lr-reset" onEnter={() => { setHeld(null); setEditing(false); setSettings({ ...settings, sportsLeagueOrder: undefined }); }} testId="lr-reset" label="Reset order">Reset order</Focusable>
+          <span className="lr-hint" aria-live="polite">{held ? 'Move it up or down, then press again to drop it' : v2 ? 'Drag a league to move it (or press it, then Up and Down); remove or add one on its right' : 'Drag a league, or press it and move it with Up and Down'}</span>
+          {saved?.length || hidden.size ? (
+            <Focusable className="chip lr-reset" onEnter={() => { setHeld(null); setEditing(false); setSettings({ ...settings, sportsLeagueOrder: undefined, ...(v2 ? { sportsLeaguesHidden: undefined } : {}) }); }} testId="lr-reset" label={v2 ? 'Reset leagues' : 'Reset order'}>{v2 ? 'Reset' : 'Reset order'}</Focusable>
           ) : null}
         </FocusSection>
       )}
@@ -140,12 +169,14 @@ export function LeagueRows({ around, hide, editing, setEditing }: { around: Arou
           {rows.map((r) => {
             const n = live[r.id] ?? 0;
             const nx = next[r.id];
-            return (
+            const line = (v2 && liveList[r.id]) || nx || r.note || r.name;
+            const off = hidden.has(r.id);
+            const row = (
               <Focusable
                 key={r.id}
                 as="div"
                 focusKey={`LR-${r.id}`}
-                className={`lr-row${n ? ' is-live' : ''}${held === r.id ? ' held' : ''}${lit === r.id ? ' lit' : ''}`}
+                className={`lr-row${n ? ' is-live' : ''}${held === r.id ? ' held' : ''}${lit === r.id ? ' lit' : ''}${off ? ' off' : ''}`}
                 extraProps={{ 'data-row': r.id, onPointerDown: onPointerDown(r.id), onPointerEnter: () => { pointed.current = r.id; setLit(r.id); } } as unknown as Record<string, string | undefined>}
                 onPointerLeave={() => { pointed.current = null; }}
                 onFocused={() => setLit(r.id)}
@@ -167,12 +198,22 @@ export function LeagueRows({ around, hide, editing, setEditing }: { around: Arou
                   <b className="lr-name">{r.short}</b>
                   <span className="lr-sub">
                     {n > 0 && <i className="lr-live"><i className="lr-dot" />{n} live</i>}
-                    <span className="lr-next">{nx ?? r.note ?? r.name}</span>
+                    <span className="lr-next">{v2 ? line : nx ?? r.note ?? r.name}</span>
                     {followed.has(r.id) && <span className="lr-fav">Following</span>}
                   </span>
                 </span>
                 {editing && <span className="lr-grip" aria-hidden="true"><i /><i /><i /></span>}
               </Focusable>
+            );
+            if (!(v2 && editing)) return row;
+            return (
+              <div key={r.id} className={`lr-slot${off ? ' off' : ''}`}>
+                {row}
+                <Focusable className="chip icon lr-toggle" onEnter={() => toggleHidden(r.id)} testId={`lr-toggle-${r.id}`} label={`${off ? 'Add' : 'Remove'} ${r.short}`} title={off ? 'Add' : 'Remove'}>
+                  <Icon name={off ? 'plus' : 'close'} size={18} />
+                  <span className="sp-tool-label">{off ? 'Add' : 'Remove'}</span>
+                </Focusable>
+              </div>
             );
           })}
         </div>

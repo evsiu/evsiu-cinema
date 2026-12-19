@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { LiveChannel, LiveProgram } from '../../shared/types';
 import { gamesToKeep, GameKeeper, isGame, stillOnByScores } from '../../server/src/live/gamekeep';
 import type { SportGame } from '../../shared/sports';
@@ -176,5 +176,53 @@ describe('whole games on starred channels (server/src/live/gamekeep.ts)', () => 
     expect(await run({ p1: 720 }, { p1: g('ESPN') })).toEqual([['ESPN', 720]]);
     expect(await run({ p1: 720, p2: 1080 }, { p1: g('ESPN'), p2: g('ESPN') })).toEqual([['ESPN', 1080]]);
     expect(await run({ p1: 540, p2: undefined }, { p1: g('ESPN'), p2: g('ESPN') })).toEqual([['ESPN', undefined]]);
+  });
+
+  it('a game that cannot be kept says why, once per reason, on the last pass (19 Dec: a starred ESPN game was silently not kept)', async () => {
+    const logs: string[] = [];
+    let why: true | string = 'playlist fetch failed (85.237.89.160, re-stream)';
+    const k = new GameKeeper({ profiles: () => ['p1'], guide: async () => [ch('ESPN', true, [prog('Live: College Football', -10, 200, { isSports: true, sportKind: 'event', isPremiere: true })])], keep: async () => why, now: () => T, log: (m) => logs.push(m) });
+    await k.tick();
+    await k.tick();
+    expect(logs.filter((l) => l.includes('could not keep'))).toEqual(['rewind: could not keep ESPN for "Live: College Football": playlist fetch failed (85.237.89.160, re-stream)']);
+    expect(k.last).toMatchObject({ at: T, seen: [{ channels: 1, starred: 1 }], picks: ['ESPN: Live: College Football'], failed: { ESPN: why } });
+    expect(k.kept.size).toBe(0);
+    why = true; // the next pass that works keeps it
+    await k.tick();
+    expect(k.kept.has('ESPN')).toBe(true);
+    expect(k.last?.failed).toEqual({});
+  });
+
+  it('a guide read that fails is shown and logged, not swallowed', async () => {
+    const logs: string[] = [];
+    const k = new GameKeeper({ profiles: () => ['p1'], guide: async () => { throw new Error('Jellyfin 401'); }, keep: async () => true, now: () => T, log: (m) => logs.push(m) });
+    await k.tick();
+    expect(k.last?.seen).toEqual([{ channels: 0, starred: 0, guideError: 'Jellyfin 401' }]);
+    expect(logs).toEqual(['rewind: starred-games guide read failed: Jellyfin 401']);
+  });
+
+  it('a step that never answers does not stop the keeper for good (a pass still running made every later pass skip)', async () => {
+    vi.useFakeTimers();
+    try {
+      let hang = true;
+      const k = new GameKeeper({ profiles: () => ['p1'], guide: async () => (hang ? new Promise<LiveChannel[]>(() => {}) : [ch('ESPN', true, [prog('Lakers vs. Celtics', -10, 60)])]), keep: async () => true, now: () => T });
+      const first = k.tick();
+      await vi.advanceTimersByTimeAsync(GameKeeper.STEP_MS + 1);
+      await first;
+      expect(k.last?.seen[0]?.guideError).toMatch(/took over 90 s/);
+      hang = false;
+      await k.tick();
+      expect(k.kept.has('ESPN')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('profiles may come from a promise: a profile whose stars are only Jellyfin favourites is checked too (19 Dec: keeper saw nobody)', async () => {
+    const kept: string[] = [];
+    const k = new GameKeeper({ profiles: async () => ['jf-user'], guide: async () => [ch('ESPN', true, [prog('Live: College Football', -10, 200, { isSports: true, sportKind: 'event', isPremiere: true })])], keep: async (n) => (kept.push(n), true), now: () => T });
+    await k.tick();
+    expect(kept).toEqual(['ESPN']);
+    expect(k.last?.seen).toEqual([{ channels: 1, starred: 1 }]);
   });
 });

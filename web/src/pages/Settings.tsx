@@ -19,6 +19,7 @@ import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/ServerSetup';
+import { setupLine } from './setupLine';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
@@ -79,6 +80,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsPerBreak', label: 'Ads per break', opts: [1, 2, 3].map((v) => ({ v, label: String(v) })) },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
+  { key: 'sportsV2', label: 'Use Sports v2', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
   { key: 'sportsOdds', label: 'Betting odds', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
@@ -105,6 +107,7 @@ const HINTS: Record<string, string> = {
   ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
   adsEvery: 'Films and episodes only',
+  sportsV2: 'Just the leagues and their live games',
   spoilerFree: 'Reveal them on each game',
   sportsOdds: 'Hidden while scores are hidden',
   sportsWinProb: 'Hidden while scores are hidden',
@@ -117,7 +120,7 @@ const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
-  { title: 'Sports', keys: ['spoilerFree', 'sportsOdds', 'sportsWinProb', 'liveSaveQuality'] },
+  { title: 'Sports', keys: ['sportsV2', 'spoilerFree', 'sportsOdds', 'sportsWinProb', 'liveSaveQuality'] },
   { title: 'Ads', keys: ['ads', 'adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] },
 ];
 /** the options in titled groups; anything not named above lands in a last group so a new setting is never hidden */
@@ -414,14 +417,16 @@ function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void
   const [need, setNeed] = useState<string[]>([]);
   const [update, setUpdate] = useState('');
   const [current, setCurrent] = useState('');
+  const [deploys, setDeploys] = useState(false);
   useEffect(() => {
     let live = true;
-    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string; current?: string }> };
+    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string; current?: string; managed?: string }> };
     api.setupHealth?.().then((h) => {
       if (!live) return;
       setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]);
       setUpdate(h.update?.replace(/^v/, '') ?? '');
       setCurrent(h.current?.replace(/^v/, '') ?? '');
+      setDeploys(h.managed === 'deploys');
     }, () => undefined);
     return () => { live = false; };
   }, [source]);
@@ -429,7 +434,7 @@ function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void
     <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
       <span className="setting-label">
         Setup
-        <small data-testid="setup-attention">{need.length ? `Needs attention: ${need.slice(0, 3).join(', ')}${need.length > 3 ? ` +${need.length - 3}` : ''}` : update ? `Update available: ${update}` : current ? `Version ${current} · Up to date` : 'Keys and updates'}</small>
+        <small data-testid="setup-attention">{setupLine(need, update, current, deploys)}</small>
       </span>
       {(need.length > 0 || !!update) && <span className="setup-attn-dot" aria-hidden />}
       <Icon name="chevronRight" size={16} />

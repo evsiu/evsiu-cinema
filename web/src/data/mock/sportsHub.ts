@@ -4,7 +4,8 @@ import { fromMoneylines } from '../../../../shared/odds';
 import { mockBasketBox, mockFootballBox, mockScoringPlays, mockTeamInjuries, mockTeamStatGroups, mockTrack } from './sportsB4';
 import { mockQuiet } from './quiet';
 import { mockCutout } from '../../components/sportsArtMock';
-import { teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
+import type { Recording, Timer } from '../../../../shared/types';
+import { channelForBroadcast, teamKey as keyOf, leagueById, rankingColumns, rankingKind, type RankingKind, type League, leaderDefs, type PlayerPage, type RosterPlayer, standingColumns, type LeagueLeaders, type FieldEntry, type GameState, type Scoreboard, type SportGame, type SportNewsItem, type SportSide, type Standings, type TeamPage } from '../../../../shared/sports';
 
 export const hash = (s: string) => {
   let h = 2166136261;
@@ -84,7 +85,7 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
         id: `${l.id}-${d}-${i}`, name: `${a[0]} at ${h[0]}`, start: new Date(start).toISOString(), state: st, detail: clockDetail(l.sport, st, start, now, r), venue: `${h[0].split(' ')[0]} Arena`, broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][i % 5],
         sides: [side(a, st === 'pre' ? undefined : sa, rec(), st === 'post' ? sa > sh : undefined), side(h, st === 'pre' ? undefined : sh, rec(), st === 'post' ? sh >= sa : undefined)],
         headline: st === 'post' ? `${sh >= sa ? h[0] : a[0]} close it out ${Math.max(sa, sh)}–${Math.min(sa, sh)}` : undefined,
-        ...(round ? { note: round[0] } : {}),
+        ...(round ? { note: round[0], postseason: true } : {}),
       });
     }
   } else if (l.kind === 'field') {
@@ -108,6 +109,47 @@ export function mockScoreboard(leagueId: string, date: string | undefined, now =
   }
   const rank = (g: SportGame) => (g.state === 'in' ? 0 : g.state === 'pre' ? 1 : 2);
   return { league: l.id, date: d, games: games.sort((a, b) => rank(a) - rank(b) || a.start.localeCompare(b.start)) };
+}
+
+/**
+ * Demo recordings of games (quiet.ts mockSportsRec): in five leagues, three games of the last two days recorded, today's first live game being
+ * recorded and tomorrow's first game set to record, on the channel that carries each (the mock guide's ESPN / ABC / TNT / NBC). Titled the way a
+ * guide lists a game: "NBA Basketball", episode "Chicago Gales at Brooklyn Wardens".
+ */
+export function mockSportsDvr(now: number, channels: readonly { id: string; name: string }[]): { recordings: Recording[]; scheduled: Timer[] } {
+  const recordings: Recording[] = [];
+  const scheduled: Timer[] = [];
+  const board = (k: number) => new Date(now - 5 * 3600_000 + k * 86_400_000).toISOString().slice(0, 10);
+  const WORD: Record<string, string> = { basketball: 'Basketball', hockey: 'Hockey', football: 'Football', baseball: 'Baseball', soccer: 'Soccer' };
+  for (const id of ['nba', 'nhl', 'nfl', 'mlb', 'eng.1']) {
+    const l = leagueById(id)!;
+    const title = `${l.short} ${WORD[l.sport] ?? ''}`.trim();
+    const on = (g: SportGame) => channelForBroadcast(g.broadcast, [...channels]);
+    const air = (g: SportGame) => ({ start: g.start, end: new Date(Date.parse(g.start) + (DUR[l.sport] ?? 2.5) * 3600_000).toISOString(), episode: g.name });
+    const carried = (k: number) => mockScoreboard(id, board(k), now).games.filter((g) => g.sides && on(g));
+    const past = [...carried(-1).filter((g) => g.state === 'post').slice(0, 2), ...carried(-2).filter((g) => g.state === 'post').slice(0, 1)];
+    for (const g of past) recordings.push({ id: `rec-sx-${g.id}`, title, ...air(g), channelId: on(g)!.id, channelName: on(g)!.name, status: 'completed' });
+    const live = carried(0).find((g) => g.state === 'in');
+    if (live) recordings.push({ id: `rec-sx-${live.id}`, title, ...air(live), channelId: on(live)!.id, channelName: on(live)!.name, status: 'recording' });
+    const next = carried(1).find((g) => g.state === 'pre');
+    if (next) scheduled.push({ id: `tm-sx-${next.id}`, programId: `sx-${next.id}`, channelId: on(next)!.id, channelName: on(next)!.name, title: `${title}: ${next.name}`, start: next.start, end: air(next).end, status: 'scheduled' });
+  }
+  return { recordings, scheduled };
+}
+
+/**
+ * the demo's networks per game (with mockSportsRec on, the Sports v2 Games list's open row): ESPN's feed names a national broadcast and,
+ * for many games, each team's own (its home market). Sample markets on the demo guide's ESPN / ABC / TNT / NBC, and the networks no channel
+ * of the demo carries (Peacock, ESPN+), so every kind of choice shows: "Watch on ESPN", "Watch <team> broadcast", "not in your channels".
+ */
+export function withMockBroadcasts(games: SportGame[]): SportGame[] {
+  return games.map((g) => {
+    if (!g.sides || !g.broadcast || g.broadcasts) return g;
+    const i = Number(g.id.split('-').pop()) || 0;
+    const extra: { market: string; names: string[] }[] =
+      i % 5 === 0 ? [{ market: 'home', names: ['NBC'] }] : i % 5 === 1 ? [{ market: 'national', names: ['ESPN+'] }] : i % 5 === 4 ? [{ market: 'away', names: ['ABC'] }] : [];
+    return { ...g, broadcasts: [{ market: 'national', names: [g.broadcast] }, ...extra] };
+  });
 }
 
 /** a ranking table for the leagues ESPN publishes rankings for (golf FedExCup, tennis, UFC divisions) */
@@ -145,13 +187,33 @@ export function mockStandings(leagueId: string): Standings {
   // the NFL and NBA tables are padded to two 12-team conferences (the playoff picture needs seven / ten seeds a side); other leagues keep their small pool
   const pool = teamsPadded(l.id);
   const half = Math.ceil(pool.length / 2);
-  const pct = (x: { w: number; lo: number }) => x.w / Math.max(1, x.w + x.lo);
+  // a table that reads like a real one in mid-December: every team has played about as many games (the NFL 14, the NBA 25 or 26, a finished
+  // MLB season, soccer 15), a tie counts half a win in the Pct, games behind never goes below nought, the point / goal difference follows
+  // the record, and a streak fits it (an unbeaten team is on a winning one)
+  const played = l.sport === 'football' ? 14 : l.sport === 'basketball' ? 25 : l.sport === 'baseball' ? 162 : l.sport === 'hockey' ? 31 : 15;
+  const sign = (n: number) => (n > 0 ? `+${n}` : String(n));
   const mk = (ts: T[]) => {
-    const recs = ts.map((t) => ({ t, w: 3 + Math.floor(r() * 8), lo: Math.floor(r() * 8), tie: Math.floor(r() * 2) })).sort((x, y) => (l.sport === 'soccer' || l.sport === 'hockey' ? y.w * 3 + y.tie - (x.w * 3 + x.tie) : pct(y) - pct(x)) || y.w - x.w || x.lo - y.lo); // the order the table shows: Pts for soccer / hockey, otherwise Pct (highest first)
-    return recs.map(({ t, w, lo, tie }, i) => {
-      const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie), winPercent: (w / Math.max(1, w + lo)).toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : String(((recs[0]!.w - w + lo - recs[0]!.lo) / 2).toFixed(1).replace(/\.0$/, '')), streak: `${r() > 0.5 ? 'W' : 'L'}${1 + Math.floor(r() * 4)}`, pointDifferential: `${i < 3 ? '+' : '-'}${Math.floor(r() * 30)}`, points: String(w * 3 + tie), otLosses: String(Math.floor(r() * 3)), pts: String(w * 25 + tie * 3) };
+    const recs = ts.map((t) => {
+      const g = played + (l.sport === 'basketball' || l.sport === 'hockey' ? Math.floor(r() * 2) : 0);
+      const skill = 0.18 + r() * 0.64;
+      const tie = l.sport === 'soccer' ? Math.floor(r() * 5) : l.id === 'nfl' && r() < 0.15 ? 1 : 0; // (college football has had no ties since 1996)
+      const otl = l.sport === 'hockey' ? Math.floor(r() * 5) : 0;
+      const w = Math.max(0, Math.min(g - tie - otl, Math.round((g - tie - otl) * skill + (r() - 0.5) * 2)));
+      const lo = g - tie - otl - w;
+      const pct = (w + (l.sport === 'football' ? tie / 2 : 0)) / Math.max(1, w + lo + (l.sport === 'football' ? tie : 0));
+      const pts = l.sport === 'hockey' ? w * 2 + otl : w * 3 + tie;
+      const diff = Math.round((pct - 0.5) * (l.sport === 'soccer' ? 30 : l.sport === 'football' ? 160 : l.sport === 'basketball' ? 220 : 120) + (r() - 0.5) * (l.sport === 'soccer' ? 8 : 30));
+      return { t, w, lo, tie, otl, pct, pts, diff };
+    }).sort((x, y) => (l.sport === 'soccer' || l.sport === 'hockey' ? y.pts - x.pts || y.diff - x.diff : y.pct - x.pct || y.w - x.w)); // the order the table shows: Pts for soccer / hockey, otherwise Pct (highest first)
+    const lead = recs[0]!;
+    return recs.map(({ t, w, lo, tie, otl, pct, pts, diff }, i) => {
+      const winning = lo === 0 || (w > 0 && r() < pct);
+      const streak = `${winning ? 'W' : 'L'}${1 + Math.floor(r() * Math.min(4, winning ? w : lo))}`;
+      const gb = (lead.w - w + lo - lead.lo) / 2;
+      const vals: Record<string, string> = { wins: String(w), losses: String(lo), ties: String(tie), gamesPlayed: String(w + lo + tie + otl), winPercent: pct.toFixed(3).replace(/^0/, ''), gamesBehind: i === 0 ? '–' : gb <= 0 ? '–' : String(gb.toFixed(1).replace(/\.0$/, '')), streak, pointDifferential: sign(diff), points: String(pts), otLosses: String(otl), pts: String(w * 25 + tie * 3) };
       const note = l.sport === 'soccer' ? (i < 2 ? { label: 'Champions League', color: '81d6ac' } : i === 2 ? { label: 'Europa League', color: '4a9fe0' } : i >= ts.length - 1 ? { label: 'Relegation', color: 'ff7f7f' } : undefined) : undefined;
-      const l10 = l.sport === 'soccer' || l.sport === 'football' ? undefined : `${Math.min(10, w)}-${Math.max(0, 10 - Math.min(10, w))}`;
+      const w10 = Math.max(0, Math.min(10, Math.round(pct * 10 + (r() - 0.5) * 3)));
+      const l10 = l.sport === 'soccer' || l.sport === 'football' ? undefined : `${w10}-${10 - w10}`;
       return { rank: i + 1, ...(l.sport === 'football' || l.sport === 'basketball' ? { seed: i + 1 } : {}), teamId: t[1], team: side(t), values: Object.fromEntries(columns.map((c) => [c.key, vals[c.key] ?? '–'])), ...(note ? { note } : {}), ...(l10 ? { l10 } : {}) };
     });
   };
@@ -173,10 +235,21 @@ export function mockLeaders(leagueId: string): LeagueLeaders {
   const l = leagueById(leagueId) ?? leagueById('nba')!;
   const pool = teamsFor(l.id);
   const defs = l.sport === 'soccer' ? [{ key: 'goalsLeaders', label: 'Goals', cat: '', stat: '' }, { key: 'assistsLeaders', label: 'Assists', cat: '', stat: '' }] : leaderDefs(l);
+  // each category's leader at a believable figure for mid-December (a finished season for MLB), the next four a little behind:
+  // [the leader's figure, the usual gap to the next, decimals]
+  const SCALE: Record<string, [number, number, number]> = {
+    avgPoints: [32.4, 1.1, 1], avgRebounds: [12.8, .6, 1], avgAssists: [10.6, .55, 1], avgSteals: [2.2, .14, 1], avgBlocks: [3.1, .28, 1],
+    passingYards: [3984, 125, 0], rushingYards: [1388, 70, 0], receivingYards: [1406, 72, 0], totalTouchdowns: [17, 1.2, 0], sacks: [14.5, 1, 1], totalTackles: [131, 6, 0],
+    points: [47, 3, 0], goals: [24, 2, 0], assists: [33, 2, 0], saves: [812, 38, 0],
+    homeRuns: [54, 4, 0], hits: [211, 7, 0], RBIs: [138, 6, 0], stolenBases: [62, 5, 0], strikeouts: [268, 11, 0], wins: [19, 1, 0],
+    goalsLeaders: [16, 1.3, 0], assistsLeaders: [10, 1, 0],
+  };
+  const fmt = (n: number, dp: number) => (dp ? n.toFixed(dp) : Math.round(n).toLocaleString('en-US'));
   const boards = defs.map((d, di) => {
     const r = rng(`ld:${l.id}:${d.key}`);
-    let v = 24 + Math.floor(r() * 20) + di;
-    return { key: d.key, label: d.label, rows: Array.from({ length: 5 }, (_, i) => { v -= 1 + Math.floor(r() * 3); const t = pool[Math.floor(r() * pool.length)]!; const nm = `${'JMTDKAR'[(i + di) % 7]}. ${['Okafor', 'Lind', 'Halvorsen', 'Ferrante', 'Moreau', 'Tanaka', 'Castellan'][(i * 3 + di) % 7]}`; return { athleteId: mockPlayerId(nm), rank: i + 1, name: nm, team: t[1], teamId: t[1], value: String(Math.max(1, v)) }; }) };
+    const [top, gap, dp] = SCALE[d.stat || d.key] ?? [24, 1.5, 0];
+    let v = top * (0.94 + r() * 0.12);
+    return { key: d.key, label: d.label, rows: Array.from({ length: 5 }, (_, i) => { if (i) v = Math.max(0, v - gap * (0.4 + r() * 1.2)); const t = pool[Math.floor(r() * pool.length)]!; const nm = `${'JMTDKAR'[(i + di) % 7]}. ${['Okafor', 'Lind', 'Halvorsen', 'Ferrante', 'Moreau', 'Tanaka', 'Castellan'][(i * 3 + di) % 7]}`; return { athleteId: mockPlayerId(nm), rank: i + 1, name: nm, team: t[1], teamId: t[1], value: fmt(v, dp) }; }) };
   });
   return { league: l.id, boards };
 }

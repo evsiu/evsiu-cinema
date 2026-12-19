@@ -1315,8 +1315,12 @@ export interface Settings {
    * and odds. `perSport` overrides `liveOverlay` for one league ("nba" → "events"). Hide-by-exclusion: a stat group added later shows by default.
    */
   sportsView?: SportsViewPrefs;
+  /** Sports v2 (Settings › Sports › Use Sports v2): the Sports tab is only the league list with live counts, no Home / Watch / Leagues switch. Off by default. */
+  sportsV2?: boolean;
   /** Sports › Leagues: the profile's own order of the league rows (league ids; a league missing from it goes after, in the default order) */
   sportsLeagueOrder?: string[];
+  /** Sports v2 › Edit: leagues the profile removed from its list (league ids); missing = all shown */
+  sportsLeaguesHidden?: string[];
   /** Settings › Downloads: a saved copy expires this many days after it is saved (7 / 14 / 30; unwatched ones renew when online) */
   downloadKeepDays?: number;
   /** … or this many hours after you first press Play (48 / 168), whichever comes first */
@@ -1454,6 +1458,9 @@ export interface CinemaSource {
   /** delete a finished recording (and its file) */
   deleteRecording(recordingId: string): Promise<void>;
   getRecordings(): Promise<RecordingsData>;
+  /** Sports v2 › Recording: the household's recording rules and what they scheduled (shared/sports-autorec.ts) */
+  getAutoRec?(): Promise<import('./sports-autorec').AutoRecStatus>;
+  setAutoRec?(rules: import('./sports-autorec').AutoRecRules): Promise<import('./sports-autorec').AutoRecStatus>;
 
   // ---------- round 5: profiles, sharing, progress, security ----------
   adminProfiles(): Promise<AdminProfile[]>;
@@ -1558,6 +1565,8 @@ export interface CinemaSource {
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
   getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;
+  /** a tile page's film-series rows (TMDB collections of its films, each in release order): GET /api/tiles/:id/series */
+  getTileSeries?(id: string): Promise<{ rows: Row[] }>;
   getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;
@@ -1624,6 +1633,8 @@ export const DEFAULT_SETTINGS: Settings = {
   holdMs: 450,
   sportsOdds: false,
   sportsWinProb: false,
+  // (a default, so the first press of Settings › Use Sports v2 turns it on: an unset value read as "not an option" and the press set Off)
+  sportsV2: false,
   sportsView: DEFAULT_SPORTS_VIEW,
   mockLine: 'median',
   seasonalDecor: true,

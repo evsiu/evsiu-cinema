@@ -513,7 +513,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
 
   // ---------- franchises & universes (TMDB collections read from a seed title; companies / keywords for the rest) ----------
   { id: 'mcu', title: 'Marvel Cinematic Universe', subtitle: 'The Infinity Saga and beyond', group: 'franchises', source: { movie: M(), tv: M(), companies: ['Marvel Studios'], keywords: ['marvel cinematic universe (mcu)|marvel cinematic universe'], order: 'release' } },
-  { id: 'dc', title: 'DC', subtitle: 'Gotham, Metropolis and the multiverse', group: 'franchises', source: { movie: M(), companies: ['#128064', '#429', '#9993'], votes: { movie: 500 } } },
+  { id: 'dc', title: 'DC', subtitle: 'Gotham, Metropolis and the multiverse', group: 'franchises', source: { movie: M(), tv: M(), owner: 'dc' } },
   { id: 'dc-tv', title: 'DC on TV', subtitle: 'The Arrowverse, the DCU and the animated classics', group: 'franchises', source: { tv: M(), keywords: ['arrowverse', 'dc universe (dcu)', 'dc animated universe (dcau)', 'dc extended universe (dceu)'], votes: { tv: 20 } } },
   { id: 'star-wars', title: 'Star Wars', subtitle: 'A long time ago, in order', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
   { id: 'star-wars-tv', title: 'Star Wars Series', subtitle: 'The Mandalorian, Andor and the animated saga', group: 'franchises', source: { tv: M(), titles: T_STAR_WARS_TV, order: 'release' } },
@@ -533,9 +533,11 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'pixar', title: 'Pixar', subtitle: 'Every one a lamp-hop of joy', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'pixar' } },
   { id: 'marvel-studios', title: 'Marvel Studios', subtitle: 'From Iron Man on', group: 'studios', source: { movie: M(), tv: M(), owner: 'marvel' } },
   { id: 'lucasfilm', title: 'Lucasfilm', subtitle: 'Galaxies and adventurers', group: 'studios', source: { movie: M(), tv: M(), owner: 'lucasfilm' } },
-  { id: 'blumhouse', title: 'Blumhouse', subtitle: 'Small budgets, big screams', group: 'studios', source: { movie: M('27|53'), owner: 'blumhouse' } },
+  // studio tiles list everything the studio made (19 Dec 2026 live audit): Blumhouse was Horror|Thriller only (no BlacKkKlansman, Whiplash's
+  // short), DreamWorks Animation only (no live-action How to Train Your Dragon 2025), Laika a hand-typed list (no Corpse Bride)
+  { id: 'blumhouse', title: 'Blumhouse', subtitle: 'Small budgets, big screams', group: 'studios', source: { movie: M(), tv: M(), owner: 'blumhouse' } },
   { id: 'disney-animation', title: 'Walt Disney Animation', subtitle: 'The classics and the new classics', group: 'studios', kids: true, source: { movie: M('16'), tv: M('16'), owner: 'disneyanim' } },
-  { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M('16'), tv: M('16'), owner: 'dreamworks' } },
+  { id: 'dreamworks', title: 'DreamWorks Animation', subtitle: 'Ogres, dragons and pandas', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'dreamworks' } },
   { id: 'hbo-prestige', title: 'Prestige Drama', subtitle: 'The HBO school of television', group: 'studios', source: { tv: M('18|80|10765'), seeds: [{ kind: 'tv', title: 'The Sopranos', year: 1999, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'Game of Thrones', year: 2011, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'Succession', year: 2018, take: 'network', match: '^hbo' }, { kind: 'tv', title: 'The Wire', year: 2002, take: 'network', match: '^hbo' }], voteAverageGte: 8, votes: { tv: 500 } } },
   { id: 'natgeo', title: 'National Geographic', subtitle: 'See the planet as it is', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'natgeo', seeds: [{ kind: 'tv', title: 'Life Below Zero', year: 2013, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Genius', year: 2017, take: 'network', match: '^(national geographic|nat geo)' }, { kind: 'tv', title: 'Wicked Tuna', year: 2012, take: 'network', match: '^(national geographic|nat geo)' }], votes: { movie: 30, tv: 15 } } },
   { id: 'neon-hits', title: 'NEON Essentials', subtitle: 'Parasite, Anora, Longlegs and the rest', group: 'studios', source: { movie: M(), titles: NEON_HITS } },
@@ -558,7 +560,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'sony-animation', title: 'Sony Pictures Animation', subtitle: 'Spider-Verse, Hotel Transylvania, Mitchells', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'sonyanimation' } },
   { id: 'aardman', title: 'Aardman', subtitle: 'Wallace, Gromit and Shaun', group: 'studios', kids: true, source: { movie: M(), tv: M(), owner: 'aardman' } },
   { id: 'toho', title: 'Toho', subtitle: 'Godzilla, Kurosawa and a century of Japanese film', group: 'studios', source: { movie: M(), tv: M(), owner: 'toho' } },
-  { id: 'laika', title: 'Laika', subtitle: 'Stop-motion, stitched by hand', group: 'studios', kids: true, source: { movie: M(), titles: [['m', 'Coraline', 2009], ['m', 'ParaNorman', 2012], ['m', 'The Boxtrolls', 2014], ['m', 'Kubo and the Two Strings', 2016], ['m', 'Missing Link', 2019], ['m', 'Wildwood', 2026]] } },
+  { id: 'laika', title: 'Laika', subtitle: 'Stop-motion, stitched by hand', group: 'studios', kids: true, source: { movie: M(), owner: 'laika' } },
   { id: 'legendary', title: 'Legendary', subtitle: 'Epic scale, monsters included', group: 'studios', source: { movie: M(), tv: M(), owner: 'legendary' } },
   { id: 'focus', title: 'Focus Features', subtitle: 'Cinema for the curious', group: 'studios', source: { movie: M(), tv: M(), owner: 'focus' } },
   { id: 'fx', title: 'FX', subtitle: 'Fearless television', group: 'studios', source: { tv: M(), seeds: [{ kind: 'tv', title: 'Fargo', year: 2014, take: 'network', match: '^fx' }, { kind: 'tv', title: "It's Always Sunny in Philadelphia", year: 2005, take: 'network', match: '^fx' }, { kind: 'tv', title: 'American Horror Story', year: 2011, take: 'network', match: '^fx' }, { kind: 'tv', title: 'Atlanta', year: 2016, take: 'network', match: '^fx' }], votes: { tv: 50 } } },

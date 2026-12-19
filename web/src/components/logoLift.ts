@@ -40,3 +40,25 @@ export function liftDarkLettering(d: Uint8ClampedArray, w: number, minShare = 0.
   for (const i of lift) d[i] = d[i + 1] = d[i + 2] = 255;
   return true;
 }
+
+/** WCAG relative luminance of an sRGB pixel */
+const lum = (r: number, g: number, b: number) => {
+  const c = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+};
+
+/**
+ * A mark drawn for a light page that disappears on dark glass (19 Dec 2026: the Premier League's dark purple lion on the Sports v2 tile):
+ * less than `minShare` of its opaque pixels reach 3:1 contrast against the tile (luminance `bg`). A two-tone mark with a light part that
+ * already reads (NHL's white lettering on its black shield) is left alone.
+ */
+export function isDarkMark(d: Uint8ClampedArray, bg = 0.008, minShare = 0.2): boolean {
+  let opaque = 0;
+  let reads = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    opaque++;
+    if ((lum(d[i], d[i + 1], d[i + 2]) + 0.05) / (bg + 0.05) >= 3) reads++;
+  }
+  return opaque > 0 && reads / opaque < minShare;
+}

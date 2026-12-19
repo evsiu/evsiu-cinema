@@ -9,6 +9,10 @@
 //   bad   → a short read / read error: the file is treated as a failed grab. The healer's own path runs (blocklist that release, delete the
 //           file, search again) and the status says "replacing" instead of Ready.
 // READY_PROBE=off disables it. Only a file imported less than READY_PROBE_FRESH_MIN (30) minutes ago is looked at.
+//   skip  → the probe could not see the file at all (the arr's library folder is not mounted into the app): no evidence, Ready.
+// One item is healed at most READY_PROBE_MAX_HEALS (3) times in a row. Past that, copy after copy failing the same check says more about
+// the check (or the box) than about the copies, so the next one is let through as 'slow' and audited (ready.probe.giveup) instead of
+// burning through every release on the indexer.
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import type { LibFile, ProbeResult } from './healer';
@@ -26,11 +30,12 @@ export interface ReadyProbeConfig {
   capMs: number;
   freshMs: number;
   points: number;
+  maxHeals: number;
 }
 
 export function readyProbeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): ReadyProbeConfig {
   const m = (env.READY_PROBE ?? 'on').toLowerCase();
-  return { mode: envOff(m) ? 'off' : 'on', capMs: envNumber(env.READY_PROBE_CAP_SEC, 8) * 1000, freshMs: envNumber(env.READY_PROBE_FRESH_MIN, 30) * 60_000, points: Math.max(2, envNumber(env.READY_PROBE_POINTS, 3)) };
+  return { mode: envOff(m) ? 'off' : 'on', capMs: envNumber(env.READY_PROBE_CAP_SEC, 8) * 1000, freshMs: envNumber(env.READY_PROBE_FRESH_MIN, 30) * 60_000, points: Math.max(2, envNumber(env.READY_PROBE_POINTS, 3)), maxHeals: Math.max(1, envNumber(env.READY_PROBE_MAX_HEALS, 3)) };
 }
 
 export type ReadyVerdict = { verdict: 'ok' | 'bad' | 'slow' | 'skip'; reason?: string; ms?: number; healed?: boolean };
@@ -57,7 +62,9 @@ export class ReadyProbe {
   private series = new Map<string, { at: number; rows: { id: number; tmdbId?: number; title?: string }[] }>();
   /** fileId → verdict, so a polling screen costs one probe per file */
   private verdicts = new Map<string, { at: number; v: ReadyVerdict }>();
-  counters = { ok: 0, bad: 0, slow: 0, skip: 0 };
+  /** item → how many of its copies in a row this probe has thrown away */
+  private strikes = new Map<string, number>();
+  counters = { ok: 0, bad: 0, slow: 0, skip: 0, giveup: 0 };
 
   constructor(readonly cfg: ReadyProbeConfig, private d: ReadyProbeDeps) {
     this.fetchImpl = d.fetchImpl ?? fetch;
@@ -129,15 +136,31 @@ export class ReadyProbe {
         pr = { ok: false, soft: true, reason: String(e).slice(0, 80) };
       }
       const ms = this.now() - t0;
+      const item = `${q.kind}:${q.tmdbId}:${q.season ?? ''}:${q.episode ?? ''}`;
       let v: ReadyVerdict;
-      if (pr.ok) {
+      if (pr.skipped) {
+        v = { verdict: 'skip', reason: pr.reason ?? 'not visible', ms };
+        this.counters.skip++;
+        this.audit('ready.probe.skip', f.label, true, { app: f.app, reason: pr.reason, ms });
+      }
+      else if (pr.ok) {
+        this.strikes.delete(item);
         v = { verdict: 'ok', ms };
         this.counters.ok++;
         try { this.d.afterOk?.(f); } catch { /* the background check never blocks Ready */ }
       }
       else if (pr.soft) { v = { verdict: 'slow', reason: pr.reason, ms }; this.counters.slow++; this.audit('ready.probe.slow', f.label, true, { app: f.app, reason: pr.reason, ms }); }
+      else if ((this.strikes.get(item) ?? 0) >= this.cfg.maxHeals) {
+        v = { verdict: 'slow', reason: `${this.strikes.get(item)} copies in a row failed the check (${pr.reason ?? 'unreadable'}); not replacing this one`, ms };
+        this.counters.giveup++;
+        this.strikes.delete(item);
+        this.d.log?.('ready probe: giving up replacing copies', { file: f.label, reason: pr.reason });
+        this.audit('ready.probe.giveup', f.label, true, { app: f.app, reason: pr.reason, ms });
+      }
       else {
         this.counters.bad++;
+        this.strikes.set(item, (this.strikes.get(item) ?? 0) + 1);
+        if (this.strikes.size > 300) this.strikes.delete(this.strikes.keys().next().value as string);
         v = { verdict: 'bad', reason: pr.reason ?? 'unreadable', ms };
         let healed = false;
         try {

@@ -19,6 +19,7 @@ import { heroColors, initials } from './athlete';
 import { badgeRgb } from './teamColours';
 export { badgeRgb };
 import { usePortrait } from './portrait';
+import { isDarkMark } from './logoLift';
 import '../styles/sports-people.css';
 
 export { logoUrl, teamLogoFor } from './sportsLogo';
@@ -30,16 +31,39 @@ const leagueSrc = (id: string, px: number, short?: string): string | undefined =
   return ref ? logoPath(ref, snap(px)) : undefined;
 };
 
-/** a league's tile: its logo on plain dark glass; the wordmark (letters, no gradient) if there is no logo or it fails to load */
+/** logos read once per URL: true = a dark mark that would vanish on the dark tile, drawn white instead (ESPN's own dark-page look) */
+const darkMarks = new Map<string, boolean>();
+function readDarkMark(img: HTMLImageElement): boolean {
+  const key = img.currentSrc || img.src;
+  const known = darkMarks.get(key);
+  if (known !== undefined) return known;
+  let dark = false;
+  try {
+    const w = 48, h = Math.max(1, Math.round((48 * img.naturalHeight) / Math.max(1, img.naturalWidth)));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    if (g) {
+      g.drawImage(img, 0, 0, w, h);
+      dark = isDarkMark(g.getImageData(0, 0, w, h).data);
+    }
+  } catch { /* a picture the canvas may not read: drawn as it is */ }
+  darkMarks.set(key, dark);
+  return dark;
+}
+
+/** a league's tile: its logo on plain dark glass (a dark mark drawn white); the wordmark (letters, no gradient) if there is no logo or it fails to load */
 export function LeagueLogo({ league, size = 56, className = '', short }: { league: string; size?: number; className?: string; short?: string }) {
   const lg = leagueById(league);
   const src = leagueSrc(league, size, short);
   const [bad, setBad] = useState(false);
+  const [dark, setDark] = useState(() => (src ? darkMarks.get(new URL(src, location.href).href) ?? false : false));
   useEffect(() => setBad(false), [src]);
   const label = lg?.name ?? league;
   return (
     <span className={`pe-lt ${className}`} style={{ ['--pe-s' as string]: `${size}px` }} role="img" aria-label={label} data-testid="league-logo" data-has-logo={src && !bad ? '1' : '0'}>
-      {src && !bad ? <img src={src} alt="" width={size} height={size} loading="lazy" decoding="async" onError={() => setBad(true)} /> : <b>{wordmark(short ?? lg?.short ?? league)}</b>}
+      {src && !bad ? <img className={dark ? 'pe-dark' : undefined} src={src} alt="" width={size} height={size} loading="lazy" decoding="async" onLoad={(e) => setDark(readDarkMark(e.currentTarget))} onError={() => setBad(true)} /> : <b>{wordmark(short ?? lg?.short ?? league)}</b>}
     </span>
   );
 }

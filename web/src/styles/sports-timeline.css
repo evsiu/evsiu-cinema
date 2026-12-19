@@ -29,7 +29,7 @@
 .tl-mark.now span { color: #ff453a; opacity: 1; }
 .tl-mark.soon span { color: var(--accent, #7aa7ff); opacity: 0.9; }
 
-.tl-tile { flex: none; width: 16.5rem; display: flex; flex-direction: column; gap: 0.55rem; cursor: pointer; border-radius: 14px; scroll-snap-align: start; transition: transform 0.18s ease; -webkit-tap-highlight-color: transparent; }
+.tl-tile { flex: none; width: 16.5rem; display: flex; flex-direction: column; gap: 0.55rem; cursor: pointer; border-radius: 14px; scroll-snap-align: start; transition: transform 0.18s var(--ease-out); -webkit-tap-highlight-color: transparent; }
 .tl-tile.k-live { width: 19.5rem; }
 .tl-tile:hover, .tl-tile[data-focused='true'] { transform: translateY(-2px); }
 .tl-pic { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: linear-gradient(135deg, #171a22, #0b0c10); box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35); }
@@ -81,7 +81,7 @@ html.layout-tv .tl-dot::after { animation: none; }
 
 /* slide buttons (SlideRow): sit on the row's vertical middle, show on hover / pointer devices, hidden on touch and TV (swipe and focus already move the row) */
 .slide-row { position: relative; }
-.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0.88; transition: opacity 0.18s, transform 0.18s; padding: 0 0 0.2rem; }
+.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0.88; transition: opacity 0.18s, transform 0.18s var(--ease-out); padding: 0 0 0.2rem; }
 .slide-btn.l { left: 0.6rem; }
 .slide-btn.r { right: 0.6rem; }
 .slide-row:hover .slide-btn:not(:disabled), .slide-btn:focus-visible:not(:disabled) { opacity: 1; }
