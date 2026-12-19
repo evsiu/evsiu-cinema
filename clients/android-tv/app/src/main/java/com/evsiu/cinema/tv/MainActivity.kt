@@ -76,6 +76,7 @@ class MainActivity : TvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LauncherAlias.apply(this)
         prefs = Prefs(this)
         val server = prefs.server
         if (server == null) {

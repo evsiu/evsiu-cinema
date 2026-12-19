@@ -54,6 +54,9 @@ data class NativeInfo(
     val tunneling: Boolean,
     val frameRateMatching: String,
     val soundOutput: String = "best",
+    /** the raw measurements behind the caps (firmware, decoders, HDMI formats, display modes, web view): diagnostics only, the
+     *  server logs it once per distinct report ("[device-caps]") so a new box can be read without a debugging connection */
+    val detail: Map<String, Any?>? = null,
 )
 
 data class MediaCaps(
@@ -90,7 +93,7 @@ data class MediaCaps(
                 "platform" to native.platform, "appVersion" to native.appVersion, "manufacturer" to native.manufacturer, "model" to native.model,
                 "sdkInt" to native.sdkInt, "fireTv" to native.fireTv, "deviceClass" to native.deviceClass, "tunneling" to native.tunneling,
                 "frameRateMatching" to native.frameRateMatching, "soundOutput" to native.soundOutput,
-            )
+            ).also { n -> if (native.detail != null) n["detail"] = native.detail }
         }
         return m
     }
@@ -162,6 +165,8 @@ data class DeviceReport(
     val frameRateMatching: String = "off",
     /** the Soundbar audio choice (or the automatic fallback); filters [passthrough] and [audioDecoders] in the mapper */
     val soundOutput: SoundOutput = SoundOutput.BEST,
+    /** raw measurements for diagnostics (see [NativeInfo.detail]); empty = not sent */
+    val detail: Map<String, Any?> = emptyMap(),
 )
 
 object CapabilityMapper {
@@ -180,6 +185,8 @@ object CapabilityMapper {
         val mf = r.manufacturer.lowercase()
         return when {
             mf.contains("nvidia") || m.startsWith("shield") -> "shield"
+            // Zidoo players (Z9X 8K: Amlogic S928X, Android 11): named for diagnostics; every decision still comes from what was measured
+            mf.contains("zidoo") || m.startsWith("zidoo") -> "zidoo"
             // Cube: AFTA (1st gen), AFTR (2nd), AFTGAZL (3rd); sticks are AFTMM, AFTKA, AFTKM, AFTKRT, ...
             r.fireTv && (m == "afta" || m.startsWith("aftr") || m.startsWith("aftga")) -> "firetv-cube"
             r.fireTv -> "firetv-stick"
@@ -281,7 +288,7 @@ object CapabilityMapper {
             native = NativeInfo(
                 platform = "android-tv", appVersion = r.appVersion, manufacturer = r.manufacturer, model = r.model, sdkInt = r.sdkInt,
                 fireTv = r.fireTv, deviceClass = cls, tunneling = r.tunneling, frameRateMatching = r.frameRateMatching,
-                soundOutput = r.soundOutput.pref,
+                soundOutput = r.soundOutput.pref, detail = r.detail.ifEmpty { null },
             ),
         )
     }

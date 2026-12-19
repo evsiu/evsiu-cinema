@@ -115,6 +115,7 @@ import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
+import { logDeviceCaps } from '../playback/devicecaps';
 
 export interface Session {
   id: string;
@@ -3760,6 +3761,8 @@ export class LiveCatalog {
     const jfStart = item.UserData?.PlaybackPositionTicks ? resumeStart(item.UserData.PlaybackPositionTicks / 10_000_000) : 0;
     let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
+    // a TV app's measured device (once per distinct report): how a new box (Zidoo Z9X 8K) is read without a debugging connection
+    if (!o.preview) logDeviceCaps(o.caps);
     // an item that merges several versions: never an 8K version for a device that can't decode 8K when a 4K one exists
     const chosenSourceId = this.sourceFor(item, caps);
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,

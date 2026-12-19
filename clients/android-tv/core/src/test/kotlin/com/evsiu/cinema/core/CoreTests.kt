@@ -73,6 +73,21 @@ class CapabilityMapperTest {
     }
 
     @Test
+    fun zidooIsNamedAndItsDetailTravelsWithTheCaps() {
+        val r = Fixtures.shield.copy(
+            manufacturer = "ZIDOO", model = "Z9X 8K",
+            detail = linkedMapOf("firmware" to "v1.3.80_G", "modes" to listOf("3840x2160@23.976", "3840x2160@60.000")),
+        )
+        val c = CapabilityMapper.map(r)
+        assertEquals("zidoo", c.native?.deviceClass)
+        assertEquals("generic", c.cls)
+        val json = c.toJson()
+        assertTrue(json.contains("\"detail\":{\"firmware\":\"v1.3.80_G\",\"modes\":[\"3840x2160@23.976\",\"3840x2160@60.000\"]}"), json)
+        // no detail measured: the block is left out (the golden reports stay byte for byte the same)
+        assertFalse(CapabilityMapper.map(Fixtures.shield).toJson().contains("\"detail\""))
+    }
+
+    @Test
     fun cubeOnSdr1080pTv() {
         val c = CapabilityMapper.map(Fixtures.cubeOn1080pSdr)
         // decodes 4K and downscales rather than asking the NAS to transcode

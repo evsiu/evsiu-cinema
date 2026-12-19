@@ -117,6 +117,52 @@ object DeviceProbe {
         return cm.getNetworkCapabilities(n)?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true
     }
 
+    /** the web view the system uses (Chromium version matters: the app needs 85+) */
+    private fun webView(): String? = if (Build.VERSION.SDK_INT >= 26) {
+        try {
+            android.webkit.WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
+        } catch (_: Throwable) {
+            null
+        }
+    } else null
+
+    /** every video/audio decoder by name with its types (Dolby Vision: profiles), for diagnostics */
+    private fun decoderNames(): List<String> {
+        val out = ArrayList<String>()
+        for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
+            if (info.isEncoder) continue
+            val types = info.supportedTypes.map { it.lowercase() }.filter { it in VIDEO_MIMES || it in AUDIO_MIMES }
+            if (types.isEmpty()) continue
+            val dv = if (CapabilityMapper.MIME_DV in types) try {
+                info.getCapabilitiesForType(CapabilityMapper.MIME_DV).profileLevels.mapNotNull { CodecLevels.profileName(CapabilityMapper.MIME_DV, it.profile) }.toSortedSet().joinToString("+")
+            } catch (_: IllegalArgumentException) {
+                ""
+            } else ""
+            out += "${info.name}${if (isHardware(info)) "" else "(sw)"}:${types.joinToString("|")}${if (dv.isNotEmpty()) "[$dv]" else ""}"
+        }
+        return out
+    }
+
+    /**
+     * Raw measurements behind the caps, sent with them as `native.detail` and logged once by the server ("[device-caps]"): a new box
+     * (the Zidoo Z9X 8K, whose firmware blocks debugging) is read from one play. Cheap (one codec list walk); never decides anything.
+     */
+    private fun detail(context: Context, d: Display?, pt: Set<Passthrough>, ch: Int, modes: List<DisplayMode>): Map<String, Any?> = linkedMapOf(
+        "brand" to Build.BRAND,
+        "device" to Build.DEVICE,
+        "hardware" to Build.HARDWARE,
+        "board" to Build.BOARD,
+        "firmware" to Build.DISPLAY,
+        "webView" to webView(),
+        "hdrTypes" to hdrTypes(d).map { it.name },
+        "passthrough" to pt.map { it.name },
+        "maxChannels" to ch,
+        "currentMode" to currentMode(d)?.let { "${it.width}x${it.height}@${"%.3f".format(java.util.Locale.ROOT, it.refreshHz)}" },
+        "modes" to modes.map { "${it.width}x${it.height}@${"%.3f".format(java.util.Locale.ROOT, it.refreshHz)}" }.distinct(),
+        "decoders" to decoderNames(),
+        "fireTv" to isFireTv(context),
+    )
+
     fun report(context: Context, prefs: Prefs): DeviceReport {
         val d = display(context)
         val (video, audio) = decoders()
@@ -143,6 +189,7 @@ object DeviceProbe {
                 Build.VERSION.SDK_INT >= 31 -> "surface"
                 else -> "display-mode"
             },
+            detail = detail(context, d, pt, ch, modes),
         )
     }
 
