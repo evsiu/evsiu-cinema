@@ -25,6 +25,7 @@ html.no-flexgap [data-fg=c]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-bo
 html.no-flexgap [data-fg=cr]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
 html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk]):not([data-fge]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
 html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk]):not([data-fgb]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
+html.no-flexgap [data-fg=w][data-fgpb]::before,html.no-flexgap [data-fg=w][data-fgpa]::after{margin-bottom:var(--fgself-r)!important}
 html.no-flexgap [data-fg=r]>[data-fgp][data-fgt]:not([data-fgk]),html.no-flexgap [data-fg=w]>[data-fgp][data-fgt]:not([data-fgk]){margin-left:calc(var(--fgpc) + var(--fgml,0px))!important}
 html.no-flexgap [data-fg=rr]>[data-fgp][data-fgt]:not([data-fgk]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
 html.no-flexgap [data-fg=c]>[data-fgp][data-fgt]:not([data-fgk]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
@@ -157,10 +158,10 @@ function fix(el: Element): void {
         if (autoSelector && c.matches(autoSelector)) c.setAttribute('data-fgk', '');
         else {
           const m = getComputedStyle(c);
-          if (px(m.marginTop)) c.style.setProperty('--fgmt', m.marginTop);
-          if (px(m.marginRight)) c.style.setProperty('--fgmr', m.marginRight);
-          if (px(m.marginBottom)) c.style.setProperty('--fgmb', m.marginBottom);
-          if (px(m.marginLeft)) c.style.setProperty('--fgml', m.marginLeft);
+          c.style.setProperty('--fgmt', px(m.marginTop) ? m.marginTop : '0px'); // always set: custom properties inherit
+          c.style.setProperty('--fgmr', px(m.marginRight) ? m.marginRight : '0px'); // always set: custom properties inherit
+          c.style.setProperty('--fgmb', px(m.marginBottom) ? m.marginBottom : '0px'); // always set: custom properties inherit
+          c.style.setProperty('--fgml', px(m.marginLeft) ? m.marginLeft : '0px'); // always set: custom properties inherit
         }
         c.setAttribute('data-fgp', '');
       }
@@ -184,23 +185,54 @@ function toggle(e: Element, attr: string, on: boolean): void {
 
 const wraps = new Set<HTMLElement>();
 
-/** Wrap containers: find where each line ends (one layout read for the whole batch, after every write above). */
+/** Wrap containers: find where each line ends (layout reads batched for the whole set, after every write above). Lines come from
+ * where the items really sit (CSS `order` can move them away from DOM order): an item starts a new line when its top is at or
+ * below the bottom of the line so far. Line ends lose their right margin, the last line its bottom margin. A ::before / ::after
+ * flex item that takes a whole line (a forced line break) gets a row gap of its own (data-fgpb / data-fgpa). Marks change the
+ * layout they were read from, so the read repeats once if a pass moved anything. */
 function settleWraps(): void {
   const all = [...wraps];
   wraps.clear();
-  const kidsOf = all.map((el) => Array.from(el.children).filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute('data-fgx')));
-  for (const kids of kidsOf) for (const k of kids) { k.removeAttribute('data-fge'); k.removeAttribute('data-fgb'); }
-  // a new line starts where an item sits no further right than the one before it (row wrap, left to right)
-  const lefts = kidsOf.map((kids) => kids.map((k) => k.offsetLeft));
-  kidsOf.forEach((kids, i) => {
-    const l = lefts[i];
-    let lastLine = 0;
-    for (let j = 1; j < kids.length; j++) if (l[j] <= l[j - 1]) lastLine = j;
-    kids.forEach((k, j) => {
-      if (j === kids.length - 1 || l[j + 1] <= l[j]) k.setAttribute('data-fge', '');
-      if (j >= lastLine) k.setAttribute('data-fgb', '');
+  for (let pass = 0; pass < 2; pass++) {
+    let changed = false;
+    const kidsOf = all.map((el) => Array.from(el.children).filter((c): c is HTMLElement => c instanceof HTMLElement && !c.hasAttribute('data-fgx')));
+    const rects = kidsOf.map((kids) => kids.map((k) => k.getBoundingClientRect()));
+    const pseudo = all.map((el) => [pseudoLine(el, '::before'), pseudoLine(el, '::after')]);
+    kidsOf.forEach((kids, i) => {
+      const r = rects[i];
+      const idx = kids.map((_, j) => j).sort((a, b) => r[a].top - r[b].top || r[a].left - r[b].left);
+      const lines: number[][] = [];
+      let bottom = -Infinity;
+      for (const j of idx) {
+        if (!lines.length || r[j].top >= bottom - 0.5) { lines.push([j]); bottom = r[j].bottom; }
+        else { lines[lines.length - 1].push(j); bottom = Math.max(bottom, r[j].bottom); }
+      }
+      const end = new Set(lines.map((line) => line.reduce((m, j) => (r[j].left > r[m].left ? j : m), line[0])));
+      const last = new Set(lines.length ? lines[lines.length - 1] : []);
+      kids.forEach((k, j) => {
+        changed = mark(k, 'data-fge', end.has(j)) || changed;
+        changed = mark(k, 'data-fgb', last.has(j)) || changed;
+      });
+      const el = all[i];
+      changed = mark(el, 'data-fgpb', pseudo[i][0]) || changed;
+      changed = mark(el, 'data-fgpa', pseudo[i][1]) || changed;
+      if (pseudo[i][0] || pseudo[i][1]) el.style.setProperty('--fgself-r', sim && el.dataset.fgsim ? el.dataset.fgsim.split('|')[1] : getComputedStyle(el).rowGap);
     });
-  });
+    if (!changed) break;
+  }
+}
+
+/** A ::before / ::after that is an in-flow flex item spanning the whole line (flex-basis or width 100%): a forced line break. */
+function pseudoLine(el: HTMLElement, which: '::before' | '::after'): boolean {
+  const ps = getComputedStyle(el, which);
+  if (ps.content === 'none' || ps.content === 'normal' || ps.display === 'none' || ps.position === 'absolute' || ps.position === 'fixed') return false;
+  return ps.flexBasis === '100%' || ps.width === `${el.clientWidth}px` || ps.width === '100%';
+}
+
+function mark(e: Element, attr: string, on: boolean): boolean {
+  if (e.hasAttribute(attr) === on) return false;
+  toggle(e, attr, on);
+  return true;
 }
 
 function fixWithin(root: Element): void {
@@ -218,6 +250,12 @@ export function startFlexGapFallback(): boolean {
   sim = /[?&]flexgap=sim\b/.test(location.search);
   if (!sim && hasFlexGap()) return false;
   started = true;
+  // the fallback's custom properties describe one element each: never let a child pick up its parent's value
+  // (--fgself-r stays inheritable: the container's own ::before / ::after read it)
+  const reg = (window.CSS as unknown as { registerProperty?: (d: object) => void } | undefined)?.registerProperty;
+  if (reg) for (const name of ['--fgpc', '--fgpr', '--fgmt', '--fgmr', '--fgmb', '--fgml']) {
+    try { reg.call(window.CSS, { name, syntax: '<length>', inherits: false, initialValue: '0px' }); } catch { /* already registered */ }
+  }
   const html = document.documentElement;
   html.classList.add('no-flexgap');
   if (sim) html.classList.add('flexgap-sim');
