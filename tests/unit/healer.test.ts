@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Healer, type HealerConfig } from '../../server/src/pipeline/healer';
 
 const cfg: HealerConfig = { mode: 'on', intervalMin: 30, recentDays: 14, olderPerSweep: 2, confirmSec: 0, probeBytes: 1024, probeTimeoutMs: 1000, roots: ['/r'], pathMap: [], degradedMode: 'on' };
@@ -135,5 +138,31 @@ describe('Healer', () => {
     expect(calls.some((c) => c.includes('failed/999'))).toBe(false);
     expect(calls).toContain('DELETE /api/v3/moviefile/55');
     expect(calls).toContain('POST /api/v3/command');
+  });
+});
+
+describe('Healer.probe on a real folder', () => {
+  const setup = () => {
+    const base = mkdtempSync(join(tmpdir(), 'heal-'));
+    const remote = join(base, 'remote');
+    const lib = join(base, 'media', 'tv', 'Shoresy');
+    mkdirSync(remote, { recursive: true });
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(remote, 'ok.mkv'), Buffer.alloc(64 * 1024, 1));
+    symlinkSync(join(remote, 'ok.mkv'), join(lib, 'e1.mkv'));
+    symlinkSync(join(remote, 'gone.mkv'), join(lib, 'e2.mkv'));
+    const h = new Healer({ ...cfg, roots: [remote] }, { instances: [] });
+    return { base, lib, h };
+  };
+  it('a readable link into the mount is ok; a dangling link is a dead file', async () => {
+    const { lib, h } = setup();
+    expect(await h.probe(join(lib, 'e1.mkv'), 4, 1000)).toMatchObject({ ok: true });
+    expect(await h.probe(join(lib, 'e2.mkv'), 4, 1000)).toMatchObject({ ok: false, reason: 'target missing' });
+  });
+  it('a library path the app cannot see at all (folder not mounted into the container) is skipped, not judged', async () => {
+    const { base, h } = setup();
+    const r = await h.probe(join(base, 'not-mounted', 'tv', 'Shoresy', 'e1.mkv'), 4, 1000);
+    expect(r).toMatchObject({ ok: false, skipped: true });
+    expect(r.soft).toBeFalsy();
   });
 });

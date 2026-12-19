@@ -301,7 +301,7 @@ describe('B · the healer re-search is paid from the budget', () => {
     let has = false;
     const b = new SharedIndexerBudget({ config: () => budgetConfigFromEnv({ INDEXER_DAILY_TOTAL: '10', INDEXER_CAP_HEAL: '1' } as NodeJS.ProcessEnv), now: () => t });
     b.take('heal');
-    const { h, calls } = mkHealer({ mount: sentinel(true), budget: b, episodeHasFile: () => has });
+    const { h, calls } = mkHealer({ mount: sentinel(true), budget: b, episodeHasFile: () => has, probe: async () => ({ ok: false, reason: 'target missing' }) });
     await h.heal(file(), 'short read');
     await h.heal(file(), 'short read');
     has = true; // fetched meanwhile (the person pressed Play)
