@@ -204,8 +204,9 @@ describe('planCollection', () => {
   it('companies: one list per company (films only); aliases tried in order', async () => {
     const b = new FakeBackend();
     await planCollection(b, 'dc', { now });
-    // DC Studios 128064, DC Comics 429, DC Entertainment 9993: direct TMDB ids, no name lookup
-    expect(b.queries.map((q) => q.company).sort((x, y) => Number(x) - Number(y))).toEqual([429, 9993, 128064]);
+    // DC Films 128064, DC Comics 429, DC Entertainment 9993, DC Studios 184898 (owners.ts 'dc'): direct TMDB ids; without TMDB's own discover
+    // (Seerr) a studio row is films only, one list per company
+    expect(b.queries.map((q) => q.company).sort((x, y) => Number(x) - Number(y))).toEqual([429, 9993, 128064, 184898]);
     expect(b.queries.every((q) => q.kind === 'movie')).toBe(true);
     const p = new FakeBackend({ companies: { 'Pixar Animation Studios': 7 } });
     expect(await planCollection(p, 'pixar', { now })).not.toBeNull();

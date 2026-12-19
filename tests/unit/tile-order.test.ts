@@ -1,0 +1,24 @@
+// Tile Browse all order (Edison, 15 Dec 2026 card): franchises oldest first, studios / services / holidays newest first, to the day.
+import { describe, expect, it } from 'vitest';
+import { scopeOf } from '../../web/src/pages/browseScope';
+import { applyFilters } from '../../shared/filters';
+import type { TitleSummary } from '../../shared/types';
+
+const at = new Date('2026-12-15T12:00:00Z');
+const scope = (q: string) => scopeOf(new URLSearchParams(q), { at, kids: false });
+const t = (id: string, year: number, released?: string, popularity = 1): TitleSummary => ({ id, kind: 'movie', title: id, year, genres: [], released, popularity, availability: { state: 'ondemand' } } as unknown as TitleSummary);
+
+describe('tile list order', () => {
+  it('a franchise tile reads oldest first; a studio, a service and a holiday newest first', () => {
+    expect(scope('tile=marvel')?.order).toBe('oldest');
+    expect(scope('tile=starwars')?.order).toBe('oldest');
+    expect(scope('tile=a24')?.order).toBe('newest');
+    expect(scope('tile=netflix')?.order).toBe('newest');
+    expect(scope('service=netflix')?.order).toBe('newest');
+  });
+  it('release order is to the day (Iron Man, then The Incredible Hulk, both 2008), undated titles by their year', () => {
+    const list = [t('hulk', 2008, '2008-06-13', 9), t('ironman', 2008, '2008-05-02', 5), t('avengers', 2012, '2012-05-04'), t('undated', 2010)];
+    expect(applyFilters(list, { sort: 'oldest' }).map((x) => x.id)).toEqual(['ironman', 'hulk', 'undated', 'avengers']);
+    expect(applyFilters(list, { sort: 'newest' }).map((x) => x.id)).toEqual(['avengers', 'undated', 'hulk', 'ironman']);
+  });
+});

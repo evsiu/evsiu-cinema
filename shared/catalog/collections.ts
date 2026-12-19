@@ -513,7 +513,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
 
   // ---------- franchises & universes (TMDB collections read from a seed title; companies / keywords for the rest) ----------
   { id: 'mcu', title: 'Marvel Cinematic Universe', subtitle: 'The Infinity Saga and beyond', group: 'franchises', source: { movie: M(), tv: M(), companies: ['Marvel Studios'], keywords: ['marvel cinematic universe (mcu)|marvel cinematic universe'], order: 'release' } },
-  { id: 'dc', title: 'DC', subtitle: 'Gotham, Metropolis and the multiverse', group: 'franchises', source: { movie: M(), companies: ['#128064', '#429', '#9993'], votes: { movie: 500 } } },
+  { id: 'dc', title: 'DC', subtitle: 'Gotham, Metropolis and the multiverse', group: 'franchises', source: { movie: M(), tv: M(), owner: 'dc' } },
   { id: 'dc-tv', title: 'DC on TV', subtitle: 'The Arrowverse, the DCU and the animated classics', group: 'franchises', source: { tv: M(), keywords: ['arrowverse', 'dc universe (dcu)', 'dc animated universe (dcau)', 'dc extended universe (dceu)'], votes: { tv: 20 } } },
   { id: 'star-wars', title: 'Star Wars', subtitle: 'A long time ago, in order', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
   { id: 'star-wars-tv', title: 'Star Wars Series', subtitle: 'The Mandalorian, Andor and the animated saga', group: 'franchises', source: { tv: M(), titles: T_STAR_WARS_TV, order: 'release' } },

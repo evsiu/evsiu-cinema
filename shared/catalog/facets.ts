@@ -52,6 +52,7 @@ export function facetRows(pool: TitleSummary[], existing: Row[], year = new Date
 
   push('facet-coming', 'Coming soon', pool.filter((t) => !!t.releaseDate).sort((a, b) => (a.releaseDate! < b.releaseDate! ? -1 : 1)));
   push('facet-top-rated', 'Top rated', pool.filter((t) => !t.releaseDate && (t.score ?? 0) >= 7).sort(byScore));
+  push('facet-this-year', 'New this year', pool.filter((t) => !t.releaseDate && t.year === year).sort(byYear));
   push('facet-new', 'New & recent', pool.filter((t) => t.year >= year - 3).sort(byYear));
   push('facet-popular', 'Most popular', [...pool].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)));
   if (both) {
