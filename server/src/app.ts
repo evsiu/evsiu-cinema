@@ -8,6 +8,7 @@ import { configureResume } from '../../shared/ledger';
 import { registerBrandRoutes, registerCollectionRoutes } from './catalog/collections';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
@@ -120,6 +121,7 @@ import { joinedPlaylist, pickMaster, rewindConfigFromEnv, rewindRole, RewindStor
 import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
+import { openSidePiece } from './playback/firstpiece';
 /** how long a play's first piece waits for the player's own init (the player cannot show the piece before its init anyway, so the wait costs nothing) before it takes the buffered path */
 const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 /** A jump whose first piece gets no answer from Jellyfin this long is stuck behind its own play's earlier request (13 Dec,
@@ -131,6 +133,13 @@ const PIECE_INIT_WAIT_MS = Number(process.env.PIECE_INIT_WAIT_MS ?? 15000);
 const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 0);
 /** pieces further than this from the last one asked for are a jump (Jellyfin restarts its ffmpeg for them: 24 s of pieces) */
 const JUMP_PIECES = 8;
+/**
+ * Where this server sees Jellyfin's transcode folder (read-only). When set, a piece that starts a new Jellyfin job (a jump, a
+ * play start) goes out from the wrapper's side file as ffmpeg writes it, ~1 s at a time, instead of after Jellyfin has the whole
+ * piece AND the next one (playback/firstpiece.ts). FIRST_PIECE=off turns it off without a redeploy of the wrapper.
+ */
+// the wrapper writes side files to <transcodes>/evsiu-first (never beside Jellyfin's pieces: Jellyfin reads those names as piece numbers)
+const firstPieceDir = () => (process.env.FIRST_PIECE === 'off' || !process.env.JF_TRANSCODES ? '' : `${process.env.JF_TRANSCODES.replace(/\/+$/, '')}/evsiu-first`);
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows } from './playback/subwindow';
@@ -2244,10 +2253,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // a jump within this play (not its first piece): see jumpStuckMs
     const pieceNo = req.method === 'GET' ? Number(/\/hls1\/main\/(\d+)\.mp4$/.exec(rest)?.[1] ?? NaN) : NaN;
     let jumpStuck: AbortController | undefined;
+    // this piece makes Jellyfin start a new job (the play's first piece, a jump back, or one too far ahead)
+    let newJob = false;
     if (Number.isFinite(pieceNo)) {
       const av = (pt.av ??= {});
       const last = av.lastPiece;
       av.lastPiece = pieceNo;
+      newJob = last === undefined || pieceNo < last || pieceNo - last > JUMP_PIECES;
       if (jumpStuckMs() > 0 && last !== undefined && (pieceNo < last || pieceNo - last > JUMP_PIECES)) jumpStuck = new AbortController();
     }
     const started0 = Date.now();
@@ -2264,7 +2276,54 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     try {
       const timeout = AbortSignal.timeout(45_000);
       const signal = isHls ? AbortSignal.any(jumpStuck ? [timeout, jumpStuck.signal, gone.signal] : [timeout, gone.signal]) : gone.signal;
-      upstream = await fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, signal });
+      const upP = fetchImpl(url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET', headers: split ? { ...headers, Range: `bytes=0-${N - 1}` } : headers, signal });
+      upP.catch(() => {});
+      const sideDir = firstPieceDir();
+      const vid = pt.av?.edits?.find((e) => e.handler === 'vide')?.id;
+      // Picture-only plays (the languages come from the BFF) whose layout is known: the side file is the piece exactly
+      if (sideDir && newJob && !(pt.multi?.file && pt.multi.audioIds && vid !== undefined))
+        req.log.info({ piece: pieceNo, multi: !!pt.multi, audioIds: !!pt.multi?.audioIds, vid: vid ?? null }, 'side file not tried: play layout not known');
+      if (sideDir && newJob && pt.multi?.file && pt.multi.audioIds && vid !== undefined) {
+        const headersIn = new AbortController();
+        upP.then(
+          () => headersIn.abort(),
+          () => headersIn.abort(),
+        );
+        const av0 = (pt.av ??= {});
+        av0.realFile ??= await realpath(pt.multi.file).catch(() => pt.multi!.file);
+        const got = await openSidePiece({ dir: sideDir, piece: pieceNo, file: [pt.multi.file, av0.realFile], sinceMs: started0 - 60_000, until: headersIn.signal, signal: gone.signal, trackId: vid, why: (reason) => req.log.info({ piece: pieceNo, waitedMs: Date.now() - started0, reason }, 'piece from Jellyfin, not the side file') });
+        if (got) {
+          clearTimeout(stuckTimer);
+          const av = (pt.av ??= {});
+          av.kind = 'fmp4';
+          av.initUrl = url.replace(/\/hls1\/main\/-?\d+\.mp4/, '/hls1/main/-1.mp4');
+          req.log.info({ piece: pieceNo, firstMs: Date.now() - started0 }, 'piece from the side file');
+          // Jellyfin still makes its own copy of this piece (its job goes on to the next ones): take it and drop it, so its
+          // request ends the normal way
+          upP.then(
+            (r) => r.body?.pipeTo(new WritableStream()).catch(() => {}),
+            () => {},
+          );
+          let sent = got.first.length;
+          const body = Readable.from(
+            (async function* () {
+              yield got.first;
+              for await (const b of got.rest) {
+                sent += b.length;
+                yield b;
+              }
+              pt.est.add(sent, Math.max(1, Date.now() - started0));
+            })(),
+          );
+          body.on('error', (e) => req.log.warn({ piece: pieceNo, sent, err: (e as Error).message }, 'side piece cut'));
+          reply.raw.on('close', () => {
+            if (!body.destroyed) body.destroy();
+            void got.rest.return(undefined).catch(() => {});
+          });
+          return reply.code(200).header('content-type', 'video/mp4').header('cache-control', 'private, max-age=300').send(body);
+        }
+      }
+      upstream = await upP;
     } catch (e) {
       // the player left before Jellyfin answered: nothing to send, and nothing is wrong upstream
       if (gone.signal.aborted) return reply.code(499).send();
