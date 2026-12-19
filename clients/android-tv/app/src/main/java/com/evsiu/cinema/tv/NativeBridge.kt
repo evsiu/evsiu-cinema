@@ -55,15 +55,16 @@ class NativeBridge(private val activity: MainActivity) {
 
     /** the measured caps and the Soundbar audio output they were measured for (the player can change it, or step down by itself) */
     @Volatile
-    private var capsJson: Pair<SoundOutput, String>? = null
+    private var capsJson: Pair<String, String>? = null
 
     @JavascriptInterface
     fun capabilities(): String {
         val prefs = Prefs(activity)
-        val out = prefs.effectiveSoundOutput
-        capsJson?.let { (o, json) -> if (o == out) return json }
+        // a bitstream the player found refused (Prefs.refusedPassthrough) changes the caps too
+        val key = "${prefs.effectiveSoundOutput}|${prefs.refusedPassthrough}"
+        capsJson?.let { (k, json) -> if (k == key) return json }
         val json = DeviceProbe.caps(activity, prefs).toJson()
-        capsJson = out to json
+        capsJson = key to json
         return json
     }
 
@@ -131,6 +132,7 @@ class NativeBridge(private val activity: MainActivity) {
         val prefs = Prefs(activity)
         prefs.soundOutput = choice
         prefs.audioFallback = false
+        prefs.refusedPassthrough = emptySet()
     }
 
     @JavascriptInterface

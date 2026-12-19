@@ -113,6 +113,7 @@ import com.evsiu.cinema.core.NextSpec
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.PlayerAction
 import com.evsiu.cinema.core.Passthrough
+import com.evsiu.cinema.core.PassthroughResolver
 import com.evsiu.cinema.core.PlayerEvents
 import com.evsiu.cinema.core.Pip
 import com.evsiu.cinema.core.ProgressClock
@@ -978,6 +979,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // ---------------------------------------------------------------- recovery (core/Recovery.kt decides, this carries it out)
 
     override fun onPlayerError(error: PlaybackException) {
+        rememberRefusedBitstream(error)
         // live: the paused spot (or a slow load) fell out of the window the relay serves. Rejoin live; not a fault, until it keeps happening
         if (isLive && !tuning && error.errorCode == ExoFault.BEHIND_LIVE_WINDOW && behindWindowRetries < 5) {
             behindWindowRetries++
@@ -990,6 +992,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
             return
         }
         handleFault(ExoFault.fault(error.errorCode, httpStatus(error)), error)
+    }
+
+    /**
+     * The TV / soundbar path would not open a bitstream this box said it could pass (an AudioTrack init failure on a
+     * passthrough format): remember it, so the caps stop claiming it and the server converts it from the next session
+     * on (the recovery below starts one). Never for PCM: that is not a passthrough claim.
+     */
+    private fun rememberRefusedBitstream(error: PlaybackException) {
+        if (error.errorCode != PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED) return
+        var c: Throwable? = error
+        while (c != null && c !is AudioSink.InitializationException) c = c.cause
+        val f = (c as? AudioSink.InitializationException)?.format ?: return
+        val enc = f.sampleMimeType?.let { MimeTypes.getEncoding(it, f.codecs) } ?: return
+        val p = DeviceProbe.ENCODINGS[enc] ?: return
+        prefs.refusedPassthrough = prefs.refusedPassthrough + p
     }
 
     private fun httpStatus(error: Throwable): Int? {
@@ -2844,13 +2861,26 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     @Suppress("DEPRECATION") // the fixed-capabilities sink (no Context) is exactly what's wanted here
     private fun soundRenderers(out: SoundOutput): DefaultRenderersFactory {
-        if (out == SoundOutput.BEST) return DefaultRenderersFactory(this)
+        if (out == SoundOutput.BEST) {
+            // Media3 alone misses lossless formats on some Android 10-12 boxes (the Zidoo: TrueHD, DTS-HD MA); when the
+            // stricter check in core/PassthroughEvidence.kt adds any, the sink takes the same list the server was told.
+            // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
+            val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
+            if (r.added.isEmpty()) return DefaultRenderersFactory(this)
+            val enc = DeviceProbe.ENCODINGS.filterValues { it in r.formats }.keys
+            return fixedSink(AudioCapabilities((enc + C.ENCODING_PCM_16BIT).toIntArray(), r.maxChannels))
+        }
         val real = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
         val fixed = when (out) {
             SoundOutput.DOLBY_DIGITAL ->
                 AudioCapabilities(if (real.supportsEncoding(C.ENCODING_AC3)) intArrayOf(C.ENCODING_PCM_16BIT, C.ENCODING_AC3) else intArrayOf(C.ENCODING_PCM_16BIT), minOf(real.maxChannelCount, 6))
             else -> AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
         }
+        return fixedSink(fixed)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun fixedSink(fixed: AudioCapabilities): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
                 DefaultAudioSink.Builder()
@@ -2983,6 +3013,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 else -> "auto"
             }
             prefs.audioFallback = false
+            prefs.refusedPassthrough = emptySet()
             Toast.makeText(this, R.string.sound_output_body, Toast.LENGTH_SHORT).show()
             showInfoPanel()
         }

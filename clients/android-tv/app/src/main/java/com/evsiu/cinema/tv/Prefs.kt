@@ -3,6 +3,8 @@ package com.evsiu.cinema.tv
 import android.content.Context
 import android.content.SharedPreferences
 import com.evsiu.cinema.core.AudioHealth
+import com.evsiu.cinema.core.Passthrough
+import com.evsiu.cinema.core.PassthroughResolver
 import com.evsiu.cinema.core.SoundOutput
 
 /** Small persistent settings (server address, player options). */
@@ -35,6 +37,12 @@ class Prefs(context: Context) {
     var audioFallback: Boolean
         get() = sp.getBoolean(KEY_AUDIO_FALLBACK, false)
         set(v) = sp.edit().putBoolean(KEY_AUDIO_FALLBACK, v).apply()
+
+    /** bitstream formats whose AudioTrack failed to open on this box (core/PassthroughEvidence.kt): never claimed again;
+     *  cleared when the person picks a Soundbar audio output in the info panel */
+    var refusedPassthrough: Set<Passthrough>
+        get() = PassthroughResolver.parseRefused(sp.getString(KEY_PT_REFUSED, null))
+        set(v) = sp.edit().putString(KEY_PT_REFUSED, PassthroughResolver.formatRefused(v)).apply()
 
     val effectiveSoundOutput: SoundOutput
         get() = AudioHealth.effective(soundOutput, audioFallback)
@@ -83,5 +91,6 @@ class Prefs(context: Context) {
         const val KEY_AFR = "afr"
         const val KEY_SOUND = "sound_output"
         const val KEY_AUDIO_FALLBACK = "audio_fallback"
+        const val KEY_PT_REFUSED = "pt_refused"
     }
 }
