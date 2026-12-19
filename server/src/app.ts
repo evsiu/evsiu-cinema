@@ -2501,25 +2501,27 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // whole games on starred channels (Edison, 15 Dec 2026; server/src/live/gamekeep.ts): kept from just before kickoff, nobody watching needed
   // Settings > Sports > Saved games quality: the copy kept with nobody watching may be smaller (role 's'); a watch still plays the full
   // quality live (role 'v') and the saved copy is stitched in front of it (stitchedPlaylist)
-  const keepChannel = async (name: string, maxHeight?: number, hold?: { from: number; until: number }): Promise<boolean> => {
-    if (!rewind) return false;
+  const keepChannel = async (name: string, maxHeight?: number, hold?: { from: number; until: number }): Promise<boolean | string> => {
+    if (!rewind) return 'rewind off';
     const url = (await catalog.liveAvc?.(name, 3000).catch(() => undefined)) ?? catalog.liveDirect?.(name);
-    if (!url || !allowedUpstream(url)) return false;
+    if (!url) return 'no stream address for this channel name';
+    if (!allowedUpstream(url)) return `stream address not allowed (${new URL(url).host})`;
     const got = await liveFetchText(url, 10_000, AbortSignal.timeout(10_000));
-    if (!got || !looksLikePlaylist(null, got.text)) return false;
+    if (!got) return `playlist fetch failed (${new URL(url).host}${isRestream(url) ? `, re-stream` : ''})`;
+    if (!looksLikePlaylist(null, got.text)) return 'answer is not a playlist';
     if (got.text.includes('#EXT-X-STREAM-INF')) {
       const pruned = pruneDominated(got.text, got.url);
       const best = pickMaster(pruned, got.url, (r) => r);
-      if (!best) return false;
+      if (!best) return 'no playable rendition';
       const pick = maxHeight ? (pickMaster(pruned, got.url, (r) => r, false, maxHeight) ?? best) : best;
       const v = rewind.track(name, pick.video === best.video ? 'v' : 's', pick.video);
       const audio = pick.audio.map((a, i) => rewind.track(name, `a${i}`, a.uri));
       if (hold) for (const t of [v, ...audio]) t.hold(hold.from, hold.until);
-      return !v.unusable;
+      return v.unusable ? 'track unusable' : true;
     }
     const t = rewind.track(name, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
     if (hold) t.hold(hold.from, hold.until);
-    return !t.unusable;
+    return t.unusable ? 'track unusable' : true;
   };
   if (rewind && catalog.state && cfg.jellyfinApiKey && (process.env.LIVE_KEEP ?? 'on') !== 'off' && process.env.NODE_ENV !== 'test') {
     const keeper = new GameKeeper(
@@ -2545,7 +2547,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.addHook('onReady', async () => keeper.start());
     app.addHook('onClose', async () => keeper.stop());
     (app as unknown as { gameKeeper?: GameKeeper }).gameKeeper = keeper;
-    (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => ({ ...rewind.stats(), games: Object.fromEntries(keeper.kept) });
+    (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => ({ ...rewind.stats(), games: Object.fromEntries(keeper.kept), ...(keeper.last ? { keeper: keeper.last } : {}) });
   } else if (rewind) (app as unknown as { rewindStatus?: () => unknown }).rewindStatus = () => rewind.stats();
   /** the rewind tracks of a play, by role ('v', 'a0', ...) */
   const rewindRoles = new Map<string, Map<string, RewindTrack>>();
