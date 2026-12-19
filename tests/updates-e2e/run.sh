@@ -152,6 +152,8 @@ envset() { sed -i "s|^$1=.*|$1=$2|" "$H/.env"; }
 dc() { (cd "$H" && docker compose "$@"); }
 app_version() { docker exec evsiu-cinema cat /version; }
 healthy() { [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ]; }
+# the app container really runs VERSION (status.json's "current" follows .env, which changes a moment before the switch)
+app_is() { [ "$(docker exec evsiu-cinema cat /version 2>/dev/null)" = "$1" ]; }
 
 # a friend's key: GitHub takes it (the stand-in answers anyone), the registry refuses it for this image
 [ -z "${FROM_UPDATER_KEY:-}" ] || echo "ghp_e2e_friend_key_the_image_is_not_shared_with_" > "$W/status/github-key"
@@ -203,6 +205,7 @@ step7() {
   latest v1.3.0
   date +%s > "$W/status/now"
   wait_for 300 "v1.3.0 installed with the key" is current v1.3.0
+  wait_for 120 "v1.3.0 running" app_is v1.3.0
   wait_for 60 "v1.3.0 healthy" healthy
   [ "$(app_version)" = v1.3.0 ] && ok "installed v1.3.0 with the friend's key (built here)" || fail "app is $(app_version)"
   is last.ok True && ok "Settings: last update ok" || fail "last=$(st last.detail)"
@@ -218,6 +221,7 @@ step8() {
   envset UPDATE_HOUR "$(date -u +%H | sed 's/^0//')"
   dc up -d updater
   wait_for 600 "v1.4.0 installed by the automatic run" is current v1.4.0
+  wait_for 120 "v1.4.0 running" app_is v1.4.0
   wait_for 60 "v1.4.0 healthy" healthy
   [ "$(app_version)" = v1.4.0 ] && ok "automatic run installed v1.4.0 with the friend's key" || fail "app is $(app_version)"
   [ -s "$W/status/github-key" ] && ok "the key is still saved" || fail "key gone"
@@ -225,6 +229,7 @@ step8() {
   latest v1.5.0
   date +%s > "$W/status/now"
   wait_for 300 "v1.5.0 installed (private, key)" is current v1.5.0
+  wait_for 120 "v1.5.0 running" app_is v1.5.0
   wait_for 60 "v1.5.0 healthy" healthy
   [ "$(app_version)" = v1.5.0 ] && ok "private copy: Update now installed v1.5.0 with the key" || fail "app is $(app_version)"
   echo "10. Private, the key removed on Setup: says a key is needed, nothing breaks"

@@ -26,8 +26,10 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$W:$W" -w "$W/d
     sh updater.sh verify "$ref"'
 rc=$?
 set -e
+echo "verify exit: $rc"
+# the login folder belongs to root (made in the container): remove it from a container too
 docker run --rm -v "$W:$W" "docker:$CLI" rm -rf "$W/deploy/home/.docker" > /dev/null 2>&1 || true
-rm -rf "$W"
+rm -rf "$W" 2>/dev/null || true
 if [ -n "${OLD:-}" ]; then
   [ "$rc" != 0 ] && echo "✓ the old updater's keyed signature check fails, as reported (16 Dec)" || { echo "✗ the old updater passed: this check no longer shows the bug"; exit 1; }
 else
