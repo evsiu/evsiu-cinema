@@ -118,9 +118,13 @@ object DeviceProbe {
     }
 
     /** the web view the system uses (Chromium version matters: the app needs 85+) */
-    private fun webView(): String? = if (Build.VERSION.SDK_INT >= 26) {
+    fun webViewVersion(): String? = webViewPackage()?.versionName
+
+    private fun webView(): String? = webViewPackage()?.let { "${it.packageName} ${it.versionName}" }
+
+    private fun webViewPackage(): android.content.pm.PackageInfo? = if (Build.VERSION.SDK_INT >= 26) {
         try {
-            android.webkit.WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" }
+            android.webkit.WebView.getCurrentWebViewPackage()
         } catch (_: Throwable) {
             null
         }

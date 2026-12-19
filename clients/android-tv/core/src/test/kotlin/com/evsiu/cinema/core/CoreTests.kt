@@ -372,3 +372,15 @@ class SelfFocusTest {
         assertTrue(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = Long.MIN_VALUE / 2))
     }
 }
+
+class WebViewFloorTest {
+    @Test
+    fun belowEightyFiveIsTooOldUnknownNeverBlocks() {
+        assertTrue(WebViewFloor.tooOld("83.0.4103.120"))
+        assertFalse(WebViewFloor.tooOld("85.0.4183.0"))
+        assertFalse(WebViewFloor.tooOld("131.0.6778.135"))
+        assertFalse(WebViewFloor.tooOld(null))
+        assertFalse(WebViewFloor.tooOld("unknown"))
+        assertEquals(83, WebViewFloor.majorOf(" 83.0"))
+    }
+}

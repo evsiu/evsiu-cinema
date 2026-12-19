@@ -23,6 +23,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.evsiu.cinema.core.WebViewFloor
 import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.VoiceLink
@@ -43,6 +44,8 @@ class MainActivity : TvActivity() {
     private lateinit var updatePill: Button
     private var updateDialog: UpdateDialog? = null
     private lateinit var prefs: Prefs
+    /** the old-web-view notice shows once per app start */
+    private var webViewWarned = false
     private var bridge: NativeBridge? = null
     /** native trailer previews behind the page ("pv:1") */
     var preview: PreviewLayer? = null
@@ -168,6 +171,13 @@ class MainActivity : TvActivity() {
     }
 
     private fun load() {
+        // a system web view older than the web UI needs draws every screen with broken spacing: say how to update it (core/WebViewFloor.kt).
+        // A notice, not a wall: a box with no way to update still gets the app (and the TV-emulator smoke runs on an old image).
+        val wv = DeviceProbe.webViewVersion()
+        if (WebViewFloor.tooOld(wv) && !webViewWarned) {
+            webViewWarned = true
+            android.widget.Toast.makeText(this, getString(R.string.webview_old_title) + "\n" + getString(R.string.webview_old_body, wv), android.widget.Toast.LENGTH_LONG).show()
+        }
         offline.visibility = View.GONE
         web.visibility = View.VISIBLE
         // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
