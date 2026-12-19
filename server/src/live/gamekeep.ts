@@ -108,8 +108,9 @@ export function stillOnByScores(name: string, start: number, end: number, games:
 }
 
 export interface KeeperDeps {
-  /** profiles that starred at least one channel */
-  profiles: () => string[];
+  /** the profiles whose stars count: every profile, since a star may live only in Jellyfin's favourites (19 Dec 2026: Edison's
+   *  four stars were Jellyfin favourites and our own star table was empty, so the keeper checked nobody) */
+  profiles: () => string[] | Promise<string[]>;
   /** a profile's guide (channels with `favorite` and programmes) */
   guide: (profile: string) => Promise<LiveChannel[]>;
   /** start (or keep alive) the rewind keeping of a channel, no taller than `maxHeight` (undefined = best), holding every piece from
@@ -155,7 +156,9 @@ export class GameKeeper {
       const picks: (KeepPick & { cap?: number; overtime?: boolean })[] = [];
       const capOf = new Map<string, number | undefined>();
       const seen: NonNullable<GameKeeper['last']>['seen'] = [];
-      for (const p of this.deps.profiles()) {
+      // a profile list that fails (Jellyfin restarting) still checks the profiles we stored stars for
+      const profiles = await within(Promise.resolve(this.deps.profiles()), GameKeeper.STEP_MS, 'profile list').catch(() => [] as string[]);
+      for (const p of profiles) {
         let guideError: string | undefined;
         const g = await within(this.deps.guide(p), GameKeeper.STEP_MS, 'guide read').catch((e: unknown) => { guideError = String((e as Error)?.message ?? e).slice(0, 160); return [] as LiveChannel[]; });
         if (guideError && this.guideErr.get(p) !== guideError) this.deps.log?.(`rewind: starred-games guide read failed: ${guideError}`);
