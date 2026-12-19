@@ -105,7 +105,8 @@ export const ENTITIES: readonly Entity[] = [
   // ---------- Disney ----------
   { id: 'pixar', name: 'Pixar', kind: 'studio', companies: ['#3', 'Pixar|Pixar Animation Studios'], owners: [{ id: 'disney-co', from: DATES.disneyPixar }] },
   { id: 'disneyanim', name: 'Walt Disney Animation Studios', kind: 'studio', aka: ['Walt Disney Feature Animation'], companies: ['#6125', 'Walt Disney Animation Studios', 'Walt Disney Feature Animation'], owners: [{ id: 'disney-co' }] },
-  { id: 'marvel', name: 'Marvel Studios', kind: 'franchise', companies: ['#420', 'Marvel Studios'], owners: [{ id: 'disney-co', from: DATES.disneyMarvel }] },
+  // Marvel Television made the Netflix / ABC / Hulu series (Daredevil, Agents of S.H.I.E.L.D., Runaways): missing from the tile until 15 Dec 2026
+  { id: 'marvel', name: 'Marvel Studios', kind: 'franchise', companies: ['#420', 'Marvel Studios', 'Marvel Television', 'Marvel Animation'], owners: [{ id: 'disney-co', from: DATES.disneyMarvel }] },
   { id: 'lucasfilm', name: 'Lucasfilm', kind: 'studio', companies: ['Lucasfilm Ltd.|Lucasfilm'], owners: [{ id: 'disney-co', from: DATES.disneyLucasfilm }] },
   { id: 'starwars', name: 'Star Wars', kind: 'franchise', owners: [{ id: 'lucasfilm' }] },
   { id: 'natgeo', name: 'National Geographic', kind: 'studio', companies: ['National Geographic|National Geographic Documentary Films|National Geographic Studios|National Geographic Channel'], owners: [{ id: 'disney-co', from: DATES.disneyFox, share: 0.73 }, { id: '21cf', to: DATES.disneyFox, share: 0.73 }] },
@@ -116,7 +117,9 @@ export const ENTITIES: readonly Entity[] = [
 
   // ---------- Warner Bros. Discovery (Skydance since 2026-10-06) ----------
   { id: 'warner', name: 'Warner Bros.', kind: 'studio', aka: ['Warner Bros. Pictures', 'Warner Bros. Entertainment'], companies: ['#174', 'Warner Bros. Pictures', 'Warner Bros.', 'Warner Bros. Animation', 'Warner Bros. Television'], owners: [{ id: 'wbd' }] },
-  { id: 'dc', name: 'DC Studios', kind: 'franchise', aka: ['DC Films', 'DC Entertainment'], owners: [{ id: 'warner' }] },
+  // DC's own labels (DC Films, DC Comics, DC Entertainment, DC Studios since 2022): films AND series (Superman 2025, Arrow, Smallville,
+  // The Penguin), at the studio floors. Before 15 Dec 2026 the tile read three film labels at 500 votes and series by four keywords only.
+  { id: 'dc', name: 'DC Studios', kind: 'franchise', aka: ['DC Films', 'DC Entertainment'], companies: ['#128064', '#429', '#9993', '#184898', 'DC Studios'], owners: [{ id: 'warner' }] },
   { id: 'newline', name: 'New Line Cinema', kind: 'studio', companies: ['#12', 'New Line Cinema'], owners: [{ id: 'warner' }] },
   { id: 'castlerock', name: 'Castle Rock Entertainment', kind: 'studio', companies: ['#97', 'Castle Rock Entertainment'], owners: [{ id: 'warner' }] },
   { id: 'hbo', name: 'HBO', kind: 'network', owners: [{ id: 'wbd' }] },

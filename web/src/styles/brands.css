@@ -627,7 +627,7 @@ html.glass-lite .brand-tile.has-art {
 @media (min-width: 761px) {
   .brand-page .brand-stage, .brand-page .brand-stage.season-stage { top: 9rem; }
 }
-html.layout-tv .brand-page .brand-stage, html.layout-tv .brand-page .brand-stage.season-stage { left: var(--gutter); }
+html.layout-tv .brand-page .brand-stage, html.layout-tv .brand-page .brand-stage.season-stage { left: var(--gutter); top: 9rem; } /* top again here: liquid.css's .brand-stage.align-* top (5.4rem) won over the rule above and hid the badge behind the logo */
 @media (max-width: 760px) {
   .brand-page .brand-stage, .brand-page .brand-stage.season-stage { left: calc(16px + 4.8rem); top: 4.4rem; }
 }

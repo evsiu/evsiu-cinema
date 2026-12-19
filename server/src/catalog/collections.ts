@@ -285,7 +285,7 @@ export class CollectionsService {
     // clock-aligned (30-minute windows): a row built in an earlier window is rebuilt before it is served, so every install lists the
     // collection from the same window's lists
     return this.rows
-      .getAligned(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(26, Math.ceil(limit / 40) + 1), concurrency: o.concurrency ?? 4 }))
+      .getAligned(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(251, Math.ceil(limit / 20) + 1), concurrency: o.concurrency ?? 4 }))
       .then((r) => {
         // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
         if (!r) this.rows.invalidate(key);
@@ -312,13 +312,19 @@ export function classifySeasonal(ids: readonly string[], reads: readonly { n: nu
   return { ids: out, pending };
 }
 
-/** the most titles one collection page lists (each planner page is 40 TMDB titles per list, so 1000 = 26 pages) */
-export const COLLECTION_PAGE_MAX = 1000;
+/**
+ * the most titles one collection page lists. 1000 cut the big studios short (15 Dec 2026 audit: Warner, Universal and Sony stopped at exactly
+ * 1,000 of ~4,500 / 3,700 / 3,700; The Dark Knight Rises, Jurassic Park, Shrek 2 were missing). Each kind reads limit/20 + 1 TMDB pages
+ * (20 titles a page, the most popular first, every page cached), so a deep Browse all reads as far as the list really goes.
+ */
+export const COLLECTION_PAGE_MAX = 5000;
 
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
   seasonalFilled?(s: S, date?: Date): Promise<{ ids: string[]; pending: string[] }>;
   collectionRow(s: S, id: string, o: { kind?: MediaKind; date?: Date; limit?: number; budgetMs?: number }): Promise<{ row: Row | null; partial: boolean }>;
+  /** a tile page's series rows (TMDB collections of its films) */
+  tileSeries?(s: S, tileId: string): Promise<{ rows: Row[] }>;
 }
 
 /** GET /api/collections/:id?kind=movie|show&limit=&date=YYYY-MM-DD → { id, row, partial } */
@@ -337,6 +343,11 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     // a full answer may have more behind it: the page offers "Show more" (a bigger limit) until a read comes back short
     const n = r.row?.items.length ?? 0;
     return { id, row: r.row, partial: r.partial, hasMore: !!limit && n >= limit - 10 && limit < COLLECTION_PAGE_MAX };
+  });
+  /** GET /api/tiles/:id/series → { rows }: the tile's film series (The Avengers, Iron Man …), each in release order */
+  app.get<{ Params: { id: string } }>('/api/tiles/:id/series', async (req) => {
+    if (!catalog.tileSeries) return { rows: [] };
+    return await catalog.tileSeries(session(req), req.params.id);
   });
   /** GET /api/seasonal-filled?date= → { ids, pending }: the in-season collections that have titles for this profile (the Seasonal tile, page and lanes show only these); `pending` ones could not be read yet (kept in ids, ask again) */
   app.get<{ Querystring: Record<string, string> }>('/api/seasonal-filled', async (req) => {

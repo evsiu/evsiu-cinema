@@ -109,13 +109,13 @@ export function CricketPage() {
   }, [shown]);
   useInitialFocus('CK-back', []);
   return (
-    <div className="page league-page lm sx2 cricket-page" data-testid="cricket-page" style={{ ['--la' as string]: '#0c3b2e', ['--lb' as string]: '#e8c547' }}>
+    <div className={`page league-page lm sx2 cricket-page${settings.sportsV2 ? ' lm-v2' : ''}`} data-testid="cricket-page" style={{ ['--la' as string]: '#0c3b2e', ['--lb' as string]: '#e8c547' }}>
       <LiveDock />
       <header className="lm-head">
         <span className="lm-mark" aria-hidden="true">CRK</span>
         <div className="lm-row">
           <Focusable className="chip sm lg-back" focusKey="CK-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports"><Icon name="back" size={16} /> All sports</Focusable>
-          <div className="lm-title"><small className="lg-kicker">Cricket · live scores and recent matches</small><h1>Cricket</h1></div>
+          <div className="lm-title"><small className="lg-kicker">{settings.sportsV2 ? 'Cricket' : 'Cricket · live scores and recent matches'}</small><h1>Cricket</h1></div>
         </div>
       </header>
       <div className="lg-body ck-wrap">

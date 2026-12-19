@@ -7,7 +7,7 @@
 
 
 /* clickable players in game pages and league leaders */
-.gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s; border-radius: 14px; }
+.gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s var(--ease-out); border-radius: 14px; }
 .gp-perf.link:hover, .gp-box-row.link:hover { background: rgba(255,255,255,.09); }
 .gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255,255,255,.12); }
 .lg-leader-rest li { border-radius: 14px; }
@@ -21,7 +21,7 @@
 .f1-line.alt polyline { stroke-width: 1.7; filter: brightness(1.35) saturate(.8); } .f1-line.dim { opacity: .18; } .f1-line.on polyline { stroke-width: 4.2; }
 @keyframes f1-draw { to { stroke-dashoffset: 0; } }
 .f1-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.f1-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.07); cursor: pointer; font-weight: 500; transition: background .2s, transform .2s; }
+.f1-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.07); cursor: pointer; font-weight: 500; transition: background .2s, transform .2s var(--ease-out); }
 .f1-chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); } .f1-chip b { opacity: .7; font-variant-numeric: tabular-nums; }
 .f1-chip.on, .f1-chip[data-focused="true"] { background: rgba(255,255,255,.18); transform: translateY(-2px); } .f1-chip[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); }
 .f1-podium { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; align-items: end; text-align: center; }

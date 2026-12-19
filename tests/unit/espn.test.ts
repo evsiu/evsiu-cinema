@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { newsImage, normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/sports/espn';
+import { isPlayoff, newsImage, normalizeNews, normalizeScoreboard, normalizeStandings } from '../../server/src/sports/espn';
 import { leagueById, LEAGUES } from '../../shared/sports';
 
 const fx = (n: string) => JSON.parse(readFileSync(`tests/fixtures/espn/${n}.json`, 'utf8'));
@@ -21,6 +21,35 @@ describe('sports hub: ESPN → shared shapes', () => {
     expect(g.sides![0].color).toMatch(/^[0-9a-f]{6}$/);
     expect(['pre', 'in', 'post']).toContain(g.state);
     expect(g.name).toMatch(/ at /);
+  });
+  it('a playoff game is flagged from ESPN season type 3 ("post-season"), a regular-season one is not (NFL playoff notes read "Week 1")', () => {
+    const j = fx('nba');
+    expect(normalizeScoreboard(j, L('nba'), '2026-10-26').games.some((g) => g.postseason)).toBe(false);
+    for (const e of j.events) e.season = { year: 2027, type: 3, slug: 'post-season' };
+    expect(normalizeScoreboard(j, L('nba'), '2026-10-26').games.every((g) => g.postseason)).toBe(true);
+  });
+  it('a team has the same id in the standings and on the scoreboard (a Recording rule picked from one matches games on the other)', () => {
+    for (const [sb, st, l] of [['nba', 'st_nba', 'nba'], ['epl', 'st_epl', 'eng.1']] as const) {
+      const byName = new Map(normalizeStandings(fx(st), L(l)).groups.flatMap((g) => g.rows.map((r) => [r.team.name, r.teamId] as const)));
+      const sides = normalizeScoreboard(fx(sb), L(l), '2026-10-26').games.flatMap((g) => g.sides ?? []);
+      expect(sides.every((x) => /^\d+$/.test(x.teamId ?? ''))).toBe(true);
+      expect([...byName.values()].every((id) => /^\d+$/.test(id ?? ''))).toBe(true);
+      for (const x of sides) if (byName.has(x.name)) expect(byName.get(x.name), x.name).toBe(x.teamId);
+    }
+  });
+  it('playoffs as the feeds send them (past boards): the play-in, MLS rounds; in college only the Playoff and the NCAA tournaments', () => {
+    const ev = (type: number, slug: string) => ({ season: { type, slug } });
+    const note = (headline: string) => ({ notes: [{ headline }] });
+    expect(isPlayoff(ev(5, 'play-in-season'), note('NBA Play-In - East - 7th Place vs 8th Place'), { id: 'nba' })).toBe(true);
+    expect(isPlayoff(ev(13128, 'eastern-conference-playoffs---round-one'), note('Series tied 1-1'), { id: 'usa.1' })).toBe(true);
+    expect(isPlayoff(ev(13119, 'mls-cup'), {}, { id: 'usa.1' })).toBe(true);
+    expect(isPlayoff(ev(13135, 'regular-season'), {}, { id: 'usa.1' })).toBe(false);
+    expect(isPlayoff(ev(13481, '2025-26-english-premier-league'), {}, { id: 'eng.1' })).toBe(false);
+    expect(isPlayoff(ev(3, 'post-season'), note('College Football Playoff Quarterfinal at the Rose Bowl Presented by Prudential'), { id: 'college-football' })).toBe(true);
+    expect(isPlayoff(ev(3, 'post-season'), note('Pop-Tarts Bowl'), { id: 'college-football' })).toBe(false);
+    expect(isPlayoff(ev(3, 'post-season'), note("Men's Basketball Championship - Final Four"), { id: 'mens-college-basketball' })).toBe(true);
+    expect(isPlayoff(ev(3, 'post-season'), note("NCAA Women's Championship - National Championship"), { id: 'womens-college-basketball' })).toBe(true);
+    expect(isPlayoff(ev(3, 'post-season'), note("Men's NIT - Semifinal"), { id: 'mens-college-basketball' })).toBe(false);
   });
   it('live games sort first, then upcoming, then final', () => {
     const sb = normalizeScoreboard(fx('epl'), L('eng.1'), '2026-10-25');

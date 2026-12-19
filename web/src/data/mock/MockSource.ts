@@ -15,7 +15,7 @@ import assEn from '../../assets/media/reel.en.ass?url';
 import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/filters';
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
-import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams } from './sportsHub';
+import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr, withMockBroadcasts } from './sportsHub';
 import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
@@ -29,13 +29,14 @@ import { rankAndGroup } from '../../../../shared/search/rank';
 import {
   DEFAULT_SETTINGS, type AppNotification, type Availability, type BrowseFilters, type CinemaSource, type Episode, type Genre,
   type BrowseResult, type CatalogCoverage, type AppStats, type CantGet, type SearchPage, type SearchQuery, type ThemeList, type HomeData, type LiveChannel, type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults,
-  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
+  type ServicePage, type Settings, type SportsEvent, type Season, type TitleDetail, type TitleKind, type ImageRef, type TitleSummary, type RemoteCommand, type RemoteDevice, type WatchTogether, type WarmInfo,
   type AdminProfile, type AuditEntry, type CreatedInvite, type Invite, type InvitePublic, type LedgerExportFile, type NewProfileInput, type ProfileLimits, type ProfilePatch, type ProtectedTitleView,
   type ClearMediaView, type JanitorRunView, type JanitorStatus, type ManageDeleteView, type ManageView,
   type RecordingsData, type RedeemInput, type SeriesTimer, type Timer, type TwoFactorSetup, type TwoFactorStatus, type LiveInfo,
 } from '../../../../shared/types';
 import { MockAdmin, CodedError } from './admin';
-import { mockFollow, mockQuiet } from './quiet';
+import { mockFollow, mockQuiet, mockSportsRec } from './quiet';
+import { AUTOREC_DEFAULT, autoRecUpcoming, cleanAutoRecRules, madeFrom, missingView, planAutoRec, pruneMade, type AutoRecMade, type AutoRecRules, type AutoRecStatus } from '../../../../shared/sports-autorec';
 import { buildGuide, KIDS_CHANNELS, MockDvr } from './livetv';
 import { linkSportsToGuide, programIndexAt } from '../../../../shared/live/guide';
 import { protectedTitles } from '../../../../shared/protect';
@@ -589,6 +590,15 @@ export class MockSource implements CinemaSource {
       const prev = this.catalog.get(id);
       this.catalog.set(id, { ...d, availability: prev?.availability ?? d.availability, providers: prev?.providers ?? d.providers });
     }
+    // a DVR recording (the live server's are Jellyfin items, which it serves as titles): the player reads it as a ready film, and
+    // plays it from adHocSession
+    if (id.startsWith('rec-') && !this.catalog.has(id)) {
+      const now = Date.now();
+      const r = (id.startsWith('rec-sx-') ? mockSportsDvr(now, buildGuide(now)) : this.dvr.recordings(buildGuide(now), now)).recordings.find((x) => x.id === id);
+      if (!r) throw new Error('That recording is no longer on the DVR');
+      const art = (variant: 'poster' | 'backdrop'): ImageRef => (r.image ?? { kind: 'proc', seed: `rec-${r.title}`, label: r.title, variant });
+      return { id, kind: 'movie', title: r.episode ? `${r.title} · ${r.episode}` : r.title, year: new Date(r.start).getFullYear(), genres: [], overview: '', poster: art('poster'), backdrop: art('backdrop'), availability: { state: 'ready' }, cast: [], crew: [], audioLanguages: [], subtitleLanguages: [], extras: [] } as TitleDetail;
+    }
     const t = this.get(id);
     if (!this.allowed(t)) throw new Error('This title is not available on this profile');
     const withUser = this.withUser(t);
@@ -805,7 +815,10 @@ export class MockSource implements CinemaSource {
 
   async getScoreboard(league: string, date?: string): Promise<Scoreboard> {
     await this.lat();
-    return this.profile?.isKids ? { league, date: date ?? '', games: [] } : mockScoreboard(league, date);
+    if (this.profile?.isKids) return { league, date: date ?? '', games: [] };
+    const sb = mockScoreboard(league, date);
+    // the sample networks behind the Games list's open row ride with the sample recordings (?mockSportsRec=1): v1 pages never see them
+    return mockSportsRec() ? { ...sb, games: withMockBroadcasts(sb.games) } : sb;
   }
   async getStandings(league: string): Promise<Standings> {
     await this.lat();
@@ -977,8 +990,57 @@ export class MockSource implements CinemaSource {
   async getRecordings(): Promise<RecordingsData> {
     await this.lat();
     const d0 = this.dvr.recordings(buildGuide(Date.now()), Date.now());
-    const d = { ...d0, recordings: d0.recordings.filter((r) => !this.deletedRecs.has(r.id)) };
+    // the sample recordings of games (dev server / ?mockSportsRec=1): after the DVR's own, oldest first like a guide's
+    const sx = mockSportsRec() ? mockSportsDvr(Date.now(), buildGuide(Date.now())) : { recordings: [], scheduled: [] };
+    const d = { ...d0, recordings: [...d0.recordings, ...sx.recordings].filter((r) => !this.deletedRecs.has(r.id)), scheduled: [...d0.scheduled, ...sx.scheduled] };
     return this.profile?.isKids ? { recordings: d.recordings.filter((r) => KIDS_CHANNELS.has(r.channelName)), scheduled: [], series: [] } : d;
+  }
+
+  // ---------- Sports v2 › Recording: the server's runner (server/src/sports/autorec.ts), in the browser on the demo's boards and guide.
+  // It schedules when the page is opened or the rules change (the server does it every 30 min); the demo's recordings are not deleted.
+  private autoRecRead<T>(key: string, fallback: T): T {
+    try {
+      const v = localStorage.getItem(key);
+      return v ? (JSON.parse(v) as T) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  private async autoRecPass(): Promise<AutoRecStatus> {
+    const now = Date.now();
+    const rules = cleanAutoRecRules(this.autoRecRead<unknown>('evsiu.mockAutoRec', AUTOREC_DEFAULT), { inlineLogos: true });
+    const made = this.autoRecRead<AutoRecMade[]>('evsiu.mockAutoRecMade', []);
+    const guide = buildGuide(now);
+    const dvr = await this.getRecordings();
+    const leagues = [...new Set([...rules.teams.map((t) => t.league), ...rules.playoffs])];
+    const d0 = Date.parse(new Date(now - 5 * 3600_000).toISOString().slice(0, 10));
+    const dates = [-1, 0, 1, 2].map((k) => new Date(d0 + k * 86_400_000).toISOString().slice(0, 10));
+    const boards = leagues.flatMap((league) => dates.map((date) => {
+      const games = mockScoreboard(league, date, now).games;
+      return { league, games: mockSportsRec() ? withMockBroadcasts(games) : games };
+    }));
+    const plan = planAutoRec(rules, boards, guide, dvr, made, now);
+    for (const a of plan.add) {
+      this.dvr.record(this.profile?.id ?? 'anon', guide, a.programId, false);
+      made.push(madeFrom(a, now));
+    }
+    try { localStorage.setItem('evsiu.mockAutoRecMade', JSON.stringify(pruneMade(made, now))); } catch { /* no storage */ }
+    const after = plan.add.length ? await this.getRecordings() : dvr;
+    return { rules, available: true, upcoming: autoRecUpcoming(made, after, now), missing: missingView(plan.missing), lastRun: now };
+  }
+  async getAutoRec(): Promise<AutoRecStatus> {
+    await this.lat(60, 140);
+    if (this.profile?.isKids) throw new Error('Not available on this profile');
+    return this.autoRecPass();
+  }
+  async setAutoRec(rules: AutoRecRules): Promise<AutoRecStatus> {
+    if (this.profile?.isKids) throw new Error('Kids profiles can’t manage recordings');
+    // stored at once, as the server does (it stores, then runs a pass before answering)
+    const r = cleanAutoRecRules(rules, { inlineLogos: true });
+    try { localStorage.setItem('evsiu.mockAutoRec', JSON.stringify(r)); } catch { /* no storage */ }
+    await this.lat(80, 160);
+    this.admin.log(this.profile, 'sports.autorec.rules', `${r.teams.length} teams`);
+    return this.autoRecPass();
   }
 
   /** now / next and Start over for a channel */
@@ -1313,7 +1375,8 @@ export class MockSource implements CinemaSource {
     const t = this.catalog.get(id);
     const ev = buildSports().find((e) => e.id === id);
     const live = id.startsWith('ch-') ? this.liveInfo(id) : undefined;
-    const rec = id.startsWith('rec-') ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.id === id) : undefined;
+    const rec = id.startsWith('rec-sx-') ? mockSportsDvr(Date.now(), buildGuide(Date.now())).recordings.find((r) => r.id === id)
+      : id.startsWith('rec-') ? this.dvr.recordings(buildGuide(Date.now()), Date.now()).recordings.find((r) => r.id === id) : undefined;
     if (!t && !ev && !live && !rec) throw new Error('Not found');
     if (live) {
       // a live channel joins "now": the reel loops, offset by how far into the programme we are

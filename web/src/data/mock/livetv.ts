@@ -4,7 +4,8 @@
 // network, station or service brand appears.
 import type { LiveChannel, LiveProgram, Recording, RecordingsData, SeriesTimer, Timer } from '../../../../shared/types';
 import { load, save } from '../store';
-import { mockQuiet } from './quiet';
+import { mockQuiet, mockSportsRec } from './quiet';
+import { mockScoreboard, withMockBroadcasts } from './sportsHub';
 
 interface ChannelSeed {
   n: string;
@@ -109,7 +110,7 @@ export function buildGuide(now: number, from = Math.floor(now / SLOT) * SLOT - 2
       t += len;
       i++;
     }
-    return { id: `ch-${c.n.replace('.', '-')}`, number: c.n, name: c.name, logoSeed: `ch-${c.name}`, source: c.source, hd: !!c.hd, programs: injectEvents(c, programs, now).filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < end) };
+    return { id: `ch-${c.n.replace('.', '-')}`, number: c.n, name: c.name, logoSeed: `ch-${c.name}`, source: c.source, hd: !!c.hd, programs: injectGames(c, ci, injectEvents(c, programs, now), from, end).filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < end) };
   });
 }
 
@@ -126,6 +127,38 @@ function injectEvents(c: ChannelSeed, programs: LiveProgram[], now: number): Liv
     .concat(programs.filter((p) => Date.parse(p.start) < e && Date.parse(p.end) > e && Date.parse(p.start) >= s).map((p) => ({ ...p, id: `${p.id}-tail`, start: new Date(e).toISOString() })));
   kept.push({ id: `pg-ev-${hash(ev.title)}-${s}`, title: ev.title, start: new Date(s).toISOString(), end: new Date(e).toISOString(), genre: 'Sports', isSports: true, isNew: true, seriesId: ev.series, overview: 'Live from the track / stadium. Recordable; Start over when a recording exists.' });
   return kept.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
+/** a programme put into a channel's day: what it covers is cut back around it (the one before ends as it starts, the one after starts as it ends) */
+function airIn(programs: LiveProgram[], p: LiveProgram): LiveProgram[] {
+  const s = Date.parse(p.start);
+  const e = Date.parse(p.end);
+  return programs
+    .filter((x) => Date.parse(x.end) <= s || Date.parse(x.start) >= e)
+    .concat(programs.filter((x) => Date.parse(x.start) < s && Date.parse(x.end) > s).map((x) => ({ ...x, end: p.start })))
+    .concat(programs.filter((x) => Date.parse(x.start) < e && Date.parse(x.end) > e && Date.parse(x.start) >= s).map((x) => ({ ...x, id: `${x.id}-tail`, start: p.end })))
+    .concat([p])
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+}
+
+/**
+ * with the sample sports recordings on (?mockSportsRec=1, the dev server): the NBA's games air on the demo's networks the way a real guide
+ * lists them ("NBA Basketball", "Away at Home"), each on the networks its scoreboard names (withMockBroadcasts), so a game's open row on the
+ * Sports v2 Games list can record its own airing. The NBA only: every demo league plays at the same times on the same four networks, and a
+ * network shows one game at a time. Off (the built demo, every e2e): the guide is unchanged.
+ */
+function injectGames(c: ChannelSeed, ci: number, programs: LiveProgram[], from: number, end: number): LiveProgram[] {
+  if (!mockSportsRec() || !['ESPN', 'ABC', 'TNT', 'NBC'].includes(c.name)) return programs;
+  const day = (t: number) => new Date(t - 5 * 3600_000).toISOString().slice(0, 10);
+  let out = programs;
+  for (const d of new Set([day(from - 86_400_000), day(from), day(end), day(end + 86_400_000)])) {
+    for (const g of withMockBroadcasts(mockScoreboard('nba', d).games)) {
+      if (!g.sides || !(g.broadcasts ?? []).some((b) => b.names.includes(c.name))) continue;
+      const s = Date.parse(g.start);
+      out = airIn(out, { id: `pg-${ci}-${g.id}`, title: 'NBA Basketball', episode: `${g.sides[0].name} at ${g.sides[1].name}`, start: g.start, end: new Date(s + 150 * 60_000).toISOString(), genre: 'Sports', isSports: true, overview: 'Live coverage with pre- and post-game analysis.' });
+    }
+  }
+  return out;
 }
 
 export const KIDS_CHANNELS = new Set(['Mesa Public Kids', 'Kids Hour', 'Nature & Sky', 'Mesa Public']);

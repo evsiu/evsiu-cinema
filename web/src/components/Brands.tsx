@@ -4,7 +4,7 @@
 // the houses and services, each with its own logo over art drawn in that house's own visual language (BrandScene), finished with a glass rim and sheen — and a page per tile that keeps the Apple TV frame (hero, rows,
 // glass capsules) but dresses it differently: a tinted wash, a motif, the brand's lettering. Registry and art sources:
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { imgUrl } from './imgUrl';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { readSceneTone, toneVars } from './seasonTone';
@@ -18,6 +18,7 @@ import { useCollectionsDate, useSeasonalFilledWait } from './SeasonalDecor';
 import { SeasonScene } from './SeasonSceneLazy';
 import { BrandScene } from './BrandSceneLazy';
 import { fitLabel } from './seasonFit';
+import { liftDarkLettering } from './logoLift';
 import { seasonFixtures } from './seasonFixtures';
 
 // ---------- artwork (one fetch per session; absent in sources without it → wordmarks and plain glass) ----------
@@ -58,6 +59,10 @@ export function useBrandArt(): BrandArt | null {
 
 type LogoKind = 'color' | 'white';
 const kinds = new Map<string, LogoKind>();
+/** colour logos whose small read found black lettering on transparency (see logoLift.ts): only these get a lifted copy */
+const darkLettering = new Set<string>();
+/** the lifted copy made from that same small read (160 px): what a shelf tile shows, at no extra request */
+const liftedSmall = new Map<string, HTMLCanvasElement>();
 
 /**
  * TMDB logos are transparent PNGs: wordmarks in one flat colour (black, grey …) read best as a white silhouette on glass,
@@ -101,6 +106,20 @@ function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | unde
         // a rendered, shaded logo (MGM's gold lion and ribbon) has all its detail in the colour and tone INSIDE the shape: as a white
         // silhouette it is a blob. Rich colour plus a wide tonal range keeps it as it is; flat single-colour lettering has neither.
         else if (n && n / box > 0.2 && sat / n > 0.35 && Math.sqrt(Math.max(0, lsq / n - (lsum / n) ** 2)) > 38) k = 'color';
+        // same pixels, one more question: does it carry black lettering on transparency? (a copy: this read is only a test)
+        if (k === 'color' && liftDarkLettering(new Uint8ClampedArray(d), c.width)) {
+          darkLettering.add(url);
+          const big = document.createElement('canvas');
+          big.width = img.naturalWidth || 160;
+          big.height = img.naturalHeight || 40;
+          const bg = big.getContext('2d', { willReadFrequently: true })!;
+          bg.drawImage(img, 0, 0);
+          const px = bg.getImageData(0, 0, big.width, big.height);
+          if (liftDarkLettering(px.data, big.width)) {
+            bg.putImageData(px, 0, 0);
+            liftedSmall.set(url, big);
+          }
+        }
       } catch {
         /* unreadable pixels (cross-origin): keep the silhouette */
       }
@@ -116,10 +135,69 @@ function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | unde
   return kind;
 }
 
+const lifted = new Map<string, HTMLCanvasElement | null>();
+
+/** a colour logo with black lettering on transparency, with that lettering turned white (data: URL), or undefined when it has none */
+function useLiftedLogo(url: string | undefined, on: boolean, big: boolean): HTMLCanvasElement | undefined {
+  const [out, setOut] = useState<HTMLCanvasElement | null | undefined>(url ? lifted.get(url) : undefined);
+  useEffect(() => {
+    // only a logo whose first read found such lettering, shown big (the brand page's own mark), is read again at its shown size;
+    // a shelf tile uses the copy lifted from the first read (no extra request: Home's request budget, b9-perf)
+    if (!url || !on || !big || !darkLettering.has(url)) return;
+    if (lifted.has(url)) return setOut(lifted.get(url));
+    let live = true;
+    const img = new Image();
+    img.onload = () => {
+      let r: HTMLCanvasElement | null = null;
+      try {
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth || 320;
+        c.height = Math.max(8, Math.round((c.width * img.naturalHeight) / (img.naturalWidth || 1)));
+        const g = c.getContext('2d', { willReadFrequently: true })!;
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const px = g.getImageData(0, 0, c.width, c.height);
+        if (liftDarkLettering(px.data, c.width)) {
+          g.putImageData(px, 0, 0);
+          r = c;
+        }
+      } catch {
+        /* unreadable pixels: keep the logo as it is */
+      }
+      lifted.set(url, r);
+      if (live) setOut(r);
+    };
+    img.onerror = () => lifted.set(url, null);
+    // the size the mark is drawn at (BrandMark's Art w=320)
+    img.src = sizedUrl(url, 320);
+    return () => {
+      live = false;
+    };
+  }, [url, on, big]);
+  return out ?? (url && on ? liftedSmall.get(url) : undefined);
+}
+
+function CanvasLogo({ src, alt, className }: { src: HTMLCanvasElement; alt: string; className: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext('2d')?.drawImage(src, 0, 0);
+  }, [src]);
+  return <canvas ref={ref} role="img" aria-label={alt} className={className} />;
+}
+
 /** the brand's logo (its own colours, or a white silhouette for flat wordmarks); its name in the brand's lettering when it can't load */
 export function BrandMark({ brand, image, className = '' }: { brand: BrandDef; image?: ImageRef; className?: string }) {
-  const kind = useLogoKind(image?.kind === 'url' ? image.url : undefined, brand.fullColor ? 'color' : undefined);
+  const { theme } = useApp();
+  const url = image?.kind === 'url' ? image.url : undefined;
+  const kind = useLogoKind(url, brand.fullColor ? 'color' : undefined);
+  // on dark glass a colour logo's black lettering (Marvel Studios' "STUDIOS") turns white; a day page keeps it black
+  const lift = useLiftedLogo(url, kind === 'color' && theme !== 'day', className.includes('bs-mark'));
   if (!image) return <span className={`brand-word brand-lt-${brand.look.lettering} ${className}`}>{brand.label}</span>;
+  // the lifted copy is drawn straight from its canvas: no data: URL, so no extra request on Home (b9-perf's budget)
+  if (lift && theme !== 'day') return <CanvasLogo src={lift} alt={brand.label} className={`art art-logo brand-logo logo-color ${className}`} />;
   return <Art image={image} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} />;
 }
 

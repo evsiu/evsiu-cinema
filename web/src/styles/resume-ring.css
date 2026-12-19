@@ -14,7 +14,7 @@ html.glass-lite .pw-resume, html.glass-lite .pw-again { animation: none; }
 html.layout-tv .btn-capsule .pw { width: 3.3rem; height: 3.3rem; margin: -.7rem 0; } /* the triangle is about half the capsule's height (appletv.css must not size svg.pw: scripts/appletv.src.css :not(.pw)) */
 @media (max-width: 760px) { .btn-capsule .pw { width: 2.8rem; height: 2.8rem; margin: -.55rem 0; } }
 .play-main .pw { margin-right: -.05rem; }
-.play-progress .play-left { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.play-progress .play-left { font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: .55rem; } /* the ' · ' run is a flex item, so its trailing space collapsed: "S1 E3 ·31m left"; this matches the gap before the dot */
 
 /* a small wheel stuck to the corner of a poster / episode still that is part way through */
 .pw-chip { position: absolute; left: .45rem; bottom: .7rem; width: 2.1rem; height: 2.1rem; padding: .2rem; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(8, 11, 16, .72); box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); z-index: 2; pointer-events: none; }

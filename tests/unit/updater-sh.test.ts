@@ -306,6 +306,8 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     expect(calls()).toMatch(/login ghcr\.io/);
     expect(calls()).not.toContain(KEY);
     expect(readFileSync(join(box.fake, 'login-secret'), 'utf8')).toBe(KEY);
+    // cosign's image runs as non-root and the login sits in a root-owned mode-700 folder: it must run as root to read it
+    expect(calls()).toMatch(/^run --rm -u 0:0 -v \S+\/config\.json:\/creds\/config\.json:ro/m);
   });
 
   it('the key typed on Settings › Setup is used without a restart, and wins over the installer one', async () => {

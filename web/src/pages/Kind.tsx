@@ -43,8 +43,8 @@ export function KindPage({ kind }: { kind: TitleKind }) {
       <CatalogActions
         keyBase={`KIND-${kind}`}
         browse={`/browse?kind=${kind}`}
-        browseLabel={`Browse all ${label.toLowerCase()}`}
-        browseText={`Browse all ${label.toLowerCase()}`}
+        browseLabel={`Browse all ${kind === 'movie' ? 'movies' : 'TV shows'}`}
+        browseText={`Browse all ${kind === 'movie' ? 'movies' : 'TV shows'}`}
         testIds={{ browse: 'browse-all', lang: `kind-${kind}-language` }}
         find={{ value: find, onChange: setFind, placeholder: kind === 'movie' ? 'Search movies' : 'Search TV shows', testId: `kind-${kind}-find`, tvOpens: kind, scope: noMatches ? kind : undefined }}
       />

@@ -25,7 +25,7 @@
   display: grid; gap: 6px; padding: 8px 12px 8px; border-radius: 22px; color: #fff;
   background: rgba(14, 16, 22, .6); box-shadow: 0 8px 26px rgba(0, 0, 0, .4);
   -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%);
-  opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+  opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s ease, transform .18s var(--ease-out);
   font: 400 14px/1 'Roboto', system-ui, sans-serif;
 }
 .s4-stage-pic:hover .wc-bar, .s4-stage-pic:focus-within .wc-bar, .wc-bar.wake, .wc-bar:focus-within { opacity: 1; transform: none; pointer-events: auto; }

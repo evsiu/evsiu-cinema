@@ -175,7 +175,7 @@ body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidde
   backdrop-filter: blur(16px) saturate(1.6);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   opacity: 0.72;
-  transition: opacity 0.2s, transform 0.2s;
+  transition: opacity 0.2s, transform 0.2s var(--ease-out);
 }
 .party-bubble:hover, .party-bubble:focus-visible, .party-bubble.unread { opacity: 1; }
 .party-bubble:active { transform: scale(0.96); }
@@ -347,7 +347,8 @@ html.layout-tv .party-actions .btn { font-size: 1.45rem; min-height: 3.6rem; pad
 .party-remote-time > span:first-child { min-width: 2.6rem; }
 .party-remote-time > span:last-child:not(:first-child) { min-width: 2.6rem; text-align: right; }
 .party-remote-bar { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
-.party-remote-bar b { display: block; height: 100%; border-radius: 2px; background: rgba(255, 255, 255, 0.9); transition: width 0.5s linear; }
+/* the fill slides (translateX, PartyTv.tsx) rather than scales, so its rounded leading end keeps its shape; the rounded track clips the rest */
+.party-remote-bar b { display: block; height: 100%; border-radius: 2px; background: rgba(255, 255, 255, 0.9); transition: transform 0.5s linear; }
 .party-remote-keys { display: flex; align-items: center; justify-content: center; gap: 1.6rem; }
 .party-key { display: grid; place-items: center; width: 3.2rem; height: 3.2rem; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1.35), background 0.15s; -webkit-tap-highlight-color: transparent; }
 .party-key:active { transform: scale(0.9); background: rgba(255, 255, 255, 0.1); }

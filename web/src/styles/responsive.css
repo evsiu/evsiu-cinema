@@ -121,11 +121,6 @@
 .prepare-title { font-size: clamp(1.7rem, 3.4vw, 2.6rem); margin: 0.2rem 0 0; line-height: 1.1; }
 .prepare-ep { display: block; margin-top: 0.3rem; color: var(--ink2, #cfc9ba); font-size: 1.05rem; }
 .prepare-meter { display: flex; flex-direction: column; gap: 0.6rem; }
-.prepare-bar { position: relative; height: 0.5rem; border-radius: 999px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-.prepare-bar > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: #f5f1ea; transition: width 900ms var(--ease, ease); }
-.prepare-bar.indeterminate > span { width: 34%; animation: prep-slide 1.6s ease-in-out infinite; background: linear-gradient(90deg, transparent, #f5f1ea, transparent); }
-@keyframes prep-slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
-@media (prefers-reduced-motion: reduce) { .prepare-bar.indeterminate > span { animation: none; width: 100%; opacity: 0.35; } }
 .prepare-numbers { display: flex; flex-wrap: wrap; gap: 0.3rem 1.1rem; align-items: baseline; font-size: 0.98rem; color: var(--ink2, #cfc9ba); font-variant-numeric: tabular-nums; }
 .prepare-numbers .prepare-pct { position: static; font-size: 1.5rem; font-weight: 500; color: #f5f1ea; }
 .prepare-elapsed { margin-left: auto; opacity: 0.8; }

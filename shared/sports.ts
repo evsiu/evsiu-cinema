@@ -124,6 +124,9 @@ export interface SportGame {
   headline?: string;
   /** round / week / group label */
   note?: string;
+  /** a playoff game (espn.ts isPlayoff: the postseason, the NBA / WNBA play-in, MLS's playoff rounds; in college only the College
+   *  Football Playoff and the NCAA tournaments): sports-autorec.ts, "record every playoff game" */
+  postseason?: boolean;
 }
 
 export interface Scoreboard {

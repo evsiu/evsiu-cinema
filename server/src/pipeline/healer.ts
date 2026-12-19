@@ -18,7 +18,7 @@
 // AltMount's API) its verdict is merged into the same flow: such a file is "broken" with reason `degraded:<n> missing`, healed by the
 // same recovery (blocklist, delete, search again) and audited with detail.degraded = true. Recent files go first. If every other copy
 // is blocklisted, the title honestly ends up unavailable — better than a corrupt file. HEAL_DEGRADED=dry reports only, off ignores.
-import { open, realpath, stat } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
@@ -89,6 +89,8 @@ export interface ProbeResult {
   reason?: string;
   /** a slow read, not a failed one: the box (or the provider) was busy. Not evidence the articles are gone. */
   soft?: boolean;
+  /** not judged at all: the app cannot see the library path (no mount of the arr's media folder in this container). No evidence either way. */
+  skipped?: boolean;
 }
 
 export interface HealOutcome {
@@ -240,9 +242,15 @@ export class Healer {
 
   // ---------- probing ----------
   /** the library path → the real file on the remote mount (inside WARM_ROOTS), or null */
-  async localPath(path: string): Promise<string | null> {
+  /** the library path with WARM_PATH_MAP applied */
+  private mapped(path: string): string {
     let p = path;
     for (const [from, to] of this.cfg.pathMap) if (p.startsWith(from)) p = to + p.slice(from.length);
+    return p;
+  }
+
+  async localPath(path: string): Promise<string | null> {
+    const p = this.mapped(path);
     if (p.includes('\0') || p.split('/').includes('..')) return null;
     let real: string;
     try {
@@ -278,12 +286,20 @@ export class Healer {
     if (this.d.probe) return this.d.probe(path, points, timeoutMs);
     const local = await this.localPath(path);
     if (!local) {
-      // the arr's file is a symlink into the remote mount: a missing target means the link or the mount is gone
+      // the arr's file is a symlink into the remote mount: a missing target means the link or the mount is gone. But only a link the
+      // app can SEE is evidence. When the arr's library folder is not mounted into this container at all (a friend's install on
+      // 16 Dec 2026: every fresh Shoresy copy came back "target missing", 21 releases were blocklisted in a row) nothing is known.
+      const mapped = this.mapped(path);
       try {
-        await stat(path);
+        await stat(mapped);
         return { ok: true, reason: 'local file (not on the remote mount)' };
       } catch {
-        return { ok: false, reason: 'target missing' };
+        try {
+          await lstat(mapped);
+          return { ok: false, reason: 'target missing' };
+        } catch {
+          return { ok: false, skipped: true, reason: 'library path not visible to the app' };
+        }
       }
     }
     let fh;

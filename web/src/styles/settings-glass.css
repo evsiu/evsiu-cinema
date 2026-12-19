@@ -257,7 +257,7 @@ html body .settings-page.settings-calm .set-cat-row {
   border: 0;
   outline: none;
   background-color: transparent;
-  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-out);
 }
 html.layout-tv body .settings-page.settings-calm .set-nav-item {
   min-height: 3.3rem;
