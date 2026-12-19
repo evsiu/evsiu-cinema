@@ -5,7 +5,10 @@
 #   tests/updates-e2e/run.sh [workdir]     (needs: docker with compose, git, python3, curl)
 #   FROM_UPDATER=FILE run.sh [workdir]     the installed v1.0.0 runs FILE (a released updater.sh, e.g. v0.18.4's) and
 #                                          updates to a release carrying this checkout's updater: checks 1, 2 and 7 only
-#   FROM_UPDATER_KEY=1                     ...with a GitHub key the app image isn't shared with (a friend's key)
+#   FROM_UPDATER_KEY=1                     ...with a GitHub key saved on Settings › Setup that the app image isn't shared
+#                                          with (a friend's key): shows what the old updater does with it, removes it the
+#                                          way Setup's Remove does, updates with Update now, saves it again, then Update now
+#                                          and the automatic run each reach a newer release with the key and no command
 # Checks, in order: a fresh install sees "update available"; "Update now" (the Settings button's request file) installs
 # it by building locally (no key), keeps the old build, and the updater reloads its own new script; the automatic run
 # waits while someone is watching, then installs in the window; an update that won't turn healthy rolls back by itself;
@@ -105,6 +108,7 @@ rel v1.0.0
 { cat "$SRC/deploy/home/updater.sh"; echo "# v1.1.0 changed the updater"; } > "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"; rel v1.1.0
 rel v1.2.0 bad
 rel v1.3.0
+rel v1.4.0
 git init -q --bare "$W/origin.git"
 g push -q "$W/origin.git" HEAD:refs/heads/main --tags
 git clone -q -c advice.detachedHead=false --branch v1.0.0 "$W/origin.git" "$W/evsiu"
@@ -157,12 +161,21 @@ wait_for 60 "the updater's first look" is latest v1.1.0
 [ "$(st current)" = v1.0.0 ] && ok "update available: v1.1.0 (Settings shows it)" || fail "current=$(st current)"
 [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema)" = healthy ] && [ "$(app_version)" = v1.0.0 ] && ok "outside the install window: nothing installed by itself"
 
+if [ -n "${FROM_UPDATER_KEY:-}" ]; then
+  echo "1b. Update now with the friend's key, on the released updater"
+  date +%s > "$W/status/now"
+  wait_for 120 "the old updater answers" sh -c "[ ! -e '$W/status/now' ] && grep -q '\"last\":{' '$W/status/status.json'"
+  sleep 3
+  echo "  old updater: current=$(st current), last ok=$(st last.ok), detail=$(st last.detail)"
+  if [ "$(st current)" = v1.1.0 ]; then ok "the released updater updated with the key by itself"
+  else ok "the released updater can't update with this key (stays on $(st current)): removing it on Setup"; rm -f "$W/status/github-key"; fi
+fi
 echo "2. Update now (Settings › Setup)"
 upd_id=$(docker inspect -f '{{.Id}}' evsiu-updater)
 date +%s > "$W/status/now"
 wait_for 300 "v1.1.0 installed" is current v1.1.0
 wait_for 60 "v1.1.0 healthy" healthy
-[ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here${FROM_UPDATER_KEY:+ with a friend GitHub key})" || fail "app is $(app_version)"
+[ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here$([ -s "$W/status/github-key" ] && echo ' with a friend GitHub key'))" || fail "app is $(app_version)"
 [ ! -e "$W/status/now" ] && ok "request picked up" || fail "request file left behind"
 docker image inspect evsiu-cinema:prev >/dev/null && ok "old build kept as evsiu-cinema:prev"
 grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the release's" || fail "JELLYFIN_TAG not moved"
@@ -192,7 +205,23 @@ step7() {
   is last.ok True && ok "Settings: last update ok" || fail "last=$(st last.detail)"
   docker logs evsiu-updater 2>&1 | grep "isn't shared with this GitHub key" >/dev/null && ok "log says why it built here" || fail "log does not say why"
 }
-if [ -n "${FROM_UPDATER:-}" ]; then step7; echo "All $pass checks passed (from $FROM_UPDATER)."; exit 0; fi
+step8() {
+  echo "8. The automatic run, with the key: installs the next release in the window, no command"
+  # the last install's helper brings the updater's container up to date a few seconds after it: let it finish first
+  sleep 5
+  wait_for 90 "the updater's helper finishes" helper_done
+  latest v1.4.0
+  envset UPDATE_HOUR "$(date -u +%H | sed 's/^0//')"
+  dc up -d updater
+  wait_for 600 "v1.4.0 installed by the automatic run" is current v1.4.0
+  wait_for 60 "v1.4.0 healthy" healthy
+  [ "$(app_version)" = v1.4.0 ] && ok "automatic run installed v1.4.0 with the friend's key" || fail "app is $(app_version)"
+  [ -s "$W/status/github-key" ] && ok "the key is still saved" || fail "key gone"
+}
+if [ -n "${FROM_UPDATER:-}" ]; then
+  # an already-installed updater may still be the old container (helper recreate) or reloaded: either runs the new script
+  step7; step8; echo "All $pass checks passed (from $FROM_UPDATER)."; exit 0
+fi
 
 echo "3. Automatic run while someone is watching, then after"
 latest v1.2.0
