@@ -71,7 +71,8 @@ jobs:
   keyed-verify:
     name: Keyed signature check of the real image
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # on a release tag it waits for docker.yml to publish the tag's image (they start together): up to 50 min
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: read

@@ -17,10 +17,17 @@ cp "$SH" "$W/deploy/home/updater.sh"
 echo "release $TAG, updater $SH, docker:$CLI"
 set +e
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$W:$W" -w "$W/deploy/home" \
-  -e GITHUB_TOKEN -e EVSIU_BUNDLE="$W" -e STATUS_DIR=/tmp/status -e TAG="$TAG" "docker:$CLI" sh -c '
+  -e GITHUB_TOKEN -e EVSIU_BUNDLE="$W" -e STATUS_DIR=/tmp/status -e TAG="$TAG" -e WAIT_S "docker:$CLI" sh -c '
     set -e
     printf %s "$GITHUB_TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null
-    docker pull -q "ghcr.io/evsiu/evsiu-cinema:${TAG#v}" > /dev/null
+    # on a release, this runs while docker.yml still builds the tag'"'"'s image: wait for it (up to WAIT_S, 50 min)
+    i=0
+    until docker pull -q "ghcr.io/evsiu/evsiu-cinema:${TAG#v}" > /dev/null 2> /tmp/pull.err; do
+      grep -qiE "manifest unknown|not found" /tmp/pull.err || { cat /tmp/pull.err >&2; exit 1; }
+      i=$((i + 30)); [ "$i" -le "${WAIT_S:-3000}" ] || { echo "the ${TAG#v} image never appeared" >&2; exit 1; }
+      [ $((i % 300)) = 0 ] && echo "waiting for the ${TAG#v} image (docker.yml still building it): ${i}s"
+      sleep 30
+    done
     ref=$(docker image inspect --format "{{range .RepoDigests}}{{println .}}{{end}}" "ghcr.io/evsiu/evsiu-cinema:${TAG#v}" | grep "^ghcr.io/evsiu/evsiu-cinema@sha256:" | head -1)
     echo "checking $ref"
     sh updater.sh verify "$ref"'
