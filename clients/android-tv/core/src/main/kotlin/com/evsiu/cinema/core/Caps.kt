@@ -89,7 +89,7 @@ data class MediaCaps(
         m["containers"] = containers
         if (networkCapMbps != null) m["networkCapMbps"] = networkCapMbps
         if (native != null) {
-            m["native"] = linkedMapOf(
+            m["native"] = linkedMapOf<String, Any?>(
                 "platform" to native.platform, "appVersion" to native.appVersion, "manufacturer" to native.manufacturer, "model" to native.model,
                 "sdkInt" to native.sdkInt, "fireTv" to native.fireTv, "deviceClass" to native.deviceClass, "tunneling" to native.tunneling,
                 "frameRateMatching" to native.frameRateMatching, "soundOutput" to native.soundOutput,
