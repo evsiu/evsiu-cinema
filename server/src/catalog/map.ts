@@ -185,8 +185,21 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
 }
 
 // ---------- Jellyfin → TitleSummary ----------
+/** Sound labels, best first. 'Atmos' reads "Dolby Atmos" on the page. */
+const AUDIO_RANK = ['Atmos', 'DTS:X', 'DTS-HD MA', 'TrueHD'] as const;
+type AudioLabel = (typeof AUDIO_RANK)[number];
+/** The label for one audio track from its codec / profile / display title, or null for ordinary sound (AAC, AC-3, E-AC-3, DTS core). */
+export function audioLabel(text: string): AudioLabel | null {
+  if (/atmos/i.test(text)) return 'Atmos';
+  if (/dts[:\s-]?x\b/i.test(text)) return 'DTS:X';
+  if (/dts-?hd[\s-]*(ma|master)/i.test(text)) return 'DTS-HD MA';
+  if (/truehd/i.test(text)) return 'TrueHD';
+  return null;
+}
+
 function badgesFor(it: BaseItemDto): string[] {
   const b = new Set<string>();
+  let best: AudioLabel | null = null;
   const streams = it.MediaStreams ?? it.MediaSources?.[0]?.MediaStreams ?? [];
   for (const s of streams) {
     if (s.Type === 'Video') {
@@ -196,10 +209,15 @@ function badgesFor(it: BaseItemDto): string[] {
       if (/HDR10Plus/i.test(range)) b.add('HDR10+');
       else if (/HDR10|HLG/i.test(range) && !/DOVI/i.test(range)) b.add('HDR10');
     }
-    if (s.Type === 'Audio' && /atmos/i.test(`${s.Profile ?? ''} ${s.DisplayTitle ?? ''}`)) b.add('Atmos');
+    if (s.Type === 'Audio') {
+      const a = audioLabel(`${s.Codec ?? ''} ${s.Profile ?? ''} ${s.DisplayTitle ?? ''}`);
+      if (a && (!best || AUDIO_RANK.indexOf(a) < AUDIO_RANK.indexOf(best))) best = a;
+    }
     if (s.Type === 'Subtitle') b.add('CC');
   }
   if ((it.Width ?? 0) >= 3800) b.add('4K');
+  // one sound label, the best track the copy has (no busy row of every format)
+  if (best) b.add(best);
   return [...b];
 }
 
