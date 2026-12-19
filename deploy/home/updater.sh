@@ -482,7 +482,8 @@ tick() {
   t=0 s=5
   [ "${TICK_S:-60}" -ge 5 ] || s=${TICK_S:-60}
   while [ "$t" -lt "${TICK_S:-60}" ]; do
-    if [ -f "$STATUS_DIR/now" ] || [ -f "$STATUS_DIR/provider.env" ]; then return 0; fi
+    # (a request waiting for the helper that replaces this updater doesn't cut the tick short: the loop would spin)
+    if { [ -f "$STATUS_DIR/now" ] && ! helper_pending; } || [ -f "$STATUS_DIR/provider.env" ]; then return 0; fi
     sleep "$s"; t=$((t + s))
   done
 }

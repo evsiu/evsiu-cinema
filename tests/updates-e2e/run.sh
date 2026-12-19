@@ -177,11 +177,21 @@ if [ -n "${FROM_UPDATER_KEY:-}" ]; then
 fi
 echo "2. Update now (Settings › Setup)"
 upd_id=$(docker inspect -f '{{.Id}}' evsiu-updater)
+# 1b may already have installed v1.1.0 with the key: then this request comes while the helper is still bringing the
+# updater's container up to date, waits for the new updater, and must install nothing a second time
+already=; [ "$(st current)" = v1.1.0 ] && already=1 && app_id=$(docker inspect -f '{{.Id}}' evsiu-cinema) && last_at=$(st last.at)
 date +%s > "$W/status/now"
 wait_for 300 "v1.1.0 installed" is current v1.1.0
 wait_for 60 "v1.1.0 healthy" healthy
 [ "$(app_version)" = v1.1.0 ] && ok "Update now installed v1.1.0 (built here$([ -s "$W/status/github-key" ] && echo ' with a friend GitHub key'))" || fail "app is $(app_version)"
-[ ! -e "$W/status/now" ] && ok "request picked up" || fail "request file left behind"
+# the updater leaves the request alone while its helper runs (that's how an install isn't cut off): up to the helper's
+# few seconds plus the new updater's first minute
+wait_for 150 "request picked up" sh -c "[ ! -e '$W/status/now' ]"
+ok "request picked up"
+if [ -n "$already" ]; then
+  sleep 10
+  [ "$(docker inspect -f '{{.Id}}' evsiu-cinema)" = "$app_id" ] && [ "$(st last.at)" = "$last_at" ] && ok "a request left from just after an update installs nothing again" || fail "the app was installed a second time"
+fi
 docker image inspect evsiu-cinema:prev >/dev/null && ok "old build kept as evsiu-cinema:prev"
 grep -q '^JELLYFIN_TAG=1.1' "$H/.env" && ok "service versions moved to the release's" || fail "JELLYFIN_TAG not moved"
 [ "$(git -C "$W/evsiu" describe --tags --exact-match)" = v1.1.0 ] && ok "files on v1.1.0"
