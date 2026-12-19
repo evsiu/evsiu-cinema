@@ -75,12 +75,15 @@ class CapabilityMapperTest {
     @Test
     fun zidooIsNamedAndItsDetailTravelsWithTheCaps() {
         val r = Fixtures.shield.copy(
-            manufacturer = "ZIDOO", model = "Z9X 8K",
+            manufacturer = "Droidlogic", model = "Z9X 8K",
             detail = linkedMapOf("firmware" to "v1.3.80_G", "modes" to listOf("3840x2160@23.976", "3840x2160@60.000")),
         )
         val c = CapabilityMapper.map(r)
         assertEquals("zidoo", c.native?.deviceClass)
         assertEquals("generic", c.cls)
+        // other Amlogic boxes that also report Droidlogic are not called Zidoo
+        assertEquals("android-tv", CapabilityMapper.map(r.copy(model = "S905X4 box")).native?.deviceClass)
+        assertEquals("zidoo", CapabilityMapper.map(r.copy(model = "Z2000 PRO")).native?.deviceClass)
         val json = c.toJson()
         assertTrue(json.contains("\"detail\":{\"firmware\":\"v1.3.80_G\",\"modes\":[\"3840x2160@23.976\",\"3840x2160@60.000\"]}"), json)
         // no detail measured: the block is left out (the golden reports stay byte for byte the same)

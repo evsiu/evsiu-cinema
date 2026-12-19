@@ -179,14 +179,18 @@ object CapabilityMapper {
     /** everything Media3's extractors read (Matroska, MP4/MOV, MPEG-TS, WebM) */
     val CONTAINERS = listOf("mkv", "mp4", "m4v", "ts", "mov", "webm")
 
+    /** Zidoo model names: Z9X 8K, Z9X Pro, Z10 Pro, Z2000 Pro, UHD3000/5000/8000 (lower-cased). */
+    private val ZIDOO_MODEL = Regex("^(z\\d+x?|uhd\\d{4})( |$)")
+
     /** Device class name used in docs, logs and the `native` block (not the profile class). */
     fun deviceClass(r: DeviceReport): String {
         val m = r.model.lowercase()
         val mf = r.manufacturer.lowercase()
         return when {
             mf.contains("nvidia") || m.startsWith("shield") -> "shield"
-            // Zidoo players (Z9X 8K: Amlogic S928X, Android 11): named for diagnostics; every decision still comes from what was measured
-            mf.contains("zidoo") || m.startsWith("zidoo") -> "zidoo"
+            // Zidoo players (Z9X 8K: Amlogic S928X, Android 11): named for diagnostics; every decision still comes from what was measured.
+            // The Z9X 8K reports manufacturer/brand "Droidlogic" (Amlogic's reference name), so the model name is what identifies it.
+            mf.contains("zidoo") || m.startsWith("zidoo") || ZIDOO_MODEL.containsMatchIn(m) -> "zidoo"
             // Cube: AFTA (1st gen), AFTR (2nd), AFTGAZL (3rd); sticks are AFTMM, AFTKA, AFTKM, AFTKRT, ...
             r.fireTv && (m == "afta" || m.startsWith("aftr") || m.startsWith("aftga")) -> "firetv-cube"
             r.fireTv -> "firetv-stick"

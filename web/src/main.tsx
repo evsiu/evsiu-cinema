@@ -28,6 +28,7 @@ import { applyGlassMode } from './app/glass';
 import { applyFx, loadFxPref } from './app/fx';
 import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
+import { maybeStartFlexGapFallback } from './app/flexGapDetect';
 import './styles/apple.css';
 import './styles/round8.css';
 import './styles/round9.css';
@@ -69,6 +70,7 @@ import('./nav/railWatch').then((m) => m.installRailWatch()).catch(() => undefine
 initSpatialNav();
 initHold();
 applyLayout();
+maybeStartFlexGapFallback(); // Chromium < 84 (Zidoo WebView 83): flex gap as margins
 applyFx(loadFxPref());
 startMotionRest();
 
