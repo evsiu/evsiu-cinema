@@ -32,6 +32,7 @@ import { resolveVenue, wantsWeather } from './sports/venues';
 import { Portraits, proxyHeadshots, registerPortraitRoute, soccerLike, wikiPortraitUrl } from './sports/portraits';
 import { WikiPhotos } from './sports/wikiPhoto';
 import { Logos, registerLogoRoute } from './sports/sports-logos';
+import { Legends, registerLegendRoute } from './sports/legends';
 import { annotateBlurhash, ImageCache, imageSelfTest, imageSrcs, pickFormat, type ImageSelfTest } from './images/images';
 import { resolveClientClass, type ClientClass } from '../../shared/quality/caps';
 import { ThroughputEstimator } from '../../shared/quality/smartstart';
@@ -98,6 +99,7 @@ import { ReadyProbe, readyProbeConfigFromEnv } from './pipeline/ready-probe';
 import { IntegrityVerifier, integrityConfigFromEnv } from './pipeline/integrity';
 import { Janitor, janitorConfigFromEnv, registerJanitorRoutes, type ArrInstance } from './pipeline/janitor';
 import { ReplayStore } from './sports/replay-store';
+import { AutoRecorder, autoRecStore } from './sports/autorec';
 import { parseRange } from './playback/headstore';
 import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
@@ -845,7 +847,48 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   registerPortraitRoute(app, portraits, signer, portraitsOn);
   // league / team logos: same idea, a closed list of ESPN logo folders (shared/sports-art.ts), WebP with alpha, immutable + ETag
   registerLogoRoute(app, new Logos({ dir: join(cfg.cacheDir, 'logos'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }), portraitsOn);
+  // Sports v2: one free-licensed photo per sport behind the league rows (closed list in shared/sports-legends.ts; fetched once, resized, cached)
+  registerLegendRoute(app, new Legends({ dir: join(cfg.cacheDir, 'legends'), fetchImpl: sportsFetch, log: (l) => app.log.warn(l) }));
   const px = <T,>(league: string, data: T): T => (portraitsOn() ? proxyHeadshots(data, league, signer) : data);
+  // Sports v2 › Recording: record the picked teams' games and the picked leagues' playoff games off the guide, and let those recordings go
+  // after the days kept (server/src/sports/autorec.ts). Nobody needs the app open: it acts with the API key as the first administrator.
+  {
+    const cat = catalog;
+    const autoRec = new AutoRecorder({
+      store: autoRecStore(cat.state),
+      session: async () => {
+        const a = await cat.auditSession('admin');
+        return a ? { token: a.token, userId: a.userId, isKids: false } : undefined;
+      },
+      live: {
+        guide: (s, hours) => cat.liveTv.guide(s, hours),
+        record: (s, programId) => cat.liveTv.record(s, programId),
+        recordings: (s) => cat.liveTv.recordings(s),
+        deleteRecording: (s, id) => cat.liveTv.deleteRecording(s, id),
+      },
+      scoreboard: (league, date) => espn.scoreboard(league, date),
+      playingNow: () => cat.jf.playingItemIds(),
+      audit: (action, target, ok, detail) => cat.state.audit.add({ actor: 'sports-autorec', actorName: 'Recording rules', action, target, ok, detail }),
+      log: (m) => app.log.info(m),
+    });
+    app.get(API.sportsAutoRec, async (req) => {
+      if (!sportsOk(req)) throw new HttpError(403, 'Not available on this profile');
+      return autoRec.status();
+    });
+    app.put<{ Body: unknown }>(API.sportsAutoRec, async (req) => {
+      const s = session(req);
+      if (s.profile.isKids) throw new HttpError(403, 'Kids profiles can’t manage recordings');
+      const r = autoRec.setRules(req.body);
+      cat.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'sports.autorec.rules', target: `${r.teams.length} teams · playoffs ${r.playoffs.join(',') || 'none'} · ${r.keepDays || 'no'} day limit`, ip: ip(req), ok: true });
+      // a fresh pass with the new rules (capped: the page shows the outcome, or what was scheduled so far)
+      await Promise.race([autoRec.run(true), new Promise((res) => setTimeout(res, 8000).unref())]);
+      return autoRec.status();
+    });
+    if (process.env.NODE_ENV !== 'test') {
+      autoRec.start();
+      app.addHook('onClose', async () => autoRec.stop());
+    }
+  }
   // which live game the playing channel is airing (play-location overlay): strict, unique matches only (shared/venue-link.ts)
   catalog.liveGameLink = (info) => linkLiveGame({ id: info.channelId, name: info.name, programs: [info.now].filter((p): p is NonNullable<typeof p> => !!p), now: info.now }, (l) => espn.scoreboard(l));
   app.get<{ Querystring: { league?: string; date?: string } }>(API.sportsScoreboard, async (req) => {

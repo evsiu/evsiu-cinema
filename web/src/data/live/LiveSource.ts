@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
 import { clearPersistedPages } from '../pages';
@@ -521,6 +522,12 @@ export class LiveSource implements CinemaSource {
   }
   getRecordings(): Promise<RecordingsData> {
     return this.call(API.liveRecordings);
+  }
+  getAutoRec(): Promise<AutoRecStatus> {
+    return this.call(API.sportsAutoRec);
+  }
+  setAutoRec(rules: AutoRecRules): Promise<AutoRecStatus> {
+    return this.call(API.sportsAutoRec, { method: 'PUT', body: JSON.stringify(rules) });
   }
 
   // ---------- round 5: profiles, invites, progress, security ----------

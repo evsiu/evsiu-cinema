@@ -1,0 +1,176 @@
+/* Sports v2 league page, Games tab (pages/leagueGames.tsx): one list of games top to bottom, oldest first, the day running down the left.
+   Thin rows (well under the Sports list's league rows), no cards. Transform and opacity only; Chromium 85 safe. */
+
+.gl-wrap { position: relative; margin-top: .4rem; }
+.gl {
+  position: relative; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none;
+  /* the games run out under a soft edge at the top and the bottom */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 7%, #000 86%, transparent 100%);
+  /* the last games can still come up to the resting line */
+  padding-bottom: calc(var(--gl-h, 600px) * .5);
+}
+.gl::-webkit-scrollbar { display: none; }
+/* a mouse wheel or a finger: the list comes to rest on a row (with the remote the focus engine moves it, and a snap would fight its glide) */
+html:not(.kbd) .gl { scroll-snap-type: y proximity; scroll-padding-top: 40%; }
+.gl-slot { position: relative; scroll-snap-align: start; }
+/* (not from a press on a row until the wheel turns or a finger scrolls: pages/leagueGames.tsx) */
+html:not(.kbd) .gl.free { scroll-snap-type: none; }
+
+/* a day: the label down the left edge, the games beside it; alternate days a faint band that fades out to the right like the rows */
+.gl-day { position: relative; display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); min-height: 4.8rem; }
+.gl-day.alt { background: linear-gradient(90deg, rgba(255, 255, 255, .035) 0%, rgba(255, 255, 255, .015) 45%, rgba(255, 255, 255, 0) 80%); }
+.gl-day + .gl-day { border-top: 1px solid rgba(255, 255, 255, .05); }
+.gl-gutter { position: relative; }
+/* written sideways, read upwards like a book's spine; it stays in sight while its day scrolls past */
+.gl-dlabel {
+  position: -webkit-sticky; position: sticky; top: .9rem; display: block; margin: .9rem auto 0; width: max-content;
+  writing-mode: vertical-rl; transform: rotate(180deg);
+  font-size: max(14px, .72rem); font-weight: 600; letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; color: rgba(255, 255, 255, .4);
+}
+.gl-day.today .gl-dlabel { color: var(--st-accent, #9ec5ff); }
+.gl-day.past .gl-dlabel { color: rgba(255, 255, 255, .28); }
+
+.gl-rows { display: grid; padding: .35rem 0; min-width: 0; }
+
+/* a game */
+.gl-row {
+  position: relative; display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) 5.6rem 11rem; align-items: center; column-gap: 1.4rem;
+  /* (2rem short of the list's edge: the lit row grows and leans right, and the list clips sideways) */
+  min-height: 3.4rem; max-width: min(74rem, calc(100% - 2rem)); padding: .3rem 1rem; margin-left: -.4rem; border-radius: 14px; color: inherit; cursor: pointer; text-align: left;
+  transform-origin: 0 50%; transition: transform .34s cubic-bezier(.34, 1.56, .64, 1), opacity .25s ease;
+}
+/* the wash on the lit row: strongest at the left, gone by the right edge (as the league rows) */
+.gl-row::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; background: linear-gradient(90deg, rgba(255, 255, 255, .13) 0%, rgba(255, 255, 255, .06) 50%, rgba(255, 255, 255, 0) 100%); opacity: 0; transition: opacity .2s ease; pointer-events: none; }
+.gl-row:hover, html.kbd .gl-row[data-focused='true'] { transform: translateX(.35rem) scale(1.02); z-index: 1; }
+.gl-row:hover::before, html.kbd .gl-row[data-focused='true']::before { opacity: 1; }
+html.kbd .gl-row[data-focused='true'] { outline: none; box-shadow: none; }
+/* the press that brings a row in: it settles onto the line from the side it came from, a small spring */
+html.kbd .gl[data-dir='down'] .gl-row[data-focused='true'] { animation: gl-in-down .36s cubic-bezier(.34, 1.56, .64, 1); }
+html.kbd .gl[data-dir='up'] .gl-row[data-focused='true'] { animation: gl-in-up .36s cubic-bezier(.34, 1.56, .64, 1); }
+@keyframes gl-in-down { from { transform: translateY(.45rem) scale(.99); } to { transform: translateX(.35rem) scale(1.02); } }
+@keyframes gl-in-up { from { transform: translateY(-.45rem) scale(.99); } to { transform: translateX(.35rem) scale(1.02); } }
+
+/* what was played reads a step quieter than what is on and next; a recording you can play stays bright */
+.gl-row.post { opacity: .62; }
+.gl-row.post.rec, .gl-row.post:hover, html.kbd .gl-row.post[data-focused='true'] { opacity: 1; }
+
+.gl-time { font-variant-numeric: tabular-nums; font-size: max(14px, .92rem); color: rgba(255, 255, 255, .62); white-space: nowrap; }
+.gl-row.in .gl-time { color: #ff6a60; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; font-size: max(14px, .82rem); }
+.gl-live-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .45rem; border-radius: 50%; background: #ff453a; vertical-align: .08em; }
+/* (a slow breath on the live dot, full effects only) */
+html[data-fx='full'] .gl-row.in .gl-live-dot { animation: gl-pulse 1.8s ease-in-out infinite; }
+@keyframes gl-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* the open row (a press opens it): a quiet card round the row and its controls; the row stops growing and leaning while it is open */
+/* an open row: a card (the row and its controls) with air around it; the Now line, if it is this row's, stays above the card */
+/* (little above, so a clicked row barely moves; more below, before the next game) */
+.gl-slot.open { margin: .25rem 0 .8rem; }
+/* (the card sits where the row does, .4rem out to the left, so the row's hover wash fits it exactly) */
+.gl-slot.open .gl-card { margin-left: -.4rem; border-radius: 16px; background: linear-gradient(90deg, rgba(255, 255, 255, .075), rgba(255, 255, 255, .03) 60%, rgba(255, 255, 255, 0)); max-width: min(74rem, calc(100% - 2rem)); }
+.gl-slot.open .gl-now { margin-bottom: 1rem; }
+.gl-slot.open .gl-row { margin-left: 0; max-width: none; padding-top: .45rem; padding-bottom: .45rem; border-radius: 16px; }
+.gl-row.open, .gl-row.open:hover, html.kbd .gl-row.open[data-focused='true'] { transform: none; animation: none; opacity: 1; }
+.gl-row.open::before { opacity: 0; }
+html.kbd .gl-row.open[data-focused='true']::before { opacity: 1; }
+/* (it does not grow while open, so the remote's focus on it is a ring, as on its controls) */
+html.kbd .gl-row.open[data-focused='true'], html.layout-tv .gl-row.open[data-focused='true'] { box-shadow: inset 0 0 0 2px rgba(142, 193, 255, .55); }
+.gl-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem .85rem; box-sizing: border-box; padding: .55rem 1rem .95rem 8.8rem; }
+/* (the controls fade down into place: opacity and transform only, the row below moves at once) */
+html:not([data-fx='off']) .gl-panel { animation: gl-panel-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes gl-panel-in { from { opacity: 0; transform: translateY(-.35rem); } to { opacity: 1; transform: none; } }
+html body .sx2 .gl-panel .gl-act {
+  display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; box-sizing: border-box; padding: .4rem 1rem; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .16); background: rgba(255, 255, 255, .08); box-shadow: none; color: #fff;
+  font-size: max(14px, .9rem); font-weight: 500; letter-spacing: 0; white-space: nowrap; cursor: pointer; transition: transform .22s cubic-bezier(.34, 1.56, .64, 1);
+}
+html body .sx2 .gl-panel .gl-act small { font-size: max(14px, .82rem); font-weight: 400; color: rgba(255, 255, 255, .62); }
+.gl-panel .gl-brief { display: none; }
+html body .sx2 .gl-panel .gl-act.first { background: #fff; color: #0b1017; border-color: transparent; }
+html body .sx2 .gl-panel .gl-act.first small { color: rgba(11, 16, 23, .62); }
+html body .sx2 .gl-panel .gl-act:hover { background: rgba(255, 255, 255, .16); }
+html body .sx2 .gl-panel .gl-act.first:hover { background: #e6ebf2; }
+html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.04); outline: none; box-shadow: 0 0 0 3px rgba(142, 193, 255, .6); }
+.gl-rec-dot { display: inline-block; width: .62rem; height: .62rem; border-radius: 50%; background: #ff453a; }
+.gl-stop { display: inline-block; width: .58rem; height: .58rem; border-radius: 2px; background: currentColor; }
+.gl-note { font-size: max(14px, .85rem); color: rgba(255, 255, 255, .5); }
+
+.gl-match { display: flex; align-items: center; gap: .7rem; min-width: 0; font-size: max(15px, 1.05rem); }
+.gl-side { display: inline-flex; align-items: center; gap: .55rem; min-width: 0; }
+.gl-side b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gl-side.win b { font-weight: 600; }
+.gl-side .sg-badge, .gl-side img { flex: none; }
+.gl-short { display: none; }
+.gl-at { flex: none; color: rgba(255, 255, 255, .4); font-size: max(14px, .9rem); }
+
+/* (fixed score and state columns: a live row's longer state line does not push its score out of line with the rows around it; it wraps under its tag) */
+.gl-score { justify-self: end; font-variant-numeric: tabular-nums; font-size: 1.05rem; color: rgba(255, 255, 255, .85); white-space: nowrap; }
+.gl-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .35rem .6rem; min-width: 0; white-space: nowrap; text-align: right; font-size: max(14px, .875rem); color: rgba(255, 255, 255, .55); }
+.gl-sub { overflow: hidden; text-overflow: ellipsis; }
+.gl-tag { font-style: normal; font-size: max(14px, .72rem); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; padding: .2rem .55rem; border-radius: 999px; }
+.gl-tag.rec { color: #fff; background: rgba(255, 255, 255, .14); }
+.gl-tag.rec::before { content: ''; display: inline-block; width: .42rem; height: .42rem; margin-right: .4rem; border-radius: 50%; background: #ff453a; vertical-align: .06em; }
+.gl-tag.set { color: rgba(255, 255, 255, .75); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
+
+/* the line between what was played and what is on / next */
+.gl-now { position: relative; height: 0; margin: .3rem 0 .3rem -.4rem; max-width: min(74rem, calc(100% - 2rem)); border-top: 1px solid rgba(255, 69, 58, .55); }
+.gl-now span { position: absolute; left: .6rem; top: -.66rem; padding: 0 .4rem; font-size: max(14px, .64rem); line-height: 1.2; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #ff6a60; background: #0b0b0d; border-radius: 4px; }
+
+/* the hint: there are games above (on its own line over the list; it goes once the first game is in sight) */
+.gl-earlier {
+  height: 1.3rem; margin: 0 0 .15rem 3.4rem; display: flex; align-items: center; gap: .5rem;
+  font-size: max(14px, .74rem); letter-spacing: .14em; text-transform: uppercase; color: rgba(255, 255, 255, .5); pointer-events: none; transition: opacity .3s ease;
+}
+.gl-earlier.gone { opacity: 0; }
+.gl-up { width: .5rem; height: .5rem; border-left: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: translateY(.12rem) rotate(45deg); }
+
+/* TV: the label and data floors (layout-floors.css), and rows a little taller to carry them */
+html.layout-tv .gl-row { min-height: 4.4rem; grid-template-columns: 7.2rem minmax(0, 1fr) 7.8rem 15rem; column-gap: 1.1rem; }
+html.layout-tv .gl-row, html.layout-tv .gl-now { max-width: min(92rem, calc(100% - 2rem)); }
+html.layout-tv .gl-match, html.layout-tv .gl-score { font-size: max(1.5rem, var(--tv-dat, 1.5rem)); }
+html.layout-tv .gl-row .gl-time, html.layout-tv .gl-state, html.layout-tv .gl-dlabel, html.layout-tv .gl-earlier, html.layout-tv .gl-tag, html.layout-tv .gl-now span, html.layout-tv .gl-at { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
+html.layout-tv .gl-day { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: 7rem; }
+html.layout-tv .gl-earlier { margin-left: 4.6rem; height: 2rem; }
+html.layout-tv .gl-slot.open { margin: .35rem 0 1.05rem; }
+html.layout-tv .gl-slot.open .gl-card { max-width: min(92rem, calc(100% - 2rem)); }
+html.layout-tv .gl-slot.open .gl-now { margin-bottom: 1.5rem; }
+html.layout-tv .gl-panel { padding: .75rem 1.2rem 1.15rem 9.2rem; gap: .9rem 1.15rem; }
+html.layout-tv body .sx2 .gl-panel .gl-act { min-height: 3.4rem; padding: .5rem 1.4rem; font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
+html.layout-tv body .sx2 .gl-panel .gl-act small, html.layout-tv .gl-note { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
+
+/* phone: short names, no score column of its own (it joins the state), a narrower day edge */
+/* a tablet: the teams' short names (the full ones would be cut) */
+@media (max-width: 1100px) {
+  .gl-full { display: none; }
+  .gl-short { display: inline; }
+  .gl-ev.gl-full { display: inline; }
+}
+@media (max-width: 760px) {
+  .gl-day { grid-template-columns: 2.4rem minmax(0, 1fr); }
+  .gl-row { grid-template-columns: 4.4rem minmax(0, 1fr) auto; column-gap: .8rem; padding: .3rem .6rem; min-height: 3.2rem; max-width: none; }
+  .gl-now { max-width: none; }
+  .gl-full { display: none; }
+  .gl-short { display: inline; }
+  .gl-ev.gl-full { display: inline; }
+  .gl-score { display: none; }
+  .gl-match { font-size: max(15px, .98rem); gap: .45rem; }
+  .gl-state .gl-sub { display: none; }
+  .gl-earlier { margin-left: 2.4rem; }
+  .gl-slot.open .gl-card { max-width: none; }
+  .gl-panel { padding: .5rem .6rem .8rem; gap: .5rem; }
+  html body .sx2 .gl-panel .gl-act { padding: .35rem .8rem; }
+  html body .sx2 .gl-panel .gl-act small { display: none; }
+  .gl-panel .gl-long { display: none; }
+  .gl-panel .gl-brief { display: inline; }
+  /* the tag is its dot alone (filled: recorded / recording, a ring: set to record) */
+  .gl-tag { padding: .3rem; }
+  .gl-tag span { display: none; }
+  .gl-tag.rec::before { margin-right: 0; }
+  .gl-tag.set::before { content: ''; display: inline-block; width: .42rem; height: .42rem; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .7); vertical-align: .06em; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gl-row { transition: none; }
+  .gl-panel, html .gl-row.in .gl-live-dot { animation: none !important; }
+  html.kbd .gl[data-dir] .gl-row[data-focused='true'] { animation: none; }
+}

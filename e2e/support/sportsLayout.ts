@@ -202,9 +202,11 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       if (getComputedStyle(el).display !== 'inline') { const er = el.getBoundingClientRect(); vr = new DOMRect(r.left, Math.max(r.top, er.top), r.width, Math.max(0, Math.min(r.bottom, er.bottom) - Math.max(r.top, er.top))); }
       for (let a: Element | null = el; a && a !== document.body; a = a.parentElement) {
         const cs = getComputedStyle(a);
-        if (cs.overflowX !== 'visible' && cs.display !== 'inline') {
+        if ((cs.overflowX !== 'visible' || cs.overflowY !== 'visible') && cs.display !== 'inline') {
           const ar = a.getBoundingClientRect();
-          vr = new DOMRect(Math.max(vr.left, ar.left), vr.top, Math.max(0, Math.min(vr.right, ar.right) - Math.max(vr.left, ar.left)), vr.height);
+          if (cs.overflowX !== 'visible') vr = new DOMRect(Math.max(vr.left, ar.left), vr.top, Math.max(0, Math.min(vr.right, ar.right) - Math.max(vr.left, ar.left)), vr.height);
+          // (and a vertical scroller: a row half scrolled past its top edge shows only the part inside it; the Sports v2 Games list)
+          if (cs.overflowY !== 'visible') vr = new DOMRect(vr.left, Math.max(vr.top, ar.top), vr.width, Math.max(0, Math.min(vr.bottom, ar.bottom) - Math.max(vr.top, ar.top)));
         }
       }
       if (vr.width < 2 || vr.height < 2) continue;

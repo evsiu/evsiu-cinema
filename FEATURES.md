@@ -140,6 +140,7 @@ Coverage is counted at the bottom.
 | 8.2 | Tune, channel up/down, Start over, record / series record, recordings | c round5 › Live TV test; e2e round5 › Live TV test | ✔ |
 | 8.3 | Live Multiview; Sportarr event → channel | u round5 › Sportarr linking; e2e round2 › Multiview | ✔ |
 | 8.3b | Watch replay on a finished game (Sportarr finds and fetches that one game, Jellyfin plays it) | u sports-replay | ✔ |
+| 8.3c | Sports recording rules (Sports v2 › Recording): every game of picked teams, every playoff game of picked leagues, off the guide; their recordings leave after the days kept (7 by default), never one made by hand | u sports-autorec, sports-autorec-runner; e2e b21-sports-recording | ◐ not yet run against a real Jellyfin |
 | 8.4 | Real HDHomeRun / M3U tuners, DVR on disk | — | ✖ real tuner |
 
 ## 9. Security (rounds 3, 5)
