@@ -109,14 +109,20 @@ export const ENTITIES: readonly Entity[] = [
   { id: 'marvel', name: 'Marvel Studios', kind: 'franchise', companies: ['#420', 'Marvel Studios', 'Marvel Television', 'Marvel Animation'], owners: [{ id: 'disney-co', from: DATES.disneyMarvel }] },
   { id: 'lucasfilm', name: 'Lucasfilm', kind: 'studio', companies: ['Lucasfilm Ltd.|Lucasfilm'], owners: [{ id: 'disney-co', from: DATES.disneyLucasfilm }] },
   { id: 'starwars', name: 'Star Wars', kind: 'franchise', owners: [{ id: 'lucasfilm' }] },
-  { id: 'natgeo', name: 'National Geographic', kind: 'studio', companies: ['National Geographic|National Geographic Documentary Films|National Geographic Studios|National Geographic Channel'], owners: [{ id: 'disney-co', from: DATES.disneyFox, share: 0.73 }, { id: '21cf', to: DATES.disneyFox, share: 0.73 }] },
-  { id: 'fox', name: '20th Century Studios', kind: 'studio', aka: ['20th Century Fox', 'Twentieth Century Fox'], companies: ['#127928', '20th Century Studios', '20th Century Fox', 'Twentieth Century Fox Film Corporation', '20th Television|20th Century Fox Television', '20th Century Animation'], owners: [{ id: '21cf', to: DATES.disneyFox }, { id: 'disney-co', from: DATES.disneyFox }] },
+  { id: 'natgeo', name: 'National Geographic', aka: ['National Geographic Documentary Films', 'National Geographic Studios', 'National Geographic Channel'], kind: 'studio', companies: ['#7521', '#189457'], owners: [{ id: 'disney-co', from: DATES.disneyFox, share: 0.73 }, { id: '21cf', to: DATES.disneyFox, share: 0.73 }] },
+  // Company ids are PINNED (#id) for the big studios (19 Dec 2026 live audit): TMDB holds several companies with the same name (an empty
+  // "TriStar Pictures" 300397 beside the real 559, a UK "MGM Television" beside the US 2230, the old "20th Television" 21659 beside the current
+  // 236166) and a name lookup takes the first one; "Paramount" and "Warner Bros." even matched Paramount+ UK and Warner Bros. India by prefix.
+  // Fox: 20th Century Studios, 20th Century Fox, 20th Century Fox Television (The Simpsons, The X-Files), 20th Television (since the ABC
+  // Signature merge: Grey's Anatomy), 20th Century Animation. Sony: Columbia, TriStar, Screen Gems, Sony Pictures Television. MGM: MGM,
+  // United Artists (Rocky, Bond), MGM Television (Wednesday, Fargo). Lionsgate: Lionsgate, Summit, Lionsgate Television (Mad Men).
+  { id: 'fox', name: '20th Century Studios', kind: 'studio', aka: ['20th Century Fox', 'Twentieth Century Fox', '20th Century Studios', 'Twentieth Century Fox Film Corporation', '20th Television', '20th Century Fox Television', '20th Century Animation'], companies: ['#127928', '#25', '#1556', '#236166', '#141821'], owners: [{ id: '21cf', to: DATES.disneyFox }, { id: 'disney-co', from: DATES.disneyFox }] },
   { id: 'searchlight', name: 'Searchlight Pictures', kind: 'studio', aka: ['Fox Searchlight Pictures'], companies: ['#43', 'Searchlight Pictures', 'Fox Searchlight Pictures'], owners: [{ id: '21cf', to: DATES.disneyFox }, { id: 'disney-co', from: DATES.disneyFox }] },
   { id: 'fx', name: 'FX', kind: 'network', aka: ['FX Networks'], owners: [{ id: '21cf', to: DATES.disneyFox }, { id: 'disney-co', from: DATES.disneyFox }] },
   { id: 'bluesky', name: 'Blue Sky Studios', kind: 'studio', companies: ['#9383', 'Blue Sky Studios'], owners: [{ id: 'fox', to: DATES.disneyFox }, { id: 'disney-co', from: DATES.disneyFox }], closed: DATES.blueSkyClosed },
 
   // ---------- Warner Bros. Discovery (Skydance since 2026-10-06) ----------
-  { id: 'warner', name: 'Warner Bros.', kind: 'studio', aka: ['Warner Bros. Pictures', 'Warner Bros. Entertainment'], companies: ['#174', 'Warner Bros. Pictures', 'Warner Bros.', 'Warner Bros. Animation', 'Warner Bros. Television'], owners: [{ id: 'wbd' }] },
+  { id: 'warner', name: 'Warner Bros.', kind: 'studio', aka: ['Warner Bros. Pictures', 'Warner Bros. Entertainment', 'Warner Bros.', 'Warner Bros. Animation', 'Warner Bros. Television'], companies: ['#174', '#2785', '#1957'], owners: [{ id: 'wbd' }] },
   // DC's own labels (DC Films, DC Comics, DC Entertainment, DC Studios since 2022): films AND series (Superman 2025, Arrow, Smallville,
   // The Penguin), at the studio floors. Before 15 Dec 2026 the tile read three film labels at 500 votes and series by four keywords only.
   { id: 'dc', name: 'DC Studios', kind: 'franchise', aka: ['DC Films', 'DC Entertainment'], companies: ['#128064', '#429', '#9993', '#184898', 'DC Studios'], owners: [{ id: 'warner' }] },
@@ -127,7 +133,7 @@ export const ENTITIES: readonly Entity[] = [
   { id: 'cartoonnetwork', name: 'Cartoon Network', kind: 'network', owners: [{ id: 'wbd' }] },
 
   // ---------- Paramount (Skydance since 2025-08-07) ----------
-  { id: 'paramountpics', name: 'Paramount Pictures', kind: 'studio', companies: ['#4', 'Paramount Pictures', 'Paramount', 'Paramount Television Studios', 'Paramount Animation'], owners: [{ id: 'paramount-co' }] },
+  { id: 'paramountpics', name: 'Paramount Pictures', aka: ['Paramount Television Studios', 'Paramount Animation'], kind: 'studio', companies: ['#4', '#228633', '#270146', '#24955'], owners: [{ id: 'paramount-co' }] },
   { id: 'nickelodeon', name: 'Nickelodeon', kind: 'network', owners: [{ id: 'paramount-co' }] },
   { id: 'showtime', name: 'Showtime', kind: 'network', owners: [{ id: 'paramount-co' }] },
   // majority beIN; Paramount's 49% stake never puts it inside Paramount+
@@ -140,15 +146,15 @@ export const ENTITIES: readonly Entity[] = [
   { id: 'dreamworks', name: 'DreamWorks Animation', kind: 'studio', companies: ['#521', 'DreamWorks Animation'], owners: [{ id: 'universal', from: DATES.comcastDwa }] },
 
   // ---------- Amazon ----------
-  { id: 'mgm', name: 'MGM', kind: 'studio', aka: ['Metro-Goldwyn-Mayer'], companies: ['#21', 'Metro-Goldwyn-Mayer', 'Metro-Goldwyn-Mayer Pictures', 'United Artists', 'MGM Television'], owners: [{ id: 'amazon', from: DATES.amazonMgm }] },
+  { id: 'mgm', name: 'MGM', kind: 'studio', aka: ['Metro-Goldwyn-Mayer', 'Metro-Goldwyn-Mayer Pictures', 'United Artists', 'MGM Television'], companies: ['#21', '#60', '#2230'], owners: [{ id: 'amazon', from: DATES.amazonMgm }] },
 
   // ---------- Sony ----------
-  { id: 'sony', name: 'Sony Pictures', kind: 'studio', aka: ['Columbia Pictures', 'Sony Pictures Entertainment'], companies: ['#5', 'Columbia Pictures', 'TriStar Pictures', 'Screen Gems', 'Sony Pictures Television Studios|Sony Pictures Television'], owners: [{ id: 'sony-group' }] },
+  { id: 'sony', name: 'Sony Pictures', kind: 'studio', aka: ['Columbia Pictures', 'Sony Pictures Entertainment', 'TriStar Pictures', 'Screen Gems', 'Sony Pictures Television Studios', 'Sony Pictures Television'], companies: ['#5', '#559', '#3287', '#11073'], owners: [{ id: 'sony-group' }] },
   { id: 'sonyanimation', name: 'Sony Pictures Animation', kind: 'studio', companies: ['#2251', 'Sony Pictures Animation'], owners: [{ id: 'sony' }] },
   { id: 'crunchyroll', name: 'Crunchyroll', kind: 'network', owners: [{ id: 'sony', from: DATES.sonyCrunchyroll }] },
 
   // ---------- independents ----------
-  { id: 'lionsgate', name: 'Lionsgate', kind: 'studio', aka: ['Lions Gate Films', 'Summit Entertainment'], companies: ['#1632', 'Lionsgate', 'Summit Entertainment', 'Lionsgate Television'] },
+  { id: 'lionsgate', name: 'Lionsgate', kind: 'studio', aka: ['Lions Gate Films', 'Summit Entertainment', 'Lionsgate Television'], companies: ['#1632', '#491', '#28523'] },
   { id: 'starz', name: 'Starz', kind: 'network', owners: [{ id: 'lionsgate', from: DATES.lionsgateStarz, to: DATES.starzSplit }, { id: 'starz-ent', from: DATES.starzSplit }] },
   { id: 'amc', name: 'AMC', kind: 'network', owners: [{ id: 'amc-networks' }] },
   { id: 'bbc', name: 'BBC', kind: 'network' },

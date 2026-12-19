@@ -22,3 +22,34 @@ describe('tile list order', () => {
     expect(applyFilters(list, { sort: 'newest' }).map((x) => x.id)).toEqual(['avengers', 'undated', 'hulk', 'ironman']);
   });
 });
+
+describe('tile Browse all lists only titles that are out', () => {
+  it('drops a title with a release date ahead (Avengers: Doomsday on 19 Dec 2026), keeps released ones', async () => {
+    const { browseScoped } = await import('../../web/src/pages/browseScope');
+    const coming = { ...t('doomsday', 2026), unreleased: { until: '2099-12-18', label: 'Coming Dec 18' } } as unknown as TitleSummary;
+    const source = { getCuratedCollection: async () => ({ row: { id: 'c', title: 'c', items: [{ title: t('ironman', 2008, '2008-05-02') }, { title: coming }] }, hasMore: false }) };
+    const s = scope('tile=marvel')!;
+    const r = await browseScoped(source as never, s, { sort: 'oldest' }, 1);
+    expect(r.items.map((x) => x.id)).toEqual(['ironman']);
+  });
+});
+
+describe('tile Browse all waits out a list the server is still building', () => {
+  it('a partial empty read is asked again, and the complete answer is what Browse shows', async () => {
+    const { browseScoped } = await import('../../web/src/pages/browseScope');
+    let calls = 0;
+    const source = { getCuratedCollection: async () => (++calls === 1 ? { row: { id: 'c', title: 'c', items: [] }, partial: true } : { row: { id: 'c', title: 'c', items: [{ title: t('ironman', 2008, '2008-05-02') }] }, hasMore: false }) };
+    const r = await browseScoped(source as never, scope('tile=a24')!, { sort: 'newest' }, 1);
+    expect(calls).toBeGreaterThanOrEqual(2);
+    expect(r.items.map((x) => x.id)).toEqual(['ironman']);
+  });
+});
+
+describe('same title, same year, another language is another film', () => {
+  it("Universal's Spanish Drácula (1931) stays beside the English Dracula (1931); a true twin still merges", async () => {
+    const { dedupeSameTitle } = await import('../../shared/catalog/collections-plan');
+    const c = (id: number, title: string, language: string, voteCount: number) => ({ key: `movie:${id}`, kind: 'movie' as const, tmdbId: id, title, language, voteCount, hasPoster: true, date: '1931-03-01' });
+    expect(dedupeSameTitle([c(138, 'Dracula', 'en', 2000), c(13666, 'Drácula', 'es', 147)]).map((x) => x.tmdbId)).toEqual([138, 13666]);
+    expect(dedupeSameTitle([c(138, 'Dracula', 'en', 2000), c(999, 'Dracula', 'en', 3)]).map((x) => x.tmdbId)).toEqual([138]);
+  });
+});

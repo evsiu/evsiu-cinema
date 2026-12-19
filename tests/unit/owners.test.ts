@@ -70,7 +70,9 @@ describe('acquisitions move a studio and its whole back catalogue on the day', (
     // never inside Hulu too (the old typed lists had them in both)
     expect(fam('hulu', at('2026-12-12'))).toEqual([]);
     // the films made as "20th Century Fox" stay on the page (renamed, one entry, both TMDB ids)
-    expect(companiesOf('fox', at('2026-12-12'))).toEqual(expect.arrayContaining(['#127928', '20th Century Fox']));
+    expect(companiesOf('fox', at('2026-12-12'))).toEqual(expect.arrayContaining(['#127928', '#25']));
+    // and its series: 20th Century Fox Television (The Simpsons) and today's 20th Television, pinned (19 Dec 2026 live audit)
+    expect(companiesOf('fox', at('2026-12-12'))).toEqual(expect.arrayContaining(['#1556', '#236166']));
   });
   it('Amazon + MGM (2022-03-17): MGM inside Prime Video from that day', () => {
     expect(home('mgm', before(DATES.amazonMgm))).toBeUndefined();
@@ -149,7 +151,11 @@ describe('splits, closures, part owners, co-productions, regional names', () => 
   it('regional and former names sit on ONE entry (one tile), with their TMDB names as aliases', () => {
     const toho = entityById('toho')!;
     expect(toho.companies).toEqual(expect.arrayContaining(['Toho', 'Toho Co., Ltd.']));
-    expect(entityById('sony')!.companies).toEqual(expect.arrayContaining(['Columbia Pictures', 'TriStar Pictures', 'Screen Gems']));
+    expect(entityById('sony')!.aka).toEqual(expect.arrayContaining(['Columbia Pictures', 'TriStar Pictures', 'Screen Gems']));
+    // the big studios' companies are pinned TMDB ids: same-name twins (an empty TriStar 300397, a UK MGM Television) never get picked
+    expect(entityById('sony')!.companies).toEqual(['#5', '#559', '#3287', '#11073']);
+    expect(entityById('mgm')!.companies).toEqual(['#21', '#60', '#2230']);
+    for (const id of ['sony', 'mgm', 'fox', 'lionsgate', 'paramountpics', 'warner', 'natgeo']) for (const c of entityById(id)!.companies ?? []) expect(c, `${id} ${c}`).toMatch(/^#\d+$/);
     // no TMDB company is claimed by two entries (a title would land on the wrong page)
     const owners = new Map<string, string>();
     for (const e of ENTITIES) for (const c of e.companies ?? []) for (const alias of c.split('|')) {
@@ -160,7 +166,7 @@ describe('splits, closures, part owners, co-productions, regional names', () => 
   it('a parent page rolls up what it owns, and nothing it does not', () => {
     const d = at('2026-12-12');
     expect(ownedBy('warner', d)).toEqual(expect.arrayContaining(['dc', 'newline', 'castlerock']));
-    expect(companiesOf('warner', d)).toEqual(expect.arrayContaining(['#174', '#12', '#97', 'Warner Bros. Television']));
+    expect(companiesOf('warner', d)).toEqual(expect.arrayContaining(['#174', '#12', '#97', '#1957']));
     expect(companiesOf('universal', d)).not.toContain('#56'); // Amblin
     expect(companiesOf('paramountpics', d)).not.toContain('#14'); // Miramax
   });
@@ -224,16 +230,23 @@ describe('a studio row from the catalog', () => {
     expect(await ids(before(DATES.comcastDwa))).not.toContain(521);
     expect(await ids(at(DATES.comcastDwa))).toContain(521);
   });
-  it('a network seed keeps series on the network (National Geographic): no company filter on its series', async () => {
+  it('a network seed keeps its network series (National Geographic), and its own series that aired elsewhere come in by company (TMDB only)', async () => {
     const def = collectionById('natgeo')!;
     expect(def.source.owner).toBe('natgeo');
     const b = new TmdbLike() as TmdbLike & { seed: () => Promise<{ networks: number[] }> };
     b.seed = async () => ({ networks: [43] });
     await planCollection(b, 'natgeo', { now });
-    for (const q of b.queries.filter((x) => x.kind === 'tv')) {
-      expect(q.network).toBe(43);
-      expect(q.companies).toBeUndefined();
-    }
+    const tv = b.queries.filter((x) => x.kind === 'tv');
+    // never a network AND a company on one query (that would be the intersection)
+    for (const q of tv) expect(q.network !== undefined && q.companies !== undefined).toBe(false);
+    expect(tv.some((q) => q.network === 43)).toBe(true);
+    // Welcome to Earth (Disney+) carries Nat Geo's company, not its network
+    expect(tv.some((q) => q.companies?.length)).toBe(true);
+    // Seerr's discover can't filter series by company: there, network only (Love Boat on the Nat Geo page otherwise)
+    const s = new TmdbLike(false) as TmdbLike & { seed: () => Promise<{ networks: number[] }> };
+    s.seed = async () => ({ networks: [43] });
+    await planCollection(s, 'natgeo', { now });
+    for (const q of s.queries.filter((x) => x.kind === 'tv')) expect(q.network).toBe(43);
   });
 });
 
