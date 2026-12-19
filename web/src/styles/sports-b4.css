@@ -57,7 +57,7 @@
 .b4-qb-bars .half { display: block; background: rgba(255, 255, 255, .06); }
 .b4-qb-bars .half.a { border-radius: 8px 0 0 8px; display: flex; justify-content: flex-end; border-right: 1px solid rgba(255, 255, 255, .3); }
 .b4-qb-bars .half.h { border-radius: 0 8px 8px 0; }
-.b4-qb-bars i { display: block; height: 100%; border-radius: inherit; transition: transform .2s; }
+.b4-qb-bars i { display: block; height: 100%; border-radius: inherit; transition: transform .2s var(--ease-out); }
 .b4-qb-l { grid-area: lab; display: inline-flex; justify-content: center; gap: .6rem; color: var(--b4-mute); font-weight: 400; font-size: max(14px, .85rem); }
 .b4-qb-m { grid-area: lab; justify-self: end; font-style: normal; font-weight: 400; font-size: max(14px, .9rem); }
 .b4-qb-row .b4-qb-l { justify-self: start; }

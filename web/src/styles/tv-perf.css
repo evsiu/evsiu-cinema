@@ -19,3 +19,13 @@ html.layout-tv .prepare-beam,
 html.layout-tv .prepare-halo,
 html.layout-tv .prepare-poster,
 html.layout-tv .prepare-sheen { animation: none; will-change: auto; }
+
+/* Focus on a TV keeps the card engine's rule (apple.css .fx-lift / .fx-shadow): only the move animates. These controls also eased their
+   box-shadow / background / colour, which repaints them every frame of the ease; here those switch in one frame while the scale runs.
+   Only the property list shrinks: each element keeps its own durations and easing (transform is first in every list). Desktop keeps its fades. */
+html.layout-tv .btn, html.layout-tv .avatar-btn, html.layout-tv .avatar-tile, html.layout-tv .profile-avatar, html.layout-tv .person-photo,
+html.layout-tv .details-col, html.layout-tv .top-hit-card, html.layout-tv .lps-pic,
+html.glass-lite .btn, html.glass-lite .avatar-btn, html.glass-lite .avatar-tile, html.glass-lite .profile-avatar, html.glass-lite .person-photo,
+html.glass-lite .details-col, html.glass-lite .top-hit-card, html.glass-lite .lps-pic,
+html.native-tv .btn, html.native-tv .avatar-btn, html.native-tv .avatar-tile, html.native-tv .profile-avatar, html.native-tv .person-photo,
+html.native-tv .details-col, html.native-tv .top-hit-card, html.native-tv .lps-pic { transition-property: transform, opacity; }

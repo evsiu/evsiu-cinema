@@ -39,7 +39,7 @@ describe('digit roll diff', () => {
 
 describe('keyframes animate only the compositor properties', () => {
   const dir = join(__dirname, '../../web/src/styles');
-  const bad = /(box-shadow|background-position|background|filter|width|height|top|left|right|bottom|margin|padding|border|color|font-size|letter-spacing|clip-path|inset)\s*:/;
+  const bad = /(box-shadow|background-position|background|filter|width|height|top|left|right|bottom|margin|padding|border|outline|color|font-size|letter-spacing|clip-path|inset)\s*:/;
   // one-shot SVG draw-ins (stroke-dashoffset) are the only exception: tiny, run once, never loop
   const DRAW = new Set(['fx-draw-in', 'sp-ring', 'f1-draw']);
   const found: { file: string; name: string; prop: string }[] = [];
@@ -59,7 +59,7 @@ describe('keyframes animate only the compositor properties', () => {
   it('the seven repainting keyframes of the audit are gone', () => {
     for (const n of ['sx-shimmer', 'lg-sheen', 'tl-pulse', 'sg-flash', 'prep-node']) expect(names).not.toContain(n);
   });
-  it('no keyframe animates box-shadow, background-position, filter, size or position', () => expect(found).toEqual([]));
+  it('no keyframe animates box-shadow, background-position, filter, outline, size or position', () => expect(found).toEqual([]));
   it('the kit defines its shimmer, ping and rise', () => {
     for (const n of ['fx-sk', 'fx-ping', 'fx-rs', 'fx-d-in']) expect(names).toContain(n);
   });

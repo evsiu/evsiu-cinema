@@ -482,7 +482,7 @@ html.layout-tv .hero-img.h1st.in.art-fade, html.glass-lite .hero-img.h1st.in.art
   transition: opacity var(--t-backdrop) var(--ease);
 }
 
-/* no layout-property animation: the scrubber thickens by scaleY, the hero dots swap width instantly and fade */
+/* no layout-property animation: the focused scrubber thickens at once (player-glass.css: a scaled track stretched its head), the hero dots swap width instantly and fade */
 .vp-track {
   transition: transform var(--t-focus-out) var(--ease-out);
 }

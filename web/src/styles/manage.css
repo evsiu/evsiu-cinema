@@ -7,7 +7,7 @@
 /* 10 Dec: remove mode in the app's own look. No red dashed outline, no red chip: a small clear-glass × in each card's top-right corner (the
    same material tokens as every other glass control, glass.css), turning red only on the card OK / click would remove. TV (glass-lite): tint only. */
 .card-x { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 3; display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: 50%; color: #fff; font-size: 1.15rem;
-  background: var(--lg-body), rgba(var(--lg-rgb), var(--lg-a-read)); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); transition: background-color 160ms ease, transform 160ms ease; pointer-events: none; }
+  background: var(--lg-body), rgba(var(--lg-rgb), var(--lg-a-read)); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); transition: background-color 160ms ease, transform 160ms var(--ease-out); pointer-events: none; }
 .card-x svg { display: block; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)); }
 html.glass-lite .card-x { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(28, 30, 38, 0.72); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .card.is-managing:hover .card-x, html.kbd .card.is-managing.is-focused .card-x { background: rgba(229, 72, 77, 0.92); transform: scale(1.08); }

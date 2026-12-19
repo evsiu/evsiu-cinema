@@ -49,7 +49,7 @@ export function DownloadsPage() {
   return (
     <div className="page downloads-page" data-testid="downloads-page">
       <h1 className="page-title">Downloads</h1>
-      <p className="muted page-sub">Saved on this device so you can watch without Wi-Fi. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the server.</p>
+      <p className="muted page-sub">Saved on this device so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the server.</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}
       {!supported ? (
         <>
@@ -90,7 +90,7 @@ export function DownloadsPage() {
                     <strong className="dl-title">{d.rec.title}</strong>
                     {d.rec.subtitle && <span className="muted">{d.rec.subtitle}</span>}
                     <span className={`dl-state${d.status === 'error' ? ' bad' : ''}`}>{stateLine(d)}</span>
-                    {(d.status === 'downloading' || d.status === 'queued') && <div className="dl-bar"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></div>}
+                    {(d.status === 'downloading' || d.status === 'queued') && <div className="dl-bar"><i style={{ transform: `scaleX(${Math.round(d.progress * 100) / 100})` }} /></div>}
                   </div>
                   <div className="dl-actions">
                     {ready && (

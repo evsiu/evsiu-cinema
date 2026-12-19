@@ -1120,7 +1120,7 @@ html.kbd .profile.is-focused .profile-avatar,
   background: rgba(255, 255, 255, 0.08);
   display: grid;
   place-items: center;
-  transition: transform var(--t-focus), background var(--t-focus);
+  transition: transform var(--t-focus) var(--ease-out), background var(--t-focus);
 }
 html.kbd .pin-key.is-focused,
 .pin-key:hover {
@@ -1476,7 +1476,7 @@ html.kbd .details-col.is-focused {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
   max-width: 46rem;
-  transition: transform var(--t-focus), box-shadow var(--t-focus);
+  transition: transform var(--t-focus) var(--ease-out), box-shadow var(--t-focus);
 }
 .top-hit-card .card-art.land {
   width: 18rem;
@@ -1592,7 +1592,7 @@ html.kbd .prog.is-focused *,
   color: var(--ink);
   text-align: left;
   font-size: 1.05rem;
-  transition: transform var(--t-focus), background var(--t-focus);
+  transition: transform var(--t-focus) var(--ease-out), background var(--t-focus);
 }
 .setting-val {
   flex: 0 1 auto;
@@ -1888,7 +1888,6 @@ html.kbd .setting.is-focused .setting-val {
   border-radius: 3px;
   background: rgba(255, 255, 255, 0.22);
   cursor: pointer;
-  transition: height var(--t-focus);
 }
 .vp-fill {
   position: absolute;
@@ -1981,7 +1980,7 @@ html.kbd .setting.is-focused .setting-val {
   display: grid;
   place-items: center;
   color: #f5f1ea;
-  transition: transform var(--t-focus), background var(--t-focus), color var(--t-focus);
+  transition: transform var(--t-focus) var(--ease-out), background var(--t-focus), color var(--t-focus);
 }
 @media (hover: hover) {
   .vp-btn:hover {
@@ -2700,7 +2699,7 @@ html.kbd .typeahead-item.is-focused,
   place-items: center;
   color: var(--ink);
   background: var(--surface);
-  transition: transform var(--t-focus);
+  transition: transform var(--t-focus) var(--ease-out);
 }
 html.kbd .remote-btn.is-focused {
   transform: scale(1.1);
