@@ -67,7 +67,7 @@ export function candidateFromSeerr(r: SeerrMedia): Candidate<SeerrMedia> {
 
 /** Seerr's discover params (checked against contracts/seerr-api.yml by the contract tests). */
 export function seerrDiscoverParams(q: DiscoverQuery): Record<string, string | number> {
-  const p: Record<string, string | number> = { page: q.page ?? 1, sortBy: q.sortBy, watchRegion: q.region };
+  const p: Record<string, string | number> = { page: q.page ?? 1, sortBy: q.sortBy === 'date.desc' ? (q.kind === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc') : q.sortBy, watchRegion: q.region };
   if (q.providers?.length) p.watchProviders = q.providers.join('|');
   if (q.genres) p.genre = q.genres;
   if (q.keywords) p.keywords = q.keywords;
@@ -96,7 +96,7 @@ const isMedia = (r: SeerrResult): r is SeerrMedia => r.mediaType === 'movie' || 
  * showed different rows).
  */
 export function tmdbCatalogParams(q: DiscoverQuery): Record<string, string | number> {
-  const p: Record<string, string | number> = { sort_by: q.sortBy };
+  const p: Record<string, string | number> = { sort_by: q.sortBy === 'date.desc' ? (q.kind === 'movie' ? 'primary_release_date.desc' : 'first_air_date.desc') : q.sortBy };
   if (q.providers?.length) {
     p.with_watch_providers = q.providers.join('|');
     p.watch_region = q.region;

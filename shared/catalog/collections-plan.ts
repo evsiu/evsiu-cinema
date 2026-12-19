@@ -56,6 +56,9 @@ export interface CollectionPlanOptions {
 const DEEP_PAGES = 4;
 const DISCOVER_PAGE_SIZE = 20;
 
+/** two discover queries that differ only by page */
+const sameVariant = (a: DiscoverQuery, b: DiscoverQuery): boolean => JSON.stringify({ ...a, page: 0 }) === JSON.stringify({ ...b, page: 0 });
+
 /** the year of a candidate's release / first-air date ('' when undated) */
 const yearKey = (c: Candidate): string => (c.date ?? '').slice(0, 4);
 
@@ -257,13 +260,33 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       }
     }
     let discoverFailed = 0;
-    const got = await Promise.all(queries.map((q) => lim(() => b.discover(q)).catch(() => (discoverFailed++, [] as Candidate<D>[]))));
+    // a page that failed is asked once more before it counts as empty (a lost page silently cut a long studio list short, 19 Dec 2026)
+    const got = await Promise.all(queries.map((q) => lim(() => b.discover(q)).catch(() => lim(() => b.discover(q))).catch(() => (discoverFailed++, [] as Candidate<D>[]))));
     // every list failed to load: the row is unknown (Seerr down), not empty
     if (queries.length && discoverFailed === queries.length && !lists.some((l) => l.items.length)) throw new CollectionLookupError('discover');
     got.forEach((items, i) => {
       const q = queries[i];
       if (items.length) lists.push({ source: `d:${q.kind}:${q.company ?? q.companies?.join('|') ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category, items });
     });
+    // TMDB's popularity order shuffles while a long list is paged (19 Dec 2026, live: Toho 457 results, 435 distinct over every page;
+    // Searchlight 122 -> 119; A Whisker Away, Throne of Blood, Kinds of Kindness never came back). A popularity read that reached the
+    // END of its list (a short last page) is read again newest-first, a stable order, over the same pages: the whole set, every time.
+    // A read that stops short of the end (a row's top 40) is a ranking, not the whole list, and pays nothing extra.
+    if (pages > 1) {
+      const whole = queries.map((q, i) => ({ q, n: got[i]!.length })).filter((x) => x.q.sortBy === 'popularity.desc' && x.q.voteCountGte !== 0 && x.q.page === pages && x.n < 2 * DISCOVER_PAGE_SIZE);
+      const again: DiscoverQuery[] = [];
+      for (const { q } of whole) {
+        // pages this variant actually filled (the empty tail needs no second read)
+        const filled = queries.filter((x, i) => sameVariant(x, q) && got[i]!.length > 0).length;
+        for (let p = 1; p <= Math.max(1, filled) + 1; p++) again.push({ ...q, sortBy: 'date.desc', page: p });
+      }
+      const res = await Promise.all(again.map((q) => lim(() => b.discover(q)).catch(() => lim(() => b.discover(q))).catch(() => [] as Candidate<D>[])));
+      res.forEach((items, i) => {
+        const q = again[i]!;
+        // a low weight: it completes the set; the popularity pages keep ranking it
+        if (items.length) lists.push({ source: `ds:${q.kind}:${q.company ?? q.companies?.join('|') ?? q.network ?? ''}:${q.language ?? ''}:${q.page}`, weight: WEIGHTS.category * 0.25, items });
+      });
+    }
     // A rule discover can't express (Seerr has no "without genre": Japanese Live Action drops the anime that fills TMDB's Japanese list) is applied
     // here, after the fetch, so a full list can come back with a handful of survivors. Such a list is read further, page by page, until the row is
     // full or TMDB runs out (at most DEEP_PAGES more; each page is cached like the first). Recipes without such a rule never pay for it.

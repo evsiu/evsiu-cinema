@@ -12,7 +12,8 @@ export interface DiscoverQuery {
   /** TMDB genre ids, pipe = OR */
   genres?: string;
   keywords?: string;
-  sortBy: 'popularity.desc' | 'vote_average.desc' | 'vote_count.desc';
+  /** 'date.desc': newest first by release / first-air date (a stable order: popularity pages shuffle while a long list is read) */
+  sortBy: 'popularity.desc' | 'vote_average.desc' | 'vote_count.desc' | 'date.desc';
   voteCountGte?: number;
   // ---- collections (shared/catalog/collections.ts) ----
   /** TMDB company id (films; Seerr's `studio` takes one) */
