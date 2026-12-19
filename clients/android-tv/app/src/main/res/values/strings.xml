@@ -9,6 +9,8 @@
     <string name="setup_bad_address">That doesn’t look like an address. Try http://192.168.1.20:8473.</string>
     <string name="setup_unreachable">No evsiu Media server answered at that address.</string>
     <string name="offline_title">Can’t reach your evsiu Media server</string>
+    <string name="webview_old_title">Update Android System WebView</string>
+    <string name="webview_old_body">This box has Android System WebView %1$s. evsiu Media needs version 85 or newer, or every screen is drawn with broken spacing. Open Play Store, search “Android System WebView” and choose Update. If it already says Open, also update “Google Chrome”. Then restart evsiu Media.</string>
     <string name="offline_body">Check that your server is on and this TV is on your home network.</string>
     <string name="retry">Try again</string>
     <string name="change_server">Change server</string>

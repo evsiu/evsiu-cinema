@@ -47,6 +47,8 @@ interface EvsiuNative {
   dlUpdate?(json: string): void;
   dlStorage?(): string;
   dlPlay?(json: string): boolean;
+  /** the gecko build (GeckoView, clients/android-tv bridge.js): false until the app has pushed its answers; absent in the web view */
+  ready?(): boolean;
 }
 
 interface NativeEvent {
@@ -64,6 +66,8 @@ interface NativeEvent {
   auto?: boolean;
   /** "Still watching?" answered Yes: the autoplay streak starts again */
   reset?: boolean;
+  /** on `closed`: this play summed up by the TV app (core/PlayReport.kt): decoders, formats, passthrough, stalls, mode switches */
+  report?: Record<string, unknown>;
   message?: string;
   code?: string;
   /** on `zap` (live): the channel the viewer tuned with the native channel keys */
@@ -247,6 +251,29 @@ export function nativeVersion(): string | null {
 /** true inside the Android TV shell: Play goes to the native player */
 export function hasNativePlayer(): boolean {
   return native() !== null;
+}
+
+/**
+ * Resolves once the shell can answer: at once in the web view (its interface answers synchronously); in the gecko build when the
+ * app has pushed its answers to the page (a few ms after the page starts), at most [maxMs] later.
+ */
+export function nativeReady(maxMs = 3000): Promise<void> {
+  const n = native();
+  if (!n || typeof n.ready !== 'function') return Promise.resolve();
+  try {
+    if (n.ready()) return Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('evsiu-native-ready', done);
+      clearTimeout(t);
+      resolve();
+    };
+    const t = setTimeout(done, maxMs);
+    window.addEventListener('evsiu-native-ready', done);
+  });
 }
 
 /** The shell's measured capabilities, or null (then detect.ts probes the browser engine as usual). */
@@ -529,6 +556,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         }
         break;
       case 'closed':
+        // one line per play in the server log ("play-report"): what really decoded and reached the TV and soundbar
+        if (e.report) sendClientLog('play-report', { ...e.report, live: !!s.live, protocol: s.protocol, quality: s.quality });
         if (e.next) {
           next = e.next;
           auto = e.auto ?? auto;

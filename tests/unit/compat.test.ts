@@ -26,11 +26,12 @@ describe('CSS for Chromium 85 (Tizen 6.5)', () => {
     });
     expect(bad).toEqual([]);
   });
-  it('no `inset`, @layer, @container, dvh/svh/lvh; color-mix always after a plain fallback', async () => {
+  it('no `inset` or logical margin/padding/inset, @layer, @container, dvh/svh/lvh; color-mix always after a plain fallback', async () => {
     const root = postcss.parse(await builtCss());
     const issues: string[] = [];
     root.walkDecls((d) => {
       if (d.prop === 'inset') issues.push(`inset in ${(d.parent as postcss.Rule).selector}`);
+      if (/^(margin|padding|inset)-(inline|block)/.test(d.prop)) issues.push(`${d.prop} (Chromium 87) in ${(d.parent as postcss.Rule).selector}`);
       if (/\b\d+(dvh|svh|lvh)\b/.test(d.value)) issues.push(`${d.value} in ${(d.parent as postcss.Rule).selector}`);
       if (/color-mix\(/.test(d.value)) {
         const prev = d.prev();
@@ -99,5 +100,26 @@ describe('JS APIs for Chromium 85', () => {
       }
     }
     expect(hits).toEqual([]);
+  });
+});
+
+describe('every stylesheet after the compat pass (Chromium 83 on the Zidoo, 85 on Tizen)', () => {
+  it('no logical margin/padding/inset properties left (Chromium 87): they would be dropped, losing centring and padding', async () => {
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (e.name.endsWith('.css')) files.push(join(d, e.name));
+      }
+    };
+    walk('web/src');
+    const left: string[] = [];
+    for (const f of files) {
+      const out = await postcss([compat()]).process(readFileSync(f, 'utf8'), { from: f });
+      out.root.walkDecls((d) => {
+        if (/^(margin|padding|inset)-(inline|block)/.test(d.prop) || d.prop === 'inset') left.push(`${f}: ${d.prop}`);
+      });
+    }
+    expect(left).toEqual([]);
   });
 });

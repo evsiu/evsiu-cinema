@@ -15,7 +15,8 @@ export interface MediaCaps {
     /** H.264 / HEVC levels ×10 or Jellyfin's HEVC level number (e.g. 153 = L5.1, 183 = L6.1) */
     h264Level: number; hevcLevel: number;
   };
-  hdr: { hdr10: boolean; hdr10plus: boolean; hlg: boolean; dv: boolean; /** DV only with a backward-compatible base layer (P7/8.1/8.4) */ dvRequiresFallback: boolean };
+  hdr: { hdr10: boolean; hdr10plus: boolean; hlg: boolean; dv: boolean; /** DV only with a backward-compatible base layer (P7/8.1/8.4) */ dvRequiresFallback: boolean;
+    /** the player shows a DV 8.x stream's HDR10/HDR10+/HLG/SDR base layer when it can't show DV (the Android TV app's Media3 player) */ baseLayer?: boolean };
   audio: {
     aac: boolean; opus: boolean; flac: boolean; ac3: boolean; eac3: boolean; eac3Atmos: boolean; truehd: boolean; dts: boolean; maxChannels: number;
     /** AC-4 (ATSC 3.0, Samsung) */

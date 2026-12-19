@@ -1,7 +1,6 @@
 package com.evsiu.cinema.tv
 
 import android.annotation.SuppressLint
-import android.annotation.TargetApi
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -14,22 +13,18 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.evsiu.cinema.core.WebViewFloor
+import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.Json
-import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.VoiceLink
 import com.evsiu.cinema.core.playSpecJson
 
 /**
- * Hosts the evsiu Media web UI (served by the BFF on the LAN) in a WebView — the same React app the browser and the
+ * Hosts the evsiu Media web UI (served by the BFF on the LAN) in a [Page] (the system WebView, or the bundled GeckoView in the
+ * "gecko" build on boxes whose web view is too old) — the same React app the browser and the
  * Samsung TV run — and exposes `window.evsiuNative` so playback goes to the native Media3 player.
  *
  * - The WebView only loads the server chosen on first run; any other origin is refused (the bridge stays private).
@@ -37,19 +32,22 @@ import com.evsiu.cinema.core.playSpecJson
  * - Back: on the profile picker it leaves the app; elsewhere it becomes an Escape key for the web app's own back stack.
  * - While the native player is in front the WebView keeps running JavaScript, so progress events reach the BFF.
  */
-class MainActivity : TvActivity() {
-    private lateinit var web: WebView
+class MainActivity : TvActivity(), PageHost {
+    private lateinit var page: Page
     private lateinit var offline: View
     private lateinit var updatePill: Button
     private var updateDialog: UpdateDialog? = null
     private lateinit var prefs: Prefs
+    /** the old-web-view notice shows once per app start */
+    private var webViewWarned = false
     private var bridge: NativeBridge? = null
     /** native trailer previews behind the page ("pv:1") */
     var preview: PreviewLayer? = null
     /** tests: the see-through page also drops its dark colour-scheme (emulator-smoke.sh A/B) */
     private var pvCss = false
         private set
-    private var base: String = ""
+    override var base: String = ""
+        private set
     private var lastBack = 0L
 
     /** a voice / deep-link request that arrived before the page was ready (cold start): the first load opens it */
@@ -76,6 +74,7 @@ class MainActivity : TvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        LauncherAlias.apply(this)
         prefs = Prefs(this)
         val server = prefs.server
         if (server == null) {
@@ -85,7 +84,6 @@ class MainActivity : TvActivity() {
         }
         base = server
         setContentView(R.layout.activity_main)
-        web = findViewById(R.id.web)
         offline = findViewById(R.id.offline)
         findViewById<Button>(R.id.retry).setOnClickListener { load() }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
@@ -94,14 +92,16 @@ class MainActivity : TvActivity() {
         Updater.addListener(updateState)
         preview = PreviewLayer(this, findViewById(R.id.preview_layer)) { json -> previewEvent(json) }
         intent?.getStringExtra(EXTRA_PV_VIEW)?.let { v -> preview?.texture = v == "texture" }
-        setUpWebView()
+        val b = NativeBridge(this)
+        bridge = b
+        page = Engines.create(this, findViewById(R.id.page_host), this, b, pageBack)
         PlayerHub.attach(events)
         registerHdmiReceiver()
         // saved copies whose time is up are deleted on start (and any download the app was closed in the middle of carries on)
         Thread { try { OfflineDownloads.sweep(this) } catch (_: RuntimeException) { /* next start */ } }.start()
         pendingPath = voicePath(intent)
         // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
-        if (savedInstanceState == null || pendingPath != null || web.restoreState(savedInstanceState) == null) load()
+        if (savedInstanceState == null || pendingPath != null || !page.restore(savedInstanceState)) load()
     }
 
     // ACTION_HDMI_AUDIO_PLUG is a protected system broadcast; the exported/not-exported flag only exists on API 33+
@@ -111,69 +111,33 @@ class MainActivity : TvActivity() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(hdmi, filter, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(hdmi, filter)
     }
 
-    @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    private fun setUpWebView() {
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            setSupportZoom(false)
-            builtInZoomControls = false
-            displayZoomControls = false
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            // "AFT" already marks Fire TV models for the web app's TV detection; this names the app and its version
-            userAgentString = "$userAgentString evsiuCinemaTV/${BuildConfig.VERSION_NAME}"
-        }
-        // the page's base colour only; a View background drawable under the WebView would stay opaque over native previews
-        web.background = null
-        web.setBackgroundColor(getColor(R.color.bg))
-        val b = NativeBridge(this)
-        bridge = b
-        web.addJavascriptInterface(b, "evsiuNative")
-        web.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url.toString()
-                if (ServerCheck.sameOrigin(base, url)) return false
-                // links out (TMDB, JustWatch attribution, …) can't open on a TV; never load another origin with the bridge
-                return true
-            }
+    /** which engine draws the page ("webview" | "gecko"): diagnostics, and the bridge's feature list */
+    val engine: String get() = if (::page.isInitialized) page.engine else "webview"
 
-            override fun onPageCommitVisible(view: WebView, url: String) {
-                // 10-foot layout at 1920 CSS px: the web app's TV design is drawn for 1920×1080
-                view.evaluateJavascript(VIEWPORT_JS, null)
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                view.evaluateJavascript(VIEWPORT_JS, null)
-                if (pvCss) view.evaluateJavascript(PV_CSS_JS, null)
-            }
-
-            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) showOffline("${getString(R.string.offline_body)} (${error.description})")
-            }
-
-            @TargetApi(26)
-            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                // low-memory kill on a 1–2 GB stick: rebuild instead of crashing the app
-                recreate()
-                return true
-            }
-        }
+    override fun onPageShown(url: String) {
+        if (pvCss) page.eval(PV_CSS_JS)
     }
 
+    override fun onPageError(description: String) {
+        showOffline("${getString(R.string.offline_body)} ($description)")
+    }
+
+    override fun onPageGone() = recreate()
+
     private fun load() {
+        // a system web view older than the web UI needs draws every screen with broken spacing: say how to update it (core/WebViewFloor.kt).
+        // A notice, not a wall: a box with no way to update still gets the app (and the TV-emulator smoke runs on an old image).
+        val wv = DeviceProbe.webViewVersion()
+        if (page.engine == "webview" && WebViewFloor.tooOld(wv) && !webViewWarned) {
+            webViewWarned = true
+            android.widget.Toast.makeText(this, getString(R.string.webview_old_title) + "\n" + getString(R.string.webview_old_body, wv), android.widget.Toast.LENGTH_LONG).show()
+        }
         offline.visibility = View.GONE
-        web.visibility = View.VISIBLE
+        page.view.visibility = View.VISIBLE
         // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
         val path = pendingPath ?: "/"
         pendingPath = null
-        web.loadUrl(base + VoiceLink.withTvLayout(path))
-        web.requestFocus()
+        page.load(base + VoiceLink.withTvLayout(path))
     }
 
     /** the path inside the web app that an incoming voice search / evsiu:// intent asks for (core/VoiceLink.kt), or null */
@@ -188,18 +152,18 @@ class MainActivity : TvActivity() {
         setIntent(intent)
         // tests (emulator-smoke.sh): what paints over the banner's centre while a native preview plays (logged as EvsiuPv)
         if (intent.hasExtra("pv_dump")) {
-            if (::web.isInitialized) web.evaluateJavascript(PV_DUMP_JS) { android.util.Log.i("EvsiuPv", "dump " + it.take(1500)) }
+            if (::page.isInitialized) page.eval(PV_DUMP_JS) { android.util.Log.i("EvsiuPv", "dump " + it.take(1500)) }
             return
         }
         // tests (emulator-smoke.sh): which view the native previews draw on; the page reloads so the banner starts a new one
         intent.getStringExtra(EXTRA_PV_VIEW)?.let { v ->
             preview?.texture = v == "texture"
             pvCss = intent.getStringExtra("pv_css") == "normal"
-            if (::web.isInitialized) web.reload()
+            if (::page.isInitialized) page.reload()
             return
         }
         val path = voicePath(intent) ?: return
-        if (!::web.isInitialized || base.isEmpty()) return
+        if (!::page.isInitialized || base.isEmpty()) return
         pendingPath = path
         load()
     }
@@ -207,7 +171,7 @@ class MainActivity : TvActivity() {
     private fun showOffline(detail: String) {
         findViewById<TextView>(R.id.offline_detail).text = detail
         offline.visibility = View.VISIBLE
-        web.visibility = View.INVISIBLE
+        page.view.visibility = View.INVISIBLE
         val first = showOfflineCopies()
         (first ?: findViewById<Button>(R.id.retry)).requestFocus()
     }
@@ -252,25 +216,24 @@ class MainActivity : TvActivity() {
 
     /** native preview event → web app (`window.__evsiuPreviewEvent`); the page is see-through only while a preview plays */
     private fun previewEvent(json: String) {
-        if (!::web.isInitialized) return
+        if (!::page.isInitialized) return
         android.util.Log.i("EvsiuPv", json.take(400))
-        if (json.contains("\"frame\"")) web.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        else web.setBackgroundColor(getColor(R.color.bg))
+        page.setSeeThrough(json.contains("\"frame\""))
         val lit = Json.stringify(json)
-        web.evaluateJavascript("window.__evsiuPreviewEvent&&window.__evsiuPreviewEvent($lit)", null)
+        page.eval("window.__evsiuPreviewEvent&&window.__evsiuPreviewEvent($lit)")
     }
 
     /** native player event → web app (`window.__evsiuNativeEvent`), which reports to the BFF */
     private fun deliver(json: String) {
-        if (!::web.isInitialized) return
+        if (!::page.isInitialized) return
         val lit = Json.stringify(json) // a JS string literal (U+2028/2029 escaped)
-        web.evaluateJavascript("window.__evsiuNativeEvent&&window.__evsiuNativeEvent($lit)", null)
+        page.eval("window.__evsiuNativeEvent&&window.__evsiuNativeEvent($lit)")
     }
 
     /** Menu (☰) on the profile picker: change the server (the web Settings page only offers it in packaged builds) */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP && ::web.isInitialized) {
-            val path = web.url?.let { Uri.parse(it).path } ?: "/"
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP && ::page.isInitialized) {
+            val path = page.url?.let { Uri.parse(it).path } ?: "/"
             if (path == "/profiles") {
                 AlertDialog.Builder(this)
                     .setTitle(R.string.change_server)
@@ -292,23 +255,29 @@ class MainActivity : TvActivity() {
 
     override fun onBack() {
         if (offline.visibility == View.VISIBLE) return finish()
-        val path = web.url?.let { Uri.parse(it).path } ?: "/"
+        if (!::page.isInitialized) return finish()
+        val path = page.url?.let { Uri.parse(it).path } ?: "/"
         if (path == "/profiles" || path == "/server-setup") return finish()
         // the web app's own back stack (panels, pages, sidebar) listens for Escape; a quick double Back on a top-level
         // page (where Back opens the sidebar) leaves the app like the tvOS TV app does from its sidebar
         val now = SystemClock.uptimeMillis()
         if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
         lastBack = now
-        web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
-        web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+        page.back()
+    }
+
+    /**
+     * Zidoo / a system web view below the floor: Back needed two presses every time (19 Dec 2026, Z9X 8K, WebView 83): the
+     * Escape key event made up here doesn't reliably reach the page on that engine. There the page gets the Escape as a DOM
+     * keyboard event straight away (App.tsx's Back handler reads e.key, never isTrusted). Every other box keeps the key path.
+     */
+    private val pageBack: Boolean by lazy {
+        CapabilityMapper.isZidoo(Build.MANUFACTURER ?: "", Build.MODEL ?: "") || WebViewFloor.tooOld(DeviceProbe.webViewVersion())
     }
 
     override fun onResume() {
         super.onResume()
-        if (::web.isInitialized) {
-            web.onResume()
-            web.resumeTimers()
-        }
+        if (::page.isInitialized) page.resume()
         // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
         // this activity resumes behind it: clearing the flag then let an update install mid-film
         if (PlayerHub.owner == null) PlayerHub.playing = false
@@ -322,21 +291,21 @@ class MainActivity : TvActivity() {
     override fun onPause() {
         preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
-        if (::web.isInitialized && !PlayerHub.playing) {
+        if (::page.isInitialized && !PlayerHub.playing) {
             // the in-page player (HLS in the WebView): pause the <video> itself before the WebView is frozen, so the position the page last
             // reported is the position it resumes from (a frozen WebView otherwise leaves the picture and the saved progress a few seconds apart)
-            val path = web.url?.let { Uri.parse(it).path } ?: ""
+            val path = page.url?.let { Uri.parse(it).path } ?: ""
             if (path.startsWith("/play") && !isFinishing) {
-                web.evaluateJavascript("(function(){var v=document.querySelector('video');if(v&&!v.paused){try{window.dispatchEvent(new Event('evsiu:app-pause'));}catch(e){}v.pause();}})()", null)
+                page.eval(PageScripts.PAUSE_VIDEO_JS)
             }
-            web.onPause()
+            page.pause()
         }
         super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::web.isInitialized) web.saveState(outState)
+        if (::page.isInitialized) page.save(outState)
     }
 
     override fun onDestroy() {
@@ -344,13 +313,13 @@ class MainActivity : TvActivity() {
         PlayerHub.detach(events)
         Updater.removeListener(updateState)
         updateDialog?.dismiss()
-        if (::web.isInitialized) {
+        if (::page.isInitialized) {
             try {
                 unregisterReceiver(hdmi)
             } catch (_: IllegalArgumentException) {
                 // not registered
             }
-            web.destroy()
+            page.destroy()
         }
         super.onDestroy()
     }
@@ -365,9 +334,5 @@ class MainActivity : TvActivity() {
             "o.push('cs='+getComputedStyle(document.documentElement).colorScheme);return o.join(' | ');})()"
         const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
         val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
-        const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
-            "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
-            "if(m.content!=='width=1920, user-scalable=no'){m.content='width=1920, user-scalable=no';}" +
-            "document.documentElement.classList.add('native-tv');})()"
     }
 }

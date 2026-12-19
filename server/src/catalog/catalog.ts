@@ -61,7 +61,7 @@ import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyf
 import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
-  tmdbTitleId, tracksFrom, sourceInfoFrom,
+  tmdbTitleId, tracksFrom, sourceInfoFrom, noQualityBadges,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
@@ -116,6 +116,7 @@ import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
+import { logDeviceCaps } from '../playback/devicecaps';
 
 export interface Session {
   id: string;
@@ -1831,6 +1832,12 @@ export class LiveCatalog {
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    // a copy Jellyfin never probed (on-demand files on the streaming mount; every series item): Radarr / Sonarr's read of the
+    // file(s) gives the 4K / Dolby Vision / Atmos labels. A real Jellyfin read wins; a page without a copy gets none.
+    if (base.tmdbId && (base.availability.state === 'ready' || base.availability.state === 'partial') && noQualityBadges(base.badges)) {
+      const arr = await this.truth.badges(base.kind === 'show' ? 'tv' : 'movie', base.tmdbId).catch(() => undefined);
+      if (arr?.length) base = { ...base, badges: [...new Set([...(base.badges ?? []), ...arr])] };
+    }
     {
       const k = this.logoKey(base);
       if (k) await this.logos.warm([k], 2500);
@@ -3828,6 +3835,8 @@ export class LiveCatalog {
     const jfStart = item.UserData?.PlaybackPositionTicks ? resumeStart(item.UserData.PlaybackPositionTicks / 10_000_000) : 0;
     let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
+    // a TV app's measured device (once per distinct report): how a new box (Zidoo Z9X 8K) is read without a debugging connection
+    if (!o.preview) logDeviceCaps(o.caps);
     // an item that merges several versions: never an 8K version for a device that can't decode 8K when a 4K one exists
     const chosenSourceId = this.sourceFor(item, caps);
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,

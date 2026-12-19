@@ -76,6 +76,7 @@ import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
 import { MetalPill } from '../fx/Libs';
+import { engineOf, watchPlay } from './playReport';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -1321,6 +1322,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (useAvPlay) (v as unknown as AvPlayElement).destroy();
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // one "play-report" line in the server log per play (player/playReport.ts): decision, first frame, stalls, dropped frames
+  useEffect(() => {
+    const v = video.current;
+    if (!v || session.ephemeral) return;
+    const ua = navigator.userAgent;
+    const watch = watchPlay(v, { decision, protocol: session.protocol, live: !!session.live, audioOut: session.audioOut, engine: useAvPlay ? 'avplay' : engineOf(ua) });
+    return () => watch.end();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const v = video.current;

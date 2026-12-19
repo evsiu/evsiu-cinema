@@ -185,8 +185,21 @@ export function fromSeerr(r: SeerrMovieResult | SeerrTvResult | SeerrCredit, inL
 }
 
 // ---------- Jellyfin → TitleSummary ----------
+/** Sound labels, best first. 'Atmos' reads "Dolby Atmos" on the page. */
+const AUDIO_RANK = ['Atmos', 'DTS:X', 'DTS-HD MA', 'TrueHD'] as const;
+type AudioLabel = (typeof AUDIO_RANK)[number];
+/** The label for one audio track from its codec / profile / display title, or null for ordinary sound (AAC, AC-3, E-AC-3, DTS core). */
+export function audioLabel(text: string): AudioLabel | null {
+  if (/atmos/i.test(text)) return 'Atmos';
+  if (/dts[:\s-]?x\b/i.test(text)) return 'DTS:X';
+  if (/dts-?hd[\s-]*(ma|master)/i.test(text)) return 'DTS-HD MA';
+  if (/truehd/i.test(text)) return 'TrueHD';
+  return null;
+}
+
 function badgesFor(it: BaseItemDto): string[] {
   const b = new Set<string>();
+  let best: AudioLabel | null = null;
   const streams = it.MediaStreams ?? it.MediaSources?.[0]?.MediaStreams ?? [];
   for (const s of streams) {
     if (s.Type === 'Video') {
@@ -196,11 +209,58 @@ function badgesFor(it: BaseItemDto): string[] {
       if (/HDR10Plus/i.test(range)) b.add('HDR10+');
       else if (/HDR10|HLG/i.test(range) && !/DOVI/i.test(range)) b.add('HDR10');
     }
-    if (s.Type === 'Audio' && /atmos/i.test(`${s.Profile ?? ''} ${s.DisplayTitle ?? ''}`)) b.add('Atmos');
+    if (s.Type === 'Audio') {
+      const a = audioLabel(`${s.Codec ?? ''} ${s.Profile ?? ''} ${s.DisplayTitle ?? ''}`);
+      if (a && (!best || AUDIO_RANK.indexOf(a) < AUDIO_RANK.indexOf(best))) best = a;
+    }
     if (s.Type === 'Subtitle') b.add('CC');
   }
   if ((it.Width ?? 0) >= 3800) b.add('4K');
+  // one sound label, the best track the copy has (no busy row of every format)
+  if (best) b.add(best);
   return [...b];
+}
+
+/** Radarr / Sonarr's read of a file (movieFile.mediaInfo, episodefile.mediaInfo) */
+export interface ArrMediaInfo {
+  audioCodec?: string;
+  videoDynamicRangeType?: string;
+  resolution?: string;
+  subtitles?: string;
+}
+
+/**
+ * The same labels as a Jellyfin read ([badgesFor]) from Radarr / Sonarr's file info: on-demand copies live on the streaming
+ * mount, and Jellyfin never probes them (0 media streams), so their pages had no 4K / Dolby Vision / Atmos label. Radarr's
+ * names: audioCodec "TrueHD Atmos" | "EAC3 Atmos" | "DTS-HD MA" | "DTS-X" ..., videoDynamicRangeType "DV HDR10" | "HDR10Plus" | "HLG" ...
+ */
+export function badgesFromArr(mi: ArrMediaInfo | undefined): string[] {
+  if (!mi) return [];
+  const b: string[] = [];
+  const width = Number(/^(\d+)x/.exec(mi.resolution ?? '')?.[1] ?? 0);
+  if (width >= 3800) b.push('4K');
+  const range = mi.videoDynamicRangeType ?? '';
+  if (/\bDV\b|DOVI|Dolby ?Vision/i.test(range)) b.push('Dolby Vision');
+  if (/HDR10(Plus|\+)/i.test(range)) b.push('HDR10+');
+  else if (/HDR10|HLG/i.test(range) && !/\bDV\b|DOVI|Dolby ?Vision/i.test(range)) b.push('HDR10');
+  if ((mi.subtitles ?? '').trim()) b.push('CC');
+  const a = audioLabel(mi.audioCodec ?? '');
+  if (a) b.push(a);
+  return b;
+}
+
+/** a show's labels from its episode files: the ones most files share (one odd episode neither adds nor removes a label) */
+export function showBadgesFromArr(files: (ArrMediaInfo | undefined)[]): string[] {
+  const read = files.filter((m): m is ArrMediaInfo => !!m);
+  if (!read.length) return [];
+  const count = new Map<string, number>();
+  for (const m of read) for (const x of badgesFromArr(m)) count.set(x, (count.get(x) ?? 0) + 1);
+  return [...count].filter(([, n]) => n * 2 >= read.length).map(([x]) => x);
+}
+
+/** true when a Jellyfin read says nothing about the picture or sound (no streams probed): only CC, or nothing */
+export function noQualityBadges(b: string[] | undefined): boolean {
+  return !(b ?? []).some((x) => x !== 'CC' && x !== 'SDH' && x !== 'AD');
 }
 
 export function fromJellyfin(it: BaseItemDto): TitleSummary {
