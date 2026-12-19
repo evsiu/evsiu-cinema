@@ -70,7 +70,7 @@ export function BrowsePage() {
   const { source, profile } = useApp();
   const [params, setParams] = useSearchParams();
   const back = useNavigationType() === 'POP';
-  const f = parseFilters(params);
+  const f0 = parseFilters(params);
   const key = params.toString();
   // a tile's / a service's "Browse all" (pages/browseScope.ts); the registry of tiles the server added fills from /api/brands
   const { at, override } = useCollectionsDate();
@@ -78,6 +78,8 @@ export function BrowsePage() {
   const art = useBrandArt();
   const scope = scopeOf(params, { at, kids: !!profile?.isKids, filled });
   const scopeKey = scope ? `${scope.label}|${scope.service ?? ''}|${scope.collections.join(',')}` : '';
+  // a tile's list keeps its own order until Sort is changed (franchises oldest first, studios / services newest first)
+  const f = scope && !params.get('sort') ? { ...f0, sort: scope.order } : f0;
   const fetchPage = (page: number) => (scope ? browseScoped(source, scope, { ...f, service: undefined }, page, override) : source.browse({ ...f, page }));
   const { data, error, reload } = useData(() => fetchPage(1), [key, profile?.id, scopeKey, !!art], `browse:${key}|${scopeKey}`);
   // the whole catalog, a page at a time: page 1 from useData, further pages appended by "Load more" (focus it with the
@@ -174,7 +176,9 @@ export function BrowsePage() {
     return () => document.removeEventListener('pointerdown', away);
   }, [pick]);
   const lang = scope ? LANG_SCOPED : LANG;
-  const defOf = (k: string) => (k === 'language' ? lang : FILTERS.find((x) => x.key === k)!);
+  const SORT = FILTERS.find((x) => x.key === 'sort')!;
+  const sortDef = scope ? { ...SORT, opts: [...SORT.opts.filter((o) => o.v === scope.order), ...SORT.opts.filter((o) => o.v !== scope.order)] } : SORT;
+  const defOf = (k: string) => (k === 'language' ? lang : k === 'sort' ? sortDef : FILTERS.find((x) => x.key === k)!);
   const chooseLanguage = (v: string) => {
     const p = new URLSearchParams(params);
     p.delete('pick');
@@ -203,7 +207,7 @@ export function BrowsePage() {
   const moreOpen = more || hiddenActive > 0;
   const moreOn = hiddenActive > 0;
   const chip = (x0: (typeof FILTERS)[number]) => {
-    const x = x0.key === 'language' ? lang : x0;
+    const x = x0.key === 'language' || x0.key === 'sort' ? defOf(x0.key) : x0;
     // a link can carry a value this chip doesn't list: show the default rather than crash the page
     const val = x.opts.find((o) => o.v === current(x.key)) ?? x.opts[0];
     const on = !!params.get(x.key);

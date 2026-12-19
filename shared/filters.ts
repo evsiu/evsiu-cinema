@@ -49,13 +49,17 @@ export function applyFilters(items: TitleSummary[], f: BrowseFilters): TitleSumm
   return out;
 }
 
+/** a title's release day for ordering: its own date when known, else 1 July of its year (mid-year), else the far future */
+const dayOf = (t: TitleSummary): string => t.released ?? t.releaseDate ?? (t.year ? `${t.year}-07-01` : '9999-12-31');
+
 function sortTitles(items: TitleSummary[], sort: NonNullable<BrowseFilters['sort']>): TitleSummary[] {
   const a = [...items];
   switch (sort) {
     case 'newest':
-      return a.sort((x, y) => y.year - x.year || (y.popularity ?? 0) - (x.popularity ?? 0));
+      return a.sort((x, y) => dayOf(y).localeCompare(dayOf(x)) || (y.popularity ?? 0) - (x.popularity ?? 0));
     case 'oldest':
-      return a.sort((x, y) => x.year - y.year);
+      // release order to the day (Iron Man before The Incredible Hulk, both 2008); a title with no date sorts by its year
+      return a.sort((x, y) => dayOf(x).localeCompare(dayOf(y)) || (y.popularity ?? 0) - (x.popularity ?? 0));
     case 'az':
       return a.sort((x, y) => x.title.replace(/^the /i, '').localeCompare(y.title.replace(/^the /i, '')));
     case 'score':

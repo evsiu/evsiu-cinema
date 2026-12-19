@@ -350,6 +350,9 @@ export class LiveSource implements CinemaSource {
     if (!Array.isArray(r.ids)) throw new Error('seasonal-filled: no answer');
     return { ids: r.ids, pending: Array.isArray(r.pending) ? r.pending : [] };
   }
+  getTileSeries(id: string): Promise<{ rows: Row[] }> {
+    return this.call(`/api/tiles/${encodeURIComponent(id)}/series`);
+  }
   getCuratedCollection(id: string, o: { kind?: TitleKind; date?: string; limit?: number } = {}): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }> {
     return this.call(`/api/collections/${encodeURIComponent(id)}`, { query: { ...(o.kind ? { kind: o.kind } : {}), ...(o.date ? { date: o.date } : {}), ...(o.limit ? { limit: o.limit } : {}) } });
   }

@@ -6,7 +6,7 @@
 //  - a service tile (Netflix, Disney+ …) or a service page: the server's Browse limited to that service in the household's region
 //    (every title on it, paged by the server, filtered there);
 //  - every other tile (Marvel, Pixar, A24, Christmas …): every title of every collection on the tile's page, the same lists the page's
-//    rows come from, read at a growing size (200, 400 … up to the server's 1000 a collection) and filtered here with the one shared filter
+//    rows come from, read at a growing size (200, 400 … up to the server's 5000 a collection) and filtered here with the one shared filter
 //    code (shared/filters.ts), so a page's titles and its Browse all never disagree.
 import { brandById, seasonTileById } from '../../../shared/catalog/brands';
 import { serviceById } from '../../../shared/catalog/services';
@@ -20,11 +20,14 @@ export interface BrowseScope {
   service?: string;
   /** otherwise: the collections whose titles make the list */
   collections: string[];
+  /** the list's own order (Edison, 15 Dec 2026): a franchise reads oldest first (release order, how it is meant to be watched);
+   *  a studio, service or holiday newest first. The Sort chip still changes it. */
+  order: 'oldest' | 'newest';
 }
 
 /** collection reads grow by this many titles a page (the server reads at most 1000 a collection) */
 export const SCOPE_PAGE = 200;
-const SCOPE_MAX = 1000;
+const SCOPE_MAX = 5000;
 
 const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
 
@@ -37,14 +40,15 @@ export function scopeOf(p: URLSearchParams, o: { at: Date; kids: boolean; filled
   if (tile) {
     if (isSeasonId(tile)) {
       const t = seasonTileById(tile, o.at, { kids: o.kids, only: o.filled });
-      return { label: t?.label ?? 'Season', collections: t?.live ? t.collections : [] };
+      return { label: t?.label ?? 'Season', collections: t?.live ? t.collections : [], order: 'newest' };
     }
     const b = brandById(tile);
-    if (!b || (o.kids && !b.kids)) return { label: b?.label ?? 'Browse', collections: [] };
-    return b.service ? { label: b.label, service: b.service, collections: [] } : { label: b.label, collections: b.collections };
+    const order = b?.kind === 'franchise' ? 'oldest' : 'newest';
+    if (!b || (o.kids && !b.kids)) return { label: b?.label ?? 'Browse', collections: [], order };
+    return b.service ? { label: b.label, service: b.service, collections: [], order } : { label: b.label, collections: b.collections ?? [], order };
   }
   const svc = p.get('service');
-  if (svc) return { label: serviceById(svc)?.label ?? svc, service: svc, collections: [] };
+  if (svc) return { label: serviceById(svc)?.label ?? svc, service: svc, collections: [], order: 'newest' };
   return null;
 }
 

@@ -1555,6 +1555,8 @@ export interface CinemaSource {
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
   getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;
+  /** a tile page's film-series rows (TMDB collections of its films, each in release order): GET /api/tiles/:id/series */
+  getTileSeries?(id: string): Promise<{ rows: Row[] }>;
   getCuratedCollection?(id: string, o?: { kind?: TitleKind; date?: string; limit?: number }): Promise<{ id: string; row: Row | null; partial?: boolean; hasMore?: boolean }>;
   remoteDevices(): Promise<RemoteDevice[]>;
   remoteCommand(deviceId: string, command: RemoteCommand, seekSec?: number): Promise<void>;

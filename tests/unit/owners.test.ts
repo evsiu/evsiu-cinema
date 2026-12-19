@@ -201,7 +201,8 @@ describe('a studio row from the catalog', () => {
     expect(row).not.toBeNull();
     const main = b.queries.filter((q) => q.voteCountGte !== 0);
     expect(new Set(main.map((q) => q.kind))).toEqual(new Set(['movie', 'tv']));
-    for (const q of main) expect(q.companies).toEqual([12, 97, 174, 1957, 2785]);
+    // Warner owns DC: DC's labels (#128064 DC Films, #429 DC Comics, #9993 DC Entertainment, #184898 DC Studios) are on its page too
+    for (const q of main) expect(q.companies).toEqual([12, 97, 174, 429, 1957, 2785, 9993, 128064, 184898]);
     expect(main.every((q) => q.company === undefined)).toBe(true);
     expect(main.find((q) => q.kind === 'movie')!.voteCountGte).toBe(25);
     expect(main.find((q) => q.kind === 'tv')!.voteCountGte).toBe(10);
@@ -211,7 +212,7 @@ describe('a studio row from the catalog', () => {
     const b = new TmdbLike(false);
     expect(await planCollection(b, 'warner', { now })).not.toBeNull();
     expect(b.queries.every((q) => q.kind === 'movie' && q.companies === undefined)).toBe(true);
-    expect(new Set(b.queries.map((q) => q.company))).toEqual(new Set([12, 97, 174, 1957, 2785]));
+    expect(new Set(b.queries.map((q) => q.company))).toEqual(new Set([12, 97, 174, 429, 1957, 2785, 9993, 128064, 184898]));
   });
   it('the row follows the owners of its day (20th Century’s page before and after Disney owns it is the same studio; Universal gains DreamWorks in 2016)', async () => {
     const ids = async (d: Date) => {

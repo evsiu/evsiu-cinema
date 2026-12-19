@@ -69,6 +69,7 @@ import { SearchService, tmdbDiscoverParams } from './search-service';
 import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
+import { McuPhases, PHASE_NAMES } from './mcu-phases';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
 import { Reach, STEADY_DAILY, type ReachKind, type ReachTitle } from './reach';
@@ -1437,6 +1438,73 @@ export class LiveCatalog {
     const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
+  }
+
+  private phases: McuPhases | null = null;
+  private mcuPhases(): McuPhases {
+    // tests and the fake stack never call Wikidata: they use the copy saved with the app
+    const offline = process.env.NODE_ENV === 'test' || !!process.env.VITEST;
+    return (this.phases ??= new McuPhases(this.cfg.cacheDir, offline ? ((() => Promise.reject(new Error('offline'))) as unknown as typeof fetch) : this.fetchImpl));
+  }
+
+  /** a film's TMDB collection (film series), remembered for a week: a tile's series rows read hundreds of films and the answer rarely changes */
+  private filmSeries = new Map<number, { at: number; col: number | null }>();
+  private async seriesOf(tmdbId: number): Promise<number | null> {
+    const hit = this.filmSeries.get(tmdbId);
+    if (hit && Date.now() - hit.at < 7 * 86_400_000) return hit.col;
+    const col = await this.sharedTmdb!.collectionOf(tmdbId);
+    if (this.filmSeries.size > 20_000) this.filmSeries.delete(this.filmSeries.keys().next().value!);
+    this.filmSeries.set(tmdbId, { at: Date.now(), col });
+    return col;
+  }
+
+  /**
+   * A tile page's series rows (Edison 15 Dec 2026: "Marvel by sagas or etc"): the TMDB collections (film series) its own films belong
+   * to (The Avengers, Iron Man, Toy Story …), each a row of every released part in release order, from TMDB's own records, so a new
+   * film joins its row the day TMDB lists it and nothing is typed by hand. Only a series with at least two of the tile's films makes a
+   * row; the biggest first. The tile's films are read from the same collections as its page (their 400 most popular), once per 12 h.
+   */
+  async tileSeries(s: Session, tileId: string): Promise<{ rows: Row[] }> {
+    const brand = BRANDS.find((b) => b.id === tileId);
+    if (!brand || !brand.collections?.length || !this.sharedTmdb || !this.seerr || (s.profile.isKids && !brand.kids)) return { rows: [] };
+    const key = `tile-series:${tileId}:${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}`;
+    return this.cache.get(key, 12 * 3600_000, async () => {
+      const reads = await Promise.all(brand.collections!.map((id) => this.collectionRow(s, id, { limit: 400, budgetMs: 20_000 }).catch(() => null)));
+      const films = new Map<number, TitleSummary>();
+      for (const r of reads) for (const it of r?.row?.items ?? []) if (it.title.kind === 'movie' && it.title.tmdbId) films.set(it.title.tmdbId, it.title);
+      const pick = [...films.values()].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 400);
+      const count = new Map<number, number>();
+      for (let i = 0; i < pick.length; i += 8) {
+        const cols = await Promise.all(pick.slice(i, i + 8).map((t) => this.seriesOf(t.tmdbId!).catch(() => null)));
+        for (const c of cols) if (c) count.set(c, (count.get(c) ?? 0) + 1);
+      }
+      const ids = [...count.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([c]) => c);
+      const rows: Row[] = [];
+      // Marvel: its phases (Wikidata's films by phase, catalog/mcu-phases.ts), each in release order, made only of the films the tile
+      // itself lists: a film Wikidata names that the tile doesn't have, or that isn't out yet, is left out, never looked up or guessed
+      if (tileId === 'marvel') {
+        const byPhase = new Map<number, { saga: string; items: TitleSummary[] }>();
+        for (const f of this.mcuPhases().films()) {
+          const t = films.get(f.tmdb);
+          if (!t || isUnreleased(t)) continue;
+          const p = byPhase.get(f.phase) ?? byPhase.set(f.phase, { saga: f.saga, items: [] }).get(f.phase)!;
+          p.items.push(t);
+        }
+        const day = (t: TitleSummary) => t.released ?? `${t.year}-07-01`;
+        for (const [n, p] of [...byPhase.entries()].sort((a, b) => a[0] - b[0])) {
+          if (p.items.length < 2) continue;
+          rows.push({ id: `phase-${n}`, title: PHASE_NAMES[n] ?? `Phase ${n}`, layout: 'poster', items: p.items.sort((a, b) => day(a).localeCompare(day(b))).map((title) => ({ title })), ...(p.saga ? { note: p.saga } : {}) });
+        }
+      }
+      for (const c of ids) {
+        const col = await this.collection(s, `col-${c}`).catch(() => null);
+        // released parts only (a part not out yet is on the page's Coming soon), in release order (tmdbCollection's own order)
+        const items = (col?.items ?? []).filter((t) => !isUnreleased(t));
+        if (!col || items.length < 2) continue;
+        rows.push({ id: `series-${c}`, title: col.name.replace(/\s+collection$/i, ''), layout: 'poster', items: items.map((title) => ({ title })), seeAll: `/collection/col-${c}` });
+      }
+      return { rows };
+    });
   }
 
   /**

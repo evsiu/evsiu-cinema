@@ -75,7 +75,11 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
         hero = svc.hero;
         if (!svc.rows.length) note = profile?.isKids ? `Nothing from ${brand.label} for this profile right now.` : svc.unavailable;
       }
-      if (live) rows.push(...(await loadCollections(source, cols, override)));
+      if (live) {
+        // the tile's own lists, then its film series (Iron Man, The Avengers …), each in release order (TMDB's own collections)
+        const [own, series] = await Promise.all([loadCollections(source, cols, override), !seasonPage && brand && source.getTileSeries ? source.getTileSeries(brand.id).then((r) => r.rows, () => [] as Row[]) : Promise.resolve([] as Row[])]);
+        rows.push(...own, ...series.filter((r) => r.items.length >= 2));
+      }
       if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
       // an old link to a holiday that is not in season (its card is only up while its collections are open)
       if (seasonPage && !tile) note = 'This holiday isn’t in season right now.';
