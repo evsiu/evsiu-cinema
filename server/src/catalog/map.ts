@@ -221,6 +221,48 @@ function badgesFor(it: BaseItemDto): string[] {
   return [...b];
 }
 
+/** Radarr / Sonarr's read of a file (movieFile.mediaInfo, episodefile.mediaInfo) */
+export interface ArrMediaInfo {
+  audioCodec?: string;
+  videoDynamicRangeType?: string;
+  resolution?: string;
+  subtitles?: string;
+}
+
+/**
+ * The same labels as a Jellyfin read ([badgesFor]) from Radarr / Sonarr's file info: on-demand copies live on the streaming
+ * mount, and Jellyfin never probes them (0 media streams), so their pages had no 4K / Dolby Vision / Atmos label. Radarr's
+ * names: audioCodec "TrueHD Atmos" | "EAC3 Atmos" | "DTS-HD MA" | "DTS-X" ..., videoDynamicRangeType "DV HDR10" | "HDR10Plus" | "HLG" ...
+ */
+export function badgesFromArr(mi: ArrMediaInfo | undefined): string[] {
+  if (!mi) return [];
+  const b: string[] = [];
+  const width = Number(/^(\d+)x/.exec(mi.resolution ?? '')?.[1] ?? 0);
+  if (width >= 3800) b.push('4K');
+  const range = mi.videoDynamicRangeType ?? '';
+  if (/\bDV\b|DOVI|Dolby ?Vision/i.test(range)) b.push('Dolby Vision');
+  if (/HDR10(Plus|\+)/i.test(range)) b.push('HDR10+');
+  else if (/HDR10|HLG/i.test(range) && !/\bDV\b|DOVI|Dolby ?Vision/i.test(range)) b.push('HDR10');
+  if ((mi.subtitles ?? '').trim()) b.push('CC');
+  const a = audioLabel(mi.audioCodec ?? '');
+  if (a) b.push(a);
+  return b;
+}
+
+/** a show's labels from its episode files: the ones most files share (one odd episode neither adds nor removes a label) */
+export function showBadgesFromArr(files: (ArrMediaInfo | undefined)[]): string[] {
+  const read = files.filter((m): m is ArrMediaInfo => !!m);
+  if (!read.length) return [];
+  const count = new Map<string, number>();
+  for (const m of read) for (const x of badgesFromArr(m)) count.set(x, (count.get(x) ?? 0) + 1);
+  return [...count].filter(([, n]) => n * 2 >= read.length).map(([x]) => x);
+}
+
+/** true when a Jellyfin read says nothing about the picture or sound (no streams probed): only CC, or nothing */
+export function noQualityBadges(b: string[] | undefined): boolean {
+  return !(b ?? []).some((x) => x !== 'CC' && x !== 'SDH' && x !== 'AD');
+}
+
 export function fromJellyfin(it: BaseItemDto): TitleSummary {
   const kind: TitleKind = it.Type === 'Series' ? 'show' : 'movie';
   const tmdb = Number(it.ProviderIds?.Tmdb ?? 0) || undefined;

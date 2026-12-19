@@ -24,6 +24,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.evsiu.cinema.core.WebViewFloor
+import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.Json
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.VoiceLink
@@ -310,8 +311,21 @@ class MainActivity : TvActivity() {
         val now = SystemClock.uptimeMillis()
         if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
         lastBack = now
+        if (pageBack) {
+            web.evaluateJavascript(PAGE_BACK_JS, null)
+            return
+        }
         web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
         web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
+    }
+
+    /**
+     * Zidoo / a system web view below the floor: Back needed two presses every time (19 Dec 2026, Z9X 8K, WebView 83): the
+     * Escape key event made up here doesn't reliably reach the page on that engine. There the page gets the Escape as a DOM
+     * keyboard event straight away (App.tsx's Back handler reads e.key, never isTrusted). Every other box keeps the key path.
+     */
+    private val pageBack: Boolean by lazy {
+        CapabilityMapper.isZidoo(Build.MANUFACTURER ?: "", Build.MODEL ?: "") || WebViewFloor.tooOld(DeviceProbe.webViewVersion())
     }
 
     override fun onResume() {
@@ -375,6 +389,10 @@ class MainActivity : TvActivity() {
             "var n=document.getElementById('npv-bg');if(n){var nc=getComputedStyle(n);o.push('npv-bg '+nc.display+' '+nc.left+','+nc.top+' '+nc.width+'x'+nc.height+' sh='+nc.boxShadow.slice(0,40));}" +
             "o.push('cs='+getComputedStyle(document.documentElement).colorScheme);return o.join(' | ');})()"
         const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
+        /** one Back as the page sees an Escape key, on the focused element (bubbles to window like a real key) */
+        const val PAGE_BACK_JS = "(function(){var t=document.activeElement||document.body;var o={key:'Escape',code:'Escape',bubbles:true,cancelable:true};" +
+            "t.dispatchEvent(new KeyboardEvent('keydown',o));t.dispatchEvent(new KeyboardEvent('keyup',o));})()"
+
         val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
         const val VIEWPORT_JS = "(function(){var m=document.querySelector('meta[name=viewport]');" +
             "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m);}" +
