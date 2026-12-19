@@ -1,5 +1,4 @@
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
-import { onTestMode, runTestMode, testModeUntil } from './app/testMode';
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
 import { flipBack, zoomBackPending } from './nav/flip';
@@ -266,9 +265,20 @@ function Shell() {
   }, [loc.pathname, visitKey]); // (a tab press back onto the page still on screen is a new visit on the same path: it starts at the top too)
 
   // test mode (Settings > About, max 1 h): an admin's "open this screen" / "play this title" for this device (app/testMode.ts)
-  const [testUntil, setTestUntil] = useState(testModeUntil);
-  useEffect(() => onTestMode(setTestUntil), []);
-  useEffect(() => runTestMode(source, (path) => nav(path)), [source, nav]);
+  // (loaded after the first screen: it is not part of the first-load budget)
+  const [testUntil, setTestUntil] = useState<number | null>(null);
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let stop: (() => void) | undefined;
+    let alive = true;
+    void import('./app/testMode').then((m) => {
+      if (!alive) return;
+      setTestUntil(m.testModeUntil());
+      off = m.onTestMode(setTestUntil);
+      stop = m.runTestMode(source, (path) => nav(path));
+    }).catch(() => undefined);
+    return () => { alive = false; off?.(); stop?.(); };
+  }, [source, nav]);
 
   if (!profile && !loc.pathname.startsWith('/profiles') && !loc.pathname.startsWith('/invite')) return <Navigate to="/profiles" replace />;
   return (
