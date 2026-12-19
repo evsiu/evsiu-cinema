@@ -2,6 +2,7 @@
 //
 //   GET /get/firetv   → 302 → /get/<newest>.apk     (type this into Downloader on the Fire TV)
 //   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
+//   GET /get/zidoo    → 302 → /get/<newest gecko>.apk (the build with its own page engine; ?engine=gecko on latest)
 //   GET /get/googletv → the same (clients/android-tv/INSTALL-GOOGLETV.md)
 //   GET /get/<newest>.apk → the APK (application/vnd.android.package-archive)
 //   GET /api/app/android/latest → {versionCode, versionName, sha256, size, url, minSdk, package} of that APK, for the app's
@@ -47,8 +48,19 @@ interface Apk {
 
 const SAFE = /^[A-Za-z0-9._-]+\.apk$/;
 
-/** the APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up) */
-export function currentApk(o: ApkRoutesOptions): Apk | null {
+/**
+ * Two builds of the TV app share a folder: the standard one (system web view) and the one that brings its own page engine
+ * ("gecko" in the file name) for boxes whose web view is too old to update (the Zidoo Z9X 8K, web view 83).
+ */
+export type ApkEngine = 'standard' | 'gecko';
+export const engineOf = (name: string): ApkEngine => (/(^|[-_.])gecko([-_.]|$)/i.test(name) ? 'gecko' : 'standard');
+
+/**
+ * The APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up). With a
+ * folder, the newest of the asked engine; a folder without a gecko build answers gecko requests with the standard one.
+ */
+export function currentApk(o: ApkRoutesOptions, engine: ApkEngine = 'standard'): Apk | null {
+  if (engine === 'gecko' && o.apkDir) return newestIn(o.apkDir, 'gecko') ?? newestIn(o.apkDir, 'standard');
   try {
     if (o.apkPath) {
       const st = statSync(o.apkPath);
@@ -56,21 +68,29 @@ export function currentApk(o: ApkRoutesOptions): Apk | null {
       const name = basename(o.apkPath);
       return { path: o.apkPath, name: SAFE.test(name) ? name : 'evsiu-cinema.apk', size: st.size };
     }
-    if (o.apkDir) {
-      let best: (Apk & { mtime: number }) | null = null;
-      for (const f of readdirSync(o.apkDir)) {
-        if (!SAFE.test(f)) continue;
-        const p = join(o.apkDir, f);
-        const st = statSync(p);
-        if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path: p, name: f, size: st.size, mtime: st.mtimeMs };
-      }
-      return best ? { path: best.path, name: best.name, size: best.size } : null;
-    }
+    if (o.apkDir) return newestIn(o.apkDir, 'standard');
   } catch {
     return null;
   }
   return null;
 }
+
+function newestIn(dir: string, engine: ApkEngine): Apk | null {
+  try {
+    let best: (Apk & { mtime: number }) | null = null;
+    for (const f of readdirSync(dir)) {
+      if (!SAFE.test(f) || engineOf(f) !== engine) continue;
+      const p = join(dir, f);
+      const st = statSync(p);
+      if (st.isFile() && (!best || st.mtimeMs > best.mtime)) best = { path: p, name: f, size: st.size, mtime: st.mtimeMs };
+    }
+    return best ? { path: best.path, name: best.name, size: best.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+const engineParam = (q: unknown): ApkEngine => ((q as { engine?: string } | null)?.engine === 'gecko' ? 'gecko' : 'standard');
 
 const viaTunnel = (req: FastifyRequest) => !!(req.headers['cf-ray'] || req.headers['cf-connecting-ip']);
 
@@ -88,10 +108,10 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
     }
     return true;
   };
-  const latest = async (req: FastifyRequest, reply: FastifyReply) => {
+  const latestOf = (engine: ApkEngine) => async (req: FastifyRequest, reply: FastifyReply) => {
     if (!guard(req, reply)) return reply;
     if (opts.apkUrl) return reply.code(302).header('cache-control', 'no-store').redirect(opts.apkUrl);
-    const apk = currentApk(opts);
+    const apk = currentApk(opts, engine);
     if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
     return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);
   };
@@ -99,7 +119,7 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
   app.get('/api/app/android/latest', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     reply.header('cache-control', 'no-store');
-    const apk = currentApk(opts);
+    const apk = currentApk(opts, engineParam(req.query));
     const info = apk ? await apkInfo(apk.path) : null;
     if (!apk || !info) return reply.code(404).send({ error: 'No Android app build is published on this server.', code: 'no_apk' });
     return {
@@ -110,14 +130,18 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
       url: `/get/${encodeURIComponent(apk.name)}`,
       minSdk: info.minSdk,
       package: info.packageName,
+      engine: engineOf(apk.name),
     };
   });
+  const latest = latestOf('standard');
   app.get('/get/firetv', latest);
   app.get('/get/android', latest);
   app.get('/get/googletv', latest);
+  // Zidoo (and any box whose web view can't be updated): the build with its own page engine
+  app.get('/get/zidoo', latestOf('gecko'));
   app.get<{ Params: { file: string } }>('/get/:file', async (req, reply) => {
     if (!guard(req, reply)) return reply;
-    const apk = currentApk(opts);
+    const apk = currentApk(opts, engineOf(req.params.file));
     if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
     // only ever the current APK, whatever name was asked for (no paths, no other files)
     if (req.params.file !== apk.name) return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);

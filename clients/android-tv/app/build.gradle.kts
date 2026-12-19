@@ -40,6 +40,25 @@ android {
         }
     }
 
+    // Two builds of the same app (same id, same signature, one replaces the other):
+    //  standard: the page in the system web view (every box with a current one)
+    //  gecko:    brings its own engine, GeckoView, for boxes whose web view is too old and can't be updated (the Zidoo Z9X 8K: 83).
+    //            Chosen per box: the updater asks the server for the gecko build where the web view is below the floor.
+    flavorDimensions += "engine"
+    productFlavors {
+        create("standard") {
+            dimension = "engine"
+            buildConfigField("String", "ENGINE", "\"standard\"")
+        }
+        create("gecko") {
+            dimension = "engine"
+            buildConfigField("String", "ENGINE", "\"gecko\"")
+            // GeckoView needs Android 8 (the Zidoo runs 11); only the 64-bit ARM engine (keeps the APK small)
+            minSdk = 26
+            ndk { abiFilters += "arm64-v8a" }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
@@ -81,4 +100,5 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
+    "geckoImplementation"(libs.geckoview)
 }

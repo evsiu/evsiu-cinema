@@ -159,3 +159,28 @@ describe('native bridge', () => {
     expect(nav).not.toHaveBeenCalled();
   });
 });
+
+describe('gecko build: waits for the app to push its answers', () => {
+  it('nativeReady resolves at once without ready(), and on the ready event in the gecko bridge', async () => {
+    delete g.evsiuNative;
+    await bridge.nativeReady(5000); // no shell
+    install();
+    await bridge.nativeReady(5000); // web view: no ready()
+    let isReady = false;
+    (g.evsiuNative as Record<string, unknown>).ready = () => isReady;
+    const listeners = new Map<string, () => void>();
+    g.addEventListener = (n: string, f: () => void) => listeners.set(n, f);
+    g.removeEventListener = (n: string) => listeners.delete(n);
+    let done = false;
+    const p = bridge.nativeReady(5000).then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(done).toBe(false);
+    isReady = true;
+    listeners.get('evsiu-native-ready')?.();
+    await p;
+    expect(done).toBe(true);
+    expect(listeners.size).toBe(0);
+    await bridge.nativeReady(5000); // already ready
+    delete g.evsiuNative;
+  });
+});

@@ -94,7 +94,8 @@ class NativeBridge(private val activity: MainActivity) {
     fun version(): String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     @JavascriptInterface
-    fun features(): String = FEATURES
+    fun features(): String = if (activity.engine == "gecko") FEATURES.replace(",pv:1", "") else FEATURES
+    // (GeckoView: no native previews behind the page; the page plays its trailers itself, Gecko decodes VP9 / H.264 in hardware)
 
     @JavascriptInterface
     fun closePlayer() {
@@ -193,5 +194,44 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun exitApp() {
         activity.runOnUiThread { activity.finish() }
+    }
+
+    /** the methods whose answer the GeckoView page keeps a copy of (they never take an argument): pushed again after every call */
+    val snapshotNames = listOf("capabilities", "version", "features", "soundOutput", "dlStorage", "pvMax")
+
+    fun snapshot(): Map<String, Any?> = snapshotNames.associateWith { call(it, emptyList()) }
+
+    /**
+     * The same methods for a page that can't hold a JavaScript interface (GeckoView: messages through a built-in extension,
+     * GeckoPage.kt). Unknown names answer null. Arguments arrive as JSON values (strings, numbers).
+     */
+    fun call(m: String, a: List<Any?>): Any? {
+        fun s(i: Int) = a.getOrNull(i) as? String ?: ""
+        return when (m) {
+            "capabilities" -> capabilities()
+            "play" -> play(s(0))
+            "version" -> version()
+            "features" -> features()
+            "closePlayer" -> closePlayer()
+            "party" -> party(s(0))
+            "liveUpdate" -> liveUpdate(s(0))
+            "changeServer" -> changeServer()
+            "soundOutput" -> soundOutput()
+            "setSoundOutput" -> setSoundOutput(s(0))
+            "checkForUpdates" -> checkForUpdates()
+            "dlStart" -> dlStart(s(0))
+            "dlState" -> dlState(s(0))
+            "dlPause" -> dlPause(s(0))
+            "dlRemove" -> dlRemove(s(0))
+            "dlUpdate" -> dlUpdate(s(0))
+            "dlStorage" -> dlStorage()
+            "dlPlay" -> dlPlay(s(0))
+            "pvMax" -> pvMax()
+            "pvPlay" -> pvPlay(s(0))
+            "pvVolume" -> pvVolume((a.getOrNull(0) as? Number)?.toDouble() ?: 0.0)
+            "pvStop" -> pvStop()
+            "exitApp" -> exitApp()
+            else -> null
+        }.let { if (it is Unit) null else it }
     }
 }
