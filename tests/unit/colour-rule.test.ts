@@ -123,6 +123,7 @@ describe('one picture per title, one rule everywhere', () => {
       'components/PreviewPlayer.tsx', // letterbox bars in a trailer
       'components/ambient.ts', // the picture's own soft light, three regions (page backdrop glow, person page aura): not a title colour
       'components/seasonTone.ts', // scrim strength under tile labels
+      'components/sportsArt.tsx', // is a league logo too dark for its dark tile (legibility), no colour
       'fx/artPalette.ts', // THE title colour
       'player/Player.tsx', // what is behind the loader (brightness for contrast)
       'player/adCover.ts', // ad window detection

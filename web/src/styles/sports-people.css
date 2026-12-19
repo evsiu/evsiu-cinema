@@ -1,6 +1,8 @@
 /* People and logos on the sports pages. Plain dark glass, thin type (weights <= 500), no white borders: tinted edges only. Chromium 85 safe. */
 .pe-lt { flex: none; display: inline-grid; place-items: center; width: var(--pe-s, 56px); height: var(--pe-s, 56px); box-sizing: border-box; padding: calc(var(--pe-s, 56px) * .14); border-radius: calc(var(--pe-s, 56px) * .26); background: rgba(18, 20, 28, .72); border: 1px solid rgba(var(--ar, 120, 130, 150), .28); }
 .pe-lt img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* a dark league mark (Premier League purple) drawn white on the dark tile, like ESPN's own dark-page logos */
+.pe-lt img.pe-dark { filter: brightness(0) invert(1); }
 .pe-lt b { font: 500 calc(var(--pe-s, 56px) * .34)/1 var(--font-display, 'Jost', system-ui, sans-serif); letter-spacing: .02em; color: rgba(255, 255, 255, .92); }
 
 .pe-ini { flex: none; display: inline-grid; place-items: center; border-radius: 50%; background: linear-gradient(160deg, rgba(var(--ar, 90, 100, 120), .8), rgba(var(--ar, 90, 100, 120), .35)); border: 1px solid rgba(var(--ar, 90, 100, 120), .5); color: rgba(255, 255, 255, .94); }
