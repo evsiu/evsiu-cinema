@@ -1,7 +1,6 @@
 package com.evsiu.cinema.tv.home
 
 import android.animation.ObjectAnimator
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -35,6 +34,7 @@ import com.evsiu.cinema.core.home.ShelfItem
 import com.evsiu.cinema.tv.MainActivity
 import com.evsiu.cinema.tv.Prefs
 import com.evsiu.cinema.tv.R
+import com.evsiu.cinema.tv.TvActivity
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -54,7 +54,7 @@ import java.util.concurrent.Executors
  * Pictures come only from the app's own server; nothing else is fetched. Nothing animates while idle except the shelf's slow
  * change every [ADVANCE_MS], which pauses while the remote is in use.
  */
-class HomeActivity : Activity() {
+class HomeActivity : TvActivity() {
     private lateinit var prefs: Prefs
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home").also { it.isDaemon = true } }
@@ -243,7 +243,7 @@ class HomeActivity : Activity() {
             for (ri in list) {
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (found.containsKey(pkg)) continue
-                found[pkg] = AppEntry(pkg, ri.loadLabel(pm)?.toString() ?: pkg)
+                found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
             }
         }
         val next = Dock.arrange(found.values.toList(), prefs.homeOrder)
@@ -497,10 +497,12 @@ class HomeActivity : Activity() {
 
     // ---------------------------------------------------------------------------------------------------------------- keys
 
+    @android.annotation.SuppressLint("GestureBackNavigation") // Back itself goes to TvActivity (OnBackInvokedCallback on API 33+)
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         lastKey = System.currentTimeMillis()
+        val k = event.keyCode
+        if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
         if (event.action == KeyEvent.ACTION_DOWN) {
-            val k = event.keyCode
             panel?.let { p -> if (p.key(event)) return true }
             if (moving != null) {
                 when (k) {
@@ -508,7 +510,6 @@ class HomeActivity : Activity() {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> return moveBy(1)
                     KeyEvent.KEYCODE_DPAD_UP -> return moveBy(-Dock.SIZE)
                     KeyEvent.KEYCODE_DPAD_DOWN -> return moveBy(Dock.SIZE)
-                    KeyEvent.KEYCODE_BACK -> { endMove(); return true }
                 }
             }
             if (k == KeyEvent.KEYCODE_MENU || k == KeyEvent.KEYCODE_SETTINGS) { openPanel(); return true }
@@ -516,18 +517,26 @@ class HomeActivity : Activity() {
                 val f = currentFocus
                 if (k == KeyEvent.KEYCODE_DPAD_LEFT && f == primary && items.size > 1) { show((index - 1 + items.size) % items.size, 450); return true }
                 if (k == KeyEvent.KEYCODE_DPAD_RIGHT && f == secondary && items.size > 1) { show((index + 1) % items.size, 450); return true }
-                if (k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_BACK) {
-                    (tiles.firstOrNull { isEvsiu(it.app.pkg) } ?: tiles.firstOrNull())?.requestFocus()
-                    return true
-                }
-            }
-            if (k == KeyEvent.KEYCODE_BACK) {
-                // Back on Home: to the first row, never out of the home screen
-                if (row > 0) tiles.firstOrNull()?.requestFocus()
-                return true
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN) { backToRow(); return true }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Back on Home never leaves the home screen: it closes what is open, else returns to the first row */
+    override fun onBack() {
+        lastKey = System.currentTimeMillis()
+        val p = panel
+        when {
+            p != null -> p.back()
+            moving != null -> endMove()
+            fullShelf -> backToRow()
+            row > 0 -> tiles.firstOrNull()?.requestFocus()
+        }
+    }
+
+    private fun backToRow() {
+        (tiles.firstOrNull { isEvsiu(it.app.pkg) } ?: tiles.firstOrNull())?.requestFocus()
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Control Center

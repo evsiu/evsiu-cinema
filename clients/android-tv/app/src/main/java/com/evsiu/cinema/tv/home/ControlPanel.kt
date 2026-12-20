@@ -60,8 +60,9 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
     }
 
     /** true when the panel used the key */
+    fun back() { if (page == "home") close() else home() }
+
     fun key(e: KeyEvent): Boolean = when (e.keyCode) {
-        KeyEvent.KEYCODE_BACK -> { if (page == "home") close() else home(); true }
         KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> { close(); true }
         else -> false
     }
