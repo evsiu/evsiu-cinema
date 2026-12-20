@@ -1,0 +1,61 @@
+# ONE-SHOT (20 Dec 2026, Edison: "copy the signing key"): copy this repo's Android signing secrets into evsiu/evsiu-home
+# without anyone seeing them. GitHub never shows secret values, and this workflow can't write to another repo, so:
+#   1. Someone with access to evsiu-home commits its Actions public key as .github/signkey/evsiu-home.pub.json
+#      ({"key_id": "...", "key": "<base64>"}, from GET repos/evsiu/evsiu-home/actions/secrets/public-key).
+#   2. This run checks the keystore is the one the apps are signed with (cert SHA-256 17:26:DB:AD...), then seals each
+#      of the 4 values to that public key (libsodium sealed box: only GitHub, for evsiu-home, can open them) and uploads
+#      them as the artifact "sealed-signing-secrets".
+#   3. That person PUTs them: gh api -X PUT repos/evsiu/evsiu-home/actions/secrets/<NAME> -f encrypted_value=... -f key_id=...
+# Remove this file and .github/signkey/ afterwards.
+name: Copy signing key to evsiu-home (one-shot)
+
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/signkey/evsiu-home.pub.json']
+
+permissions:
+  contents: read
+
+jobs:
+  seal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check the keystore is the apps' key, then seal the 4 values
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::no ANDROID_KEYSTORE_BASE64 secret"; exit 1; }
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/k.jks"
+          fp=$(keytool -list -v -keystore "$RUNNER_TEMP/k.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" | awk '/SHA256:/{print $2; exit}')
+          rm -f "$RUNNER_TEMP/k.jks"
+          echo "cert SHA-256: $fp"
+          case "$fp" in 17:26:DB:AD:*) ;; *) echo "::error::keystore is not the apps' key (want 17:26:DB:AD...)"; exit 1;; esac
+          python3 -m pip install -q pynacl==1.5.0
+          python3 - <<'PY'
+          import base64, json, os
+          from nacl.public import PublicKey, SealedBox
+          pub = json.load(open('.github/signkey/evsiu-home.pub.json'))
+          box = SealedBox(PublicKey(base64.b64decode(pub['key'])))
+          names = {'ANDROID_KEYSTORE_BASE64': 'KEYSTORE_B64', 'ANDROID_KEYSTORE_PASSWORD': 'KEYSTORE_PASSWORD',
+                   'ANDROID_KEY_ALIAS': 'KEY_ALIAS', 'ANDROID_KEY_PASSWORD': 'KEY_PASSWORD'}
+          out = {'key_id': pub['key_id'], 'secrets': {n: base64.b64encode(box.encrypt(os.environ[e].encode())).decode() for n, e in names.items()}}
+          os.makedirs('sealed', exist_ok=True)
+          json.dump(out, open('sealed/sealed-signing-secrets.json', 'w'))
+          print('sealed', len(out['secrets']), 'values for key_id', pub['key_id'])
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sealed-signing-secrets
+          path: sealed/sealed-signing-secrets.json
+          retention-days: 1
