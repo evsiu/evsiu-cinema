@@ -82,7 +82,7 @@ html.layout-tv .lv2 .lps-meta { display: none; }
    0.5rem of air from each other and from the row lines */
 html.layout-tv .lv2 .guide2-ch { gap: 1rem; padding: 0 1.1rem 0 0; }
 html.layout-tv .lv2 .guide2-ch .g-logo { width: calc((var(--row-h) - 1.5rem) * 16 / 9); height: calc(var(--row-h) - 1.5rem); }
-html.layout-tv .lv2 .guide2-ch .ch-num { min-width: 3.2em; font-size: max(var(--tv-lab), 1rem) !important; text-align: left; }
+html.layout-tv .lv2 .guide2-ch .ch-num { min-width: 3.2em; font-size: max(var(--tv-dat), 1rem) !important; text-align: left; }
 html.layout-tv .page.lv2 .gp { top: 0.45rem; bottom: 0.45rem; padding: 0 1.1rem; display: flex; flex-direction: column; justify-content: center; gap: 0.3rem; }
 html.layout-tv .page.lv2 .gp-title { font-size: max(24px, 1.15rem) !important; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.layout-tv .page.lv2 .gp-sub { line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
