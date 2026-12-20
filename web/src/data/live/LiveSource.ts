@@ -32,7 +32,7 @@ import type {
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
-import { hasNativePlayer } from '../../native/bridge';
+import { hasNativePlayer, shareNativeSession } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
@@ -71,6 +71,8 @@ export class LiveSource implements CinemaSource {
 
   constructor(private base = '') {
     if (this.session) queueMicrotask(() => this.startNotificationSync());
+    // an app updated from a build without the home screen: it learns the session that was already signed in
+    if (this.session) queueMicrotask(() => shareNativeSession(this.session));
   }
 
   get streamOrigin(): string | undefined {
@@ -275,6 +277,7 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }), noResume: true });
     this.session = r.session;
     this.profile = r.profile;
+    shareNativeSession(r.session);
     save('live.session', r.session);
     save('live.profile', r.profile);
     this.startNotificationSync();
@@ -320,6 +323,7 @@ export class LiveSource implements CinemaSource {
     if (this.session) void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: this.session } }).catch(() => {});
     this.session = null;
     this.profile = null;
+    shareNativeSession(null);
     remove('live.session');
     remove('live.profile');
     clearPersistedPages(); // batch 9: the last-good page cache (data/pages.ts) is this person's, not the next one's

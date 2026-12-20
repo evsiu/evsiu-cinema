@@ -126,6 +126,7 @@ object DeviceProbe {
      * Vision decoder out, so Media3 decodes DV 8.x on the HEVC decoder (HDR10 + HDR10+ metadata, which the TV shows).
      */
     fun dvDecoderBlocked(context: Context): Boolean {
+        if (Prefs(context).dvDecoder == Prefs.DV_VS10) return false // the A/B test: let the box's Dolby decoder (VS10) map DV to HDR10
         val d = display(context)
         return HdrType.DOLBY_VISION in hdrTypes(d) && HdrType.DOLBY_VISION !in resolvedHdrTypes(d)
     }

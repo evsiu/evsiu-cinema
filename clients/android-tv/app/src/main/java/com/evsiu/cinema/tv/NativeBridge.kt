@@ -203,6 +203,16 @@ class NativeBridge(private val activity: MainActivity) {
         invalidate()
     }
 
+    /**
+     * The signed-in profile's session (or "" after sign-out), so the box's own home screen (home/HomeActivity.kt) can show that
+     * profile's Continue watching without a second sign-in. Kept in the app's private storage only; never put in a URL.
+     */
+    @JavascriptInterface
+    fun setSession(id: String) {
+        val ok = id.isEmpty() || (id.length in 8..256 && id.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' })
+        if (ok) Prefs(activity).homeSession = id.ifEmpty { null }
+    }
+
     /** the methods whose answer the GeckoView page keeps a copy of (they never take an argument): pushed again after every call */
     val snapshotNames = listOf("capabilities", "version", "features", "soundOutput", "dlStorage", "pvMax")
 
@@ -239,6 +249,7 @@ class NativeBridge(private val activity: MainActivity) {
             "pvStop" -> pvStop()
             "exitApp" -> exitApp()
             "setDebugProbe" -> setDebugProbe(a.getOrNull(0) == true)
+            "setSession" -> setSession(s(0))
             else -> null
         }.let { if (it is Unit) null else it }
     }

@@ -37,6 +37,8 @@ interface EvsiuNative {
   setSoundOutput?(choice: string): void;
   /** the Zidoo's debugging check on/off (clients/android-tv core/AdbProbe.kt) */
   setDebugProbe?(on: boolean): void;
+  /** the signed-in session for the box's own home screen (its Continue watching); "" after sign-out */
+  setSession?(id: string): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
   /** watch party ("party:1"): a command for the open native player (party/native.ts) */
@@ -644,4 +646,13 @@ export function nativeDownloads(): NativeDl | null {
     storage: () => parse(n.dlStorage?.(), null),
     play: (id) => !!n.dlPlay?.(JSON.stringify({ id })),
   };
+}
+
+/** hand the signed-in session to the app's own home screen (Zidoo), so it shows this profile's Continue watching; "" = signed out */
+export function shareNativeSession(id: string | null): void {
+  try {
+    native()?.setSession?.(id ?? '');
+  } catch {
+    /* an older app */
+  }
 }
