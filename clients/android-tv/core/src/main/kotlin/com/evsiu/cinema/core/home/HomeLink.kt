@@ -1,6 +1,7 @@
 package com.evsiu.cinema.core.home
 
 /**
+ * Contract copied in github.com/evsiu/evsiu-home (core/.../home/HomeLink.kt): change both together.
  * The small contract between evsiu Media (the streaming app) and evsiu Home (the home screen, its own app): evsiu Media answers
  * through a ContentProvider `call()` at `<media package>.homelink`, and only to apps signed with its own key. The home screen
  * asks for the server and the signed-in session (for Continue watching), the measured device report (Device info), and reads or

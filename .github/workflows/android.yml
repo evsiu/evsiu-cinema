@@ -86,13 +86,13 @@ jobs:
       - name: Unit tests (:core), Android lint, debug + release APKs (standard, and gecko for old-web-view boxes)
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace --continue :core:test :app:lintStandardDebug :app:lintGeckoRelease :app:assembleStandardDebug :app:assembleStandardRelease :app:assembleGeckoRelease :home:lintRelease :home:assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          ./gradlew --no-daemon --stacktrace --continue :core:test :app:lintStandardDebug :app:lintGeckoRelease :app:assembleStandardDebug :app:assembleStandardRelease :app:assembleGeckoRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
       - name: Surface build errors as annotations
         if: failure()
         run: |
           # job logs live in blob storage some viewers can't reach; annotations are readable through the API
           grep -nE '^e: |error:|What went wrong|FAILED|Execution failed|Could not|Unresolved|> ' "$RUNNER_TEMP/gradle.log" | grep -v '^.*> Task .* UP-TO-DATE' | head -120 > "$RUNNER_TEMP/err.txt" || true
-          for r in app/build/reports/lint-results-*.txt app/build/intermediates/lint_intermediate_text_report/*/*/lint-results-*.txt home/build/intermediates/lint_intermediate_text_report/*/*/lint-results-*.txt; do
+          for r in app/build/reports/lint-results-*.txt app/build/intermediates/lint_intermediate_text_report/*/*/lint-results-*.txt; do
             [ -f "$r" ] && grep -E ': Error: ' -A3 "$r" | head -150 >> "$RUNNER_TEMP/err.txt" && break
           done
           split -l 12 "$RUNNER_TEMP/err.txt" "$RUNNER_TEMP/errpart."
@@ -112,13 +112,10 @@ jobs:
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$out/evsiu-cinema-androidtv-$VERSION-debug.apk"
           # the build with its own page engine (GeckoView): boxes whose web view is too old, e.g. the Zidoo Z9X 8K (/get/zidoo)
           cp app/build/outputs/apk/gecko/release/app-gecko-release.apk "$out/evsiu-cinema-androidtv-gecko-$VERSION.apk"
-          # evsiu Home, the Zidoo's home screen (its own small app, same signing key; served as /get/home, never as the TV app)
-          cp home/build/outputs/apk/release/home-release.apk "$out/evsiu-home-$VERSION.apk"
           (cd "$out" && sha256sum -- *.apk | tee SHA256SUMS-android)
           cp app/build/outputs/apk/standard/release/app-standard-release.apk "$rolling/evsiu-cinema-androidtv.apk"
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$rolling/evsiu-cinema-androidtv-debug.apk"
           cp app/build/outputs/apk/gecko/release/app-gecko-release.apk "$rolling/evsiu-cinema-androidtv-gecko.apk"
-          cp home/build/outputs/apk/release/home-release.apk "$rolling/evsiu-home.apk"
           (cd "$rolling" && sha256sum -- *.apk > SHA256SUMS-android)
       # pushes also publish these APKs to the android-latest release (releases do not use Actions storage), so keep this short
       - uses: actions/upload-artifact@v6
@@ -135,7 +132,6 @@ jobs:
           name: android-tv-reports
           path: |
             clients/android-tv/app/build/reports/
-            clients/android-tv/home/build/reports/
             clients/android-tv/core/build/reports/tests/
           retention-days: 7
       - name: Rolling prerelease android-latest (main)
@@ -155,7 +151,7 @@ jobs:
             gh release create "$tag" --prerelease --title "Android TV · latest main" --notes "$notes" --verify-tag
           fi
           # packages first, the checksum file last: a reader in between sees old sums → mismatch → keeps its old copy
-          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk rolling/evsiu-cinema-androidtv-gecko.apk rolling/evsiu-home.apk --clobber
+          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk rolling/evsiu-cinema-androidtv-gecko.apk --clobber
           gh release upload "$tag" rolling/SHA256SUMS-android --clobber
       - name: Publish the rolling APK to the dist-apk branch (reachable with plain git)
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')

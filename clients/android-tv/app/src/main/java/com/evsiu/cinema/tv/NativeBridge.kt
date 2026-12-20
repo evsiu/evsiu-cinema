@@ -204,7 +204,7 @@ class NativeBridge(private val activity: MainActivity) {
     }
 
     /**
-     * The signed-in profile's session (or "" after sign-out), so the box's own home screen (home/HomeActivity.kt) can show that
+     * The signed-in profile's session (or "" after sign-out), so the box's own home screen (evsiu Home, github.com/evsiu/evsiu-home) can show that
      * profile's Continue watching without a second sign-in. Kept in the app's private storage only; never put in a URL.
      */
     @JavascriptInterface

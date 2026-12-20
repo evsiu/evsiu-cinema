@@ -1,7 +1,7 @@
 // evsiu Media for Android TV / Google TV / Fire TV / NVIDIA Shield.
 //   :app  — the Android app (WebView shell for the web UI + native Media3 player)
 //   :core — plain Kotlin/JVM: capability mapping, remote keys, frame-rate matching, server check, bridge payloads
-//   :home — evsiu Home, the Zidoo's Apple-TV-style home screen (own small app, talks to :app through HomeLinkProvider)
+// evsiu Home (the Zidoo home screen) is its own project now: github.com/evsiu/evsiu-home (talks to :app through HomeLinkProvider)
 pluginManagement {
     repositories {
         google {
@@ -29,4 +29,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "evsiu-cinema-android-tv"
-include(":app", ":core", ":home")
+include(":app", ":core")
