@@ -80,8 +80,8 @@ class GeckoPage(
                 .useTrackingProtection(false)
                 .viewportMode(GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
                 .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
-                // the web app's TV detection reads the app name; ?layout=tv (MainActivity) picks the 10-foot layout
-                .userAgentOverride("${GeckoSession.getDefaultUserAgent()} evsiuCinemaTV/${BuildConfig.VERSION_NAME}")
+                // the web app's TV detection reads the app name, the glass choice the model (Gecko's own UA names none); ?layout=tv (MainActivity) picks the 10-foot layout
+                .userAgentOverride("${GeckoSession.getDefaultUserAgent()} evsiuCinemaTV/${BuildConfig.VERSION_NAME} evsiuModel/${(android.os.Build.MODEL ?: "").replace(' ', '_')}")
                 .build(),
         )
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
@@ -242,8 +242,19 @@ class GeckoPage(
                     .consoleOutput(BuildConfig.DEBUG)
                     .javaScriptEnabled(true)
                     .preferredColorScheme(GeckoRuntimeSettings.COLOR_SCHEME_DARK)
+                    // the TV layout is 1920 CSS px wide. Left to the box's own density (3.0 on the Zidoo) Gecko laid out 1920 px at
+                    // devicePixelRatio 3 and zoomed the result down to fit: every layer, blur and video frame was painted for a
+                    // 5760 px wide page (frameP95 133 ms, 20 Dec 2026). The density that makes 1920 CSS px fill the screen exactly:
+                    // 1.0 on a 1080p UI, 2.0 on a 4K UI (full sharpness, nothing painted twice).
+                    .displayDensityOverride(cssDensity(a))
                     .build(),
             ).also { rt = it }
+        }
+
+        /** device pixels per CSS px for a 1920-wide layout on this screen */
+        fun cssDensity(a: Activity): Float {
+            val m = a.resources.displayMetrics
+            return (maxOf(m.widthPixels, m.heightPixels) / 1920f).coerceIn(0.5f, 4f)
         }
 
         fun extReady(a: Activity): GeckoResult<WebExtension> = synchronized(this) {

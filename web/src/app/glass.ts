@@ -14,6 +14,12 @@ export type LiteReason = 'tv' | 'software' | 'weak' | null;
 export function liteReason(): LiteReason {
   const n = navigator as Navigator & { deviceMemory?: number };
   const ua = navigator.userAgent;
+  // Edison's Zidoo Z9X 8K (S928X, its own Gecko engine at the right density): strong enough for the same clear glass as the desktop
+  // (Edison, 20 Dec 2026: "the liquid glass is not coming through ... like on desktop"). Its frame times are in the app's diagnostics.
+  if (ZIDOO.test(ua)) {
+    document.documentElement.classList.add?.('tv-strong'); // tv.css: the TV app keeps backdrop blur and the hero's soft filters here
+    return null;
+  }
   if (document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(ua)) return 'tv';
   const r = renderer();
   if (r && SOFTWARE.test(r)) return 'software';
@@ -27,6 +33,8 @@ export function lowEndDevice(): boolean {
   return liteReason() !== null;
 }
 
+/** Zidoo players by model name in the user agent (the system web view names the model; the Gecko build adds evsiuModel/<model>) (Z9X 8K, Z9X Pro, Z10 Pro, Z2000 Pro, UHD3000/5000/8000) */
+const ZIDOO = /(^|[^A-Za-z0-9])(Z9X|Z10|Z2000|UHD[358]000)(?![0-9])/;
 const SOFTWARE = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver|WARP/i;
 let rendererName: string | undefined;
 /** The WebGL renderer string, asked once per load ('' when WebGL is off or hidden: that says nothing certain either way). */

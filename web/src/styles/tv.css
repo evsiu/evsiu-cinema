@@ -17,9 +17,10 @@ html.layout-tv .icon-btn { width: 3.2rem; height: 3.2rem; }
 html.native-tv .trailer-preview { transition: none; }
 html.native-tv .tp-player { transform: none; }
 html.native-tv .tp-video { transform: none; }
-html.native-tv *,
-html.native-tv *::before,
-html.native-tv *::after {
+/* except a box strong enough for the full look (html.tv-strong: the Zidoo, app/glass.ts), which keeps the desktop's clear glass */
+html.native-tv:not(.tv-strong) *,
+html.native-tv:not(.tv-strong) *::before,
+html.native-tv:not(.tv-strong) *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   text-shadow: none !important;
@@ -35,8 +36,8 @@ html.native-tv .card,
 html.native-tv .btn,
 html.native-tv .tab { transition-duration: 90ms !important; }
 html.native-tv { scroll-behavior: auto !important; }
-html.native-tv .hero-bg,
-html.native-tv .hero-art { filter: none !important; }
+html.native-tv:not(.tv-strong) .hero-bg,
+html.native-tv:not(.tv-strong) .hero-art { filter: none !important; }
 
 /* the scrolled top bar's scroll edge (a soft tint, no solid band) is in app.css (.tabbar-wrap::before, glass-lite) */
 /* native scroll-into-view / anchor jumps stop below the fixed bar too (the D-pad scroll in nav/spatial.tsx sets its own offsets) */

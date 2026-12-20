@@ -1,6 +1,7 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
 import { TestModes } from './testmode';
+import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
 import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
 import { PartyGifs, registerGifs } from './party/gifs';
@@ -1288,6 +1289,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       : undefined;
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
+  });
+  // Device diagnostics (diag.ts): the TV apps' own logs, crash / freeze reports and what each play really used; admins read them back
+  const diag = new DiagStore(join(cfg.cacheDir, 'diag'));
+  app.post<{ Body: Record<string, unknown> }>('/api/diag', { bodyLimit: DIAG_MAX_BODY + 4096 }, async (req) => {
+    const s = session(req);
+    const r = parseDiag(req.body, s.profile.id, Date.now());
+    if (!r) throw new HttpError(400, 'bad report');
+    const kept = await diag.add(r);
+    req.log.info({ diag: r.kind, device: r.device, app: r.app, version: r.version, bytes: JSON.stringify(r.body ?? null).length, kept }, 'device diagnostics');
+    return { ok: true };
+  });
+  app.get<{ Querystring: { device?: string; kind?: string; app?: string; since?: string; limit?: string } }>('/api/diag', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const q = req.query;
+    return {
+      devices: diag.devices(),
+      reports: diag.list({ device: q.device, kind: q.kind, app: q.app, since: q.since ? Number(q.since) : undefined, limit: q.limit ? Number(q.limit) : undefined }),
+    };
   });
   // Test mode (shared/testmode.ts): a device the viewer switched on (max 1 h) takes "open this screen" / "play this title"
   // from an admin, nothing else. The device polls; commands for a device not in test mode are refused.
