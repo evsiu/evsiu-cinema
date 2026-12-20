@@ -62,14 +62,29 @@ export async function browseScoped(source: CinemaSource, scope: BrowseScope, f: 
   if (scope.service) return source.browse({ ...f, where: 'all', service: scope.service, page });
   if (!scope.collections.length || !source.getCuratedCollection) return { items: [], total: 0, page: 1, hasMore: false };
   const limit = Math.min(SCOPE_MAX, SCOPE_PAGE * page);
-  const read = (id: string) => source.getCuratedCollection!(id, { limit, date }).catch(() => null);
-  const reads = await Promise.all(scope.collections.map(read));
+  const read = (id: string, at = limit) => source.getCuratedCollection!(id, { limit: at, date }).catch(() => null);
+  const reads = await Promise.all(scope.collections.map((id) => read(id)));
   // a big list the server is still building answers partial (on 19 Dec Marvel's 5,000 read came back partial with 0 titles, complete 5 s
   // later): ask those again a few times before showing a short or empty list as the whole tile
   for (let round = 1; round <= PARTIAL_RETRIES && reads.some((r) => r?.partial); round++) {
     await new Promise((ok) => setTimeout(ok, PARTIAL_WAIT_MS * round));
     await Promise.all(reads.map(async (r, i) => { if (r?.partial) reads[i] = (await read(scope.collections[i]!)) ?? r; }));
   }
+  // still being built after the retries (20 Dec 2026, live: Universal's limit=600 answered partial with no titles, and the page took it as the
+  // end of the list): show the last COMPLETE step of that collection instead (the server has it cached), and keep "more" open so the next
+  // scroll asks for the deeper list again. The list never shrinks and never stops early.
+  let building = false;
+  await Promise.all(reads.map(async (r, i) => {
+    if (!r?.partial) return;
+    building = true;
+    for (let at = limit - SCOPE_PAGE; at >= SCOPE_PAGE; at -= SCOPE_PAGE) {
+      const prev = await read(scope.collections[i]!, at);
+      if (prev && !prev.partial) {
+        if ((prev.row?.items.length ?? 0) > (r.row?.items.length ?? 0)) reads[i] = prev;
+        return;
+      }
+    }
+  }));
   // every read failed: say so (Browse shows "couldn't load" with Try again), never an empty "no titles match"
   if (reads.every((r) => r === null)) throw new Error('The collections behind this page did not load');
   const seen = new Set<string>();
@@ -78,5 +93,5 @@ export async function browseScoped(source: CinemaSource, scope: BrowseScope, f: 
   for (const r of reads) for (const it of r?.row?.items ?? []) if (!isUnreleased(it.title) && !seen.has(it.title.id) && !!seen.add(it.title.id)) all.push(it.title);
   // '' and 'any' = every language on a scoped list (a studio or a service is not an English-only list)
   const items = applyFilters(all, { ...f, language: f.language && f.language !== 'any' ? f.language : undefined });
-  return { items, total: items.length, page, hasMore: limit < SCOPE_MAX && reads.some((r) => !!r?.hasMore), replace: true };
+  return { items, total: items.length, page, hasMore: limit < SCOPE_MAX && (building || reads.some((r) => !!r?.hasMore)), replace: true };
 }
