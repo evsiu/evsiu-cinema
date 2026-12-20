@@ -183,6 +183,8 @@ import kotlin.math.roundToLong
 @OptIn(UnstableApi::class)
 class PlayerActivity : TvActivity(), Player.Listener {
     companion object {
+        /** Audio sync choices in the info panel, in the order OK walks them (ms; positive = the picture waits for the sound) */
+        val SYNC_STEPS = intArrayOf(0, 40, 80, 120, 160, 200, 250, 300, 400, -40, -80, -120, -160, -200)
         const val EXTRA_SPEC = "spec"
         private const val HIDE_AFTER_MS = 5000L
         private const val SCRUB_COMMIT_MS = 700L
@@ -683,6 +685,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build(),
         )
+        syncUs = prefs.audioSyncMs * 1000L
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
         // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
         // decoder for DV 8.x (HDR10 + HDR10+ reach the TV untouched) instead of a conversion on the box (core/HdrEvidence.kt)
@@ -885,7 +888,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val full = DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r
         // the same report straight to the server's diagnostics too (DiagSender.kt), with what the picture and sound settings were
         DiagSender.send(com.evsiu.cinema.core.Diag.KIND_PLAY, full + mapOf("title" to spec.title, "live" to isLive, "dvDecoder" to prefs.dvDecoder,
-            "sound" to prefs.soundOutput, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
+            "sound" to prefs.soundOutput, "audioSyncMs" to prefs.audioSyncMs, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
         return mapOf("report" to full)
     }
 
@@ -2924,7 +2927,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
             // stricter check in core/PassthroughEvidence.kt adds any, the sink takes the same list the server was told.
             // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
             val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
-            if (r.added.isEmpty()) return DefaultRenderersFactory(this)
+            if (r.added.isEmpty()) return object : DefaultRenderersFactory(this) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { SyncedSink(it) }
+            }
             val enc = DeviceProbe.ENCODINGS.filterValues { it in r.formats }.keys
             return fixedSink(AudioCapabilities((enc + C.ENCODING_PCM_16BIT).toIntArray(), r.maxChannels))
         }
@@ -2941,11 +2947,36 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun fixedSink(fixed: AudioCapabilities): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder()
-                    .setAudioCapabilities(fixed)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .build()
+                SyncedSink(
+                    DefaultAudioSink.Builder()
+                        .setAudioCapabilities(fixed)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                        .build(),
+                )
+        }
+    }
+
+    /** the lip-sync offset in µs, read by the playback thread on every clock read (Prefs.audioSyncMs, changed live in the info panel) */
+    @Volatile private var syncUs = 0L
+
+    /**
+     * Lip sync (Edison, 20 Dec 2026: "there is audio delays"): the audio clock the video follows is moved by [syncUs], so with a
+     * positive offset every frame is shown that much later (the picture waits for a soundbar that decodes Atmos / TrueHD late),
+     * negative shows it earlier. Works the same for decoded sound and bitstreams (the clock, not the samples, moves).
+     */
+    private inner class SyncedSink(sink: AudioSink) : androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+            val p = super.getCurrentPositionUs(sourceEnded)
+            return if (p == AudioSink.CURRENT_POSITION_NOT_SET) p else (p - syncUs).coerceAtLeast(0L)
+        }
+    }
+
+    private fun syncLabel(): String = prefs.audioSyncMs.let { ms ->
+        when {
+            ms == 0 -> getString(R.string.audio_sync_off)
+            ms > 0 -> getString(R.string.audio_sync_later, ms)
+            else -> getString(R.string.audio_sync_earlier, -ms)
         }
     }
 
@@ -3032,7 +3063,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun audioName(f: Format): String? = AudioPick.codecName(f.sampleMimeType)
 
     /** What is really reaching the TV and soundbar (for the Fire TV test plan: Atmos, HDR, frame rate). */
-    private fun showInfoPanel() {
+    /** [fromEnd]: which switch keeps the focus when the panel is redrawn (4 = frame rate ... 1 = audio sync) */
+    private fun showInfoPanel(fromEnd: Int = 4) {
         val p = player ?: return
         val v = p.videoFormat
         val a = p.audioFormat
@@ -3055,12 +3087,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         lines.forEach { items += it to {} }
         items += "${getString(R.string.afr)}: ${getString(if (prefs.frameRateMatching) R.string.on else R.string.off)}" to {
             prefs.frameRateMatching = !prefs.frameRateMatching
-            showInfoPanel()
+            showInfoPanel(4)
         }
         items += "${getString(R.string.tunneling)}: ${getString(if (prefs.tunneling) R.string.on else R.string.off)}" to {
             prefs.tunneling = !prefs.tunneling
             Toast.makeText(this, R.string.tunneling_body, Toast.LENGTH_SHORT).show()
-            showInfoPanel()
+            showInfoPanel(3)
         }
         // Soundbar audio: Auto → Best → Dolby Digital 5.1 → PCM → Auto. Picking one clears the automatic step-down.
         items += "${getString(R.string.sound_output)}: ${soundLabel()}" to {
@@ -3073,9 +3105,16 @@ class PlayerActivity : TvActivity(), Player.Listener {
             prefs.audioFallback = false
             prefs.refusedPassthrough = emptySet()
             Toast.makeText(this, R.string.sound_output_body, Toast.LENGTH_SHORT).show()
-            showInfoPanel()
+            showInfoPanel(2)
         }
-        showPanel(getString(R.string.info), items, items.size - 3)
+        // Audio sync (lip sync): steps of 40 ms (one 25 fps frame), live while the panel is open
+        items += "${getString(R.string.audio_sync)}: ${syncLabel()}" to {
+            val i = SYNC_STEPS.indexOf(prefs.audioSyncMs)
+            prefs.audioSyncMs = SYNC_STEPS[(i + 1).mod(SYNC_STEPS.size)]
+            syncUs = prefs.audioSyncMs * 1000L
+            showInfoPanel(1)
+        }
+        showPanel(getString(R.string.info), items, items.size - fromEnd)
     }
 
     // ---------------------------------------------------------------- touch (phones / tablets; the D-pad path above is untouched)

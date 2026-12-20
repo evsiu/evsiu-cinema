@@ -62,6 +62,12 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_DV_DECODER, DV_BASE) ?: DV_BASE
         set(v) = sp.edit().putString(KEY_DV_DECODER, if (v == DV_VS10) DV_VS10 else DV_BASE).apply()
 
+    /** lip sync (player info panel > Audio sync), ms: positive = the sound reaches the room late (a soundbar decoding Atmos), so the
+     *  picture waits that long; negative = the picture is late. Applied live through the player's clock (PlayerActivity.SyncedSink). */
+    var audioSyncMs: Int
+        get() = sp.getInt(KEY_AUDIO_SYNC, 0)
+        set(v) = sp.edit().putInt(KEY_AUDIO_SYNC, v.coerceIn(-500, 500)).apply()
+
     val effectiveSoundOutput: SoundOutput
         get() = AudioHealth.effective(soundOutput, audioFallback)
 
@@ -100,6 +106,7 @@ class Prefs(context: Context) {
         const val DV_BASE = "base"
         const val DV_VS10 = "vs10"
         private const val KEY_DV_DECODER = "dv_decoder"
+        private const val KEY_AUDIO_SYNC = "audio_sync_ms"
         const val KEY_AD_GEO = "adgeo:"
         const val KEY_LIVE_CC = "live_cc"
         const val KEY_FX_DIALOGUE = "fx_dialogue"
