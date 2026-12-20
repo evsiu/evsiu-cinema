@@ -53,3 +53,21 @@ describe('same title, same year, another language is another film', () => {
     expect(dedupeSameTitle([c(138, 'Dracula', 'en', 2000), c(999, 'Dracula', 'en', 3)]).map((x) => x.tmdbId)).toEqual([138]);
   });
 });
+
+describe('tile Browse all never takes a list still being built for its end', () => {
+  it('a deeper read that stays partial shows the last complete step and keeps "more" open (Universal stopped at 400, 20 Dec 2026)', async () => {
+    const { browseScoped, SCOPE_PAGE } = await import('../../web/src/pages/browseScope');
+    const items = (n: number) => Array.from({ length: n }, (_, i) => ({ title: t(`m${i}`, 2000 + (i % 20), `${2000 + (i % 20)}-01-01`) }));
+    const asked: number[] = [];
+    const source = {
+      getCuratedCollection: async (_id: string, o: { limit: number }) => {
+        asked.push(o.limit);
+        return o.limit > 2 * SCOPE_PAGE ? { row: { id: 'c', title: 'c', items: [] }, partial: true, hasMore: true } : { row: { id: 'c', title: 'c', items: items(o.limit) }, hasMore: true };
+      },
+    };
+    const r = await browseScoped(source as never, scope('tile=a24')!, { sort: 'newest' }, 3);
+    expect(r.items.length).toBe(2 * SCOPE_PAGE);
+    expect(r.hasMore).toBe(true);
+    expect(asked).toContain(2 * SCOPE_PAGE);
+  }, 20_000);
+});
