@@ -112,12 +112,13 @@ jobs:
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$out/evsiu-cinema-androidtv-$VERSION-debug.apk"
           # the build with its own page engine (GeckoView): boxes whose web view is too old, e.g. the Zidoo Z9X 8K (/get/zidoo)
           cp app/build/outputs/apk/gecko/release/app-gecko-release.apk "$out/evsiu-cinema-androidtv-gecko-$VERSION.apk"
-          # evsiu Home, the Zidoo's home screen (its own small app, same signing key; artifact and version tags only for now)
+          # evsiu Home, the Zidoo's home screen (its own small app, same signing key; served as /get/home, never as the TV app)
           cp home/build/outputs/apk/release/home-release.apk "$out/evsiu-home-$VERSION.apk"
           (cd "$out" && sha256sum -- *.apk | tee SHA256SUMS-android)
           cp app/build/outputs/apk/standard/release/app-standard-release.apk "$rolling/evsiu-cinema-androidtv.apk"
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$rolling/evsiu-cinema-androidtv-debug.apk"
           cp app/build/outputs/apk/gecko/release/app-gecko-release.apk "$rolling/evsiu-cinema-androidtv-gecko.apk"
+          cp home/build/outputs/apk/release/home-release.apk "$rolling/evsiu-home.apk"
           (cd "$rolling" && sha256sum -- *.apk > SHA256SUMS-android)
       # pushes also publish these APKs to the android-latest release (releases do not use Actions storage), so keep this short
       - uses: actions/upload-artifact@v6
@@ -154,7 +155,7 @@ jobs:
             gh release create "$tag" --prerelease --title "Android TV · latest main" --notes "$notes" --verify-tag
           fi
           # packages first, the checksum file last: a reader in between sees old sums → mismatch → keeps its old copy
-          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk rolling/evsiu-cinema-androidtv-gecko.apk --clobber
+          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk rolling/evsiu-cinema-androidtv-gecko.apk rolling/evsiu-home.apk --clobber
           gh release upload "$tag" rolling/SHA256SUMS-android --clobber
       - name: Publish the rolling APK to the dist-apk branch (reachable with plain git)
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')

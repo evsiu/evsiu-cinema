@@ -3,6 +3,8 @@
 
     <!-- pictures and Continue watching from the evsiu server -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- evsiu Home updates itself from the evsiu server (HomeUpdate.kt); Android still asks the person to confirm each update -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Android 11 shows an app only the packages it declares: the box's apps (to list them) and evsiu Media (its link) -->
     <queries>
@@ -48,5 +50,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".HomeInstallReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -72,6 +72,8 @@ class HomeActivity : TvActivity() {
     private lateinit var grid: FrameLayout
     private lateinit var dockGlass: GlassView
     private lateinit var label: TextView
+    private lateinit var updateNote: TextView
+    private val updateSeen: (HomeUpdate.State) -> Unit = { st -> updateNote.animate().alpha(if (st is HomeUpdate.State.Available) 1f else 0f).setDuration(400).start() }
     private var panel: ControlPanel? = null
 
     private var apps: List<AppEntry> = emptyList()
@@ -98,21 +100,35 @@ class HomeActivity : TvActivity() {
         super.onCreate(savedInstanceState)
         prefs = HomePrefs(this)
         media = MediaLink(this)
+        // diagnostics to evsiu Media's server (DiagSender.kt): crashes, freezes with the main thread's stack, frame times
+        val link = MediaLink(applicationContext)
+        DiagSender.start(applicationContext) { link.config()?.let { c -> c.server?.let { it to c.session } } }
+        DiagSender.screen = "home"
         u = resources.displayMetrics.widthPixels / 1920f
-        images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels)
+        images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels.coerceAtMost(MAX_ART_W))
         build()
         setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
+        HomeUpdate.resumed(this)
+        HomeUpdate.listen(updateSeen)
         loadApps()
         loadShelf()
         main.removeCallbacks(advance)
         main.postDelayed(advance, ADVANCE_MS)
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // never a screen the remote cannot move on: something is always focused
+        if (hasFocus && currentFocus == null && panel == null) tiles.getOrNull(lastFocusIndex)?.requestFocus() ?: tiles.firstOrNull()?.requestFocus()
+    }
+
     override fun onPause() {
+        DiagSender.flushFrames()
+        HomeUpdate.unlisten(updateSeen)
         main.removeCallbacks(advance)
         endMove()
         super.onPause()
@@ -205,6 +221,14 @@ class HomeActivity : TvActivity() {
         root.clipChildren = false
         label = text(27f, 0xFFFFFFFF.toInt()).apply { alpha = 0f; setShadowLayer(pt(8f), 0f, pt(2f), 0x99000000.toInt()) }
         grid.addView(label, FrameLayout.LayoutParams(-2, -2))
+        // a quiet note when evsiu Home has an update waiting (HomeUpdate.kt); the Control Center installs it
+        updateNote = text(22f, 0xFFFFFFFF.toInt()).apply {
+            text = "Update ready  ·  press Menu"
+            setPadding(pti(22f), pti(10f), pti(22f), pti(10f))
+            background = GradientDrawable().apply { cornerRadius = pt(24f); setColor(0x40FFFFFF); setStroke(maxOf(1, pti(1.5f)), 0x4DFFFFFF) }
+            alpha = 0f
+        }
+        root.addView(updateNote, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = pti(50f); rightMargin = pti(80f) })
         showShelfText(null)
     }
 
@@ -228,7 +252,38 @@ class HomeActivity : TvActivity() {
 
     // ---------------------------------------------------------------------------------------------------------------- apps
 
+    @Volatile private var appsLoading = false
+
+    /** the installed apps and their banners, read off the main thread (a box with many apps took long enough to freeze the screen) */
     private fun loadApps() {
+        if (appsLoading) return
+        appsLoading = true
+        io.execute {
+            val t0 = android.os.SystemClock.uptimeMillis()
+            val list = try { readApps() } catch (e: Exception) { DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "error" to e.toString())); null }
+            val art = list?.associate { a -> a.pkg to artFor(a.pkg) }
+            val ms = android.os.SystemClock.uptimeMillis() - t0
+            main.post {
+                appsLoading = false
+                if (isFinishing || list == null || art == null) return@post
+                if (ms > 1500) DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, mapOf("where" to "loadApps", "ms" to ms, "apps" to list.size))
+                if (list == apps && tiles.isNotEmpty()) return@post
+                apps = list
+                buildTiles(art)
+            }
+        }
+    }
+
+    /** an app's own TV banner, else its icon */
+    private fun artFor(pkg: String): Pair<Drawable?, Drawable?> {
+        val pm = packageManager
+        val banner = try { pm.getApplicationBanner(pkg) } catch (_: Exception) { null }
+            ?: try { pm.getLeanbackLaunchIntentForPackage(pkg)?.let { pm.getActivityBanner(it) } } catch (_: Exception) { null }
+        val icon = if (banner == null) try { pm.getApplicationIcon(pkg) } catch (_: Exception) { null } else null
+        return banner to icon
+    }
+
+    private fun readApps(): List<AppEntry> {
         val pm = packageManager
         val found = LinkedHashMap<String, AppEntry>()
         for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
@@ -247,21 +302,15 @@ class HomeActivity : TvActivity() {
             if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
             found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
         }
-        val next = Dock.arrange(found.values.toList(), prefs.order)
-        if (next == apps && tiles.isNotEmpty()) return
-        apps = next
-        buildTiles()
+        return Dock.arrange(found.values.toList(), prefs.order)
     }
 
-    private fun buildTiles() {
+    private fun buildTiles(art: Map<String, Pair<Drawable?, Drawable?>>) {
         val had = (currentFocus as? AppTile)?.app?.pkg
         tiles.forEach { grid.removeView(it) }
         tiles.clear()
-        val pm = packageManager
         for ((i, a) in apps.withIndex()) {
-            val banner = try { pm.getApplicationBanner(a.pkg) } catch (_: Exception) { null }
-                ?: try { pm.getLeanbackLaunchIntentForPackage(a.pkg)?.let { pm.getActivityBanner(it) } } catch (_: Exception) { null }
-            val icon = if (banner == null) try { pm.getApplicationIcon(a.pkg) } catch (_: Exception) { null } else null
+            val (banner, icon) = art[a.pkg] ?: (null to null)
             val t = AppTile(this, a, banner, icon, pt(22f))
             t.id = View.generateViewId()
             t.setOnClickListener { if (moving == t) endMove() else launch(a) }
@@ -378,6 +427,7 @@ class HomeActivity : TvActivity() {
             val cfg = media.config()
             val server = cfg?.server ?: return@execute
             this.server = server
+            main.post { if (!isFinishing) HomeUpdate.check(this, server, force = false) } // at most every ~6 h
             val session = cfg.session
             val list = try {
                 val c = URL("$server/api/home").openConnection() as HttpURLConnection
@@ -504,6 +554,7 @@ class HomeActivity : TvActivity() {
     @android.annotation.SuppressLint("GestureBackNavigation") // Back itself goes to TvActivity (OnBackInvokedCallback on API 33+)
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         lastKey = System.currentTimeMillis()
+        if (event.action == KeyEvent.ACTION_DOWN) DiagSender.onKey(if (panel != null) "home-control" else if (fullShelf) "home-shelf" else "home")
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event) // TvActivity: onBack (predictive back on API 33+)
         if (event.action == KeyEvent.ACTION_DOWN) {
@@ -568,6 +619,8 @@ class HomeActivity : TvActivity() {
         const val GAP = 40f
         const val ROW_GAP = 90f // the name under a focused tile needs room
         const val ROW_TOP = 790f
+        /** artwork is decoded at the screen's width (full quality on a 4K UI), never wider than 4K */
+        const val MAX_ART_W = 3840
 
     }
 }

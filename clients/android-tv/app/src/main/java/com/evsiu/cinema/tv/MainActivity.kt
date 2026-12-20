@@ -76,6 +76,8 @@ class MainActivity : TvActivity(), PageHost {
         super.onCreate(savedInstanceState)
         LauncherAlias.apply(this)
         prefs = Prefs(this)
+        val appCtx = applicationContext
+        DiagSender.start(appCtx) { Prefs(appCtx).let { p -> p.server?.let { it to p.homeSession } } } // DiagSender.kt: logs, crashes, freezes to the server
         val server = prefs.server
         if (server == null) {
             startActivity(Intent(this, SetupActivity::class.java))
@@ -232,6 +234,7 @@ class MainActivity : TvActivity(), PageHost {
 
     /** Menu (☰) on the profile picker: change the server (the web Settings page only offers it in packaged builds) */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) DiagSender.onKey("web")
         if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_UP && ::page.isInitialized) {
             val path = page.url?.let { Uri.parse(it).path } ?: "/"
             if (path == "/profiles") {
@@ -289,6 +292,7 @@ class MainActivity : TvActivity(), PageHost {
     }
 
     override fun onPause() {
+        DiagSender.flushFrames()
         preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
         if (::page.isInitialized && !PlayerHub.playing) {

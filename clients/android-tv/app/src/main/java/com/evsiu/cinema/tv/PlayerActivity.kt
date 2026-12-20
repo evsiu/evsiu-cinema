@@ -427,6 +427,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val appCtx = applicationContext
+        DiagSender.start(appCtx) { Prefs(appCtx).let { p -> p.server?.let { it to p.homeSession } } }
+        DiagSender.screen = "player"
         val raw = intent.getStringExtra(EXTRA_SPEC)
         val parsed = try {
             raw?.let { PlaySpec.parse(it) }
@@ -879,8 +882,20 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun reportExtra(): Map<String, Any?> {
         passthroughFormat()?.name?.let { playReport.passthrough = it }
         val r = playReport.toMap(SystemClock.elapsedRealtime(), player?.currentPosition ?: 0L)
-        return mapOf("report" to (DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r))
+        val full = DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r
+        // the same report straight to the server's diagnostics too (DiagSender.kt), with what the picture and sound settings were
+        DiagSender.send(com.evsiu.cinema.core.Diag.KIND_PLAY, full + mapOf("title" to spec.title, "live" to isLive, "dvDecoder" to prefs.dvDecoder,
+            "sound" to prefs.soundOutput, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
+        return mapOf("report" to full)
     }
+
+    /** the HDMI mode the box is sending at the end of the play and what the TV said it takes (for the diagnostics report) */
+    private fun displayNow(): Map<String, Any?> = try {
+        @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+        val m = d.mode
+        mapOf("hdmiMode" to "${m.physicalWidth}x${m.physicalHeight}@${"%.3f".format(java.util.Locale.US, m.refreshRate)}",
+            "tvHdr" to d.hdrCapabilities?.supportedHdrTypes?.map { when (it) { 1 -> "DV"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "$it" } })
+    } catch (_: Exception) { emptyMap() }
 
     private fun close(extra: Map<String, Any?> = emptyMap()) {
         if (closing) return

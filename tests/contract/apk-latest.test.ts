@@ -166,4 +166,20 @@ describe('GET /api/app/android/latest', () => {
     expect(zr.headers.location).toBe('/get/evsiu-cinema-androidtv-gecko.apk');
     expect((await app.inject({ url: '/get/firetv' })).headers.location).toBe('/get/evsiu-cinema-androidtv.apk');
   });
+
+  it('evsiu Home (the Zidoo home screen app) in the same folder is only ever served as itself', async () => {
+    // before it is published: nothing (never the TV app in its place)
+    expect((await app.inject({ url: '/api/app/android/latest?engine=home' })).statusCode).toBe(404);
+    const h = apk(21, '0.18.8-home');
+    writeFileSync(join(dir, 'evsiu-home-0.18.8.apk'), h);
+    utimesSync(join(dir, 'evsiu-home-0.18.8.apk'), new Date(Date.now() + 20000), new Date(Date.now() + 20000));
+    // the newest file is evsiu Home, yet the TV app's answers stay the TV app
+    expect((await get()).json().url).toBe('/get/evsiu-cinema-androidtv.apk');
+    expect((await app.inject({ url: '/api/app/android/latest?engine=gecko' })).json().url).toBe('/get/evsiu-cinema-androidtv-gecko.apk');
+    expect((await app.inject({ url: '/get/firetv' })).headers.location).toBe('/get/evsiu-cinema-androidtv.apk');
+    const l = await app.inject({ url: '/api/app/android/latest?engine=home' });
+    expect(l.json()).toMatchObject({ engine: 'home', url: '/get/evsiu-home-0.18.8.apk', versionCode: 21 });
+    expect((await app.inject({ url: '/get/home' })).headers.location).toBe('/get/evsiu-home-0.18.8.apk');
+    expect((await app.inject({ url: '/get/evsiu-home-0.18.8.apk' })).rawPayload.length).toBe(h.length);
+  });
 });

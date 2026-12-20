@@ -4,6 +4,7 @@
 //   GET /get/android  → 302 → /get/<newest>.apk     (Google TV / Shield: any browser or "Send Files to TV")
 //   GET /get/zidoo    → 302 → /get/<newest gecko>.apk (the build with its own page engine; ?engine=gecko on latest)
 //   GET /get/googletv → the same (clients/android-tv/INSTALL-GOOGLETV.md)
+//   GET /get/home     → 302 → /get/<newest evsiu-home>.apk (the Zidoo home screen app; ?engine=home on latest)
 //   GET /get/<newest>.apk → the APK (application/vnd.android.package-archive)
 //   GET /api/app/android/latest → {versionCode, versionName, sha256, size, url, minSdk, package} of that APK, for the app's
 //                                 self-updater (docs/app-updates.md); 404 when there is no APK file to describe
@@ -52,8 +53,10 @@ const SAFE = /^[A-Za-z0-9._-]+\.apk$/;
  * Two builds of the TV app share a folder: the standard one (system web view) and the one that brings its own page engine
  * ("gecko" in the file name) for boxes whose web view is too old to update (the Zidoo Z9X 8K, web view 83).
  */
-export type ApkEngine = 'standard' | 'gecko';
-export const engineOf = (name: string): ApkEngine => (/(^|[-_.])gecko([-_.]|$)/i.test(name) ? 'gecko' : 'standard');
+export type ApkEngine = 'standard' | 'gecko' | 'home';
+/** "home" = evsiu Home (com.evsiu.home, the Zidoo's home screen app), never served in place of the TV app */
+export const engineOf = (name: string): ApkEngine =>
+  /(^|[-_.])home([-_.]|$)/i.test(name) ? 'home' : /(^|[-_.])gecko([-_.]|$)/i.test(name) ? 'gecko' : 'standard';
 
 /**
  * The APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up). With a
@@ -61,6 +64,7 @@ export const engineOf = (name: string): ApkEngine => (/(^|[-_.])gecko([-_.]|$)/i
  */
 export function currentApk(o: ApkRoutesOptions, engine: ApkEngine = 'standard'): Apk | null {
   if (engine === 'gecko' && o.apkDir) return newestIn(o.apkDir, 'gecko') ?? newestIn(o.apkDir, 'standard');
+  if (engine === 'home') return o.apkDir ? newestIn(o.apkDir, 'home') : null;
   try {
     if (o.apkPath) {
       const st = statSync(o.apkPath);
@@ -90,7 +94,10 @@ function newestIn(dir: string, engine: ApkEngine): Apk | null {
   }
 }
 
-const engineParam = (q: unknown): ApkEngine => ((q as { engine?: string } | null)?.engine === 'gecko' ? 'gecko' : 'standard');
+const engineParam = (q: unknown): ApkEngine => {
+  const e = (q as { engine?: string } | null)?.engine;
+  return e === 'gecko' || e === 'home' ? e : 'standard';
+};
 
 const viaTunnel = (req: FastifyRequest) => !!(req.headers['cf-ray'] || req.headers['cf-connecting-ip']);
 
@@ -139,6 +146,8 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
   app.get('/get/googletv', latest);
   // Zidoo (and any box whose web view can't be updated): the build with its own page engine
   app.get('/get/zidoo', latestOf('gecko'));
+  // evsiu Home (the Zidoo's home screen); also what its own updater asks for (?engine=home)
+  app.get('/get/home', latestOf('home'));
   app.get<{ Params: { file: string } }>('/get/:file', async (req, reply) => {
     if (!guard(req, reply)) return reply;
     const apk = currentApk(opts, engineOf(req.params.file));

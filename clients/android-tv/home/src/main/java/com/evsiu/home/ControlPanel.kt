@@ -55,6 +55,8 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
     }
 
     fun hide(done: () -> Unit) {
+        updateListener?.let { HomeUpdate.unlisten(it) }
+        updateListener = null
         view.animate().translationX(WIDTH * u * 1.1f).setDuration(300).withEndAction(done).start()
     }
 
@@ -121,11 +123,40 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         val first = row("Device info", "Picture, sound and network, measured") { deviceInfo() }
         row("Developer", "Hidden settings this box still has") { developer() }
         dvRow()
+        updateRow()
         row("Screen saver") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) ?: dream() }
         row("Settings") { start(Intent(Settings.ACTION_SETTINGS)) }
         row("Choose home app", "Switch back to the Zidoo home screen") { start(Intent(Settings.ACTION_HOME_SETTINGS)) }
         first.requestFocus()
     }
+
+    private var updateListener: ((HomeUpdate.State) -> Unit)? = null
+
+    /** evsiu Home's own update (HomeUpdate.kt): the row shows where it is; OK checks, or installs what was found */
+    private fun updateRow() {
+        lateinit var r: TextView
+        r = row("Software update", HomeUpdate.label(HomeUpdate.state)) {
+            when (HomeUpdate.state) {
+                is HomeUpdate.State.Available, is HomeUpdate.State.NeedsPermission, is HomeUpdate.State.Installing -> HomeUpdate.install(a)
+                is HomeUpdate.State.Failed -> if ((HomeUpdate.state as HomeUpdate.State.Failed).info != null) HomeUpdate.install(a) else checkNow()
+                is HomeUpdate.State.Checking, is HomeUpdate.State.Downloading -> Unit
+                else -> checkNow()
+            }
+        }
+        updateListener?.let { HomeUpdate.unlisten(it) }
+        val l: (HomeUpdate.State) -> Unit = { st -> if (page == "home") r.text = "Software update\n" + HomeUpdate.label(st) }
+        updateListener = l
+        HomeUpdate.listen(l)
+    }
+
+    private fun checkNow() {
+        io.execute {
+            val server = media.config()?.server
+            main.post { if (server != null) HomeUpdate.check(a, server, force = true) else r0("Open evsiu Media once first") }
+        }
+    }
+
+    private fun r0(msg: String) { android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_LONG).show() }
 
     /** the Dolby Vision A/B switch for the picture test: base layer (HDR10 / HDR10+) or the box's Dolby decoder with VS10 */
     private fun dvRow() {
@@ -134,11 +165,22 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
             HomeLink.DV_VS10 -> "Box's Dolby decoder (VS10 to HDR10)"
             else -> "HDR10+ base layer (default)"
         }
-        var now = media.config()?.dv
+        // evsiu Media answers over Binder; when it is not running it starts first, so never on the main thread
+        var now: String? = null
+        var busy = true
         lateinit var r: TextView
-        r = row("Dolby Vision", sub(now)) {
-            now = media.setDv(if (now == HomeLink.DV_VS10) HomeLink.DV_BASE else HomeLink.DV_VS10)
-            r.text = "Dolby Vision\n" + sub(now)
+        r = row("Dolby Vision", "Reading…") {
+            if (busy) return@row
+            busy = true
+            val want = if (now == HomeLink.DV_VS10) HomeLink.DV_BASE else HomeLink.DV_VS10
+            io.execute {
+                val got = media.setDv(want)
+                main.post { now = got; busy = false; r.text = "Dolby Vision\n" + sub(got) }
+            }
+        }
+        io.execute {
+            val got = media.config()?.dv
+            main.post { now = got; busy = false; r.text = "Dolby Vision\n" + sub(got) }
         }
     }
 
