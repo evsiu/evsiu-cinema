@@ -246,6 +246,13 @@ class HomeActivity : TvActivity() {
                 found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
             }
         }
+        // other home screens (the Zidoo's own) as tiles too, so the box's original home is always one press away
+        val homes = try { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0) } catch (_: Exception) { emptyList() }
+        for (ri in homes) {
+            val pkg = ri.activityInfo?.packageName ?: continue
+            if (isEvsiu(pkg) || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
+            found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
+        }
         val next = Dock.arrange(found.values.toList(), prefs.homeOrder)
         if (next == apps && tiles.isNotEmpty()) return
         apps = next
@@ -322,7 +329,9 @@ class HomeActivity : TvActivity() {
 
     private fun launch(a: AppEntry) {
         val pm = packageManager
-        val i = pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg) ?: return
+        val i = pm.getLeanbackLaunchIntentForPackage(a.pkg) ?: pm.getLaunchIntentForPackage(a.pkg)
+            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(a.pkg).takeIf { it.resolveActivity(pm) != null }
+            ?: return
         try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { }
     }
 
