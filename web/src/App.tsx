@@ -265,19 +265,28 @@ function Shell() {
   }, [loc.pathname, visitKey]); // (a tab press back onto the page still on screen is a new visit on the same path: it starts at the top too)
 
   // test mode (Settings > About, max 1 h): an admin's "open this screen" / "play this title" for this device (app/testMode.ts)
-  // (loaded after the first screen: it is not part of the first-load budget)
+  // (its code loads only while test mode is on, or once Settings turns it on: no launch request otherwise)
   const [testUntil, setTestUntil] = useState<number | null>(null);
   useEffect(() => {
     let off: (() => void) | undefined;
     let stop: (() => void) | undefined;
     let alive = true;
-    void import('./app/testMode').then((m) => {
-      if (!alive) return;
-      setTestUntil(m.testModeUntil());
-      off = m.onTestMode(setTestUntil);
-      stop = m.runTestMode(source, (path) => nav(path));
-    }).catch(() => undefined);
-    return () => { alive = false; off?.(); stop?.(); };
+    let loading = false;
+    const load = () => {
+      if (loading) return;
+      loading = true;
+      void import('./app/testMode').then((m) => {
+        if (!alive) return;
+        setTestUntil(m.testModeUntil());
+        off = m.onTestMode(setTestUntil);
+        stop = m.runTestMode(source, (path) => nav(path));
+      }).catch(() => { loading = false; });
+    };
+    let on = false;
+    try { on = Number(localStorage.getItem('evsiu-test-mode')) > Date.now(); } catch { /* ignore */ }
+    if (on) load();
+    window.addEventListener('evsiu-test-mode', load);
+    return () => { alive = false; window.removeEventListener('evsiu-test-mode', load); off?.(); stop?.(); };
   }, [source, nav]);
 
   if (!profile && !loc.pathname.startsWith('/profiles') && !loc.pathname.startsWith('/invite')) return <Navigate to="/profiles" replace />;

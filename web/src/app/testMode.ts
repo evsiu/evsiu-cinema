@@ -23,6 +23,8 @@ function set(u: number | null): void {
   until = u && u > Date.now() ? u : null;
   try { if (until) localStorage.setItem(KEY, String(until)); else localStorage.removeItem(KEY); } catch { /* ignore */ }
   for (const l of listeners) l(until);
+  // App.tsx loads this module only when test mode is on (or turned on here, in Settings): tell it
+  try { window.dispatchEvent(new Event('evsiu-test-mode')); } catch { /* ignore */ }
 }
 
 export function deviceId(): string {
