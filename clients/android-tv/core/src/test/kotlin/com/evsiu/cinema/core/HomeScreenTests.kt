@@ -125,3 +125,14 @@ class DeviceInfoTest {
         assertTrue(m.getValue("App").contains("engines [armeabi-v7a, armeabi]"))
     }
 }
+
+class HomeLinkTest {
+    @Test
+    fun linesRoundTrip() {
+        val lines = listOf("Box" to "Droidlogic Z9X 8K · 1.3.80_G", "Sound\tto bar" to "TrueHD\t, DTS-HD MA")
+        val back = com.evsiu.cinema.core.home.HomeLink.unpackLines(com.evsiu.cinema.core.home.HomeLink.packLines(lines))
+        assertEquals(listOf("Box" to "Droidlogic Z9X 8K · 1.3.80_G", "Sound to bar" to "TrueHD , DTS-HD MA"), back)
+        assertEquals(emptyList<Pair<String, String>>(), com.evsiu.cinema.core.home.HomeLink.unpackLines(listOf("no tab", "\tleading")))
+        assertEquals("com.evsiu.cinema.tv.homelink", com.evsiu.cinema.core.home.HomeLink.authority("com.evsiu.cinema.tv"))
+    }
+}

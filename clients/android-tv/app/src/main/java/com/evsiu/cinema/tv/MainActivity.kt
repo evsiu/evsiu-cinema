@@ -75,7 +75,6 @@ class MainActivity : TvActivity(), PageHost {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LauncherAlias.apply(this)
-        com.evsiu.cinema.tv.home.HomeActivity.apply(this) // the Zidoo's Home app (off on every other device)
         prefs = Prefs(this)
         val server = prefs.server
         if (server == null) {

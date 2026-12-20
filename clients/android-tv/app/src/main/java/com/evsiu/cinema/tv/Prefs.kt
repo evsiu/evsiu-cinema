@@ -54,19 +54,10 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_HOME_SESSION, null)
         set(v) = sp.edit().apply { if (v == null) remove(KEY_HOME_SESSION) else putString(KEY_HOME_SESSION, v) }.apply()
 
-    /** the person's own app order on the home screen (package names, comma-separated; core/home/Dock.kt) */
-    var homeOrder: List<String>
-        get() = sp.getString(KEY_HOME_ORDER, null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
-        set(v) = sp.edit().putString(KEY_HOME_ORDER, v.joinToString(",")).apply()
-
-    /** the home screen is offered as the box's Home app (on by default on the Zidoo; Settings can switch it) */
-    var homeScreen: Boolean
-        get() = sp.getBoolean(KEY_HOME_SCREEN, true)
-        set(v) = sp.edit().putBoolean(KEY_HOME_SCREEN, v).apply()
 
     /** Dolby Vision on a TV without it (Zidoo + S95C): "base" = the HEVC decoder shows the HDR10 / HDR10+ base layer (default);
      *  "vs10" = the box's own Dolby decoder runs and its VS10 engine turns the picture into HDR10. For the side-by-side test
-     *  (home screen Control Center > Dolby Vision). */
+     *  (evsiu Home's Control Center > Dolby Vision, through HomeLinkProvider). */
     var dvDecoder: String
         get() = sp.getString(KEY_DV_DECODER, DV_BASE) ?: DV_BASE
         set(v) = sp.edit().putString(KEY_DV_DECODER, if (v == DV_VS10) DV_VS10 else DV_BASE).apply()
@@ -124,7 +115,5 @@ class Prefs(context: Context) {
         const val KEY_PT_REFUSED = "pt_refused"
         const val KEY_DEBUG_PROBE = "debug_probe"
         const val KEY_HOME_SESSION = "home_session"
-        const val KEY_HOME_ORDER = "home_order"
-        const val KEY_HOME_SCREEN = "home_screen"
     }
 }

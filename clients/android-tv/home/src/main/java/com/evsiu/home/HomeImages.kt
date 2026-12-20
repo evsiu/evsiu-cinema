@@ -1,4 +1,4 @@
-package com.evsiu.cinema.tv.home
+package com.evsiu.home
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

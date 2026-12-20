@@ -1,17 +1,13 @@
-package com.evsiu.cinema.tv.home
+package com.evsiu.home
 
 import android.animation.ObjectAnimator
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -25,16 +21,11 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.home.AppEntry
 import com.evsiu.cinema.core.home.Badges
 import com.evsiu.cinema.core.home.Dock
 import com.evsiu.cinema.core.home.Shelf
 import com.evsiu.cinema.core.home.ShelfItem
-import com.evsiu.cinema.tv.MainActivity
-import com.evsiu.cinema.tv.Prefs
-import com.evsiu.cinema.tv.R
-import com.evsiu.cinema.tv.TvActivity
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -55,7 +46,9 @@ import java.util.concurrent.Executors
  * change every [ADVANCE_MS], which pauses while the remote is in use.
  */
 class HomeActivity : TvActivity() {
-    private lateinit var prefs: Prefs
+    private lateinit var prefs: HomePrefs
+    private lateinit var media: MediaLink
+    @Volatile private var server: String? = null
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "evsiu-home").also { it.isDaemon = true } }
     private var images: HomeImages? = null
@@ -103,7 +96,8 @@ class HomeActivity : TvActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = Prefs(this)
+        prefs = HomePrefs(this)
+        media = MediaLink(this)
         u = resources.displayMetrics.widthPixels / 1920f
         images = HomeImages({ url -> allowed(url) }, resources.displayMetrics.widthPixels)
         build()
@@ -250,10 +244,10 @@ class HomeActivity : TvActivity() {
         val homes = try { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0) } catch (_: Exception) { emptyList() }
         for (ri in homes) {
             val pkg = ri.activityInfo?.packageName ?: continue
-            if (isEvsiu(pkg) || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
+            if (isEvsiu(pkg) || pkg == packageName || found.containsKey(pkg) || pkg == "com.android.settings" || pkg == "com.android.tv.settings") continue
             found[pkg] = AppEntry(pkg, ri.loadLabel(pm).toString())
         }
-        val next = Dock.arrange(found.values.toList(), prefs.homeOrder)
+        val next = Dock.arrange(found.values.toList(), prefs.order)
         if (next == apps && tiles.isNotEmpty()) return
         apps = next
         buildTiles()
@@ -348,7 +342,7 @@ class HomeActivity : TvActivity() {
     private fun endMove() {
         wiggle?.cancel(); wiggle = null
         moving?.rotation = 0f
-        if (moving != null) prefs.homeOrder = apps.map { it.pkg }
+        if (moving != null) prefs.order = apps.map { it.pkg }
         moving = null
     }
 
@@ -370,18 +364,21 @@ class HomeActivity : TvActivity() {
 
     // ---------------------------------------------------------------------------------------------------------------- shelf
 
-    private fun isEvsiu(pkg: String) = pkg == packageName || pkg.startsWith("com.evsiu.cinema")
+    private fun isEvsiu(pkg: String) = pkg.startsWith("com.evsiu.cinema")
     private fun showingEvsiu() = focusedApp?.let { isEvsiu(it.pkg) } ?: true
 
     private fun allowed(url: String): Boolean {
-        val s = prefs.server?.trimEnd('/') ?: return false
+        val s = server ?: return false
         return url.startsWith("$s/")
     }
 
     private fun loadShelf() {
-        val server = prefs.server?.trimEnd('/') ?: return
-        val session = prefs.homeSession
         io.execute {
+            // evsiu Media's server and signed-in profile (MediaLink); nothing to show until it has been set up
+            val cfg = media.config()
+            val server = cfg?.server ?: return@execute
+            this.server = server
+            val session = cfg.session
             val list = try {
                 val c = URL("$server/api/home").openConnection() as HttpURLConnection
                 c.connectTimeout = 6000; c.readTimeout = 12000
@@ -499,9 +496,7 @@ class HomeActivity : TvActivity() {
 
     private fun open(it: ShelfItem, play: Boolean) {
         val uri = if (play) "evsiu://play/${it.id}" else "evsiu://title/${it.kind}/${it.id}"
-        try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setClass(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { }
+        media.open(uri)
     }
 
     // ---------------------------------------------------------------------------------------------------------------- keys
@@ -552,7 +547,7 @@ class HomeActivity : TvActivity() {
 
     private fun openPanel() {
         if (panel != null) return
-        val p = ControlPanel(this, backdrop, u, prefs) { closePanel() }
+        val p = ControlPanel(this, backdrop, u, media, io) { closePanel() }
         panel = p
         root.addView(p.view, FrameLayout.LayoutParams(pti(ControlPanel.WIDTH), -1, Gravity.END).apply {
             topMargin = pti(40f); bottomMargin = pti(40f); rightMargin = pti(40f)
@@ -574,19 +569,5 @@ class HomeActivity : TvActivity() {
         const val ROW_GAP = 90f // the name under a focused tile needs room
         const val ROW_TOP = 790f
 
-        /**
-         * The home screen is offered as a Home app on the Zidoo only (and only while Prefs.homeScreen is on): the box shows its
-         * "choose a home app" list, Edison picks it with "Always". Everywhere else the component stays off, so no other device
-         * ever sees it.
-         */
-        fun apply(context: Context) {
-            val want = if (CapabilityMapper.isZidoo(Build.MANUFACTURER ?: "", Build.MODEL ?: "") && Prefs(context).homeScreen)
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-            val c = ComponentName(context.packageName, HomeActivity::class.java.name)
-            try {
-                val pm = context.packageManager
-                if (pm.getComponentEnabledSetting(c) != want) pm.setComponentEnabledSetting(c, want, PackageManager.DONT_KILL_APP)
-            } catch (_: Exception) { }
-        }
     }
 }

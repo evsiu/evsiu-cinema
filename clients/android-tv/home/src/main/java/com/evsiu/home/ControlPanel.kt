@@ -1,4 +1,4 @@
-package com.evsiu.cinema.tv.home
+package com.evsiu.home
 
 import android.app.Activity
 import android.content.ComponentName
@@ -20,19 +20,18 @@ import android.widget.TextClock
 import android.widget.TextView
 import com.evsiu.cinema.core.home.DevShortcut
 import com.evsiu.cinema.core.home.DevShortcuts
-import com.evsiu.cinema.core.home.DeviceInfo
-import com.evsiu.cinema.tv.DeviceProbe
-import com.evsiu.cinema.tv.Prefs
+import com.evsiu.cinema.core.home.HomeLink
+import java.util.concurrent.ExecutorService
 
 /**
  * The Control Center: a tall clear-glass panel on the right (Menu on the remote opens it, Back closes it), like tvOS's. The time
  * lives here, not on the home screen. Pages:
- *  - Device info: what the box, TV and soundbar really support (DeviceProbe, the same report the server logs).
+ *  - Device info: what the box, TV and soundbar really support (measured by evsiu Media, the same report its server logs).
  *  - Developer: the settings screens this firmware hides from its menus but still has (only ones that open here are listed).
  *    No app can switch network debugging on by itself; Android keeps that for the system.
  *  - Screen saver, Settings, Choose home app.
  */
-class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val prefs: Prefs, private val close: () -> Unit) {
+class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: Float, private val media: MediaLink, private val io: ExecutorService, private val close: () -> Unit) {
     val view = FrameLayout(a)
     private val glass = GlassView(a, backdrop, 40f * u, strong = true)
     private val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -124,17 +123,22 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         dvRow()
         row("Screen saver") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) ?: dream() }
         row("Settings") { start(Intent(Settings.ACTION_SETTINGS)) }
-        row("Choose home app", "Switch back to the Zidoo home screen") { start(Intent(Settings.ACTION_HOME_SETTINGS)) ?: run { prefs.homeScreen = false; HomeActivity.apply(a); close() } }
+        row("Choose home app", "Switch back to the Zidoo home screen") { start(Intent(Settings.ACTION_HOME_SETTINGS)) }
         first.requestFocus()
     }
 
     /** the Dolby Vision A/B switch for the picture test: base layer (HDR10 / HDR10+) or the box's Dolby decoder with VS10 */
     private fun dvRow() {
-        fun sub() = if (prefs.dvDecoder == Prefs.DV_VS10) "Box's Dolby decoder (VS10 to HDR10)" else "HDR10+ base layer (default)"
+        fun sub(dv: String?) = when (dv) {
+            null -> "Open evsiu Media once first"
+            HomeLink.DV_VS10 -> "Box's Dolby decoder (VS10 to HDR10)"
+            else -> "HDR10+ base layer (default)"
+        }
+        var now = media.config()?.dv
         lateinit var r: TextView
-        r = row("Dolby Vision", sub()) {
-            prefs.dvDecoder = if (prefs.dvDecoder == Prefs.DV_VS10) Prefs.DV_BASE else Prefs.DV_VS10
-            r.text = "Dolby Vision\n" + sub()
+        r = row("Dolby Vision", sub(now)) {
+            now = media.setDv(if (now == HomeLink.DV_VS10) HomeLink.DV_BASE else HomeLink.DV_VS10)
+            r.text = "Dolby Vision\n" + sub(now)
         }
     }
 
@@ -143,13 +147,13 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
         list.removeAllViews()
         heading("Device info")
         note("Measuring…")
-        Thread {
-            val lines = try { DeviceInfo.lines(DeviceProbe.report(a, prefs)) } catch (_: Exception) { emptyList() }
+        io.execute {
+            val lines = media.deviceInfo()
             main.post {
                 if (page != "info") return@post
                 list.removeAllViews()
                 heading("Device info")
-                if (lines.isEmpty()) note("This box didn't answer.")
+                if (lines.isEmpty()) note("Open evsiu Media once, then try again.")
                 var first: View? = null
                 for ((k, v) in lines) {
                     val r = row(k, v) { }
@@ -157,7 +161,7 @@ class ControlPanel(private val a: Activity, backdrop: Backdrop, private val u: F
                 }
                 first?.requestFocus()
             }
-        }.apply { isDaemon = true }.start()
+        }
     }
 
     private fun developer() {

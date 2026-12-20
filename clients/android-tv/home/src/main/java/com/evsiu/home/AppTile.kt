@@ -1,4 +1,4 @@
-package com.evsiu.cinema.tv.home
+package com.evsiu.home
 
 import android.annotation.SuppressLint
 import android.content.Context

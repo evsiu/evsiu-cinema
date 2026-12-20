@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- LAN servers are plain HTTP on a private address (http://<nas>:8095); HTTPS stays default for public names. -->
+    <issue id="InsecureBaseConfiguration" severity="informational" />
+    <!-- The WebView only ever loads the server the user picked on first run and refuses other origins; the bridge
+         is that app's own API. JavaScript is the point of a web UI. -->
+    <issue id="SetJavaScriptEnabled" severity="informational" />
+    <issue id="JavascriptInterface" severity="error" />
+    <!-- Version pins are deliberate (see gradle/libs.versions.toml); CI should not fail on a newer release. -->
+    <issue id="GradleDependency" severity="informational" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="informational" />
+    <issue id="OldTargetApi" severity="informational" />
+</lint>
