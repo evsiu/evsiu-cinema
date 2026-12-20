@@ -342,7 +342,8 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
     if (r.partial) reply.header('x-evsiu-partial', '1');
     // a full answer may have more behind it: the page offers "Show more" (a bigger limit) until a read comes back short
     const n = r.row?.items.length ?? 0;
-    return { id, row: r.row, partial: r.partial, hasMore: !!limit && n >= limit - 10 && limit < COLLECTION_PAGE_MAX };
+    // a partial answer (the list is still being built) is never the end of it: "more" stays open so the page asks again (20 Dec 2026)
+    return { id, row: r.row, partial: r.partial, hasMore: !!limit && limit < COLLECTION_PAGE_MAX && (r.partial || n >= limit - 10) };
   });
   /** GET /api/tiles/:id/series → { rows }: the tile's film series (The Avengers, Iron Man …), each in release order */
   app.get<{ Params: { id: string } }>('/api/tiles/:id/series', async (req) => {
