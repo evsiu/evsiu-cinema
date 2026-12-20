@@ -283,6 +283,7 @@ object DeviceProbe {
         "hardware" to Build.HARDWARE,
         "board" to Build.BOARD,
         "firmware" to Build.DISPLAY,
+        "abis" to Build.SUPPORTED_ABIS.toList(),
         "webView" to webView(),
         "hdrTypes" to hdrTypes(d).map { it.name },
         // the TV's own list from the HDMI driver (Amlogic) and what the app uses after it: DV claimed by the box but not the TV

@@ -57,9 +57,10 @@ android {
         create("gecko") {
             dimension = "engine"
             buildConfigField("String", "ENGINE", "\"gecko\"")
-            // GeckoView needs Android 8 (the Zidoo runs 11); only the 64-bit ARM engine (keeps the APK small)
+            // GeckoView needs Android 8 (the Zidoo runs 11). Both ARM engines: the Zidoo Z9X has a 64-bit CPU but very likely a
+            // 32-bit Android (an arm64-only build was refused with "App not installed", 19 Dec 2026); Android picks the right one.
             minSdk = 26
-            ndk { abiFilters += "arm64-v8a" }
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         }
     }
 
