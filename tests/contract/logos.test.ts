@@ -35,6 +35,25 @@ afterAll(async () => {
 });
 
 describe('title logos', () => {
+  it('Home (hero and rows) shows the same backdrop picture as each title page, whatever art the summary came with', async () => {
+    await app.inject({ method: 'GET', url: '/api/home', headers: H() }); // first view queues the art lookups
+    await new Promise((r) => setTimeout(r, 400));
+    const home = (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).json() as HomeData;
+    const pic = (b: unknown) => /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent((b as { url?: string }).url ?? ''))?.[1];
+    const seen = new Map<string, { kind: string; bd: string | undefined }>();
+    for (const h of home.hero) seen.set(h.id, { kind: h.kind, bd: pic(h.backdrop) });
+    for (const r of home.rows) if (r.layout !== 'episode') for (const i of r.items.slice(0, 4)) if (!seen.has(i.title.id)) seen.set(i.title.id, { kind: i.title.kind, bd: pic(i.title.backdrop) });
+    let compared = 0;
+    for (const [id, { kind, bd }] of [...seen].slice(0, 12)) {
+      const t = (await app.inject({ method: 'GET', url: `/api/title/${kind === 'show' ? 'show' : 'movie'}/${id}`, headers: H() })).json() as TitleDetail;
+      if (!t.tmdbId) continue;
+      expect(pic(t.backdrop), id).toBe(`/bd${t.tmdbId}.jpg`);
+      expect(bd, `home art for ${id}`).toBe(pic(t.backdrop));
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(3);
+  });
+
   it('the hero carries a signed English wordmark (the first view waits briefly for it), sent with the bearer token', async () => {
     const home = (await app.inject({ method: 'GET', url: '/api/home', headers: H() })).json() as HomeData;
     const withLogo = home.hero.filter((h) => h.logo);

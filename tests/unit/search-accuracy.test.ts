@@ -42,7 +42,7 @@ function service(o: {
     tmdbIndex: async () => ({ has: () => true, get: () => undefined }) as unknown as Awaited<ReturnType<SearchPorts['tmdbIndex']>>,
     mapSeerr: async (rs: (SeerrMovieResult | SeerrTvResult)[]) => rs.map((r) => ts(`tmdb-${r.mediaType}-${r.id}`, ('title' in r && r.title) || ('name' in r && r.name) || '', { kind: r.mediaType === 'tv' ? 'show' : 'movie', popularity: r.popularity })),
     kidsSafe: async (_s, x) => x,
-    cacheDir: '/tmp/evsiu-search-accuracy-test',
+    cacheDir: `/tmp/evsiu-search-accuracy-test-${process.pid}`, // per run: a fixed folder kept an older run's keyword misses
     collectionTitles: async (_s, ids) => ids.flatMap((id) => o.collections?.[id] ?? []),
     personTitles: async (_s, id) => o.person?.[id] ?? [],
   };

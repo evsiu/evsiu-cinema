@@ -1193,7 +1193,20 @@ export class LiveCatalog {
       return tr ? { ...t, trailer: tr } : t;
     };
     value = { ...value, hero: value.hero.map(withTrailer), rows: value.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: withTrailer(i.title) })) })) };
+    // the personal rows (Ready to play, Up Next, My List, Because you watched ...) show the same picture as each title's page, like the shared rows
+    value = { ...value, rows: await this.matchBackdrops(value.rows, new Set(merged.rows.map((r) => r.id)), Math.min(1200, Math.max(150, deadline - Date.now()))) };
     return { value, partial: partial || merged.partial };
+  }
+
+  /**
+   * Rows built outside the shared page (ids not in `done`): the first tiles wait up to `ms` for their backdrop verdict (a known one answers at
+   * once), then every tile takes the title page's picture when it is known (lookups queued only for the first six of a row).
+   */
+  private async matchBackdrops(rows: Row[], done: Set<string>, ms: number): Promise<Row[]> {
+    const own = rows.filter((r) => !done.has(r.id));
+    const keys = [...new Set(own.flatMap((r) => r.items.slice(0, 6).map((i) => this.logoKey(i.title))).filter((x): x is string => !!x))];
+    if (keys.length) await Promise.all(keys.map((k) => this.logos.warmBackdrop(k, ms)));
+    return rows.map((r) => (done.has(r.id) ? r : { ...r, items: r.items.map((i, n) => ({ ...i, title: this.withBackdrop(i.title, n < 6) })) }));
   }
 
   private headTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1262,7 +1275,8 @@ export class LiveCatalog {
       ]);
       // this page's titles in the library, right under Trending (as on Home)
       const at = merged.rows.findIndex((r) => r.id === 'trending');
-      const rows = ready ? [...merged.rows.slice(0, at + 1), ready, ...merged.rows.slice(at + 1)] : merged.rows;
+      const [readyM] = ready ? await this.matchBackdrops([ready], new Set(), Math.min(1200, Math.max(150, deadline - Date.now()))) : [null];
+      const rows = readyM ? [...merged.rows.slice(0, at + 1), readyM, ...merged.rows.slice(at + 1)] : merged.rows;
       return { value: { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
     }
     const svc = serviceById(page.slice(4))!;
@@ -1373,11 +1387,15 @@ export class LiveCatalog {
     const keyOf = (t: TitleSummary) => this.logoKey(t);
     const heroKeys = heroPick.map(keyOf).filter((x): x is string => !!x);
     const rowKeys = rows.slice(0, 8).flatMap((r) => r.items.slice(0, 5).map((i) => keyOf(i.title))).filter((x): x is string => !!x && !heroKeys.includes(x));
-    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200)]);
+    // the hero's and the first row tiles' pictures must be the ones their title pages will show (the page waits for the same backdrop
+    // verdict): read them in the same waits as the logos (a known verdict answers at once, so a warm Home waits for nothing)
+    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200), ...heroKeys.map((k) => this.logos.warmBackdrop(k, 2500)), ...[...new Set(rowKeys)].map((k) => this.logos.warmBackdrop(k, 1200))]);
     const hero = heroPick.map((t) => this.withLogo(t));
     for (const r of rows) {
       const wide = r.layout === 'landscape' || r.layout === 'episode';
-      r.items = r.items.map((i, n) => (wide || n < 6 ? { ...i, title: this.withLogo(i.title) } : i));
+      // past the first six of a poster row: no logo lookup, but a backdrop verdict already known still applies (the peek / title page
+      // shows that picture), without queueing new lookups for every tile
+      r.items = r.items.map((i, n) => ({ ...i, title: wide || n < 6 ? this.withLogo(i.title) : this.withBackdrop(i.title, false) }));
     }
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
@@ -4854,13 +4872,23 @@ export class LiveCatalog {
       const logo = this.logos.peek(k);
       if (logo) out = { ...out, logo };
     }
-    // the same backdrop rule on the carousel, the rows and the page (see pickBackdrop): known once the title's art list has been read
-    if (t.backdrop.kind === 'url') {
-      const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent(t.backdrop.url))?.[1];
-      const bd = cur ? this.logos.peekBackdrop(k, cur, 'w1280') : undefined;
-      if (bd) out = { ...out, backdrop: bd };
-    }
-    return out;
+    return this.withBackdrop(out, true);
+  }
+  /**
+   * The same backdrop rule on the carousel, the rows and the page (see pickBackdrop), known once the title's art list has been read.
+   * Whatever the summary came with (TMDB's default, the library's own Jellyfin backdrop, a drawn placeholder): the title page
+   * replaces any of them with the pick, so the rows must too, or Home and the page show two different pictures of one film.
+   */
+  private withBackdrop<T extends TitleSummary>(t: T, queue: boolean): T {
+    const k = this.logoKey(t);
+    if (!k) return t;
+    const raw = t.backdrop.kind === 'url' ? decodeURIComponent(t.backdrop.url) : '';
+    const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(raw)?.[1];
+    // only a title-level picture is swapped: an episode still or a thumb (Continue Watching's episode tiles) stays what it is
+    const titleArt = t.backdrop.kind === 'proc' || !!cur || /(^|[?&]src=)jf:[^:]+:Backdrop:/.test(raw);
+    if (!titleArt) return t;
+    const bd = this.logos.peekBackdrop(k, cur, 'w1280', queue);
+    return bd ? { ...t, backdrop: bd } : t;
   }
 
   // ---------- round 9: availability from the truth ----------
