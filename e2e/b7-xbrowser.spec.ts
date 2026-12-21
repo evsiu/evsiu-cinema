@@ -1,5 +1,5 @@
 // Batch 7: the same D-pad walk in every engine and at every size: Home, TV layout (keyboard), 6 rows down and back, none skipped, ring on screen,
-// and the page scroll animation settles on the row line. Run by the chromium / firefox / webkit projects of playwright.b7x.config.ts.
+// and the page scroll animation settles on the row line. Run by playwright.xbrowser.config.ts.
 import { expect, test, type Page } from '@playwright/test';
 
 async function signInKb(page: Page, layout: string) {

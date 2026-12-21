@@ -1,5 +1,5 @@
 // Cross-browser smoke: Firefox, WebKit (desktop Safari), iPhone Safari, Android Chrome. Sign in as a guest,
-// reach Home, open a title and the search page. Run with: npx playwright test --project=firefox --project=webkit --project=iphone --project=pixel
+// reach Home, open a title and the search page. Run with: npx playwright test -c playwright.xbrowser.config.ts --project=firefox
 import { expect, test } from '@playwright/test';
 
 test('guest signs in, opens a title and searches', async ({ page }) => {

@@ -1,0 +1,50 @@
+# The player and every page on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge and Android Chrome (playwright.xbrowser.config.ts).
+# Only when something these browsers draw or run has changed: a server- or TV-app-only change skips it.
+name: Browsers
+
+on:
+  push:
+    branches: [integration]
+    paths: &paths
+      - 'web/**'
+      - 'shared/**'
+      - 'e2e/*xbrowser*'
+      - 'playwright.xbrowser.config.ts'
+      - 'package-lock.json'
+      - '.github/workflows/browsers.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Safari on Mac, iPhone, iPad", install: webkit, projects: "--project=safari --project=iphone --project=ipad" }
+          - { name: "Firefox", install: firefox, projects: "--project=firefox" }
+          # Chrome and Edge themselves are already on GitHub's machines
+          - { name: "Chrome, Edge, Android phone", install: "", projects: "--project=chrome --project=edge --project=android" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: matrix.install != ''
+        run: npx playwright install --with-deps ${{ matrix.install }}
+      - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
+        env:
+          CI: "true"
