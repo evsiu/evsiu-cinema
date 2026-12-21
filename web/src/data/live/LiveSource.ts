@@ -33,7 +33,7 @@ import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
 import { hasNativePlayer, shareNativeSession } from '../../native/bridge';
-import { CAST_CAPS } from '../../player/cast';
+import { CAST_CAPS } from '../../player/castCaps';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
