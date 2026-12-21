@@ -564,7 +564,11 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
  *  the native player could not read one, so the bytes go into the app's Media3 download cache and play in the native player. */
 export interface NativeDl {
   start(copy: object): '' | 'space' | 'bad';
-  state(id: string): { state: 'queued' | 'downloading' | 'done' | 'failed' | 'space' | 'missing'; progress: number; bytes: number };
+  /** (`positionSec` / `positionAt` / `firstPlayedAt`: what happened to the copy while the web app was not there; newer apps only) */
+  state(id: string): { state: 'queued' | 'downloading' | 'done' | 'failed' | 'space' | 'missing'; progress: number; bytes: number; positionSec?: number; positionAt?: number; firstPlayedAt?: number };
+  /** "dlk:1": pieces are kept by what they are, not by the stream they came from, so a fresh stream carries on where the old one stopped; a whole
+   *  file can be saved as it is, and the copy's sound and subtitle tracks can be picked offline */
+  keeps?: boolean;
   pause(id: string): void;
   remove(id: string): void;
   update(copy: object): void;
@@ -584,6 +588,7 @@ export function nativeDownloads(): NativeDl | null {
     }
   };
   return {
+    keeps: nativeFeatures().has('dlk:1'),
     start: (c) => (n.dlStart!(JSON.stringify(c)) || '') as '' | 'space' | 'bad',
     state: (id) => parse(n.dlState!(id), { state: 'missing' as const, progress: 0, bytes: 0 }),
     pause: (id) => n.dlPause?.(id),

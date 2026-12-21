@@ -4,7 +4,7 @@
 // expired copies; sweep() deletes them), so it works with no network.
 import { estimateBytes, isExpired, policyFor, wantsRenew, type DownloadQuality, type DownloadRecord, type DownloadView } from '../../../shared/downloads';
 import type { PlaybackSession } from '../../../shared/types';
-import { contentTypeFor, firstVariantOnly, nameAllocator, rewritePlaylist, type Ref } from './hlsrewrite';
+import { contentTypeFor, firstVariantOnly, firstVariantUrl, nameAllocator, rewritePlaylist, type Ref } from './hlsrewrite';
 import type { FileStore, LocalDownload, MetaStore } from './store';
 
 export interface StartOpts {
@@ -85,6 +85,8 @@ export interface EngineDeps {
   native?: import('../native/bridge').NativeDl | null;
   /** how often the native progress is read (ms; default 1000) */
   pollMs?: number;
+  /** how many looks a just-started native copy may still answer as before (default 6) */
+  settlePolls?: number;
   /** this device's id at the server (one licence per title per device) */
   deviceId?: string;
   /** waits before a failed piece is asked again (ms) */
@@ -184,8 +186,9 @@ export class DownloadEngine {
     if (!l || l.status === 'done' || this.running.has(id)) return l;
     await this.d.meta.put({ ...l, status: 'queued', error: undefined, reason: undefined });
     this.emit();
-    // the TV app carries on from what its cache holds, with the stream it was given (a new stream would start again from nothing)
-    if (this.d.native && l.nativeUrl) {
+    // an older TV app carries on from what its cache holds only with the stream it was given (a new one starts again from nothing): that one
+    // first, a fresh one when it is gone
+    if (this.d.native && !this.d.native.keeps && l.nativeUrl) {
       await this.run({ ...l, status: 'queued', error: undefined, reason: undefined }, null);
       const out = await this.d.meta.get(id);
       if (out?.status === 'paused' && out.reason === 'space') throw new OutOfSpaceError();
@@ -250,21 +253,26 @@ export class DownloadEngine {
     }
   }
 
-  /** the whole copy; when its stream dies on the way (a server restart, a long sleep) it carries on with a fresh one */
-  private async passes(l: LocalDownload, first: PlaybackSession, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<PlaybackSession> {
+  /** the whole copy; when its stream dies on the way (a server restart, a long sleep) it carries on with a fresh one. No `first`: the TV app
+   *  is (or was) saving it already, from the stream it has */
+  private async passes(l: LocalDownload, first: PlaybackSession | null, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<PlaybackSession | null> {
     const waits = this.d.restartMs ?? [2000, 10_000, 30_000, 60_000];
     let session: PlaybackSession | null = first;
     let left = 0;
+    let follow = !first && !!this.d.native && !!l.nativeUrl;
     for (;;) {
       const had = l.bytesDone;
+      const followed = follow;
       try {
-        session ??= await this.d.api.session(l.rec.id, { audioLang: l.audioLang });
-        await this.pass(l, session, signal, set);
+        if (!follow) session ??= await this.d.api.session(l.rec.id, { audioLang: l.audioLang });
+        if (this.d.native) await this.nativePass(l, session, signal, set);
+        else await this.pass(l, session!, signal, set);
         return session;
       } catch (e) {
         if (signal.aborted) throw aborted();
         // a refusal from the licence itself (ended, removed) is final; from the stream it only means "ask for a new one"
-        const kind = session || failureKind(e) === 'retry' ? failureKind(e) : 'fatal';
+        const kind = session || followed || failureKind(e) === 'retry' ? failureKind(e) : 'fatal';
+        follow = false;
         if (l.bytesDone > had) left = 0;
         if (kind === 'fatal' || left >= waits.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e;
         await sleep(waits[left++]!, signal);
@@ -359,7 +367,7 @@ export class DownloadEngine {
         return;
       }
       if (!session) throw new Error('No stream to download from');
-      const used = await this.passes(l, session, ac.signal, set);
+      const used = (await this.passes(l, session, ac.signal, set))!;
       // 4. subtitles → local VTT (best effort; a missing one never fails the download)
       const subs: LocalDownload['subs'] = [];
       let k = 0;
@@ -383,7 +391,7 @@ export class DownloadEngine {
       const stopped = (e as Error).name === 'AbortError' || ac.signal.aborted;
       const space = !stopped && isQuotaError(e);
       const offline = !stopped && !space && (failureKind(e) === 'retry' || (typeof navigator !== 'undefined' && navigator.onLine === false));
-      if (!this.d.native) void this.d.api.stop?.(id).catch(() => undefined);
+      if (!this.d.native || this.d.native.keeps) void this.d.api.stop?.(id).catch(() => undefined);
       if (stopped || space || offline) await set({ status: 'paused', error: space ? 'Not enough space on this device' : offline ? 'Waiting for a connection' : undefined, reason: space ? 'space' : offline ? 'offline' : 'user' });
       else {
         await set({ status: 'error', error: (e as Error).message || 'Download failed', reason: undefined });
@@ -392,44 +400,83 @@ export class DownloadEngine {
     }
   }
 
-  /** the TV app's copy: hand it the stream (and subtitles), then follow its progress until it is whole */
+  /** the TV app's copy: it saves the bytes itself, this follows it until the copy is whole */
   private async runNative(l: LocalDownload, session: PlaybackSession | null, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<void> {
     const nat = this.d.native!;
     const id = l.rec.id;
-    if (!session && l.nativeUrl) {
-      const r = nat.start({ ...this.nativeCopy(l), url: l.nativeUrl, bytes: estimateBytes(l.durationSec, l.rec.quality) });
-      if (r === 'space') throw Object.assign(new Error('Not enough space on this device'), { name: 'QuotaExceededError' });
-    }
-    if (session) {
-      const url = new URL(session.url, location.href).toString();
-      const subs = (session.subtitleTracks ?? []).filter((t) => !t.dup && t.url && (!t.format || t.format === 'vtt')).map((t) => ({ label: t.label, language: t.language, url: new URL(t.url!, location.href).toString() }));
-      const r = nat.start({ ...this.nativeCopy(l), url, subs, bytes: estimateBytes(session.durationSec, l.rec.quality) });
-      if (r === 'space') throw Object.assign(new Error('Not enough space on this device'), { name: 'QuotaExceededError' });
-      if (r === 'bad') throw new Error('This TV app couldn’t start the download');
-      await set({ nativeUrl: url, entry: 'native' });
-    }
-    const wait = this.d.pollMs ?? 1000;
-    for (;;) {
-      if (signal.aborted) {
-        nat.pause(id);
-        throw Object.assign(new Error('paused'), { name: 'AbortError' });
-      }
-      const st = nat.state(id);
-      if (st.state === 'done') break;
-      if (st.state === 'space') throw Object.assign(new Error('Not enough space on this device'), { name: 'QuotaExceededError' });
-      if (st.state === 'failed' || st.state === 'missing') throw new Error(st.state === 'missing' ? 'This download is no longer on this TV' : 'Download failed');
-      if (Math.abs(st.progress * 0.95 - l.progress) >= 0.01 || st.bytes !== l.bytesDone) await set({ progress: Math.min(0.95, st.progress * 0.95), bytesDone: st.bytes });
-      await new Promise((r) => setTimeout(r, wait));
-    }
+    await this.passes(l, session, signal, set);
     await set({ entry: 'native', bytesDone: nat.state(id).bytes || l.bytesDone, subs: [], progress: 1, status: 'done', error: undefined, reason: undefined });
     await this.d.api.complete(id, l.bytesDone).then((v) => set({ rec: { ...l.rec, ...v } })).catch(() => undefined);
     nat.update(this.nativeCopy(l));
   }
 
+  /** hand the TV app one stream (none: it carries on with the one it has) and follow it to the end */
+  private async nativePass(l: LocalDownload, session: PlaybackSession | null, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<void> {
+    const nat = this.d.native!;
+    const id = l.rec.id;
+    const noRoom = () => Object.assign(new Error('Not enough space on this device'), { name: 'QuotaExceededError' });
+    const size = (s: PlaybackSession | null) => (l.rec.quality === 'original' && s?.fileBytes) || estimateBytes(l.durationSec, l.rec.quality);
+    let asked = true;
+    if (session) {
+      const { url, shape } = await this.nativeStream(session, signal);
+      const fresh = !!l.shape && l.shape !== shape;
+      // an older app files the pieces under the stream they came from: what the last one saved is no use to this one, and would never be deleted
+      if (!nat.keeps && l.nativeUrl && l.nativeUrl !== url) nat.remove(id);
+      const tracks = (session.subtitleTracks ?? []).filter((t) => !t.dup);
+      const subs = tracks.filter((t) => t.url && (!t.format || t.format === 'vtt')).map((t) => ({ index: t.index, label: t.label, language: t.language, url: new URL(t.url!, location.href).toString() }));
+      // the file itself carries its own tracks: the app needs the whole list to find each one in it
+      const whole = session.protocol === 'direct';
+      const extra = whole
+        ? {
+            audioTracks: session.audioTracks.map((t) => ({ index: t.index, label: t.label, language: t.language, codec: t.codec, isDefault: t.isDefault, dup: t.dup })),
+            ...(session.audioChoice ? { audioIndex: session.audioChoice.index } : {}),
+            subtitleTracks: (session.subtitleTracks ?? []).map((t) => ({ index: t.index, label: t.label, language: t.language, format: t.format, dup: t.dup })),
+          }
+        : {};
+      const r = nat.start({ ...this.nativeCopy(l), url, subs, ...extra, bytes: size(session), ...(fresh ? { fresh: true } : {}) });
+      if (r === 'space') throw noRoom();
+      if (r === 'bad') throw new Error('This TV app couldn’t start the download');
+      await set({ nativeUrl: url, entry: 'native', shape, ...(fresh ? { bytesDone: 0, progress: 0 } : {}) });
+    } else if (['downloading', 'done'].includes(nat.state(id).state)) asked = false; // ('queued' is also how a paused one reads: starting it again is harmless)
+    else if (nat.start({ ...this.nativeCopy(l), bytes: size(null) }) === 'space') throw noRoom();
+    const wait = this.d.pollMs ?? 1000;
+    // the app takes a moment to note a start: until then it still tells how the last try ended (or that it knows no such copy)
+    let settle = asked ? (this.d.settlePolls ?? 6) : 0;
+    for (;;) {
+      if (signal.aborted) {
+        nat.pause(id);
+        throw aborted();
+      }
+      const st = nat.state(id);
+      if (st.state === 'done') return;
+      const live = st.state === 'queued' || st.state === 'downloading';
+      if (live) settle = 0;
+      else if (settle-- <= 0) {
+        if (st.state === 'space') throw noRoom();
+        throw Object.assign(new Error('Download failed'), { status: 410 }); // its stream is gone: a fresh one carries on
+      }
+      if (live && (Math.abs(st.progress * 0.95 - l.progress) >= 0.01 || st.bytes !== l.bytesDone)) await set({ progress: Math.min(0.95, st.progress * 0.95), bytesDone: st.bytes });
+      await sleep(wait, signal).catch(() => undefined);
+    }
+  }
+
+  /** the address the app saves from, and what it is made of. A master playlist can list the same film again in lesser versions (Jellyfin adds
+   *  them beside an HDR one) and the app would save them all: it gets the first one's own playlist */
+  private async nativeStream(session: PlaybackSession, signal: AbortSignal): Promise<{ url: string; shape: string }> {
+    const url = new URL(session.url, location.href).toString();
+    if (session.protocol === 'direct') return { url, shape: `file|${session.mediaSourceId ?? ''}|${session.fileBytes ?? 0}` };
+    const read = (u: string) => this.again(() => this.d.fetchText(u, signal), signal);
+    const master = await read(url);
+    const only = firstVariantUrl(master, url);
+    const texts = new Map([['master', firstVariantOnly(master)]]);
+    if (only) texts.set('media', await read(only));
+    return { url: only ?? url, shape: shapeOf(session, texts) };
+  }
+
   /** what the TV app keeps about a copy (core/Offline.kt OfflineCopy) */
   private nativeCopy(l: LocalDownload): object {
     const r = l.rec;
-    return { id: r.id, titleId: r.titleId, episodeId: r.episodeId, title: r.title, subtitle: r.subtitle, url: l.nativeUrl, durationSec: l.durationSec, expiresAt: r.expiresAt, afterPlayHours: policyFor(r).afterPlayHours, firstPlayedAt: r.firstPlayedAt, positionSec: l.positionSec };
+    return { id: r.id, titleId: r.titleId, episodeId: r.episodeId, title: r.title, subtitle: r.subtitle, url: l.nativeUrl, durationSec: l.durationSec, expiresAt: r.expiresAt, afterPlayHours: policyFor(r).afterPlayHours, firstPlayedAt: r.firstPlayedAt, positionSec: l.positionSec, positionAt: l.positionAt };
   }
 
   /** The first offline Play starts the short clock; the server is told when it can be reached, the local copy shortens now. */
@@ -559,6 +606,32 @@ export class DownloadEngine {
     return gone.length;
   }
 
+  /** what the TV app did with a finished copy while this page was not there (its offline screen plays copies with no server): the first Play and
+   *  the spot are taken over, and a copy it deleted (its time was up) goes here too. True when it is gone. */
+  private async nativeNews(l: LocalDownload): Promise<boolean> {
+    if (!this.d.native?.keeps || l.entry !== 'native' || l.status !== 'done' || this.running.has(l.rec.id)) return false;
+    const st = this.d.native.state(l.rec.id);
+    if (st.state === 'missing') {
+      await this.remove(l.rec.id);
+      return true;
+    }
+    let changed = false;
+    if (st.firstPlayedAt && !l.rec.firstPlayedAt) {
+      l.rec = { ...l.rec, firstPlayedAt: st.firstPlayedAt, expiresAt: Math.min(l.rec.expiresAt, st.firstPlayedAt + policyFor(l.rec).afterPlayHours * 3_600_000) };
+      changed = true;
+    }
+    if (st.positionAt && st.positionSec !== undefined && st.positionAt > (l.positionAt ?? 0) + 15_000) {
+      // (this page hears the player itself while it is there: a few seconds' difference is the same spot)
+      // (0 = played to the end: the copy starts over here, the server hears it was watched)
+      l.positionSec = st.positionSec;
+      l.positionAt = st.positionAt;
+      l.unsent = { positionSec: st.positionSec || l.durationSec, at: st.positionAt };
+      changed = true;
+    }
+    if (changed) await this.d.meta.put(l);
+    return false;
+  }
+
   /** Online: line the local list up with the server (revoked elsewhere → delete here; expiry/first-play from the server). */
   async sync(): Promise<void> {
     let server: DownloadView[];
@@ -578,6 +651,7 @@ export class DownloadEngine {
     }
     for (const was of local) {
       if (!this.mine(was)) continue;
+      if (await this.nativeNews(was)) continue;
       await this.sendPosition(was.rec.id);
       // being written right now, or deleted / changed since the list was read: never put an old row back over it
       const l = await this.d.meta.get(was.rec.id);

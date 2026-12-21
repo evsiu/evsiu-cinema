@@ -704,7 +704,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
             ).also { switchLoad = it },
         )
         // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
-        if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
+        val saved = spec.offlineId
+        if (saved != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this, saved)))
         // a film or episode: the other languages' pieces fetched while the Audio panel is open are read from memory (AudioPreload)
         else if (!isLive) builder.setMediaSourceFactory(DefaultMediaSourceFactory(PreloadDataSource.Factory(DefaultDataSource.Factory(this))))
         // live: a server restart under the channel (deploy, auto-update) is ridden over instead of ending the play (LiveLoadErrors)
@@ -770,11 +771,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             .build()
     }
 
-    /** a saved copy: its HLS from the download cache, its subtitles from the files saved beside it */
+    /** a saved copy: its HLS (or the file itself) from the download cache, its subtitles from the files saved beside it */
     private fun offlineMediaItem(id: String): MediaItem {
         val subs = OfflineDownloads.get(this, id)?.subs.orEmpty().mapIndexedNotNull { i, sub ->
             val uri = OfflineDownloads.subtitleUri(this, id, sub) ?: return@mapIndexedNotNull null
-            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("off-$i").build()
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("ext-${sub.index ?: i}").build()
         }
         return MediaItem.Builder()
             .setUri(spec.url)

@@ -12,7 +12,6 @@ import { Modal } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { checkPlan, fmtSize, planDownload, smallerThatFits, stateFor, storageReserve, summarize, type DlScope, type DlState, type DlTarget, type Storage } from './plan';
 import { DOWNLOADS_USED, ensureServiceWorker, getEngine, getQueue, iosTabNotInstalled, isPhone, readStorage, requestPersist, supportsDownloads } from './index';
-import { nativeDownloads } from '../native/bridge';
 import { keepDownloads } from './keeper';
 import { queueKey, type QueueItem, type QueuePhase } from './queue';
 import { OutOfSpaceError } from './engine';
@@ -44,7 +43,7 @@ export const expiryOf = (st: Pick<Settings, 'downloadKeepDays' | 'downloadAfterP
 });
 
 /** the sizes offered here. The TV app's own saver has only been proven on the re-encoded copies, so Original is for browsers */
-const QUALITIES = (): DownloadQuality[] => (Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[]).filter((k) => k !== 'original' || !nativeDownloads());
+const QUALITIES = Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[];
 
 /** the quality a Download starts on for this device */
 export const deviceQuality = (): DownloadQuality => defaultQualityFor({ phone: isPhone(), saveData: saveData() });
@@ -351,7 +350,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
             </p>
           )}
           <FocusSection focusKey="DL-Q" className="dl-qualities">
-            {QUALITIES().map((k) => (
+            {QUALITIES.map((k) => (
               <Focusable key={k} className={`season-opt${q === k ? ' on' : ''}`} selected={q === k} onEnter={() => setQ(k)} testId={`dl-q-${k}`}>
                 <span>
                   <strong>{DOWNLOAD_QUALITY[k].label}</strong>

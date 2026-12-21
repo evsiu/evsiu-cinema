@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DownloadEngine, OutOfSpaceError, failureKind, isQuotaError, type DownloadApi } from '../../web/src/downloads/engine';
+import { firstVariantUrl } from '../../web/src/downloads/hlsrewrite';
 import { MemoryFiles, MemoryMeta } from '../../web/src/downloads/store';
 import { DEFAULT_DOWNLOAD_POLICY, issueExpiry, type DownloadView } from '../../shared/downloads';
 
@@ -221,7 +222,7 @@ describe('download engine: the TV app saves the copy itself (dl:1)', () => {
   function makeNative(n: ReturnType<typeof nat>) {
     const m = make();
     (m.e as never as { d: { native: unknown; pollMs: number } }).d.native = n;
-    (m.e as never as { d: { pollMs: number } }).d.pollMs = 1;
+    Object.assign((m.e as never as { d: object }).d, { pollMs: 1, settlePolls: 0, restartMs: [0, 0], retryMs: [0] });
     return m;
   }
   it('hands the stream to the app, follows its progress, completes, and tells the app the copy’s clock', async () => {
@@ -230,7 +231,7 @@ describe('download engine: the TV app saves the copy itself (dl:1)', () => {
     const l = await e.start({ ...opts, keepDays: 7 });
     expect(l.status).toBe('done');
     expect(l.entry).toBe('native');
-    expect(n.started[0]).toMatchObject({ id: 'd1', url: 'https://nas/m/master.m3u8', subs: [{ url: 'https://nas/s/en.vtt' }] });
+    expect(n.started[0]).toMatchObject({ id: 'd1', url: 'https://nas/m/v.m3u8', subs: [{ url: 'https://nas/s/en.vtt' }] });
     expect(api.complete).toHaveBeenCalledWith('d1', 100);
     expect(n.updated.length).toBe(1);
     expect(await files.has('d1', 'master.m3u8')).toBe(false); // nothing crawled in the page
@@ -249,13 +250,114 @@ describe('download engine: the TV app saves the copy itself (dl:1)', () => {
     await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
   });
   it('resume carries on with the same stream (the app’s cache keeps what it saved)', async () => {
-    const n = nat([{ state: 'space', progress: 0.3, bytes: 30 }, { state: 'done', progress: 1, bytes: 100 }]);
+    const n = nat([{ state: 'space', progress: 0.3, bytes: 30 }, { state: 'space', progress: 0.3, bytes: 30 }, { state: 'done', progress: 1, bytes: 100 }]);
     const { e, api } = makeNative(n);
     await expect(e.start(opts)).rejects.toBeInstanceOf(OutOfSpaceError);
     const out = await e.resume('d1');
     expect(out!.status).toBe('done');
     expect(api.session).not.toHaveBeenCalled();
-    expect((n.started[1] as { url: string }).url).toBe('https://nas/m/master.m3u8');
+    expect((n.started[1] as { url: string }).url).toBe('https://nas/m/v.m3u8');
+  });
+
+  /** a TV app as it behaves: a start is noted a moment later, `runs` = how each start ends */
+  function tv(runs: ('done' | 'failed')[], o: { keeps?: boolean; lag?: number } = {}) {
+    let cur: St = { state: 'missing', progress: 0, bytes: 0 };
+    let next: St[] = [];
+    const t = {
+      keeps: o.keeps ?? true, started: [] as Record<string, unknown>[], removed: [] as string[], updated: [] as object[], paused: [] as string[], extra: {} as object,
+      start(c: object) {
+        this.started.push(c as Record<string, unknown>);
+        const end = runs.shift() ?? 'done';
+        next = [...Array.from({ length: o.lag ?? 2 }, () => cur), { state: 'downloading', progress: 0.5, bytes: 50 }, { state: end, progress: 1, bytes: end === 'done' ? 100 : 50 }];
+        return '' as const;
+      },
+      state() { cur = next.shift() ?? cur; return { ...cur, ...this.extra }; },
+      gone() { next = []; cur = { state: 'missing', progress: 0, bytes: 0 }; },
+      pause(id: string) { this.paused.push(id); }, remove(id: string) { this.removed.push(id); }, update(c: object) { this.updated.push(c); },
+      storage: () => null, play: () => true,
+    };
+    return t;
+  }
+  const fit = (n: unknown, m = make()) => {
+    Object.assign((m.e as never as { d: object }).d, { native: n, pollMs: 1, restartMs: [0, 0], retryMs: [0] });
+    return m;
+  };
+  it('a just-started copy is not called failed because the app still tells how the last try ended', async () => {
+    const n = tv(['done']);
+    const { e, api } = fit(n);
+    expect((await e.start(opts)).status).toBe('done');
+    expect(api.failed).not.toHaveBeenCalled();
+    expect(n.started).toHaveLength(1);
+  });
+  it('a stream that died is replaced by a fresh one; a newer app keeps its pieces, an older one drops the useless ones', async () => {
+    const other = { ...(session as object), url: '/n/master.m3u8' } as never;
+    pages['https://nas/n/master.m3u8'] = pages['https://nas/m/master.m3u8']!;
+    pages['https://nas/n/v.m3u8'] = pages['https://nas/m/v.m3u8']!;
+    for (const keeps of [true, false]) {
+      const n = tv(['failed', 'done'], { keeps });
+      const { e, api } = fit(n, make({ session: vi.fn(async () => other) }));
+      expect((await e.start(opts)).status).toBe('done');
+      expect(api.session).toHaveBeenCalledTimes(1);
+      expect(n.started.map((s) => s.url)).toEqual(['https://nas/m/v.m3u8', 'https://nas/n/v.m3u8']);
+      expect(n.started[1]!.fresh).toBeUndefined();
+      expect(n.removed).toEqual(keeps ? [] : ['d1']);
+      expect(api.failed).not.toHaveBeenCalled();
+    }
+  });
+  it('a fresh stream of another version of the title starts over', async () => {
+    pages['https://nas/o/master.m3u8'] = pages['https://nas/m/master.m3u8']!;
+    pages['https://nas/o/v.m3u8'] = '#EXTM3U\n#EXTINF:5,\ns0.ts\n#EXT-X-ENDLIST\n';
+    const n = tv(['failed', 'done']);
+    const { e } = fit(n, make({ session: vi.fn(async () => ({ ...(session as object), url: '/o/master.m3u8' }) as never) }));
+    expect((await e.start(opts)).status).toBe('done');
+    expect(n.started[1]).toMatchObject({ fresh: true });
+  });
+  it('a paused copy resumes: a newer app with a fresh stream (the old one was ended), an older one with the stream it has', async () => {
+    for (const keeps of [true, false]) {
+      const n = tv(['done', 'done'], { keeps, lag: 300 });
+      const { e, api, meta } = fit(n);
+      (e as never as { d: { settlePolls: number } }).d.settlePolls = 1000;
+      const p = e.start(opts);
+      await vi.waitFor(() => expect(n.started).toHaveLength(1));
+      e.pause('d1');
+      await p;
+      expect((await meta.get('d1'))!.reason).toBe('user');
+      expect(n.paused).toEqual(['d1']);
+      expect(api.stop).toHaveBeenCalledTimes(keeps ? 1 : 0);
+      expect((await e.resume('d1'))!.status).toBe('done');
+      expect(n.started).toHaveLength(2);
+      expect(api.session).toHaveBeenCalledTimes(keeps ? 1 : 0);
+    }
+  });
+  it('of a master with lesser versions beside the film only the film is saved; one with separate sound keeps its master', () => {
+    const two = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=60000000,CODECS="hvc1"\nmain.m3u8?a=1\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,CODECS="avc1"\nmain.m3u8?a=2\n';
+    expect(firstVariantUrl(two, 'https://nas/v/master.m3u8')).toBe('https://nas/v/main.m3u8?a=1');
+    expect(firstVariantUrl(`#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",URI="en.m3u8"\n${two}`, 'https://nas/v/master.m3u8')).toBeNull();
+    expect(firstVariantUrl('#EXTM3U\n#EXTINF:6,\ns0.ts\n', 'https://nas/v/main.m3u8')).toBeNull();
+  });
+  it('an Original copy can be the file itself: its real size, its sound tracks and the one asked for go to the app', async () => {
+    const whole = { ...(session as object), protocol: 'direct', url: '/api/stream/tok/Videos/a/stream?static=true', fileBytes: 42_000_000_000, audioChoice: { index: 2, reason: '', mode: 'bitstream' } } as never;
+    const n = tv(['done']);
+    const { e } = fit(n, make({ create: vi.fn(async () => ({ download: view({ quality: 'original' }), session: whole, estimateBytes: 1 })) }));
+    expect((await e.start({ ...opts, quality: 'original' })).status).toBe('done');
+    expect(n.started[0]).toMatchObject({ url: 'https://nas/api/stream/tok/Videos/a/stream?static=true', bytes: 42_000_000_000, audioIndex: 2, audioTracks: [{ index: 0 }], subs: [{ index: 1 }], subtitleTracks: [{ index: 1 }] });
+  });
+  it('what was watched on the TV with no server is taken over by the next sync; a copy the TV deleted goes here too', async () => {
+    const n = tv(['done']);
+    const position = vi.fn(async () => view());
+    const { e, meta, api } = fit(n, make({ position, played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })) }));
+    await e.start(opts);
+    n.extra = { positionSec: 40, positionAt: T0 + 60_000, firstPlayedAt: T0 };
+    await e.sync();
+    const l = (await meta.get('d1'))!;
+    expect(l.positionSec).toBe(40);
+    expect(l.rec.expiresAt).toBe(T0 + 48 * 3600e3);
+    expect(position).toHaveBeenCalledWith('d1', expect.objectContaining({ positionSec: 40, at: T0 + 60_000 }));
+    expect(api.played).toHaveBeenCalledTimes(1);
+    n.gone();
+    await e.sync();
+    expect(await meta.get('d1')).toBeUndefined();
+    expect(api.revoke).toHaveBeenCalledWith('d1');
   });
 });
 

@@ -31,7 +31,7 @@ import type {
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
-import { hasNativePlayer } from '../../native/bridge';
+import { hasNativePlayer, nativeDownloads } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/cast';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
@@ -1025,9 +1025,9 @@ export class LiveSource implements CinemaSource {
   /** Downloads & offline (server licences; the files themselves are stored by web/src/downloads) */
   downloadApi(): import('../../downloads/engine').DownloadApi {
     const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
-    // what this device plays, as for a normal play: a video it can decode is saved as it is instead of being re-encoded. (The TV app's own
-    // saver keeps the plain H.264 + AAC copy it has always been given.)
-    const device = () => (hasNativePlayer() ? {} : { caps: currentCaps() });
+    // what this device plays, as for a normal play: a video it can decode is saved as it is instead of being re-encoded. In the TV app that is
+    // what its own player and the TV / soundbar take; its saver may also store the file itself (`wholeFile`)
+    const device = () => ({ caps: currentCaps(), ...(nativeDownloads()?.keeps ? { wholeFile: true } : {}) });
     return {
       profileId: () => this.profile?.id,
       create: async (b) => {

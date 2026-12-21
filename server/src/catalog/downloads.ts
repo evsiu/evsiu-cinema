@@ -131,6 +131,8 @@ export interface CreateBody {
   caps?: unknown;
   clientClass?: string;
   audioLang?: string;
+  /** the TV app's saver: an Original copy may be the file itself (PlayOptions.wholeFile) */
+  wholeFile?: boolean;
   /** Settings › Downloads (7 / 14 / 30 days; 48 or 168 hours after the first Play) */
   keepDays?: number;
   afterPlayHours?: number;
@@ -158,10 +160,10 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
     if (p) catalog.endDownloadStream(p);
   };
   // the stream a copy is cut from: the normal Play path, capped to the copy's bitrate (H.264/AAC unless the device says more)
-  const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'>, ua?: string): Promise<PlaybackSession> => {
+  const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang' | 'wholeFile'>, ua?: string): Promise<PlaybackSession> => {
     const q = DOWNLOAD_QUALITY[quality];
     return catalog.play(s, titleId, {
-      episodeId, download: true, ...(q.uncapped ? { original: true } : { maxBitrateMbps: q.mbps }), caps: (b.caps as never) ?? ({ h264: true, aac: true } as never),
+      episodeId, download: true, ...(q.uncapped ? { original: true, ...(b.wholeFile === true && b.caps ? { wholeFile: true, nativeTv: true } : {}) } : { maxBitrateMbps: q.mbps }), caps: (b.caps as never) ?? ({ h264: true, aac: true } as never),
       clientClass: resolveClientClass(b as { caps?: { cls?: ClientClass }; clientClass?: ClientClass }, ua) ?? 'chromium', audioLang: b.audioLang,
     });
   };
@@ -213,7 +215,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
 
   // a download that stopped part-way (the app was closed, the device ran out of space): a fresh stream to carry on from. The copy keeps
   // its licence and quality; the files it already holds are skipped (the same cut gives the same segment list)
-  app.post<{ Params: { id: string }; Body: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'> }>('/api/downloads/:id/session', { bodyLimit: 16 * 1024 }, async (req) => {
+  app.post<{ Params: { id: string }; Body: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang' | 'wholeFile'> }>('/api/downloads/:id/session', { bodyLimit: 16 * 1024 }, async (req) => {
     const { s, r } = own(req, req.params.id);
     d.limit('request', s.userId);
     if (isEnded(r, now())) throw new HttpError(410, 'This download has ended.', undefined, 'download_ended');

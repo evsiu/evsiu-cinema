@@ -17,7 +17,7 @@ export interface LocalDownload {
   reason?: 'user' | 'space' | 'offline' | 'interrupted';
   /** entry file inside /_dl/<id>/, or 'native' for a copy the TV app saved itself */
   entry?: string;
-  /** the TV app's copy: the stream it was cut from (its key in the app's download cache) */
+  /** the TV app's copy: the stream it was last cut from */
   nativeUrl?: string;
   /** subtitle tracks saved as local VTT: name inside /_dl/<id>/ */
   subs: { label: string; language: string; name: string }[];

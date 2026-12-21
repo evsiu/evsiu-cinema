@@ -231,6 +231,9 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
 }
 
 export interface PlayOptions {
+  /** with `download`: the TV app's saver stores the file itself (it writes to disk as it reads and carries on by byte range), when the device
+   *  plays it as it is: every sound track and subtitle of the file stays in the copy and nothing is remuxed */
+  wholeFile?: boolean;
   /** set by the server only (app.ts, from the user agent): the request comes from the Fire TV / Android TV app, whose native player (Media3)
    *  decodes HEVC in MPEG-TS HLS, so a live channel's 4K HEVC source may be played there */
   nativeTv?: boolean;
@@ -3891,13 +3894,14 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || o.download || compAsk ? ':nd' : ''}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || (o.download && !o.wholeFile) || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     const needNoDirect = (() => {
       // a download is always cut into segments (the video itself is copied where the device plays it): one multi-GB file can't be held in a
-      // phone's memory, nor carried on from where it stopped
-      if ((o.noDirect || o.download || compAsk) && !isLive) return true;
+      // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
+      if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
+      if (o.download) return false;
       if (isLive || audioIndex === undefined) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
@@ -3967,7 +3971,7 @@ export class LiveCatalog {
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
     // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
-    if (!isLive && !liveUp && audioIndex !== undefined) {
+    if (!isLive && !liveUp && audioIndex !== undefined && !o.download) {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
@@ -4240,6 +4244,7 @@ export class LiveCatalog {
       warm,
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
+      ...(o.download && src.Size ? { fileBytes: src.Size } : {}),
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveInfoSoon(liveP, { channelId: `jf-${item.Id}`, number: item.ChannelNumber ?? '', name: chName || item.Name || '' }), ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
