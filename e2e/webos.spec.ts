@@ -85,11 +85,9 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await lgKey(f, 461);
   await expect.poll(() => closes(page)).toBe(2);
 
-  // Settings > Server address: back to the launcher's server screen, filled in
-  await f.evaluate(() => (location.href = '/settings'));
-  await expect(f.getByTestId('change-server')).toBeVisible();
-  await expect(f.getByTestId('change-server')).toContainText(SERVER);
+  // Settings is split into categories (PR 333): Soundbar audio lives under This TV, the server address under About
   // Soundbar audio (the Fire TV's crackle fix, for LG): Best → Dolby Digital 5.1, kept on the TV
+  await f.evaluate(() => (location.href = '/settings/this-tv'));
   await expect(f.getByTestId('setting-sound')).toContainText('Best');
   await f.getByTestId('setting-sound').click();
   await expect(f.getByTestId('setting-sound')).toContainText('Dolby Digital 5.1');
@@ -97,6 +95,10 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await f.getByTestId('setting-sound').click();
   await f.getByTestId('setting-sound').click();
   await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  // Settings > About > Server address: back to the launcher's server screen, filled in
+  await f.evaluate(() => (location.href = '/settings/about'));
+  await expect(f.getByTestId('change-server')).toBeVisible();
+  await expect(f.getByTestId('change-server')).toContainText(SERVER);
   await f.getByTestId('change-server').click();
   await expect(page.locator('#screen')).toBeVisible();
   await expect(page.locator('#url')).toHaveValue(SERVER);

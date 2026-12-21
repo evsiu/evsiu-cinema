@@ -42,11 +42,12 @@ quiet_google_tv_launcher() {
   adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
   return 0
 }
-covered() { top_activity | grep -q "$LAUNCHERX" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
+# (with that launcher off, Android's empty stand-in home, FallbackHome, comes up late over the app: seen 21 Dec 2026)
+covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
   while [ $n -lt 4 ] && covered; do
-    [ $n -eq 0 ] && note "note: Google TV's account screen was in front (emulator, not the app): dismissing it"
+    [ $n -eq 0 ] && note "note: the emulator's own home or account screen was in front (emulator, not the app): dismissing it"
     adb shell input keyevent 4; sleep 1
     adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
     adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3
