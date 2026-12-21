@@ -43,6 +43,7 @@ quiet_google_tv_launcher() {
   adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
   return 0
 }
+# (with the launcher off, Android puts its empty stand-in home, FallbackHome, on top at a moment of its own choosing)
 covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
