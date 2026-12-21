@@ -32,3 +32,12 @@ export function readKeyEnv(root: HTMLElement | null, kind: PKey, base: { shown: 
   const atBottom = vertical && !!cur && zone !== 'none' ? nextFocusKey(cur, 'down') === null : false;
   return { ...base, menu, zone, atTop, atBottom };
 }
+
+/** a key pressed while typing in a text box (the watch party's chat, its GIF search): it belongs to the box. The remote's own media
+ *  keys still reach the player */
+export function isTypingKey(e: KeyboardEvent): boolean {
+  if (/^(Media|Channel)/.test(e.key ?? '')) return false;
+  const t = e.target;
+  if (t instanceof HTMLInputElement) return !['range', 'checkbox', 'radio', 'button', 'submit'].includes(t.type);
+  return t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable);
+}
