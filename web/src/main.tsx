@@ -146,6 +146,8 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
     <ServerSetup
       suggested={import.meta.env.VITE_API_BASE ?? 'http://'}
       onDone={(base) => {
+        // Samsung: from now on the server's own version of the app (tizen/boot.js)
+        if (import.meta.env.VITE_TIZEN === '1') return location.reload();
         root.unmount();
         start(new LiveSource(base));
       }}

@@ -148,10 +148,11 @@ describe('GET /api/app/android/latest', () => {
     expect((await get({ 'cf-ray': 'abc' })).statusCode).toBe(403);
   });
 
-  it('two engines in one folder: the standard build never turns into the gecko one, and gecko falls back to standard', async () => {
-    // no gecko build yet: a gecko request gets the standard build
+  it('two engines in one folder: neither is ever served in place of the other', async () => {
+    // no gecko build yet: nothing for a gecko box (the standard build would put a Zidoo back on its old web view)
     let g = await app.inject({ url: '/api/app/android/latest?engine=gecko' });
-    expect(g.json().engine).toBe('standard');
+    expect(g.statusCode).toBe(404);
+    expect((await app.inject({ url: '/get/zidoo' })).statusCode).toBe(404);
     const z = apk(11, '0.1.0-main.11');
     writeFileSync(join(dir, 'evsiu-cinema-androidtv-gecko.apk'), z);
     utimesSync(join(dir, 'evsiu-cinema-androidtv-gecko.apk'), new Date(Date.now() + 9000), new Date(Date.now() + 9000));

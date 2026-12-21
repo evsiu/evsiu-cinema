@@ -10,7 +10,9 @@ export default defineConfig({
   outputDir: 'test-results/engines',
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  workers: 1,
+  // a page group per worker (GitHub's runner has 4 cores)
+  fullyParallel: true,
+  workers: 3,
   reporter: [['list']],
   use: { baseURL: `http://127.0.0.1:${PORT}`, viewport: { width: 1920, height: 1080 }, serviceWorkers: 'block', trace: 'retain-on-failure' },
   projects: [

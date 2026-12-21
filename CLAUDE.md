@@ -21,6 +21,13 @@ evsiu Media (this repo is named evsiu-cinema): Edison's private Apple-TV-style s
 - Large build artifacts (apk, tar.gz source bundles) stay out of git; the repo is already about 47 MB.
 - The Fire TV app is personal use only (sideloaded), never published.
 
+## Every request covers every device (Edison, 21 Dec 2026)
+Edison and his friends ask in general terms ("we need a new feature"). That always means every device: browsers, phones, Fire TV, Google TV, **Zidoo**, Samsung, LG (and Apple TV, a separate app). Never ask which device; never leave one out without saying so. `docs/every-device.md` says where to build it and which checks prove it.
+- Build it in `web/` or `server/` when possible: it reaches every device with the server's update. Never gate a feature on one device's name; detect the ability.
+- Device abilities go in the Android app's shared code (`clients/android-tv/app/src/main`, `core`), never in one flavor. A bridge method goes in `bridge.ts` (optional), `NativeBridge.kt` + its `call()`, and the Zidoo's `bridge.js`.
+- A new page gets a line in `e2e-engines/pages.ts`. `tests/unit/every-device.test.ts` fails when a device was missed: fix the gap, never the test.
+- In the pull request and the reply, say which devices the change reaches and which were tested.
+
 ## Product rules Edison set (the app is "evsiu Media", domain media.evsiu.com)
 - Store as little as possible on the NAS. Retention is short and time-based, not tied to finishing a title. Playback state (watched, resume position) is never wiped.
 - Load/offload only: no "Get" or download wording on carousels. A Download button exists only on show/movie pages for long-term downloads.

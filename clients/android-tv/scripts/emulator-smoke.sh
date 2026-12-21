@@ -3,7 +3,7 @@
 # inside reactivecircus/android-emulator-runner. The live-fake BFF (tests/live-fake/run.ts) listens on the host's 127.0.0.1:4319,
 # which the emulator reaches as 10.0.2.2:4319; the debug APK was built with EVSIU_DEFAULT_SERVER pointing there.
 #
-#   emulator-smoke.sh <debug.apk> <out-dir>
+#   emulator-smoke.sh <debug.apk> <out-dir> [standard|gecko]     (gecko = the Zidoo's build: the page runs in GeckoView)
 #
 # Fails on: install refused, the app not on the TV launcher (LEANBACK_LAUNCHER), any crash of the app, the server screen not
 # leaving after Connect, the web app not reaching the profile picker. Everything else (screenshots, the Install-unknown-apps
@@ -11,6 +11,7 @@
 set -u
 APK="$1"
 OUT="$2"
+FLAVOR="${3:-standard}"
 PKG=com.evsiu.cinema.tv.debug
 mkdir -p "$OUT"
 fail=0
@@ -42,7 +43,7 @@ quiet_google_tv_launcher() {
   adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
   return 0
 }
-covered() { top_activity | grep -q "$LAUNCHERX" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
+covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
   while [ $n -lt 4 ] && covered; do
@@ -95,7 +96,7 @@ for i in $(seq 1 20); do
   sleep 2
 done
 shot 3-profiles
-if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the WebView"; fail=1; fi
+if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the page"; fail=1; fi
 
 # D-pad: pick the first profile, move around Home
 dismiss_account_screen
@@ -104,6 +105,7 @@ adb shell input keyevent 23; sleep 4
 if screen_text | grep -q "Sign in"; then adb shell input text 1234; adb shell input keyevent 66; sleep 6; fi
 shot 4-home
 note "home screen text: $(screen_text)"
+if [ "$FLAVOR" = standard ]; then # the Zidoo's build plays banner trailers in the page itself
 # the Home banner's native trailer preview (PreviewLayer, "pv:1"): a SurfaceView behind the see-through page. Edison's Fire TV
 # (11 Dec 2026) reported the banner going dark while the app's own report said frames were rendered: the picture must SHOW.
 # Raw frames of the banner's right side while it plays: dark + still = the picture is hidden behind the page.
@@ -141,6 +143,7 @@ probe surface --es pv_view surface
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
+fi
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 

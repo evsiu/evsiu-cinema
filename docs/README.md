@@ -12,6 +12,7 @@ built the way it was, but the code and the undated guides win where they differ.
 |---|---|
 | [Project README](../README.md) | What evsiu Media is, how it fits together, setup, testing, CI and deployment at a glance |
 | [architecture.md](architecture.md) | The SPA, the BFF and the upstream services; mock vs live data; search; the merged catalogue; speed work |
+| [every-device.md](every-device.md) | Every change covers every device: how each one updates, where to build, the checks that hold it |
 | [experience.md](experience.md) | The Apple TV look and focus engine, Apple TV app parity, profiles and invites, Live TV and DVR, title facts |
 | [playback.md](playback.md) | Device profiles, quality lanes, warming, smart start, subtitles, pre-warming, RAM head store, progress ledger |
 | [configuration.md](configuration.md) | Every BFF environment variable and its default |

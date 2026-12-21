@@ -8,5 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_ROUTER?: 'hash' | 'browser';
   readonly VITE_API_BASE?: string;
   readonly VITE_SERVER_SETUP?: '1';
+  /** the Samsung app (web/vite.tizen.config.ts) */
+  readonly VITE_TIZEN?: '1';
 }
 declare module '@jellyfin/libass-wasm';
