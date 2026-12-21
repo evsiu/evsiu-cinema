@@ -48,7 +48,9 @@ final class AppTests: XCTestCase {
     private func signIn() {
         let me = app.buttons["Edison"].firstMatch
         XCTAssertTrue(me.waitForExistence(timeout: 60), "no profiles")
-        go(.left, to: me, "the profile")
+        // one press: a profile has the focus as soon as they are there
+        usleep(800_000)
+        XCTAssertTrue(me.hasFocus, "the profile isn't under focus")
         press(.select)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20), "not signed in")
     }
