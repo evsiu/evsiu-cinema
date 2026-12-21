@@ -30,6 +30,8 @@ class SystemPage(
     override val engine = "webview"
     override val view: View get() = web
     override val url: String? get() = web.url
+    override var loading = false
+        private set
 
     init {
         web.isFocusable = true
@@ -66,12 +68,17 @@ class SystemPage(
                 return !ServerCheck.sameOrigin(host.base, request.url.toString())
             }
 
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                loading = true
+            }
+
             override fun onPageCommitVisible(view: WebView, url: String) {
                 // 10-foot layout at 1920 CSS px: the web app's TV design is drawn for 1920×1080
                 view.evaluateJavascript(PageScripts.VIEWPORT_JS, null)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                loading = false
                 view.evaluateJavascript(PageScripts.VIEWPORT_JS, null)
                 host.onPageShown(url)
             }
@@ -90,6 +97,7 @@ class SystemPage(
     }
 
     override fun load(url: String) {
+        loading = true
         web.loadUrl(url)
         web.requestFocus()
     }

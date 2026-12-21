@@ -47,6 +47,9 @@ class GeckoPage(
     private val queued = ArrayList<JSONObject>()
     private val waiting = HashMap<Int, (String) -> Unit>()
     private var nextId = 1
+    /** a document is on its way in (its bridge may not be connected yet) */
+    override var loading = false
+        private set
     private val io = Executors.newSingleThreadExecutor()
 
     private val delegate = object : WebExtension.MessageDelegate {
@@ -99,7 +102,12 @@ class GeckoPage(
             }
         }
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onPageStart(session: GeckoSession, url: String) {
+                loading = true
+            }
+
             override fun onPageStop(session: GeckoSession, success: Boolean) {
+                loading = false
                 if (!success) return
                 eval(PageScripts.VIEWPORT_JS)
                 url?.let { host.onPageShown(it) }
@@ -149,6 +157,8 @@ class GeckoPage(
                         Log.w("EvsiuGecko", "bridge $m", e)
                         null
                     }
+                    // the script told the page "accepted" without waiting (bridge.js OPTIMISTIC): a refused play must not leave its loading screen up
+                    if (m == "play" && v != true) eval("window.__evsiuNativeGone&&window.__evsiuNativeGone('refused')")
                     val key = if (m == "dlState") "dlState|${a.firstOrNull()}" else m
                     send(JSONObject().put("t", "ret").put("k", key).put("v", v ?: JSONObject.NULL))
                     // anything but a read can change what the getters answer (Soundbar audio → caps, a download → storage)
@@ -190,6 +200,7 @@ class GeckoPage(
                 session.loadUri(url)
             })
         }
+        loading = true
         gv.requestFocus()
         session.setFocused(true)
     }
@@ -209,6 +220,8 @@ class GeckoPage(
     override fun back() = eval(PageScripts.PAGE_BACK_JS)
 
     override fun resume() {
+        // the box puts its views away behind another app: Gecko only draws for a view that holds its session
+        if (gv.session == null) gv.setSession(session)
         session.setActive(true)
         session.setFocused(true)
     }
@@ -238,6 +251,7 @@ class GeckoPage(
             rt ?: GeckoRuntime.create(
                 a.applicationContext,
                 GeckoRuntimeSettings.Builder()
+                    .also { b -> prefsFile(a)?.let { b.configFilePath(it) } }
                     .remoteDebuggingEnabled(BuildConfig.DEBUG)
                     .consoleOutput(BuildConfig.DEBUG)
                     .javaScriptEnabled(true)
@@ -249,6 +263,26 @@ class GeckoPage(
                     .displayDensityOverride(cssDensity(a))
                     .build(),
             ).also { rt = it }
+        }
+
+        /**
+         * Engine preferences GeckoView has no setter for:
+         * - trailers may start with sound without a click (a remote's arrow keys don't count as one, so previews stayed silent);
+         * - no frozen copy of a page is kept on leaving it (one came back with a dead bridge: Back did nothing).
+         */
+        private fun prefsFile(a: Activity): String? = try {
+            java.io.File(a.filesDir, "gecko-prefs.yaml").apply {
+                writeText(
+                    "prefs:\n" +
+                        "  media.autoplay.default: 0\n" +
+                        "  media.autoplay.blocking_policy: 0\n" +
+                        "  media.geckoview.autoplay.request: false\n" +
+                        "  browser.sessionhistory.max_total_viewers: 0\n",
+                )
+            }.absolutePath
+        } catch (e: java.io.IOException) {
+            Log.w("EvsiuGecko", "prefs", e)
+            null
         }
 
         /** device pixels per CSS px for a 1920-wide layout on this screen */

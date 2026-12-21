@@ -51,7 +51,7 @@ export async function measureIcons(page: Page, vp: Vp): Promise<Defect[]> {
     const nm = (el: Element) => (el.getAttribute('data-testid') ? `[${el.getAttribute('data-testid')}]` : '') + '.' + (typeof el.className === 'string' ? el.className.split(/\s+/).filter(Boolean).slice(0, 3).join('.') : el.tagName);
     const seen = new Set<string>();
     document.querySelectorAll('.page svg, .tabbar-wrap svg, .vp svg, .prepare svg').forEach((sv) => {
-      if (!vis(sv) || sv.closest('[aria-hidden="true"][class*="art"], .art, .poster-type, .state-scene, .pw-chip')) return;
+      if (!vis(sv) || sv.closest('[aria-hidden="true"][class*="art"], .art, .poster-type, .state-scene')) return;
       const host = sv.closest('button, a, [role="button"], .btn, .chip, .tab, .pill, .seg, .icon-btn, .lk-key, .focusable') as HTMLElement | null;
       if (!host || !vis(host) || host.contains(sv) === false) return;
       const hr = host.getBoundingClientRect();

@@ -4,7 +4,10 @@
 // Only the chosen server's pages are loaded (the app refuses other origins and ignores their port).
 'use strict';
 (function () {
-  const port = browser.runtime.connectNative('evsiu');
+  let port = null;
+  /** this document is the one on screen (a page kept in memory for Back loses its port, and must get a new one when it is shown again) */
+  let shown = true;
+  let tries = 0;
   const copy = Object.create(null);
   let ready = false;
   // what a call returns before (or instead of) the app's own answer
@@ -18,7 +21,7 @@
   for (const m of METHODS) {
     exportFunction(function (...args) {
       const a = args.map(plain);
-      port.postMessage({ t: 'call', m, a });
+      post({ t: 'call', m, a });
       if (SNAPSHOT.includes(m)) return copy[m] == null ? '' : copy[m];
       if (m === 'dlState') {
         const v = copy['dlState|' + a[0]];
@@ -32,7 +35,8 @@
   exportFunction(() => ready, api, { defineAs: 'ready' });
   window.wrappedJSObject.evsiuNative = api;
 
-  port.onMessage.addListener((msg) => {
+  const onMessage = (msg) => {
+    tries = 0;
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'snap') {
       for (const k of Object.keys(msg.v || {})) copy[k] = msg.v[k];
@@ -50,8 +54,54 @@
       } catch (e) {
         v = null;
       }
-      port.postMessage({ t: 'evalr', id: msg.id, v: v === null ? 'null' : JSON.stringify(v) });
+      post({ t: 'evalr', id: msg.id, v: v === null ? 'null' : JSON.stringify(v) });
     }
+  };
+
+  // The port is this page's only way to hear the app: Back, the player's events. Without it the page looks frozen (Back did nothing on
+  // The Odyssey's loading screen until the box was switched off, 21 Dec 2026), so a lost port is opened again at once.
+  function connect() {
+    if (port || !shown) return;
+    let p;
+    try {
+      p = browser.runtime.connectNative('evsiu');
+    } catch (e) {
+      return retry();
+    }
+    port = p;
+    p.onMessage.addListener(onMessage);
+    p.onDisconnect.addListener(() => {
+      if (port === p) port = null;
+      retry();
+    });
+  }
+  function retry() {
+    if (shown && !port) setTimeout(connect, Math.min(5000, 100 * 2 ** tries++));
+  }
+  function post(m) {
+    connect();
+    try {
+      port.postMessage(m);
+    } catch (e) {
+      port = null;
+      connect();
+      try {
+        port.postMessage(m);
+      } catch (e2) {
+        /* the retry above keeps trying */
+      }
+    }
+  }
+  connect();
+  window.addEventListener('pagehide', () => { shown = false; });
+  window.addEventListener('pageshow', (e) => {
+    shown = true;
+    if (e.persisted && port) {
+      // kept in memory: the app may already have dropped this port on its side
+      try { port.disconnect(); } catch (x) { /* gone */ }
+      port = null;
+    }
+    connect();
   });
 
   // the 10-foot layout at 1920 CSS px (PageScripts.VIEWPORT_JS does the same once the page has loaded)

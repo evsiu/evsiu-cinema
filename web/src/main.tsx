@@ -64,6 +64,7 @@ import './styles/art-fit.css'; // focal points + letterboxing of art that does n
 import './styles/tv-perf.css';
 import './styles/zl-black-glass.css'; // black pages, one glass material, metal Play ring, tidy Info, no hero seam
 import './styles/hue.css'; // hints of colour: content hue as light over the unchanged Liquid Glass (fx/titleHue.ts)
+import './styles/glass-baked.css'; // the Zidoo's 4K menus: the same glass, drawn once instead of every frame
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();

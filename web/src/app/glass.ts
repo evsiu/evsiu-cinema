@@ -14,12 +14,6 @@ export type LiteReason = 'tv' | 'software' | 'weak' | null;
 export function liteReason(): LiteReason {
   const n = navigator as Navigator & { deviceMemory?: number };
   const ua = navigator.userAgent;
-  // Edison's Zidoo Z9X 8K (S928X, its own Gecko engine at the right density): strong enough for the same clear glass as the desktop
-  // (Edison, 20 Dec 2026: "the liquid glass is not coming through ... like on desktop"). Its frame times are in the app's diagnostics.
-  if (ZIDOO.test(ua)) {
-    document.documentElement.classList.add?.('tv-strong'); // tv.css: the TV app keeps backdrop blur and the hero's soft filters here
-    return null;
-  }
   if (document.documentElement.classList.contains('layout-tv') || /Tizen|Web0S|SMART-TV|AFT\w|evsiuCinemaTV/i.test(ua)) return 'tv';
   const r = renderer();
   if (r && SOFTWARE.test(r)) return 'software';
@@ -64,8 +58,18 @@ export function softwareRendering(): boolean {
   return SOFTWARE.test(renderer());
 }
 
+/**
+ * A 4K TV box (the Zidoo Z9X 8K, 3840 x 2160 menus): the clear Liquid Glass look, drawn once instead of every frame. A live
+ * backdrop-filter re-blurs what is behind it on every frame that anything moves; at 4K that took 183-233 ms a frame on this box
+ * (its own report, 21 Dec 2026). `glass-baked` (styles/glass-baked.css) keeps the tint, sheen, chromatic edge and the measured rim of
+ * the desktop glass, and sheets show the page's artwork already blurred, all at full resolution.
+ */
+export const bakedGlass = (ua = navigator.userAgent): boolean => ZIDOO.test(ua);
+
 export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   const html = document.documentElement;
+  const baked = mode !== 'lite' && bakedGlass();
+  html.classList.toggle('glass-baked', baked);
   const set = (lite: boolean) => {
     html.classList.toggle('glass-lite', lite);
     html.dataset.glass = lite ? 'lite' : 'full';
@@ -77,7 +81,7 @@ export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   };
   if (mode !== 'auto') {
     delete html.dataset.glassWhy;
-    return set(mode === 'lite');
+    return set(mode === 'lite' || baked);
   }
   // decided once from the device, never from a frame-time sample: the old "frames slower than 20 ms 2.5 s after load -> lite" check flipped
   // capable desktops to the matte lite look on a busy first second or a browser capping a tab at 30 fps (Edge efficiency mode), and back to

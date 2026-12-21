@@ -39,6 +39,11 @@ const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
 /** phones held upright get the portrait poster (the 16:9 backdrop would be sliced to a strip); TV, tablets and landscape keep the backdrop */
 /** CSS scroll-driven animations available: the hero parallax runs on the compositor (marks html.sd-parallax once). */
 let sdParallax: boolean | undefined;
+/** a trailer starts only once the remote has been still this long */
+const KEYS_QUIET_MS = 700;
+let movedAt = -1e9;
+if (typeof window !== 'undefined') window.addEventListener('keydown', () => { movedAt = performance.now(); }, { capture: true, passive: true });
+
 function scrollDrivenParallax(): boolean {
   if (sdParallax === undefined) {
     try {
@@ -306,6 +311,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (onScreen.current) prefetchPreview(source, tRef.current, true);
     previewTimer.current = setTimeout(() => {
       previewTimer.current = undefined;
+      // the remote is moving right now: a trailer's first frames (player, decoder, a full-screen layer) would land in the middle of the move
+      const quiet = performance.now() - movedAt;
+      if (quiet < KEYS_QUIET_MS) return void schedule(KEYS_QUIET_MS - quiet + 50, byPointer);
       const cur = tRef.current;
       const focused = document.querySelector('[data-focused="true"]');
       // only a D-pad / keyboard user's focus down in the rows holds the preview back; a stale highlight left on a tile (touch, mouse) must not

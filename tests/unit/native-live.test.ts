@@ -238,6 +238,7 @@ describe('live hand-off', () => {
   });
 
   it('Back out of a live channel returns to the page', () => {
+    (globalThis as unknown as Record<string, unknown>).history = { state: { idx: 2 } };
     install('live:1');
     const nav = vi.fn();
     bridge.handOffToNative(live(), source, nav as never, opts());

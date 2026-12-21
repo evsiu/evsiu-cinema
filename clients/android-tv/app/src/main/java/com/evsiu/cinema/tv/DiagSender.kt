@@ -71,7 +71,17 @@ object DiagSender {
             send(Diag.KIND_DEVICE, deviceFacts(c))
         }
         watchdog()
+        main.postDelayed(object : Runnable {
+            override fun run() {
+                // a box switched off at the wall never pauses the app, and one that signs in later has a full outbox
+                flushFrames()
+                io.execute { flush() }
+                main.postDelayed(this, EVERY_MS)
+            }
+        }, EVERY_MS)
     }
+
+    private const val EVERY_MS = 30_000L
 
     /** sends one report (from any thread); kept in the outbox when it cannot go now */
     fun send(kind: String, body: Map<String, Any?>) {
@@ -156,7 +166,7 @@ object DiagSender {
 
     /** the screen went away (onPause): its frame times are sent */
     fun flushFrames() {
-        if (frames.count < 30) { frames.reset(); return }
+        if (frames.count < 30) return
         send(Diag.KIND_FRAMES, linkedMapOf("screen" to screen) + frames.summary())
         frames.reset()
     }

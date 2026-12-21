@@ -11,7 +11,6 @@ import { noteTitle } from '../data/pages';
 import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
 import { playCta } from '../../../shared/resume';
-import { PlayWheel } from './PlayCta';
 import type { Episode, Genre, ImageRef, Row, RowItem, TitleSummary } from '../../../shared/types';
 import { imageUrl, proc, typeStyleFor } from '../art/procedural';
 import { registerRow } from '../art/rowPrefetch';
@@ -127,7 +126,6 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
         <ComingBadge x={t} />
         {posterCta.kind === 'resume' && (
           <>
-            <span className="pw-chip" data-testid="poster-wheel"><PlayWheel cta={posterCta} /></span>
             <HuedProgress image={titleColourArt(t)} value={t.user!.progress!} />
           </>
         )}
@@ -220,7 +218,6 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
         {ep && <span className="land-title" aria-hidden="true">{t.title}</span>}
         {resuming && (
           <>
-            <span className="pw-chip" data-testid="land-wheel"><PlayWheel cta={cta} /></span>
             <HuedProgress image={titleColourArt(t)} value={progress} />
           </>
         )}

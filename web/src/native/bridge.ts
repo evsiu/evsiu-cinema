@@ -59,7 +59,7 @@ interface EvsiuNative {
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party' | 'audio';
   /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
   act?: NativePartyEvent['act'];
   playing?: boolean;
@@ -117,6 +117,18 @@ export interface NativeHandoffOpts {
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number }) => void;
   /** live: the native bar changed something the pages show (a favourite): they must not keep the cached state */
   onLiveChange?: () => void;
+  /** Back out of the native player: the player page's own way back (it knows when there is no page of this app behind it) */
+  onExit?: () => void;
+  /** an audio track picked in the native player while it played the file itself (nothing restarts): remembered for this title */
+  onAudio?: (index: number) => void;
+}
+
+/** Back out of a player with no page of this app behind it (opened by a link or the box's home screen): never a raw history step,
+ *  which reloaded an old document or did nothing and left the loading screen up (The Odyssey on the Zidoo, 21 Dec 2026) */
+export function leavePlay(nav: NavigateFunction): void {
+  const idx = (window.history?.state as { idx?: number } | null | undefined)?.idx;
+  if (typeof idx === 'number' && idx > 0) nav(-1);
+  else nav('/', { replace: true });
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -128,7 +140,7 @@ const MAX_NATIVE_FAULTS = 2;
 /** a native zap / Start over asked the web app for another session: if that session is not handed back, the native player (waiting) is closed */
 let zapPending = false;
 
-const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
+const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent; __evsiuNativeGone?: (why?: string) => boolean };
 
 /** a watch party is on in this tab (party/session.ts sets the global; it isn't loaded at all without a party) */
 function partyOn(): boolean {
@@ -406,7 +418,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     qualityPath: s.qualityPath,
     audioTracks: s.audioTracks,
     subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
-    audioIndex: s.audioChoice?.index,
+    audioIndex: s.audioChoice?.index ?? s.audioIndex,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
     subtitleIndex: subIdx,
     segments: s.segments,
@@ -417,6 +429,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     audioOut: s.audioOut,
     prev: s.prev ? { titleId: s.prev.titleId, episodeId: s.prev.episodeId, label: s.prev.label } : undefined,
     chapters: s.chapters,
+    frameRate: s.frameRate,
     trickplay: s.trickplay ? { ...s.trickplay, urlTemplate: absTemplate(s.trickplay.urlTemplate) } : undefined,
     live: s.live
       ? {
@@ -503,6 +516,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       } else early = { pos: e.positionSec, playing };
     }
     switch (e.type) {
+      case 'audio':
+        if (typeof e.audioIndex === 'number') opts?.onAudio?.(e.audioIndex);
+        break;
       case 'party':
         if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });
         break;
@@ -608,12 +624,24 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1`, { replace: true });
         } else {
           nativeStreak = 0;
-          nav(-1);
+          if (opts?.onExit) opts.onExit();
+          else leavePlay(nav);
         }
         break;
     }
   };
   w.__evsiuNativeEvent = onEvent;
+  // the app's safety net: it is back on screen with no player open, yet this page still waits for one (the player died, its last event
+  // was lost, or it refused the play). The page then leaves the loading screen as if the player had closed
+  w.__evsiuNativeGone = (why) => {
+    if (w.__evsiuNativeEvent !== onEvent) return false;
+    const positionSec = w.__evsiuNativeLast?.playSessionId === s.playSessionId ? w.__evsiuNativeLast.positionSec : s.startSec;
+    sendClientLog('native-gone', { why: why ?? '', pos: Math.round(positionSec), live: !!s.live });
+    const say = (o: object) => onEvent(JSON.stringify({ playSessionId: s.playSessionId, positionSec, ...o }));
+    if (why === 'refused') say({ type: 'error', code: 'REFUSED', message: 'the native player refused the play', recover: 'web' });
+    say({ type: 'closed' });
+    return true;
+  };
   return true;
 }
 

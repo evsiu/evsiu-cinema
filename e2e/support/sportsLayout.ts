@@ -423,7 +423,6 @@ export async function measureType(page: Page): Promise<Defect[]> {
     // two boxes side by side on one line: the horizontal gap must be at least `min` (negative = they overlap); boxes stacked above each other are fine
     const touch = (a: DOMRect, b: DOMRect, min: number) => { const vo = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); if (vo < 4) return null; const gap = Math.max(b.left - a.right, a.left - b.right); return gap < min ? gap : null; };
     const pairs: [string, string, string, number, boolean][] = [
-      ['.land-card', '.pw-chip', '.land-title, .land-logo', 0, false],
       ['.setting', '.setting-label', '.setting-val', 8, true],
       ['.lg-mini-row', 'span', 'em', 8, true],
     ];
