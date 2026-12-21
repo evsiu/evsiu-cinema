@@ -75,8 +75,12 @@ html.layout-tv .lv2 .lv-ctl { margin: 0 0 0.6rem; }
 html.layout-tv .lv2 .lv-ctl .page-find { flex-basis: 12rem; }
 html.layout-tv .lv2 .lps { margin: 0 0 0.5rem; }
 html.layout-tv .lv2 .lps-title { display: none; }
-html.layout-tv .lv2 .lps-row > .lps-tile { flex-basis: 13rem; }
-html.layout-tv .lv2 .lps-meta { display: none; }
+/* favourites on now: four across the screen with the channel and what is on under each (Edison, 21 Dec 2026: "too small still" at 13rem,
+   where seven or eight fitted and the names were hidden) */
+html.layout-tv .lv2 .lps-row { gap: 1.25rem; }
+html.layout-tv .lv2 .lps-row > .lps-tile { flex: 0 0 calc((100% - 3.75rem) / 4); }
+html.layout-tv .lv2 .lps-name { font-size: max(24px, 1.1rem); }
+html.layout-tv .lv2 .lps-now { font-size: max(var(--tv-lab, 20px), 0.95rem); }
 /* the guide on a TV (20 Dec 2026, Edison: "live is still super cramped, and not spaced properly"): an 88 px row (live.tsx geo) with a
    16:9 logo, the number in a column of its own that fits four digits, a 24 px title over a 22 px time line, and cells that keep
    0.5rem of air from each other and from the row lines */

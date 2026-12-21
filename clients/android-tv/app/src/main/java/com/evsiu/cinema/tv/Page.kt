@@ -14,6 +14,8 @@ interface Page {
     val view: View
     /** the page's current URL (null before the first load) */
     val url: String?
+    /** a document is on its way in: its script can't answer yet */
+    val loading: Boolean
 
     fun load(url: String)
     fun reload()

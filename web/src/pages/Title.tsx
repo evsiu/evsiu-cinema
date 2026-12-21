@@ -731,7 +731,6 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 {ecta.kind === 'again' && e.user?.played && <span className="watched-mark">Watched</span>}
                 {ecta.kind === 'resume' && (
                   <>
-                    <span className="pw-chip" data-testid={`episode-wheel-${e.season}-${e.number}`}><PlayWheel cta={ecta} /></span>
                     <ProgressBar value={e.user!.progress!} className="on-art" hue={hue} />
                   </>
                 )}

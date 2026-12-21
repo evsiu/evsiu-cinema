@@ -1,6 +1,7 @@
 // Jellyfin DeviceProfile per client class. Types mirror @jellyfin/sdk's DeviceProfile (string-literal enums), and
 // tests/contract/profile-sdk.test.ts assigns the output to the SDK type so tsc proves the shape matches.
 import type { MediaCaps } from './caps';
+import { classifyAudio, deviceHandles, type AudioTrackInfo } from './audio';
 
 type DlnaType = 'Audio' | 'Video';
 type CondType = 'Equals' | 'NotEquals' | 'LessThanEqual' | 'GreaterThanEqual' | 'EqualsAny';
@@ -167,4 +168,28 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
     CodecProfiles: codecProfiles,
     SubtitleProfiles: subs,
   };
+}
+
+/** what nativeDirectOk needs to know about a file (Jellyfin's MediaSourceInfo + the chosen audio track) */
+export interface DirectSource {
+  container?: string | null;
+  video?: { codec?: string | null; width?: number | null; bitDepth?: number | null; range?: string | null } | null;
+  audio?: AudioTrackInfo | null;
+}
+
+/**
+ * Can the TV app's own player (Media3, `hdr.baseLayer`) play this file as it is, whatever Jellyfin's stream builder says? A remux
+ * carries only AAC / AC-3 / E-AC-3, so a refusal turns TrueHD Atmos or DTS-HD MA into Dolby Digital Plus 5.1 (Spider-Man and The
+ * Odyssey on the Zidoo, 21 Dec 2026). Only facts the app measured on the device count here.
+ */
+export function nativeDirectOk(c: MediaCaps, src: DirectSource): boolean {
+  if (!c.hdr.baseLayer || !src.video || !src.audio) return false;
+  const boxes = (src.container ?? '').toLowerCase().split(',').map((x) => (x === 'matroska' ? 'mkv' : x === 'mpegts' ? 'ts' : x));
+  if (!boxes.some((b) => c.containers.includes(b))) return false;
+  const codec = (src.video.codec ?? '').toLowerCase();
+  const deep = (src.video.bitDepth ?? 8) > 8;
+  const decodes = codec === 'h264' ? c.video.h264 && !deep : codec === 'hevc' ? (deep ? c.video.hevcMain10 : c.video.hevc) : codec === 'av1' ? c.video.av1 : codec === 'vp9' ? c.video.vp9 : false;
+  if (!decodes || (src.video.width ?? 0) > c.video.maxWidth) return false;
+  if (src.video.range && !allowedRanges(c).includes(src.video.range)) return false;
+  return !!deviceHandles(c, classifyAudio(src.audio), src.audio.channels);
 }

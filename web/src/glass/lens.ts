@@ -120,10 +120,12 @@ export const specUrl = (W: number, H: number, s: number, R: number, gain: number
 //  flat   glass-lite (TV / low end), reduced transparency, forced colours, no backdrop-filter: the CSS flat fill, the manager does nothing
 export type GlassTier = 'lens' | 'clear' | 'flat';
 
-export type TierEnv = { lite: boolean; tv: boolean; reduced: boolean; forced: boolean; backdrop: boolean; chromium: boolean; urlFilter: boolean; forceClear: boolean };
+export type TierEnv = { lite: boolean; tv: boolean; baked?: boolean; reduced: boolean; forced: boolean; backdrop: boolean; chromium: boolean; urlFilter: boolean; forceClear: boolean };
 
 /** Pure decision (unit-tested). TV layouts never get per-element filters, even with glass forced to full: they get the cheap frost + rim. */
 export function tierFor(e: TierEnv): GlassTier {
+  // a 4K TV box: the measured rim on every surface, no live filter (the CSS side is styles/glass-baked.css)
+  if (e.baked && !e.reduced && !e.forced) return 'clear';
   if (e.lite || e.reduced || e.forced || !e.backdrop) return 'flat';
   if (e.tv || e.forceClear) return 'clear';
   return e.chromium && e.urlFilter ? 'lens' : 'clear';
@@ -145,6 +147,7 @@ export function detectTier(): GlassTier {
   return tierFor({
     lite: html.classList.contains('glass-lite'),
     tv: html.classList.contains('layout-tv'),
+    baked: html.classList.contains('glass-baked'),
     reduced: matchMedia('(prefers-reduced-transparency: reduce)').matches || matchMedia('(prefers-contrast: more)').matches,
     forced: matchMedia('(forced-colors: active)').matches,
     backdrop: !!cs && (cs.supports('backdrop-filter', 'blur(1px)') || cs.supports('-webkit-backdrop-filter', 'blur(1px)')),

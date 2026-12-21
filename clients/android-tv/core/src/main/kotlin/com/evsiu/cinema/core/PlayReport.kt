@@ -22,6 +22,9 @@ class PlayReport(private val openedAtMs: Long) {
     var droppedFrames = 0L
     /** display-mode (frame rate) switches the app asked for: one per play is right; two = the box switched too */
     var modeSwitches = 0
+    /** the film's rate, and what the display offered for it (why it did or did not switch) */
+    var fps: Float? = null
+    var mode: String? = null
     private val errors = ArrayList<String>()
 
     fun firstFrame(nowMs: Long) {
@@ -46,6 +49,8 @@ class PlayReport(private val openedAtMs: Long) {
         "underruns" to underruns,
         "droppedFrames" to droppedFrames,
         "modeSwitches" to modeSwitches,
+        "fps" to fps,
+        "mode" to mode,
         "errors" to errors.toList(),
     )
 

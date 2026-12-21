@@ -1132,6 +1132,8 @@ export interface PlaybackSession {
   subtitle?: string;
   segments: MediaSegment[];
   chapters: { name: string; startSec: number }[];
+  /** the video's frames per second (the TV app switches the display to it before the first frame) */
+  frameRate?: number;
   audioTracks: Track[];
   subtitleTracks: Track[];
   trickplay?: Omit<Trickplay, 'url'>;
@@ -1145,6 +1147,8 @@ export interface PlaybackSession {
   preview?: boolean;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
+  /** the audio track this session plays (the viewer's own pick has no audioChoice) */
+  audioIndex?: number;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
   audioChoice?: { index: number; reason: string; mode: 'bitstream' | 'decode' | 'convert' };
   source?: SourceInfo;

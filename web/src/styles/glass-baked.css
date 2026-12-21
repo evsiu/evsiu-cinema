@@ -1,0 +1,53 @@
+/* Liquid Glass on a 4K TV box (html.glass-baked, always together with glass-lite: app/glass.ts bakedGlass). The look is the desktop's clear
+   glass; nothing here is computed per frame. A live backdrop-filter re-reads and re-blurs everything behind a bar whenever anything on the
+   page moves, which cost the Zidoo about 200 ms a frame at 3840 x 2160. Here a bar is a thin tint (what blur 1.5px + brightness 0.82 does
+   to artwork), the sheen, the chromatic edge and the rim the glass manager measured for that exact element. Loaded last. */
+html.glass-baked:not([data-theme='day']) { --lg-flat-fill: rgba(12, 13, 18, 0.34); }
+html.glass-baked:not([data-theme='day']) .vp, html.glass-baked:not([data-theme='day']) .multiview { --lg-flat-fill: rgba(12, 13, 18, 0.42); }
+
+/* no live filter anywhere, whatever an older stylesheet asks for: each one is a full re-blur of a 4K surface per frame */
+html.glass-baked *, html.glass-baked *::before, html.glass-baked *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+
+/* the measured rim is the top layer of every managed surface: the sheen token carries it, so each lite rule keeps its own shape */
+html.glass-baked [data-gl][data-gl] {
+  --lg-sheen: var(--gl-spec, none), linear-gradient(152deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 18%, rgba(255, 255, 255, 0) 42%), linear-gradient(332deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 24%);
+}
+html.glass-baked [data-gl][data-gl]:not(.modal) { background-size: 100% 100%; background-repeat: no-repeat; }
+html.glass-baked[data-theme='day'] [data-gl][data-gl] {
+  --lg-sheen: var(--gl-spec, none), linear-gradient(152deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.2) 22%, rgba(255, 255, 255, 0) 46%), linear-gradient(332deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 28%);
+}
+
+/* sheets and menus: the page's artwork, already blurred (PageBackdrop publishes it), under a thin tint: the frosted sheet without a filter */
+html.glass-lite.glass-baked:not([data-theme='day']) .modal, html.glass-lite.glass-baked:not([data-theme='day']) .tmenu,
+html.glass-lite.glass-baked:not([data-theme='day']) .actions-menu, html.glass-lite.glass-baked:not([data-theme='day']) .season-menu,
+html.glass-lite.glass-baked:not([data-theme='day']) .top-search-sheet, html.glass-lite.glass-baked:not([data-theme='day']) .reauth-sheet,
+html.glass-lite.glass-baked:not([data-theme='day']) .program-sheet, html.glass-lite.glass-baked:not([data-theme='day']) .ta-pop {
+  background-color: #15161d;
+  background-image: var(--gl-spec, none), linear-gradient(152deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.03) 20%, rgba(255, 255, 255, 0) 40%), linear-gradient(rgba(14, 15, 20, 0.42), rgba(14, 15, 20, 0.42)), var(--pb-soft, none);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100vw 100vh;
+  background-attachment: scroll, scroll, scroll, fixed;
+}
+
+/* the banner's soft lower edge: painted, not masked. The page behind is black, so black over the picture is the same picture; a mask made the
+   engine draw the whole banner (and every frame of its trailer) into a second 4K surface first */
+html.glass-baked:not([data-theme='day']) .hero-art, html.glass-baked:not([data-theme='day']) .title-page .title-backdrop { -webkit-mask-image: none; mask-image: none; }
+html.glass-baked:not([data-theme='day']) .hero .hero-art::after, html.glass-baked:not([data-theme='day']) .title-page .title-backdrop::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: 0; top: auto; width: auto; height: 34%; margin: 0; z-index: 1; opacity: 1; pointer-events: none; animation: none; transform: none; filter: none; mix-blend-mode: normal;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.22) 28%, rgba(0, 0, 0, 0.55) 56%, rgba(0, 0, 0, 0.86) 81%, #000 100%);
+}
+
+/* one material: the older TV plates (slate-blue, much darker) become the same clear glass as the round buttons and search fields, so the top bar, the
+   sub bars and every panel match (Edison, 21 Dec 2026: "not all things got the liquid glass like some of the top bars or sub bars") */
+html.glass-baked:not([data-theme='day']) {
+  --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.34);
+  --atv-ctl: linear-gradient(165deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.14));
+  --atv-plate-hi: linear-gradient(165deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.28));
+}
+html.glass-baked:not([data-theme='day']) .tabbar[data-gl], html.glass-baked:not([data-theme='day']) .phonebar[data-gl], html.glass-baked:not([data-theme='day']) .sg-seg[data-gl],
+html.glass-baked:not([data-theme='day']) .glass-seg[data-gl], html.glass-baked:not([data-theme='day']) .gp-seg[data-gl], html.glass-baked:not([data-theme='day']) .sg-rail[data-gl],
+html.glass-baked:not([data-theme='day']) .set-rail[data-gl], html.glass-baked:not([data-theme='day']) .vp-bottom[data-gl], html.glass-baked:not([data-theme='day']) .vp-strip[data-gl] {
+  background: var(--gl-spec, none) 0 0 / 100% 100% no-repeat, var(--atv-plate) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px -12px rgba(0, 0, 0, 0.6) !important;
+}
+/* the top bar sits on artwork and trailers: a little more tint keeps its labels readable over a bright picture (the desktop's blur and tone curve do that there) */
+html.glass-baked:not([data-theme='day']) .tabbar { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.5); }

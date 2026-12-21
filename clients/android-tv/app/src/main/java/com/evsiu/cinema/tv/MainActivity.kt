@@ -140,6 +140,43 @@ class MainActivity : TvActivity(), PageHost {
         val path = pendingPath ?: "/"
         pendingPath = null
         page.load(base + VoiceLink.withTvLayout(path))
+        watchPage(LOAD_CHECK_MS)
+    }
+
+    // ---------------------------------------------------------------- never stuck (21 Dec 2026: "i have to turn the whole device off")
+
+    private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+    private var front = false
+    private var rescues = 0
+    private var lastRescue = 0L
+
+    /** the page did not answer: open it again; when that did not help within a minute, build the engine's page anew */
+    private fun rescue(why: String) {
+        if (!front || isFinishing || offline.visibility == View.VISIBLE) return
+        val now = SystemClock.uptimeMillis()
+        rescues = if (now - lastRescue < 60_000) rescues + 1 else 1
+        lastRescue = now
+        DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page rescue", "why" to why, "url" to page.url, "loading" to page.loading, "try" to rescues))
+        if (rescues >= 2) recreate() else load()
+    }
+
+    /** a moment after a load or a return to the app: the page must have drawn something */
+    private val pageCheck = Runnable {
+        if (!front || !::page.isInitialized || offline.visibility == View.VISIBLE) return@Runnable
+        askPage("(function(){var r=document.getElementById('root');return r&&r.childElementCount?1:0})()", 4_000) { v -> if (v != "1") rescue(if (v == null) "no answer" else "empty page") }
+    }
+
+    private fun watchPage(afterMs: Long) {
+        ui.removeCallbacks(pageCheck)
+        ui.postDelayed(pageCheck, afterMs)
+    }
+
+    /** run [js]; [done] gets its answer, or null when the page did not give one within [withinMs] */
+    private fun askPage(js: String, withinMs: Long, done: (String?) -> Unit) {
+        var answered = false
+        val late = Runnable { if (!answered) { answered = true; done(null) } }
+        ui.postDelayed(late, withinMs)
+        page.eval(js) { v -> if (!answered) { answered = true; ui.removeCallbacks(late); done(v.trim('"')) } }
     }
 
     /** the path inside the web app that an incoming voice search / evsiu:// intent asks for (core/VoiceLink.kt), or null */
@@ -267,6 +304,8 @@ class MainActivity : TvActivity(), PageHost {
         if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
         lastBack = now
         page.back()
+        // the page took the press only if its script still runs; a page that is still loading gets longer
+        askPage("1", if (page.loading) 12_000 else 4_000) { v -> if (v == null) rescue("back") }
     }
 
     /**
@@ -280,10 +319,17 @@ class MainActivity : TvActivity(), PageHost {
 
     override fun onResume() {
         super.onResume()
+        front = true
         if (::page.isInitialized) page.resume()
         // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
         // this activity resumes behind it: clearing the flag then let an update install mid-film
         if (PlayerHub.owner == null) PlayerHub.playing = false
+        if (::page.isInitialized) {
+            // the player is gone but the page may have missed its goodbye (its engine was frozen or its port dropped): a loading screen
+            // that waits for the player would stay for good. The page ignores this when nothing is waiting.
+            ui.postDelayed({ if (front && PlayerHub.owner == null && !PlayerHub.playing) page.eval("window.__evsiuNativeGone&&window.__evsiuNativeGone('resume')") }, 1_500)
+            watchPage(if (page.loading) LOAD_CHECK_MS else 6_000)
+        }
         // back from the "Install unknown apps" screen; and the throttled (~6 h) launch check, never while a video plays
         if (base.isNotEmpty()) {
             Updater.onResume(this)
@@ -292,6 +338,8 @@ class MainActivity : TvActivity(), PageHost {
     }
 
     override fun onPause() {
+        front = false
+        ui.removeCallbacks(pageCheck)
         DiagSender.flushFrames()
         preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
@@ -313,6 +361,7 @@ class MainActivity : TvActivity(), PageHost {
     }
 
     override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
         preview?.stop()
         PlayerHub.detach(events)
         Updater.removeListener(updateState)
@@ -329,6 +378,7 @@ class MainActivity : TvActivity(), PageHost {
     }
 
     private companion object {
+        const val LOAD_CHECK_MS = 20_000L
         const val EXTRA_PV_VIEW = "pv_view"
         const val PV_DUMP_JS = "(function(){var o=[];var b=document.querySelector('[data-testid=hero-preview]');var r=b?b.getBoundingClientRect():null;" +
             "var x=r?Math.round(r.left+r.width*0.72):1400,y=r?Math.round(r.top+r.height*0.3):300;" +

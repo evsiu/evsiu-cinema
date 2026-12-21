@@ -102,10 +102,46 @@ describe('native bridge', () => {
 
   it('leaving without a next goes back', () => {
     install();
+    g.history = { state: { idx: 3 } };
     const nav = vi.fn();
     bridge.handOffToNative(session(), source, nav as never, opts());
     emit({ type: 'closed' });
     expect(nav).toHaveBeenCalledWith(-1);
+  });
+
+  it('a play opened directly (nothing of the app behind it) leaves for Home, never past the app into a stuck page', () => {
+    install();
+    g.history = { state: { idx: 0 } };
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledWith('/', { replace: true });
+    g.history = { state: { idx: 3 } };
+  });
+
+  it('the app says the player is gone: the page leaves its loading screen once, and never when nothing waits', () => {
+    install();
+    const gone = () => (g.__evsiuNativeGone as (w: string) => boolean)('resume');
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    expect(gone()).toBe(true);
+    expect(nav).toHaveBeenCalledTimes(1);
+    expect(gone()).toBe(false);
+    expect(nav).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused play is handed to the web player; an audio pick in the player is remembered', () => {
+    install();
+    const onFault = vi.fn();
+    const onAudio = vi.fn();
+    bridge.handOffToNative(session({ frameRate: 23.976 }), source, vi.fn() as never, opts({ onFault, onAudio }));
+    expect(sent.frameRate).toBe(23.976);
+    emit({ type: 'audio', audioIndex: 2 });
+    expect(onAudio).toHaveBeenCalledWith(2);
+    (g.__evsiuNativeGone as (w: string) => boolean)('refused');
+    expect(onFault).toHaveBeenCalledTimes(1);
+    bridge.handOffToNative(session(), source, vi.fn() as never, opts());
+    emit({ type: 'progress' }); // it plays well again: the fault count starts over
   });
 
   it('hands a native failure to the web app instead of going back, and gives up on native after repeated faults', () => {
@@ -144,6 +180,7 @@ describe('native bridge', () => {
 
   it('an older app (error without recover) still just goes back', () => {
     install();
+    g.history = { state: { idx: 3 } };
     const nav = vi.fn();
     bridge.handOffToNative(session(), source, nav as never, opts({ onFault: vi.fn() }));
     emit({ type: 'error', message: 'x' });

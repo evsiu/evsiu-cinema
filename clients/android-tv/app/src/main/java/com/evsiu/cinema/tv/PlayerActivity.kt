@@ -460,6 +460,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buildMediaSession()
         applyImmersive()
         applyOrientationLayout()
+        matchKnownRate()
         PlayerHub.owner = hubToken
         PlayerHub.playing = true
         PlayerHub.liveUpdate = { onLiveUpdate(it) }
@@ -903,8 +904,19 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun close(extra: Map<String, Any?> = emptyMap()) {
         if (closing) return
         closing = true
-        sendStop()
-        emit(PlayerEvents.CLOSED, extra + reportExtra())
+        // whatever a report runs into, the screen closes and the web app hears about it
+        try {
+            sendStop()
+        } catch (e: RuntimeException) {
+            android.util.Log.w("EvsiuPlayer", "stop", e)
+        }
+        val report = try { reportExtra() } catch (e: RuntimeException) { mapOf("reportError" to e.toString()) }
+        emit(PlayerEvents.CLOSED, extra + report)
+        // silent from the press on: the decoders are only let go when the screen has gone
+        player?.let { p ->
+            p.removeListener(this)
+            p.pause()
+        }
         finish()
     }
 
@@ -1190,7 +1202,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
         val fmt = video?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val fps = fmt?.frameRate ?: Format.NO_VALUE.toFloat()
-        if (fps > 0 && fps != lastFps) {
+        if (fps > 0 && FrameRateMatcher.nominal(fps) != FrameRateMatcher.nominal(lastFps)) {
             lastFps = fps
             matchFrameRate(fps)
         }
@@ -1327,9 +1339,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- frame rate
 
+    /**
+     * The file's rate as the server knows it, before the first frame: an MKV or HLS stream often declares none to the player (the
+     * Zidoo stayed at 60 Hz for a 23.976 film, 21 Dec 2026), and a switch now blanks the TV behind the loading screen, not in the film.
+     */
+    private fun matchKnownRate() {
+        val fps = spec.frameRate.toFloat()
+        if (isLive || fps <= 0f || Build.VERSION.SDK_INT >= 31) return
+        lastFps = fps
+        matchFrameRate(fps)
+    }
+
     private fun matchFrameRate(fps: Float) {
-        if (!prefs.frameRateMatching) return
         val nominal = FrameRateMatcher.nominal(fps)
+        playReport.fps = nominal
+        if (!prefs.frameRateMatching) return
         if (Build.VERSION.SDK_INT >= 31) {
             val surface = (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface
             if (surface != null && surface.isValid) {
@@ -1342,7 +1366,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // Fire OS 6/7/8 and Android TV ≤ 11: ask for the matching display mode for this window
         val d = DeviceProbe.display(this) ?: return
         val cur = DeviceProbe.currentMode(d) ?: return
-        val mode = FrameRateMatcher.pick(DeviceProbe.modes(d), cur, nominal) ?: return
+        val modes = DeviceProbe.modes(d)
+        val mode = FrameRateMatcher.pick(modes, cur, nominal)
+        playReport.mode = "${cur.refreshHz} Hz, wanted $nominal -> ${mode?.let { "mode ${it.id} ${it.refreshHz} Hz" } ?: "none fits"} of " +
+            modes.joinToString(" ") { "${it.width}x${it.height}@${"%.2f".format(java.util.Locale.ROOT, it.refreshHz)}" }
+        if (mode == null) return
         if (mode.id != cur.id) playReport.modeSwitches++
         window.attributes = window.attributes.also { it.preferredDisplayModeId = mode.id }
     }
@@ -2810,6 +2838,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
+        // the web app remembers the pick for this title, as it does for a pick in its own player
+        val n = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.indexOfFirst { it.mediaTrackGroup == g.mediaTrackGroup }
+        if (!spec.isHls && !isLive) spec.audioTracks.sortedBy { it.index }.getOrNull(n)?.let { emit(PlayerEvents.AUDIO, mapOf("audioIndex" to it.index)) }
         switchLoad?.switchedAtMs = SystemClock.elapsedRealtime()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
         if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
@@ -3475,12 +3506,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     override fun onBack() {
         when {
             adRun != null -> close()
+            // still loading (or asking where to start): one Back always leaves, whatever is drawn over the picture
+            !started && !isLive -> close()
             upnext.visibility == View.VISIBLE -> dismissUpNext()
-            panel.visibility == View.VISIBLE -> {
-                hidePanel()
-                // Back on the resume question means "not now"
-                if (!started && player?.playbackState == Player.STATE_IDLE) close()
-            }
+            panel.visibility == View.VISIBLE -> hidePanel()
             scrubTarget != null -> {
                 ui.removeCallbacks(commitScrub)
                 scrubTarget = null

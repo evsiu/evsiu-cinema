@@ -41,10 +41,12 @@ const SH = 27;
 const soft = new Map<string, Promise<string | null>>();
 
 /** What the soft image bakes in: page colour, image opacity (0.55, 0.22 on glass-lite) and the scrim stops. */
-function look(): { bg: string; alpha: number; scrim: string } {
+function look(): { bg: string; alpha: number; scrim: string; stops: [number, number, number] } {
   const cs = getComputedStyle(document.documentElement);
   const lite = document.documentElement.classList.contains('glass-lite');
-  return { bg: cs.getPropertyValue('--bg').trim() || '#0e0f14', alpha: lite ? 0.22 : 0.55, scrim: cs.getPropertyValue('--scrim').trim() || '14, 15, 20' };
+  // glass-baked: sheets are the only place this picture shows (the page itself is black), so it stays as bright as a live blur would be
+  if (document.documentElement.classList.contains('glass-baked')) return { bg: '#000', alpha: 1, scrim: '0, 0, 0', stops: [0.18, 0.22, 0.3] };
+  return { bg: cs.getPropertyValue('--bg').trim() || '#0e0f14', alpha: lite ? 0.22 : 0.55, scrim: cs.getPropertyValue('--scrim').trim() || '14, 15, 20', stops: [0.55, 0.82, 0.92] };
 }
 
 /** A tiny pre-blurred, pre-scrimmed PNG of an image (data URL), or null when its pixels can't be read back. */
@@ -87,9 +89,9 @@ function softBackdrop(src: string): Promise<string | null> {
         if ('filter' in o) o.filter = 'none';
         // the scrim (.pb-scrim's gradient), baked in
         const g = o.createLinearGradient(0, 0, 0, SH);
-        g.addColorStop(0, `rgba(${lk.scrim}, 0.55)`);
-        g.addColorStop(0.55, `rgba(${lk.scrim}, 0.82)`);
-        g.addColorStop(1, `rgba(${lk.scrim}, 0.92)`);
+        g.addColorStop(0, `rgba(${lk.scrim}, ${lk.stops[0]})`);
+        g.addColorStop(0.55, `rgba(${lk.scrim}, ${lk.stops[1]})`);
+        g.addColorStop(1, `rgba(${lk.scrim}, ${lk.stops[2]})`);
         o.fillStyle = g;
         o.fillRect(0, 0, SW, SH);
         resolve(out.toDataURL('image/png'));

@@ -58,7 +58,7 @@ import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
-import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
+import { allowedRanges, nativeDirectOk, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom, noQualityBadges,
@@ -3899,9 +3899,11 @@ export class LiveCatalog {
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
+    // (the TV app's own player reads the file itself and selects the track there, so any track direct plays: a remux would lose TrueHD / DTS-HD)
+    const nativePlayer = !!o.nativeTv && !!caps.hdr.baseLayer;
     const needNoDirect = (() => {
       if ((o.noDirect || compAsk) && !isLive) return true;
-      if (isLive || audioIndex === undefined) return false;
+      if (isLive || audioIndex === undefined || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
       return !!def && def.Index !== audioIndex;
@@ -3970,7 +3972,7 @@ export class LiveCatalog {
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
     // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
-    if (!isLive && !liveUp && audioIndex !== undefined) {
+    if (!isLive && !liveUp && audioIndex !== undefined && !nativePlayer) {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
@@ -3981,6 +3983,21 @@ export class LiveCatalog {
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Jellyfin refused a direct play the TV app can do (nativeDirectOk: every fact measured on the device): the file is served as it is.
+    // Never against a person's lower quality, a remote cap, burned-in subtitles or a session asked for as a remux.
+    const refused = src.TranscodingUrl && !src.SupportsDirectPlay ? /[?&]TranscodeReasons=([^&]*)/i.exec(src.TranscodingUrl)?.[1] : undefined;
+    let forcedDirect = false;
+    if (nativePlayer && src.TranscodingUrl && !src.SupportsDirectPlay && !needNoDirect && !isLive && !liveUp && !o.burnInSubtitles && !(maxBitrateMbps && Number.isFinite(maxBitrateMbps))) {
+      const ms = src.MediaStreams ?? chosenSource?.MediaStreams ?? [];
+      const v = ms.find((x) => x.Type === 'Video');
+      const auds = audioTracksFromStreams(ms);
+      const audio = auds.find((x) => x.index === audioIndex) ?? auds.find((x) => x.isDefault) ?? auds[0];
+      if (nativeDirectOk(caps, { container: src.Container, video: v ? { codec: v.Codec, width: v.Width, bitDepth: v.BitDepth, range: v.VideoRangeType ? String(v.VideoRangeType) : undefined } : null, audio })) {
+        src.SupportsDirectPlay = true;
+        src.TranscodingUrl = undefined;
+        forcedDirect = true;
+      }
+    }
     // Dolby Vision 8.1 on an HDR10 TV: copy the HDR10 base layer instead of a full tone-map (see allowBaseLayerCopy)
     if (src.TranscodingUrl) {
       const v = (src.MediaStreams ?? []).find((x) => x.Type === 'Video');
@@ -4155,7 +4172,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, native: nativePlayer, forcedDirect, refused: refused ?? null, remote: !!s.remote, capMbps: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? maxBitrateMbps : null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -4224,6 +4241,8 @@ export class LiveCatalog {
       subtitle,
       segments: segmentsFrom(segs),
       chapters: (item.Chapters ?? []).map((c) => ({ name: c.Name ?? '', startSec: (c.StartPositionTicks ?? 0) / 10_000_000 })),
+      audioIndex: compAsk || isLive ? undefined : audioIndex ?? audioChoice?.index,
+      frameRate: isLive ? undefined : video?.RealFrameRate || video?.AverageFrameRate || undefined,
       audioTracks: tracks.audio,
       subtitleTracks: tracks.subs,
       trickplay: tp
