@@ -12,19 +12,23 @@ describe('brand registry', () => {
     for (const id of ['disney', 'marvel', 'pixar', 'starwars', 'natgeo', 'netflix', 'max', 'appletv']) expect(brandById(id), id).toBeTruthy();
     expect(BRANDS.length).toBeGreaterThanOrEqual(16);
   });
+  it('Home has the major streaming services and nothing else (Edison, 21 Dec 2026)', () => {
+    expect(shelfBrands({ at: at('2026-12-21') }).map((b) => b.id)).toEqual(['disney', 'netflix', 'max', 'appletv', 'prime', 'hulu', 'paramount', 'peacock', 'crunchyroll']);
+  });
   it('Kids sees only the family houses', () => {
     const k = shelfBrands({ kids: true }).map((b) => b.id);
     expect(k).toContain('disney');
+    expect(k).toContain('ghibli'); // Crunchyroll is not for kids, so Ghibli stands on its own
     expect(k).not.toContain('pixar'); // inside Disney+
     expect(k).not.toContain('blumhouse');
     expect(k).not.toContain('a24');
     expect(k).not.toContain('marvel');
   });
-  it('houses inside another tile are not on the shelf twice, and every one stays reachable through its parent', () => {
+  it('houses inside another tile are not on the shelf twice, and every major one is on the shelf', () => {
     for (const day of ['2015-06-01', '2019-06-01', '2026-12-12', '2030-01-01']) {
       const shelf = shelfBrands({ at: at(day) }).map((b) => b.id);
       const inside = new Set(BRANDS.flatMap((p) => familyOf(p.id, at(day)).map((b) => b.id)));
-      for (const b of BRANDS) expect(inside.has(b.id) !== shelf.includes(b.id), `${b.id} on ${day}: on the shelf XOR inside a tile`).toBe(true);
+      for (const b of BRANDS) expect(shelf.includes(b.id), `${b.id} on ${day}`).toBe(!!b.major && !inside.has(b.id));
     }
     const shelf = shelfBrands().map((b) => b.id);
     expect(shelf).toContain('disney');

@@ -9,8 +9,7 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { addedCollection, parseTileId, type AddedTile } from './tile-scout';
-import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
+import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 import { entityById, homeTile, validateOwners } from './owners';
 
@@ -44,6 +43,9 @@ export interface BrandDef {
   service?: ServiceId;
   /** collection ids, in page order (the first one gives the hero) */
   collections: string[];
+  /** a tile on Home's shelf (Edison, 21 Dec 2026: "we just want the major ones"): the big streaming services. Any other house opens from the
+   *  tile it sits inside ("Inside Disney+") or from search. */
+  major?: boolean;
   /** the logo is a shaded, full-colour render (MGM's lion): always shown as it is, never as a white silhouette */
   fullColor?: boolean;
   /** also on a Kids profile (every title is still checked against the profile's rating ceiling) */
@@ -52,7 +54,7 @@ export interface BrandDef {
 }
 
 export const BRANDS: readonly BrandDef[] = [
-  { id: 'disney', label: 'Disney+', tagline: 'Where the stories you grew up on live', kind: 'service', logo: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png', service: 'disney', collections: ['disney-animation', 'toy-story'], kids: true,
+  { id: 'disney', label: 'Disney+', tagline: 'Where the stories you grew up on live', kind: 'service', major: true, logo: '/1edZOYAfoyZyZ3rklNSiUpXX30Q.png', service: 'disney', collections: ['disney-animation', 'toy-story'], kids: true,
     look: { accent: '#5b8cff', deep: '#0b1442', motif: 'sparkle', align: 'center', lettering: 'jost' } },
   { id: 'marvel', label: 'Marvel Studios', tagline: 'Assemble — in release order', kind: 'franchise', logo: '/hUzeosd33nzE5MCNsZxCGEKTXaQ.png', collections: ['mcu', 'marvel-studios'],
     look: { accent: '#ff3b30', deep: '#2a0508', motif: 'halftone', align: 'left', lettering: 'condensed' } },
@@ -62,20 +64,22 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ffd84a', deep: '#05060a', motif: 'stars', align: 'left', lettering: 'plex' } },
   { id: 'natgeo', label: 'National Geographic', tagline: 'See the planet as it is', kind: 'studio', logo: '/q9rPBG1rHbUjII1Qn98VG2v7cFa.png', collections: ['natgeo'], kids: true,
     look: { accent: '#ffcc00', deep: '#1b1500', motif: 'frame', align: 'left', lettering: 'serif' } },
-  { id: 'netflix', label: 'Netflix', tagline: 'Everything everyone is watching', kind: 'service', logo: '/wwemzKWzjKYJFfCeiB57q3r4Bcm.png', service: 'netflix', collections: [],
+  { id: 'netflix', label: 'Netflix', tagline: 'Everything everyone is watching', kind: 'service', major: true, logo: '/wwemzKWzjKYJFfCeiB57q3r4Bcm.png', service: 'netflix', collections: [],
     look: { accent: '#e50914', deep: '#1c0306', motif: 'ribbon', align: 'left', lettering: 'plex' } },
-  { id: 'max', label: 'HBO Max', tagline: 'It’s HBO. Plus everything else.', kind: 'service', logo: '/nmU0UMDJB3dRRQSTUqawzF2Od1a.png', service: 'max', collections: ['hbo-prestige'],
+  { id: 'max', label: 'HBO Max', tagline: 'It’s HBO. Plus everything else.', kind: 'service', major: true, logo: '/nmU0UMDJB3dRRQSTUqawzF2Od1a.png', service: 'max', collections: ['hbo-prestige'],
     look: { accent: '#9b6bff', deep: '#0d0620', motif: 'static', align: 'left', lettering: 'mono' } },
-  { id: 'appletv', label: 'Apple TV', tagline: 'Original stories, beautifully told', kind: 'service', logo: '/bngHRFi794mnMq34gfVcm9nDxN1.png', service: 'appletv', collections: [],
+  { id: 'appletv', label: 'Apple TV', tagline: 'Original stories, beautifully told', kind: 'service', major: true, logo: '/bngHRFi794mnMq34gfVcm9nDxN1.png', service: 'appletv', collections: [],
     look: { accent: '#e8e8ed', deep: '#101012', motif: 'plain', align: 'center', lettering: 'jost' } },
-  { id: 'prime', label: 'Prime Video', tagline: 'Movies, series and originals', kind: 'service', logo: '/w7HfLNm9CWwRmAMU58udl2L7We7.png', service: 'prime', collections: [],
+  { id: 'prime', label: 'Prime Video', tagline: 'Movies, series and originals', kind: 'service', major: true, logo: '/w7HfLNm9CWwRmAMU58udl2L7We7.png', service: 'prime', collections: [],
     look: { accent: '#00a8e1', deep: '#04141f', motif: 'arc', align: 'left', lettering: 'plex' } },
-  { id: 'hulu', label: 'Hulu', tagline: 'Fresh, from the first episode', kind: 'service', logo: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png', service: 'hulu', collections: [],
+  { id: 'hulu', label: 'Hulu', tagline: 'Fresh, from the first episode', kind: 'service', major: true, logo: '/pqUTCleNUiTLAVlelGxUgWn1ELh.png', service: 'hulu', collections: [],
     look: { accent: '#1ce783', deep: '#04150d', motif: 'plain', align: 'left', lettering: 'plex' } },
-  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', collections: [], kids: true,
+  { id: 'paramount', label: 'Paramount+', tagline: 'A mountain of great stories', kind: 'service', major: true, logo: '/fi83B1oztoS47xxcemFdPMhIzK.png', service: 'paramount', collections: [], kids: true,
     look: { accent: '#3b82ff', deep: '#06143a', motif: 'peaks', align: 'left', lettering: 'plex' } },
-  { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', collections: [],
+  { id: 'peacock', label: 'Peacock', tagline: 'Spread your feathers', kind: 'service', major: true, logo: '/gIAcGTjKKr0KOHL5s4O36roJ8p7.png', service: 'peacock', collections: [],
     look: { accent: '#ffb000', deep: '#120a1f', motif: 'feathers', align: 'center', lettering: 'jost' } },
+  { id: 'crunchyroll', label: 'Crunchyroll', tagline: 'Anime, subbed or dubbed — the classics and this season', kind: 'service', major: true, tmdb: { kind: 'network', id: 1112, match: 'crunchyroll' }, collections: ['anime-essentials', 'anime', 'anime-action', 'anime-fantasy', 'anime-scifi', 'anime-comedy', 'anime-drama', 'anime-mystery', 'anime-sports', 'anime-slice', 'anime-films'],
+    look: { accent: '#f47521', deep: '#1c0d04', motif: 'halftone', align: 'left', lettering: 'jost' } },
   { id: 'dc', label: 'DC Studios', tagline: 'Gotham, Metropolis and the multiverse', kind: 'franchise', logo: '/2Tc1P3Ac8M479naPp1kYT3izLS5.png', collections: ['dc', 'dc-tv'],
     look: { accent: '#4d8dff', deep: '#050a1c', motif: 'skyline', align: 'left', lettering: 'condensed' } },
   { id: 'ghibli', label: 'Studio Ghibli', tagline: 'Hand-drawn wonder from Japan', kind: 'studio', logo: '/uFuxPEZRUcBTEiYIxjHJq62Vr77.png', collections: ['ghibli'], kids: true,
@@ -146,37 +150,9 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#ffb74d', deep: '#140c04', motif: 'watercolor', align: 'left', lettering: 'jost' } },
   { id: 'toho', label: 'Toho', tagline: 'Godzilla, Kurosawa and a century of Japanese film', kind: 'studio', tmdb: { kind: 'company', id: 882, match: 'toho' }, collections: ['toho'],
     look: { accent: '#e53935', deep: '#140505', motif: 'dread', align: 'left', lettering: 'condensed' } },
-  { id: 'crunchyroll', label: 'Crunchyroll', tagline: 'Anime, subbed or dubbed — the classics and this season', kind: 'service', tmdb: { kind: 'network', id: 1112, match: 'crunchyroll' }, collections: ['anime-essentials', 'anime', 'anime-action', 'anime-fantasy', 'anime-scifi', 'anime-comedy', 'anime-drama', 'anime-mystery', 'anime-sports', 'anime-slice', 'anime-films'],
-    look: { accent: '#f47521', deep: '#1c0d04', motif: 'halftone', align: 'left', lettering: 'jost' } },
 ];
 
-// ---------- tiles the server added on its own (shared/catalog/tile-scout.ts) ----------
-
-let added: BrandDef[] = [];
-
-/** the house look for a tile nobody designed: neutral glass, the thin app font, the logo carries the brand */
-export const ADDED_LOOK: BrandLook = { accent: '#e8e8ed', deep: '#101012', motif: 'plain', align: 'left', lettering: 'jost' };
-
-/** an added tile as a brand: TMDB's logo (or its name in the house lettering), a page of everything TMDB lists for it */
-export function addedBrand(t: AddedTile): BrandDef {
-  return {
-    id: t.id, label: t.label, tagline: '', kind: t.kind === 'studio' ? 'studio' : 'service', collections: [t.id], look: ADDED_LOOK,
-    ...(t.logo ? { logo: t.logo } : {}),
-  };
-}
-
-/** the server's added tiles (BFF: from its store; app: from /api/brands). Their pages become collections too. */
-export function setAddedTiles(list: readonly AddedTile[]): void {
-  const ok = list.filter((t) => parseTileId(t.id) && !BRANDS.some((b) => b.id === t.id));
-  added = ok.map(addedBrand);
-  const defs = new Map(ok.map((t) => [t.id, addedCollection(t)]));
-  setExtraCollections((id) => defs.get(id));
-}
-
-/** every tile: the registry, then the ones the server added */
-export const allBrands = (): readonly BrandDef[] => (added.length ? [...BRANDS, ...added] : BRANDS);
-
-export const brandById = (id: string): BrandDef | undefined => allBrands().find((b) => b.id === id);
+export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) => b.id === id);
 
 // ---------- the seasonal tile (always first) ----------
 
@@ -276,7 +252,7 @@ export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?:
 }
 
 
-const isBrand = (id: string): boolean => allBrands().some((b) => b.id === id);
+const isBrand = (id: string): boolean => BRANDS.some((b) => b.id === id);
 /** a tile that exists on that day: in the registry and not retired (retired = its page has nothing: see retiredTiles) */
 const tileTest = (hidden?: ReadonlySet<string>) => (id: string): boolean => isBrand(id) && !hidden?.has(id);
 
@@ -297,7 +273,7 @@ export function familyOf(id: string, at: Date = new Date(), o: { kids?: boolean;
     }
     return 0;
   };
-  const list = allBrands();
+  const list = BRANDS;
   const order = (b: BrandDef) => list.indexOf(b);
   // tiles straight inside come first (HBO Max: Warner Bros., Adult Swim …), then what sits inside those (DC, New Line)
   return list.map((b) => ({ b, d: b.id === id ? 0 : depthIn(b.id) }))
@@ -306,14 +282,18 @@ export function familyOf(id: string, at: Date = new Date(), o: { kids?: boolean;
     .map((x) => x.b);
 }
 
-/** the shelf's tile order for a profile: the brands that are not inside another tile on that day (Kids: only the family-safe houses) */
+/**
+ * The shelf's tiles for a profile, in order: the major streaming services. A Kids profile gets the family-safe houses instead (most
+ * services are not for kids, so the major ones alone would leave it two tiles).
+ */
 export function shelfBrands(o: { kids?: boolean; at?: Date; hidden?: ReadonlySet<string> } = {}): BrandDef[] {
   const at = o.at ?? new Date();
   const isTile = tileTest(o.hidden);
   // a house that sits inside another tile ("Inside Disney+": Pixar, Marvel …) lives on that tile's page, not on the shelf twice.
   // On a Kids profile a house whose home tile is not for kids stands on its own, so a family studio is never lost.
   // a retired tile's houses climb to the next tile up (or onto the shelf): nothing it held is lost
-  return allBrands().filter((b) => isTile(b.id) && (!o.kids || b.kids) && !shownInside(b.id, at, isTile, o.kids));
+  const orphaned = (id: string): boolean => !!homeTile(id, at, isBrand);
+  return BRANDS.filter((b) => isTile(b.id) && (o.kids ? b.kids : b.major || orphaned(b.id)) && !shownInside(b.id, at, isTile, o.kids));
 }
 
 const shownInside = (id: string, at: Date, isTile: (id: string) => boolean, kids?: boolean): boolean => {
@@ -340,12 +320,12 @@ export function retiredTiles(e: TileEvidence): { retired: string[]; pending: str
   const pending: string[] = [];
   // a reading where many tiles look gone at once is a broken reading (an empty provider list, a TMDB outage that answers 200 with
   // nothing), not many shutdowns on one day: then nothing in that group retires, it is all unknown
-  const svcTiles = allBrands().filter((b) => b.service);
+  const svcTiles = BRANDS.filter((b) => b.service);
   const services = e.services && svcTiles.filter((b) => !e.services!.has(b.service!)).length > Math.max(1, svcTiles.length / 4) ? null : e.services;
-  const studioTiles = allBrands().filter((b) => !b.service);
+  const studioTiles = BRANDS.filter((b) => !b.service);
   const emptyStudios = studioTiles.filter((b) => b.collections.length && b.collections.every((c) => e.rows[c] === 0)).length;
   const rowsTrusted = emptyStudios <= Math.max(2, studioTiles.length / 10);
-  for (const b of allBrands()) {
+  for (const b of BRANDS) {
     if (b.service) {
       if (!services) pending.push(b.id);
       else if (!services.has(b.service)) retired.push(b.id);

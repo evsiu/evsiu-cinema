@@ -1,11 +1,11 @@
 // The tile keeper: once a day it reads the evidence and changes tiles on its own, only when the evidence holds over several days
 // (shared/catalog/tile-scout.ts has the rules and the reasons). State lives in the state DB (kv 'tiles'), so a restart neither forgets a
 // streak nor counts the same day twice. Every change is in the audit log and in Settings › Tiles, where it can be undone.
-import { BRANDS, allBrands, retiredTiles, setAddedTiles } from '../../../shared/catalog/brands';
+import { BRANDS, retiredTiles } from '../../../shared/catalog/brands';
 import { collectionById } from '../../../shared/catalog/collections';
 import { ENTITIES, ownersUp } from '../../../shared/catalog/owners';
 import type { ServiceId } from '../../../shared/catalog/services';
-import { ADD_CONFIRM, advanceStreaks, confirmed, coreName, isKnownName, knownNames, RETIRE_CONFIRM, scoutTiles, type AddedTile, type OwnerDrift, type ScoutCount, type TileLogEntry, type TileState, type ScoutProvider, type Streak, type TileSuggestion } from '../../../shared/catalog/tile-scout';
+import { advanceStreaks, confirmed, coreName, isKnownName, RETIRE_CONFIRM, type OwnerDrift, type Streak, type TileLogEntry, type TileState } from '../../../shared/catalog/tile-scout';
 import type { AuditSink } from '../state';
 
 export type { OwnerDrift, TileLogEntry, TileState };
@@ -18,21 +18,17 @@ interface KvStore {
 interface Raw { [k: string]: unknown }
 interface TmdbLike {
   raw(path: string, q: Record<string, string | number | undefined>): Promise<Raw | null>;
-  watchProviders(kind: 'movie' | 'tv', region: string): Promise<{ id: number; name: string; logoPath?: string; displayPriority?: number }[]>;
 }
 
 export interface TileKeeperDeps {
   store: KvStore;
   audit?: AuditSink;
-  /** null when this install has no TMDB token: retiring still works, new tiles are not looked for */
+  /** null when this install has no TMDB token: retiring still works, owners are not checked */
   tmdb: () => TmdbLike | null;
   /** a collection row's title count; throws / rejects when it could not be read */
   rowCount: (id: string) => Promise<number>;
   /** the services that resolve to a TMDB provider here; null = unknown */
   services: () => Promise<ReadonlySet<ServiceId> | null>;
-  /** a catalog company name → TMDB id (cached by the collections service) */
-  companyId: (name: string) => Promise<number | null>;
-  region: string;
   now?: () => number;
 }
 
@@ -41,7 +37,7 @@ const LOG_MAX = 60;
 const DAY = 86_400_000;
 
 export class TileKeeper {
-  private s: TileState & { addStreaks: Record<string, Streak>; retireStreaks: Record<string, Streak>; pins: Record<string, 'keep' | 'block'> };
+  private s: TileState & { retireStreaks: Record<string, Streak>; pins: Record<string, 'keep'> };
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -54,8 +50,8 @@ export class TileKeeper {
         return dflt;
       }
     };
-    this.s = { added: read('added', []), retired: read('retired', []), log: read('log', []), drift: read('drift', []), lastCheck: read<number | undefined>('lastCheck', undefined), addStreaks: read('addStreaks', {}), retireStreaks: read('retireStreaks', {}), pins: read('pins', {}) };
-    setAddedTiles(this.s.added);
+    // state from before 21 Dec 2026 may hold tiles the server had added (co-…, nw-…, sv-…): not read, and gone from the log
+    this.s = { retired: read('retired', []), log: read<TileLogEntry[]>('log', []).filter((e) => BRANDS.some((b) => b.id === e.id)), drift: read('drift', []), lastCheck: read<number | undefined>('lastCheck', undefined), retireStreaks: read('retireStreaks', {}), pins: read('pins', {}) };
   }
 
   private now(): number {
@@ -63,15 +59,11 @@ export class TileKeeper {
   }
 
   private save(): void {
-    for (const k of ['added', 'retired', 'log', 'drift', 'lastCheck', 'addStreaks', 'retireStreaks', 'pins'] as const) this.d.store.kvPut(NS, k, JSON.stringify(this.s[k] ?? null), this.now());
+    for (const k of ['retired', 'log', 'drift', 'lastCheck', 'retireStreaks', 'pins'] as const) this.d.store.kvPut(NS, k, JSON.stringify(this.s[k] ?? null), this.now());
   }
 
   state(): TileState {
-    return { added: this.s.added, retired: this.retired(), log: this.s.log, drift: this.s.drift, lastCheck: this.s.lastCheck };
-  }
-
-  added(): AddedTile[] {
-    return this.s.added;
+    return { retired: this.retired(), log: this.s.log, drift: this.s.drift, lastCheck: this.s.lastCheck };
   }
 
   /** retired tiles, minus any a person kept */
@@ -108,7 +100,6 @@ export class TileKeeper {
   private async run(): Promise<void> {
     const now = this.now();
     await this.checkRetired(now);
-    await this.checkNew(now).catch((err) => console.warn('[tile-keeper] new tiles', String(err)));
     await this.checkOwners().catch(() => undefined);
     this.s.lastCheck = now;
     this.save();
@@ -117,7 +108,7 @@ export class TileKeeper {
   // ---------- retiring (and coming back) ----------
 
   private async checkRetired(now: number): Promise<void> {
-    const ids = [...new Set(allBrands().filter((b) => !b.service).flatMap((b) => b.collections))];
+    const ids = [...new Set(BRANDS.filter((b) => !b.service).flatMap((b) => b.collections))];
     const rows: Record<string, number | null> = {};
     for (let i = 0; i < ids.length; i += 4) {
       await Promise.all(ids.slice(i, i + 4).map(async (id) => {
@@ -131,7 +122,7 @@ export class TileKeeper {
     const services = await this.d.services().catch(() => null);
     const r = retiredTiles({ rows, services });
     this.s.retireStreaks = advanceStreaks(this.s.retireStreaks, r.retired, now, r.pending);
-    const label = (id: string) => allBrands().find((b) => b.id === id)?.label ?? id;
+    const label = (id: string) => BRANDS.find((b) => b.id === id)?.label ?? id;
     const was = new Set(this.s.retired);
     const next = new Set<string>();
     for (const id of was) if (r.pending.includes(id) || r.retired.includes(id)) next.add(id); // unknown keeps the old answer
@@ -142,92 +133,6 @@ export class TileKeeper {
       if (this.s.pins[id] === 'keep') delete this.s.pins[id];
     }
     this.s.retired = [...next];
-  }
-
-  // ---------- new tiles ----------
-
-  private async checkNew(now: number): Promise<void> {
-    const tm = this.d.tmdb();
-    if (!tm) return;
-    let found: TileSuggestion[];
-    try {
-      found = await this.scout(tm, now);
-    } catch (err) {
-      // the readings failed: every running streak is unknown, kept as it is
-      this.s.addStreaks = advanceStreaks(this.s.addStreaks, [], now, Object.keys(this.s.addStreaks));
-      throw err;
-    }
-    this.s.addStreaks = advanceStreaks(this.s.addStreaks, found.map((f) => f.id), now);
-    // at most one new tile a day (the biggest confirmed one): a mistake in the rules can never flood the shelf
-    const f = found.find((x) => confirmed(this.s.addStreaks[x.id], ADD_CONFIRM) && this.s.pins[x.id] !== 'block' && !this.s.added.some((t) => t.id === x.id));
-    if (f) {
-      this.s.added = [...this.s.added, { id: f.id, label: f.label, kind: f.kind, tmdbId: f.tmdbId, ...(f.logo ? { logo: f.logo } : {}), at: now }];
-      this.logIt({ action: 'added', id: f.id, label: f.label, why: f.kind === 'service' ? `${f.count} titles on TMDB` : `on ${f.count} popular titles` });
-    }
-    setAddedTiles(this.s.added);
-  }
-
-  private async scout(tm: TmdbLike, now: number): Promise<TileSuggestion[]> {
-    const since = new Date(now - 3 * 365 * DAY).toISOString().slice(0, 10);
-    const sample: { kind: 'movie' | 'tv'; id: number }[] = [];
-    for (const kind of ['movie', 'tv'] as const) {
-      for (let page = 1; page <= 8; page++) {
-        const j = await tm.raw(`/discover/${kind}`, { sort_by: 'popularity.desc', 'vote_count.gte': 50, [kind === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte']: since, include_adult: 'false', page });
-        if (!j) throw new Error('discover failed');
-        for (const r of (j.results as Raw[]) ?? []) if (typeof r.id === 'number') sample.push({ kind, id: r.id });
-      }
-    }
-    if (sample.length < 100) throw new Error(`thin sample (${sample.length})`);
-    const companies = new Map<number, ScoutCount>();
-    const networks = new Map<number, ScoutCount>();
-    const tally = (m: Map<number, ScoutCount>, x: Raw) => {
-      const id = Number(x.id);
-      if (!(id > 0)) return;
-      const c = m.get(id) ?? { id, name: String(x.name ?? ''), logo: (x.logo_path as string | null) ?? null, count: 0 };
-      c.count++;
-      m.set(id, c);
-    };
-    let read = 0;
-    for (let i = 0; i < sample.length; i += 8) {
-      const got = await Promise.all(sample.slice(i, i + 8).map((t) => tm.raw(`/${t.kind}/${t.id}`, { language: 'en-US' }).catch(() => null)));
-      for (const g of got) {
-        if (!g) continue;
-        read++;
-        for (const c of (g.production_companies as Raw[]) ?? []) tally(companies, c);
-        for (const n of (g.networks as Raw[]) ?? []) tally(networks, n);
-      }
-    }
-    // most of the details failed: not a reading to act on
-    if (read < sample.length * 0.9) throw new Error(`details read ${read}/${sample.length}`);
-    const pm = new Map<number, ScoutProvider>();
-    for (const kind of ['movie', 'tv'] as const) for (const p of await tm.watchProviders(kind, this.d.region)) {
-      const prev = pm.get(p.id);
-      const pr = p.displayPriority ?? 999;
-      if (!prev || pr < prev.priority) pm.set(p.id, { id: p.id, name: p.name, logo: p.logoPath ?? null, priority: pr });
-    }
-    const known = knownNames();
-    const providers = [...pm.values()].filter((p) => p.priority <= 20 && !isKnownName(p.name, known));
-    for (const p of providers) {
-      let titles = 0;
-      for (const kind of ['movie', 'tv'] as const) {
-        const j = await tm.raw(`/discover/${kind}`, { with_watch_providers: p.id, watch_region: this.d.region, page: 1 });
-        titles += Number(j?.total_results ?? 0);
-      }
-      p.titles = titles;
-    }
-    const knownCompanyIds = new Set<number>();
-    for (const e of ENTITIES) for (const ref of e.companies ?? []) for (const alias of ref.split('|')) {
-      const a = alias.trim();
-      if (/^#\d+$/.test(a)) knownCompanyIds.add(Number(a.slice(1)));
-      else {
-        const id = await this.d.companyId(a).catch(() => null);
-        if (typeof id === 'number') knownCompanyIds.add(id);
-      }
-    }
-    const knownNetworkIds = new Set<number>(BRANDS.filter((b) => b.tmdb?.kind === 'network').map((b) => b.tmdb!.id));
-    for (const t of this.s.added) (t.kind === 'network' ? knownNetworkIds : knownCompanyIds).add(t.tmdbId);
-    const dismissed = new Set(Object.entries(this.s.pins).filter(([, v]) => v === 'block').map(([k]) => k));
-    return scoutTiles({ companies: [...companies.values()], networks: [...networks.values()], providers, knownCompanyIds, knownNetworkIds, added: this.s.added, dismissed });
   }
 
   // ---------- owners: flagged, never applied ----------
@@ -250,21 +155,11 @@ export class TileKeeper {
     this.s.drift = drift;
   }
 
-  /** Settings › Tiles: undo one automatic change (an added tile is removed and never re-added; a retired one is kept on the shelf) */
+  /** Settings › Tiles: undo one automatic change (a retired tile is kept) */
   undo(id: string): boolean {
-    const add = this.s.added.find((t) => t.id === id);
-    if (add) {
-      this.s.added = this.s.added.filter((t) => t.id !== id);
-      this.s.pins[id] = 'block';
-      delete this.s.addStreaks[id];
-      setAddedTiles(this.s.added);
-      this.logIt({ action: 'undone', id, label: add.label, why: 'removed by hand' });
-      this.save();
-      return true;
-    }
     if (this.s.retired.includes(id)) {
       this.s.pins[id] = 'keep';
-      this.logIt({ action: 'undone', id, label: allBrands().find((b) => b.id === id)?.label ?? id, why: 'kept by hand' });
+      this.logIt({ action: 'undone', id, label: BRANDS.find((b) => b.id === id)?.label ?? id, why: 'kept by hand' });
       this.save();
       return true;
     }

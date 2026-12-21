@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { imgUrl } from './imgUrl';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { readSceneTone, toneVars } from './seasonTone';
-import { familyOf, seasonTiles, setAddedTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
+import { familyOf, seasonTiles, shelfBrands, type BrandDef, type SeasonTile } from '../../../shared/catalog/brands';
 import type { BrandArt, ImageRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
@@ -33,8 +33,6 @@ function loadArt(source: ReturnType<typeof useApp>['source']): void {
   artFetch = source
     .getBrandArt()
     .then((a) => {
-      // tiles the server added on its own become tiles here too (their pages are collections the BFF serves)
-      setAddedTiles(a.added ?? []);
       artNow = a;
       artSubs.forEach((f) => f(a));
       if (a.pending?.length && artTries++ < 3) setTimeout(() => ((artFetch = null), loadArt(source)), 4000);

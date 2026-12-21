@@ -690,8 +690,6 @@ export interface BrandArt {
   pending?: string[];
   /** tiles that retired on their own (a service TMDB no longer lists, a studio with nothing to show): left off the shelf and out of "Inside …"; their houses move up */
   retired?: string[];
-  /** tiles the server added on its own (new studios / networks / services, confirmed over several days): shown like any other tile */
-  added?: import('./catalog/tile-scout').AddedTile[];
 }
 
 export interface ServicePage extends HomeData {

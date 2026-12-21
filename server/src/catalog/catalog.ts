@@ -1531,14 +1531,12 @@ export class LiveCatalog {
         store: this.state,
         audit: this.state.audit,
         tmdb: () => this.sharedTmdb,
-        region: this.cfg.catalog.region,
         rowCount: rowCountVia((id) => this.collections ? this.collections.row(id, { limit: 20 }) : Promise.reject(new Error('no collections'))),
         services: async () => {
           if (!this.merged) return null;
           const m = await this.merged.providers();
           return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
         },
-        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
       });
     }
     return this.keeper;

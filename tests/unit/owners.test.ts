@@ -40,7 +40,7 @@ describe('the catalog is consistent', () => {
     expect(errs.some((e) => e.startsWith('typed:'))).toBe(true);
     expect(errs.some((e) => e.startsWith('ghost:'))).toBe(true);
   });
-  it('every day from 1995 to 2035: each tile is on the shelf or inside exactly one other tile, never both, never lost', () => {
+  it('every day from 1995 to 2035: a tile inside another is never on the shelf too, and every major one is on the shelf', () => {
     for (let y = 1995; y <= 2035; y++) for (const md of ['01-15', '07-15']) {
       const d = at(`${y}-${md}`);
       const on = new Set(shelf(d));
@@ -48,7 +48,7 @@ describe('the catalog is consistent', () => {
       for (const p of BRANDS) for (const c of familyOf(p.id, d)) homes.set(c.id, [...(homes.get(c.id) ?? []), p.id]);
       for (const b of BRANDS) {
         const h = home(b.id, d);
-        expect(!!h !== on.has(b.id), `${b.id} ${y}-${md}`).toBe(true);
+        expect(on.has(b.id), `${b.id} ${y}-${md}`).toBe(!h && !!b.major);
         // the direct home is one tile; ancestors above it list it too (HBO Max lists DC through Warner Bros.)
         if (h) expect(homes.get(b.id), `${b.id} ${y}-${md}`).toContain(h);
       }
@@ -86,8 +86,11 @@ describe('acquisitions move a studio and its whole back catalogue on the day', (
     expect(companiesOf('universal', before(DATES.comcastDwa))).not.toContain('#521');
   });
   it('Sony + Crunchyroll (2021-08-09)', () => {
-    expect(home('crunchyroll', before(DATES.sonyCrunchyroll))).toBeUndefined();
-    expect(home('crunchyroll', at(DATES.sonyCrunchyroll))).toBe('sony');
+    expect(ownerAt('crunchyroll', before(DATES.sonyCrunchyroll))).toBeUndefined();
+    expect(ownerAt('crunchyroll', at(DATES.sonyCrunchyroll))).toBe('sony');
+    // a streaming service: its own tile, not inside Sony; all anime sits under it, Studio Ghibli too
+    expect(home('crunchyroll', at('2026-12-21'))).toBeUndefined();
+    expect(fam('crunchyroll', at('2026-12-21'))).toEqual(['ghibli']);
   });
 });
 
@@ -119,7 +122,7 @@ describe('a service merger: one tile, both lists', () => {
       expect(shelf(at('2027-06-01'))).not.toContain('max');
       expect(fam('paramount', at('2027-06-01'))).toEqual(expect.arrayContaining(['max', 'warner', 'dc', 'paramountpics']));
       // nothing is lost: everything HBO Max held is still reachable
-      for (const b of BRANDS) expect(shelf(at('2027-06-01')).includes(b.id) || !!home(b.id, at('2027-06-01')), b.id).toBe(true);
+      for (const b of BRANDS.filter((x) => x.major || home(x.id, at('2027-05-31')))) expect(shelf(at('2027-06-01')).includes(b.id) || !!home(b.id, at('2027-06-01')), b.id).toBe(true);
     } finally {
       max.mergedInto = saved;
     }
@@ -127,10 +130,9 @@ describe('a service merger: one tile, both lists', () => {
 });
 
 describe('splits, closures, part owners, co-productions, regional names', () => {
-  it('Lionsgate / Starz (separated 2025-05-06): inside Lionsgate before, its own tile after', () => {
+  it('Lionsgate / Starz (separated 2025-05-06): inside Lionsgate before, its own house after', () => {
     expect(home('starz', before(DATES.starzSplit))).toBe('lionsgate');
     expect(home('starz', at(DATES.starzSplit))).toBeUndefined();
-    expect(shelf(at(DATES.starzSplit))).toContain('starz');
   });
   it('Blue Sky (closed 2021): keeps its tile and titles, inside Disney+', () => {
     expect(entityById('bluesky')?.closed).toBe(DATES.blueSkyClosed);
@@ -289,7 +291,7 @@ describe('retiring tiles', () => {
     expect(noMax).not.toContain('max');
     expect(noMax).toEqual(expect.arrayContaining(['warner', 'adultswim', 'cartoonnetwork']));
     expect(noMax).not.toContain('dc'); // still inside Warner Bros.
-    for (const b of BRANDS.filter((x) => x.id !== 'max')) {
+    for (const b of BRANDS.filter((x) => x.id !== 'max' && (x.major || home(x.id, d)))) {
       const shown = noMax.includes(b.id) || BRANDS.some((p) => familyOf(p.id, d, { hidden: new Set(['max']) }).some((x) => x.id === b.id));
       expect(shown, b.id).toBe(true);
     }
