@@ -372,6 +372,9 @@ export interface Profile {
   image?: ImageRef;
   /** round 11: bumped on every picture change; signed-in devices refresh the picture when it moves */
   avatarVersion?: number;
+  /** the profile's picture exactly as Jellyfin keeps it (the rendered avatar tile, or the uploaded photo): for apps that
+   *  can't draw the avatar themselves, e.g. evsiu Home's Who's watching on the TV box */
+  tile?: ImageRef;
   isAdmin: boolean;
   isKids: boolean;
   /** highest allowed certification, e.g. 'PG' */
