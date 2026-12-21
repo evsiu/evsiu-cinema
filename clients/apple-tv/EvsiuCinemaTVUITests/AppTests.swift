@@ -112,13 +112,16 @@ final class AppTests: XCTestCase {
         sleep(3)
         shot("playing")
         XCTAssertFalse(app.otherElements["player-error"].exists)
-        press(.menu)
-        if !app.staticTexts["title-name"].waitForExistence(timeout: 3) { press(.menu) }
-        XCTAssertTrue(app.staticTexts["title-name"].waitForExistence(timeout: 10), "Back doesn't leave the film")
+        // Back puts the player's bar away first when it is up, then leaves; the page behind has the focus again
+        let page = [app.buttons["Resume"], app.buttons["Play"], app.buttons["Start over"]]
+        for _ in 0..<3 where !page.contains(where: { $0.exists && $0.hasFocus }) {
+            press(.menu)
+            sleep(2)
+        }
+        XCTAssertTrue(page.contains { $0.exists && $0.hasFocus }, "Back doesn't leave the film")
         XCTAssertTrue(try events().contains { $0.hasSuffix("/Sessions/Playing/Stopped") }, "the server never heard the stop")
         // once more: warm
         let again = try starts()
-        go(.right, to: app.buttons["Start over"], "Start over")
         press(.select)
         try waitForPlaying(more: again, "the film, second time,")
     }
@@ -133,7 +136,8 @@ final class AppTests: XCTestCase {
             shot(name)
         }
         openTab("My List")
-        go(.down, to: app.buttons["The Long Meridian"].firstMatch, "the first title of My List")
+        press(.down)
+        go(.left, to: app.buttons["The Long Meridian"].firstMatch, "the first title of My List")
         shot("My List")
         openTab("Sports")
         shot("Sports")
