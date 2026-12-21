@@ -1,5 +1,5 @@
 # tvOS client (clients/apple-tv): generate the Xcode project from project.yml (XcodeGen) and build it for the tvOS
-# simulator without signing — proves it compiles. Distribution (Xcode sideload / TestFlight) is manual: APPLE-TV.md.
+# simulator without signing, then use it there with the remote against the test server. Distribution (Xcode sideload / TestFlight) is manual: APPLE-TV.md.
 name: Apple TV app
 
 on:
@@ -7,10 +7,12 @@ on:
     branches: [integration]
     paths:
       - clients/apple-tv/**
+      - tests/live-fake/**
       - .github/workflows/apple-tv.yml
   pull_request:
     paths:
       - clients/apple-tv/**
+      - tests/live-fake/**
       - .github/workflows/apple-tv.yml
   workflow_dispatch:
 
@@ -41,16 +43,46 @@ jobs:
       - name: Build for the tvOS simulator (no signing)
         run: |
           set -o pipefail
-          xcodebuild build \
+          xcodebuild build-for-testing \
             -project EvsiuCinemaTV.xcodeproj \
             -scheme EvsiuCinemaTV \
             -destination 'generic/platform=tvOS Simulator' \
-            -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
             CODE_SIGNING_ALLOWED=NO \
-            | tee "$RUNNER_TEMP/xcodebuild.log"
-      - name: Build log
-        if: failure()
+            | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*swift|BUILD|SUCCEEDED|FAILED" || { grep -B2 -A6 "error:" "$RUNNER_TEMP/xcodebuild.log" | head -120; exit 1; }
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Test server
+        working-directory: .
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:web
+          # (the admin profile opens with one tap, as it does at home)
+          JELLYFIN_ADMIN_USER=Edison JELLYFIN_ADMIN_PASSWORD=1234 FAKE_H264=1 STREAM_AVAILABLE_ONLY=0 LIVE_PORT=4319 NODE_ENV=test nohup npx tsx tests/live-fake/run.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4319/healthz > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+      - name: Use the app in the simulator
+        run: |
+          set -o pipefail
+          id=$(xcrun simctl list devices available tvOS -j | python3 -c "import json,sys; print([d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if 'Apple TV' in d['name']][-1])")
+          xcrun simctl boot "$id" && xcrun simctl bootstatus "$id"
+          xcodebuild test-without-building \
+            -project EvsiuCinemaTV.xcodeproj \
+            -scheme EvsiuCinemaTV \
+            -destination "id=$id" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
+            | tee "$RUNNER_TEMP/test.log" | grep -E "Test Case|error:|Executed|\*\*"
+      - name: Logs and screenshots
+        if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: xcodebuild-log
-          path: ${{ runner.temp }}/xcodebuild.log
+          name: apple-tv
+          retention-days: 7
+          path: |
+            ${{ runner.temp }}/xcodebuild.log
+            ${{ runner.temp }}/test.log
+            ${{ runner.temp }}/server.log
+            ${{ runner.temp }}/result.xcresult

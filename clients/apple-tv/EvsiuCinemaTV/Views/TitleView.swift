@@ -1,21 +1,17 @@
 import SwiftUI
 
-/** Title page: backdrop, meta, Play/Resume (or Request when the title is On demand), episodes for shows. */
+/** Title page: backdrop, facts, Play, My List, episodes, more like this. A title that isn't here yet plays as soon as it is. */
 struct TitleView: View {
     let summary: TitleSummary
     @EnvironmentObject var model: AppModel
     @State private var detail: TitleDetail?
+    @State private var similar: [TitleSummary] = []
     @State private var error: String?
     @State private var season = 0
+    @State private var listed = false
     @State private var playing: PlayRequest?
     @State private var preparing: String?
-
-    struct PlayRequest: Identifiable {
-        let id = UUID()
-        let titleId: String
-        let episodeId: String?
-        let restart: Bool
-    }
+    @State private var waiting: Task<Void, Never>?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -28,29 +24,33 @@ struct TitleView: View {
                     header
                     actions
                     if let seasons = detail?.seasons, !seasons.isEmpty {
-                        EpisodesView(seasons: seasons, season: $season, client: model.client) { ep in
-                            playing = PlayRequest(titleId: summary.id, episodeId: ep.id, restart: false)
-                        }
+                        EpisodesView(seasons: seasons, season: $season, client: model.client) { play(episode: $0) }
+                    }
+                    if !similar.isEmpty {
+                        Text("You might also like").font(Tok.display(32)).foregroundStyle(Tok.ink1)
+                        TitleGrid(titles: Array(similar.prefix(12)), client: model.client)
                     }
                 }
                 .padding(Tok.gutter)
             }
         }
-        .fullScreenCover(item: $playing) { req in
-            PlayerScreen(titleId: req.titleId, episodeId: req.episodeId, restart: req.restart)
-                .environmentObject(model)
+        .fullScreenCover(item: $playing, onDismiss: { Task { await load() } }) { r in
+            if let c = model.client { PlayerScreen(request: r, client: c) }
         }
         .task { await load() }
+        .task {
+            if let c = model.client { similar = (try? await c.similar(kind: summary.kind, id: summary.id)) ?? [] }
+        }
+        .onDisappear { if playing == nil { waiting?.cancel() } }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(summary.title).font(Tok.display(64)).foregroundStyle(Tok.ink)
+            Text(summary.title).font(Tok.display(64)).foregroundStyle(Tok.ink).accessibilityIdentifier("title-name")
             HStack(spacing: 16) {
-                AvailabilityBadge(availability: detail?.availability ?? summary.availability)
                 if let y = summary.year { Text(String(y)).font(Tok.ui(22)).foregroundStyle(Tok.ink2) }
                 if let c = summary.cert { Text(c).font(Tok.uiBold(20)).foregroundStyle(Tok.ink2) }
-                ForEach(summary.badges ?? [], id: \.self) { b in
+                ForEach(detail?.badges ?? summary.badges ?? [], id: \.self) { b in
                     Text(b).font(Tok.uiBold(18)).foregroundStyle(Tok.ink2)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(Tok.ink3, lineWidth: 1))
@@ -64,23 +64,16 @@ struct TitleView: View {
         }
     }
 
-    @ViewBuilder
     private var actions: some View {
-        let av = detail?.availability ?? summary.availability
-        HStack(spacing: 24) {
-            if av.playable {
-                let resume = (detail?.user?.positionSec ?? 0) > 5
-                Button(resume ? "Resume" : "Play") {
-                    playing = PlayRequest(titleId: summary.id, episodeId: detail?.nextEpisodeId, restart: false)
-                }
-                if resume {
-                    Button("Start over") {
-                        playing = PlayRequest(titleId: summary.id, episodeId: detail?.nextEpisodeId, restart: true)
-                    }
-                }
-            } else if av.state == "ondemand" {
-                Button("Request") { Task { await request() } }
+        let resume = (detail?.user?.positionSec ?? 0) > 5
+        return HStack(spacing: 24) {
+            if preparing != nil {
+                Button("Cancel") { stopWaiting() }
+            } else if (detail?.availability ?? summary.availability).state != "unavailable" {
+                Button(resume ? "Resume" : "Play") { playMain(restart: false) }
+                if resume { Button("Start over") { playMain(restart: true) } }
             }
+            Button { toggleList() } label: { Label("My List", systemImage: listed ? "checkmark" : "plus") }
         }
         .font(Tok.uiBold(26))
     }
@@ -89,34 +82,73 @@ struct TitleView: View {
         guard let c = model.client else { return }
         do {
             let d = try await c.title(kind: summary.kind, id: summary.id)
+            let first = detail == nil
             detail = d
-            if let next = d.nextEpisodeId, let idx = d.seasons?.firstIndex(where: { s in s.episodes.contains { e in e.id == next } }) { season = idx }
+            listed = d.user?.inMyList ?? false
+            if first, let next = d.nextEpisodeId, let i = d.seasons?.firstIndex(where: { s in s.episodes.contains { $0.id == next } }) { season = i }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
-    /** On demand → Seerr request through the BFF, then poll until Jellyfin has it (2 s, backing off) */
-    private func request() async {
+    private func toggleList() {
         guard let c = model.client else { return }
-        do {
-            try await c.request(titleId: summary.id)
-            var wait: UInt64 = 2
-            for _ in 0..<120 {
-                let st = try await c.status(titleId: summary.id)
-                preparing = st.event.message
-                if st.availability.playable {
-                    preparing = nil
-                    await load()
-                    return
-                }
-                if st.event.step == "failed" { error = st.event.message; preparing = nil; return }
-                try await Task.sleep(nanoseconds: wait * 1_000_000_000)
-                wait = min(10, wait + 1)
+        let on = !listed
+        listed = on
+        Task {
+            do { try await c.setMyList(titleId: summary.id, on: on) } catch {
+                listed = !on
+                self.error = error.localizedDescription
             }
-        } catch {
-            self.error = error.localizedDescription
-            preparing = nil
+        }
+    }
+
+    // MARK: - Play
+
+    private func playMain(restart: Bool) {
+        let episodes = detail?.seasons?.flatMap(\.episodes) ?? []
+        if let ep = episodes.first(where: { $0.id == detail?.nextEpisodeId }) ?? episodes.first {
+            play(episode: ep, restart: restart)
+        } else if (detail?.availability ?? summary.availability).playable {
+            playing = PlayRequest(titleId: summary.id, restart: restart)
+        } else {
+            wait(for: nil)
+        }
+    }
+
+    private func play(episode ep: Episode, restart: Bool = false) {
+        if ep.availability.playable {
+            playing = PlayRequest(titleId: summary.id, episodeId: ep.id, restart: restart)
+        } else {
+            wait(for: ep)
+        }
+    }
+
+    private func stopWaiting() {
+        waiting?.cancel()
+        waiting = nil
+        preparing = nil
+    }
+
+    /** ask the server for it, follow how far it is, and play it the moment it is ready */
+    private func wait(for ep: Episode?) {
+        guard let c = model.client else { return }
+        stopWaiting()
+        error = nil
+        preparing = "Getting it ready…"
+        waiting = Task {
+            do {
+                let id = try await c.getReady(titleId: summary.id, season: ep?.season, number: ep?.number, episodeId: ep?.id) { preparing = $0 }
+                await load()
+                preparing = nil
+                playing = PlayRequest(titleId: summary.id, episodeId: id)
+            } catch is CancellationError {
+                return
+            } catch {
+                if Task.isCancelled { return }
+                self.error = error.localizedDescription
+                preparing = nil
+            }
         }
     }
 }
@@ -144,11 +176,13 @@ private struct EpisodesView: View {
                                 ArtView(image: ep.still, client: client, label: "E\(ep.number)")
                                     .frame(width: 400, height: 225)
                                     .clipShape(RoundedRectangle(cornerRadius: Tok.radius, style: .continuous))
+                                    .overlay(alignment: .bottomLeading) {
+                                        if let p = ep.user?.progress, p > 0, p < 1 { Capsule().fill(Tok.ink).frame(width: 376 * CGFloat(p), height: 6).padding(12) }
+                                    }
                                 Text("\(ep.number). \(ep.title)").font(Tok.uiBold(22)).foregroundStyle(Tok.ink1).lineLimit(1).frame(width: 400, alignment: .leading)
                             }
                         }
                         .buttonStyle(.card)
-                        .disabled(!ep.availability.playable)
                     }
                 }
                 .padding(.vertical, 24)

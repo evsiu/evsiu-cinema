@@ -1,0 +1,130 @@
+// The app in Apple's simulator, driven by the remote, against the test server (tests/live-fake/run.ts with FAKE_H264=1): the steps a
+// person takes, and what the server heard about them (GET /__fake/calls).
+import XCTest
+
+final class AppTests: XCTestCase {
+    private let server = "http://127.0.0.1:4319"
+    private var app: XCUIApplication!
+    private var remote: XCUIRemote { .shared }
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        // the first-run address, as typed on the setup screen
+        app.launchArguments = ["-server", server]
+        app.launch()
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func press(_ b: XCUIRemote.Button, _ n: Int = 1) {
+        for _ in 0..<n {
+            remote.press(b)
+            usleep(350_000)
+        }
+    }
+
+    private func signIn() {
+        XCTAssertTrue(app.buttons["Edison"].firstMatch.waitForExistence(timeout: 30), "no profiles")
+        press(.select)
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20), "not signed in")
+    }
+
+    /** to the tab bar, then along it */
+    private func openTab(_ name: String) {
+        let tab = app.tabBars.buttons[name]
+        for _ in 0..<12 where !app.tabBars.buttons.allElementsBoundByIndex.contains(where: \.hasFocus) { press(.up) }
+        for _ in 0..<8 where !tab.hasFocus { press(.right) }
+        for _ in 0..<8 where !tab.hasFocus { press(.left) }
+        XCTAssertTrue(tab.hasFocus, "can't reach the \(name) tab")
+        usleep(1_200_000)
+    }
+
+    /** what the server was told: the events of every playback report so far */
+    private func events() throws -> [String] {
+        let calls = try fetch("/__fake/calls") as? [[String: Any]] ?? []
+        return calls.compactMap { c in
+            guard let p = c["path"] as? String, p.contains("/Sessions/Playing") else { return nil }
+            return p
+        }
+    }
+
+    private func fetch(_ path: String) throws -> Any {
+        try JSONSerialization.jsonObject(with: Data(contentsOf: URL(string: server + path)!))
+    }
+
+    private func waitForPlaying(more: Int, _ what: String) throws {
+        for _ in 0..<40 {
+            if try events().filter({ $0.hasSuffix("/Sessions/Playing") }).count > more { return }
+            usleep(500_000)
+        }
+        shot("not-playing")
+        XCTFail("\(what) never played")
+    }
+
+    private func starts() throws -> Int { try events().filter { $0.hasSuffix("/Sessions/Playing") }.count }
+
+    func testFilmPlaysAndComesBackToItsPage() throws {
+        signIn()
+        shot("home")
+        let before = try starts()
+        // the banner's film
+        press(.down)
+        press(.select)
+        XCTAssertTrue(app.staticTexts["title-name"].waitForExistence(timeout: 15), "no title page")
+        shot("title")
+        XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["Start over"].exists)
+        for _ in 0..<4 where !app.buttons["Start over"].hasFocus { press(.right) }
+        press(.select)
+        try waitForPlaying(more: before, "the film")
+        sleep(3)
+        shot("playing")
+        XCTAssertFalse(app.otherElements["player-error"].exists)
+        press(.menu)
+        if !app.staticTexts["title-name"].waitForExistence(timeout: 3) { press(.menu) }
+        XCTAssertTrue(app.staticTexts["title-name"].waitForExistence(timeout: 10), "Back doesn't leave the film")
+        XCTAssertTrue(try events().contains { $0.hasSuffix("/Sessions/Playing/Stopped") }, "the server never heard the stop")
+    }
+
+    func testEverySectionShowsItsTitles() throws {
+        signIn()
+        for name in ["Movies", "Shows", "My List"] {
+            openTab(name)
+            press(.down)
+            XCTAssertTrue(app.staticTexts.count > 3, "\(name) is empty")
+            shot(name)
+        }
+        openTab("Search")
+        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "no search field")
+        shot("Search")
+    }
+
+    func testLiveChannelPlays() throws {
+        signIn()
+        openTab("Live")
+        XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 20), "no channels")
+        shot("Live")
+        press(.down)
+        let before = try starts()
+        press(.select)
+        try waitForPlaying(more: before, "the channel")
+        sleep(3)
+        shot("channel")
+        XCTAssertFalse(app.otherElements["player-error"].exists)
+    }
+}
+
+final class SubtitleTests: XCTestCase {
+    func testReadsAFile() {
+        let cues = VTT.parse("WEBVTT\r\n\r\n1\r\n00:00:01.000 --> 00:00:02.500 line:80%\r\n<i>Where</i> are\r\nyou &amp; me?\r\n\r\n00:31.000 --> 00:33.000\r\nCome back!")
+        XCTAssertEqual(cues, [Cue(start: 1, end: 2.5, text: "Where are\nyou & me?"), Cue(start: 31, end: 33, text: "Come back!")])
+        XCTAssertEqual(VTT.text(cues, at: 1.2), "Where are\nyou & me?")
+        XCTAssertEqual(VTT.text(cues, at: 2.5), "")
+    }
+}

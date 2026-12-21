@@ -15,8 +15,11 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const port = Number(process.env.LIVE_PORT ?? 4319);
 // the "remote" mount: the Play-now file lives here, so playback exercises server-side warming (real reads + rates)
 const remote = mkdtempSync(join(tmpdir(), 'evsiu-remote-'));
-const remoteFile = join(remote, 'reel.webm');
-copyFileSync(join(root, 'web/src/assets/media/reel.webm'), remoteFile);
+// FAKE_H264=1: films and channels in H.264, for the Apple TV app (clients/apple-tv); Playwright's Chromium only plays the VP9 reel
+const h264 = process.env.FAKE_H264 === '1';
+const reelFile = join(root, `web/src/assets/media/reel.${h264 ? 'mp4' : 'webm'}`);
+const remoteFile = join(remote, `reel.${h264 ? 'mp4' : 'webm'}`);
+copyFileSync(reelFile, remoteFile);
 process.env.WARM_ROOTS = remote;
 process.env.FFPROBE = process.env.FFPROBE ?? 'ffprobe';
 // round 11: server-direct previews — a fake yt-dlp whose "googlevideo" URLs are the test reel served by this BFF.
@@ -34,8 +37,8 @@ const fakes = await startFakes({
   warmFile: { path: remoteFile, size: statSync(remoteFile).size },
   // Quiet Harbor (round 5 eviction flow) is the same 60 s reel on the remote mount
   harborFile: { path: remoteFile, size: statSync(remoteFile).size },
-  media: { body: readFileSync(join(root, 'web/src/assets/media/reel.webm')), type: 'video/webm' },
-  hlsDir: join(root, 'web/public/media/hls/vp9'),
+  media: { body: readFileSync(reelFile), type: h264 ? 'video/mp4' : 'video/webm' },
+  hlsDir: join(root, 'web/public/media/hls', h264 ? 'h264' : 'vp9'),
   realisticImages: process.env.REAL_IMAGES === '1',
   // TTFF measurements (scripts/ttff.mjs) give the fake Jellyfin realistic latencies
   latency: process.env.FAKE_LAT_PBI || process.env.FAKE_LAT_STREAM || process.env.FAKE_LAT_API ? { playbackInfo: Number(process.env.FAKE_LAT_PBI ?? 0), stream: Number(process.env.FAKE_LAT_STREAM ?? 0), api: Number(process.env.FAKE_LAT_API ?? 0) } : undefined,

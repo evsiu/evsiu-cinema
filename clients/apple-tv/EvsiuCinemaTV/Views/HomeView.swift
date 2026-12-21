@@ -1,7 +1,8 @@
 import SwiftUI
 
-/** Home: the hero and the BFF's merged rows (Up Next, Top 10 across services, …); the backdrop follows focus. */
+/** Home, Movies and Shows: the hero and the server's rows; the backdrop follows focus. */
 struct HomeView: View {
+    let read: (BFFClient) async throws -> HomeData
     @EnvironmentObject var model: AppModel
     @State private var home: HomeData?
     @State private var error: String?
@@ -15,10 +16,10 @@ struct HomeView: View {
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 48) {
                         hero
-                        ForEach(home?.rows ?? []) { row in
+                        ForEach(rows) { row in
                             RowView(row: row, client: model.client, focusedCard: $focusedCard)
                         }
-                        footer
+                        if let error, home == nil { Text(error).font(Tok.ui(24)).foregroundStyle(Tok.err).padding(.top, 300) }
                     }
                     .padding(.horizontal, Tok.gutter)
                     .padding(.bottom, 80)
@@ -31,7 +32,16 @@ struct HomeView: View {
         .onChange(of: focusedCard) { _, key in
             follow(key)
         }
-        .task { await load() }
+        .onAppear { load() }
+    }
+
+    /** rows with titles; a season's row only on its days */
+    private var rows: [Row] {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        let today = f.string(from: Date())
+        return (home?.rows ?? []).filter { !$0.items.isEmpty && ($0.seasonDays?.contains(today) ?? true) }
     }
 
     private var backdrop: some View {
@@ -59,14 +69,6 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder
-    private var footer: some View {
-        if let error {
-            Text(error).font(Tok.ui(24)).foregroundStyle(Tok.err)
-        }
-        Button("Switch profile") { model.switchProfile() }
-    }
-
     private func follow(_ key: String?) {
         guard let key, let home else { return }
         let parts = key.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
@@ -77,12 +79,16 @@ struct HomeView: View {
         }
     }
 
-    private func load() async {
+    /** again each time the page comes back: Continue Watching has moved after a film */
+    private func load() {
         guard let c = model.client else { return }
-        do {
-            home = try await c.home()
-        } catch {
-            self.error = error.localizedDescription
+        Task {
+            do {
+                home = try await read(c)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
     }
 }

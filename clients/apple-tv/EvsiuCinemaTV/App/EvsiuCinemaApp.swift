@@ -22,7 +22,7 @@ struct RootView: View {
             switch model.screen {
             case .setup: ServerSetupView()
             case .profiles: ProfilesView()
-            case .home: HomeView()
+            case .home: MainTabs()
             }
         }
     }

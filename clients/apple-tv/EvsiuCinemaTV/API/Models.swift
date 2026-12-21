@@ -54,6 +54,7 @@ struct UserState: Decodable, Hashable {
     let progress: Double?
     let positionSec: Double?
     let played: Bool?
+    let inMyList: Bool?
 }
 
 struct TitleSummary: Decodable, Identifiable, Hashable {
@@ -116,6 +117,8 @@ struct Row: Decodable, Identifiable {
     let title: String
     let layout: String
     let items: [RowItem]
+    /** a season row: shown only on these days (YYYY-MM-DD) */
+    let seasonDays: [String]?
 }
 
 struct HomeData: Decodable {
@@ -130,6 +133,9 @@ struct Track: Decodable, Hashable {
     let codec: String?
     let url: String?
     let format: String?
+    /** another track of the same language and kind is the one to offer */
+    let dup: Bool?
+    let isDefault: Bool?
 }
 
 struct MediaSegment: Decodable, Hashable {
@@ -168,6 +174,20 @@ struct PlaybackSession: Decodable {
     let qualityPath: QualityPath?
     let next: NextUp?
     let ephemeral: Bool?
+    let audioChoice: AudioChoice?
+    let live: LiveMark?
+
+    /** the audio track that plays */
+    var audioIndex: Int? { audioChoice?.index ?? audioTracks.first { $0.isDefault == true }?.index ?? audioTracks.first?.index }
+}
+
+struct AudioChoice: Decodable {
+    let index: Int
+}
+
+/** present on a live channel's session */
+struct LiveMark: Decodable {
+    let channelId: String
 }
 
 struct StatusResponse: Decodable {
@@ -181,8 +201,75 @@ struct PrepareEvent: Decodable {
     let message: String
 }
 
+struct SearchPage: Decodable {
+    let total: Int
+    let hasMore: Bool
+    let items: [TitleSummary]
+    let didYouMean: String?
+}
+
+struct LiveProgram: Decodable, Hashable {
+    let id: String
+    let title: String
+    /** ISO 8601 in UTC: they compare as text */
+    let start: String
+    let end: String
+    let episode: String?
+}
+
+struct LiveChannel: Decodable, Identifiable, Hashable {
+    let id: String
+    let number: String
+    let name: String
+    let logo: ImageRef?
+    let group: String?
+    let dead: Bool
+    /** re-stream that needs the VPN, and the VPN is off: it won't play */
+    let blocked: Bool
+    var favorite: Bool
+    let programs: [LiveProgram]
+
+    private enum CodingKeys: String, CodingKey { case id, number, name, logo, group, dead, vpn, favorite, programs }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        // "7.1" for an antenna channel, 1004 for a streaming one
+        if let n = try? c.decode(Int.self, forKey: .number) {
+            number = String(n)
+        } else {
+            number = (try? c.decode(String.self, forKey: .number)) ?? ""
+        }
+        name = try c.decode(String.self, forKey: .name)
+        logo = try c.decodeIfPresent(ImageRef.self, forKey: .logo)
+        group = try c.decodeIfPresent(String.self, forKey: .group)
+        dead = try c.decodeIfPresent(Bool.self, forKey: .dead) ?? false
+        blocked = try c.decodeIfPresent(String.self, forKey: .vpn) == "off"
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        programs = try c.decodeIfPresent([LiveProgram].self, forKey: .programs) ?? []
+    }
+
+    func program(at iso: String) -> LiveProgram? { programs.first { $0.start <= iso && iso < $0.end } }
+}
+
 struct APIError: Decodable, Error, LocalizedError {
     let error: String
     let code: String?
+    var status: Int?
+
+    private enum CodingKeys: String, CodingKey { case error, code }
+
+    init(error: String, code: String?, status: Int? = nil) {
+        self.error = error
+        self.code = code
+        self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        error = try c.decode(String.self, forKey: .error)
+        code = try? c.decodeIfPresent(String.self, forKey: .code)
+    }
+
     var errorDescription: String? { error }
 }

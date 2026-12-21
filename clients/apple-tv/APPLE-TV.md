@@ -7,25 +7,22 @@ Samsung or LG. There are three realistic paths.
 
 `clients/apple-tv` is a SwiftUI app that talks to the same BFF the web app uses (`shared/api.ts`):
 
-| Screen | BFF calls |
+| Screen | What it does |
 |---|---|
-| First run | `GET /api/config`. Refuses demo mode and the Cloudflare tunnel, like the TV packages. |
-| Who's watching | `GET /api/profiles`, `POST /api/login` (PIN in an alert) |
-| Home | `GET /api/home`: hero plus the merged rows, with the backdrop following focus |
-| Title | `GET /api/title/:kind/:id`: Play/Resume/Start over, seasons and episodes. *On demand* titles get **Request** (`POST /api/request`, then `GET /api/status/:id` until ready). |
-| Player | `POST /api/play/:id` with Apple TV capabilities, then `AVPlayerViewController` on the session URL (HLS or MP4). Reports `start`, `progress` every 10 s, `pause` and `stop` to `/api/playback/report`, so resume points, Continue Watching and the progress ledger stay in sync with the web app. |
+| First run | The server's address on the home network (`GET /api/config`). |
+| Who's watching | One tap per profile. |
+| Home, Movies, Shows | The banner and the server's rows, read again when you come back, with the backdrop following focus. |
+| Live | Channels in number order with what is on now; hold a channel to star it. Channels that can't play now are left out. |
+| My List, Search | Posters; Search reads on as you scroll. |
+| Title | Play, Resume, Start over, My List, seasons and episodes, more like this. A title that isn't here yet plays as soon as it is. |
+| Player | The system player: Siri Remote scrubbing, Skip Intro / Recap / Credits, Next Episode, and menus for language, subtitles, quality, speed and sleep timer. |
 
-It uses the Taliesin tokens and fonts (Jost, IBM Plex Sans) and the tvOS card focus style. The player is the system
-one, which brings:
+The player (`EvsiuCinemaTV/Player/PlaybackController.swift`) follows the web player's rules: a switch keeps the spot, the pause, the
+speed, the subtitles and the sleep timer; the next episode starts by itself; a stream that breaks is started again from the same spot.
+Text subtitles are drawn by the app; picture subtitles (PGS, styled ASS) are burned in by the server. **Match Content** frame rate and
+dynamic range work when *Settings → Video and Audio → Match Content* is on.
 
-- Siri Remote scrubbing;
-- subtitle and audio menus;
-- Skip Intro, Recap and Credits as a *contextual action* from Jellyfin media segments;
-- **Match Content** frame rate and dynamic range (`appliesPreferredDisplayCriteriaAutomatically`), provided *Settings
-  → Video and Audio → Match Content* is on.
-
-It's a deliberately **thin** client. Search, My List, Live TV, profiles admin, multiview and the rest of the web
-app's surfaces are not here.
+Not here yet: Sports, watch parties, downloads, trailers in the banner, multiview and Settings beyond quality, subtitles and sleep.
 
 ### Picture and sound on Apple TV
 
@@ -47,8 +44,8 @@ brew install xcodegen
 cd clients/apple-tv && xcodegen generate && open EvsiuCinemaTV.xcodeproj
 ```
 
-CI (`.github/workflows/apple-tv.yml`) generates the project and runs `xcodebuild build` for the tvOS simulator
-without signing. That proves it compiles. It doesn't produce an installable build.
+CI (`.github/workflows/apple-tv.yml`) builds it for the tvOS simulator without signing and uses it there with the remote
+(`EvsiuCinemaTVUITests`) against the test server. It doesn't produce an installable build.
 
 ### Getting it onto the Apple TV
 

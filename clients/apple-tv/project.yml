@@ -19,7 +19,8 @@ targets:
     type: application
     platform: tvOS
     # a shared scheme, so CI can `xcodebuild -scheme EvsiuCinemaTV`
-    scheme: {}
+    scheme:
+      testTargets: [EvsiuCinemaTVUITests]
     sources:
       - path: EvsiuCinemaTV
     settings:
@@ -49,3 +50,17 @@ targets:
           NSAllowsLocalNetworking: true
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: evsiu Media connects to your evsiu Media server on your home network.
+  # the whole app in the simulator against the test server (tests/live-fake/run.ts, FAKE_H264=1): .github/workflows/apple-tv.yml
+  EvsiuCinemaTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: EvsiuCinemaTVUITests
+      - path: EvsiuCinemaTV/Player/Subtitles.swift
+    dependencies:
+      - target: EvsiuCinemaTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.evsiu.cinema.tv.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "3"
