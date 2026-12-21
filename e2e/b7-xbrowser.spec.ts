@@ -4,8 +4,6 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function signInKb(page: Page, layout: string) {
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -15,7 +13,6 @@ for (const layout of ['tv', 'web']) {
   test(`Home ${layout}: six rows down and back, in order, ring on screen`, async ({ page }) => {
     test.setTimeout(120_000);
     await signInKb(page, layout);
-    await page.goto(`/?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
     await page.evaluate(() => (window as any).__evsiuNav.setFocus('HERO-play'));
     await page.waitForTimeout(600);

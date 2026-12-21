@@ -175,11 +175,6 @@ export default function PlayerPage() {
 
   /** the native player gave up on a session (past its own retries): resession() below carries on from `pos` */
   const nativeFault = useRef<NativeHandoffOpts['onFault']>(undefined);
-  /** burned-in subtitles the person asked for stay in the picture through a reconnect */
-  const burned = (): { subtitleIndex?: number; burnInSubtitles?: boolean } => {
-    const i = sessionRef.current ? sitting.burnFor(sessionRef.current.itemId) : null;
-    return i === null ? {} : { subtitleIndex: i, burnInSubtitles: true };
-  };
   /** what the last native hand-off was told, so a recovered session is handed over the same way */
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
@@ -187,6 +182,11 @@ export default function PlayerPage() {
   /** a play the server started (its transcode may be running) that is still waiting on the smart-start card: ended if the
    *  person leaves before it reaches the player, so its ffmpeg doesn't keep reading the file */
   const unclaimed = useRef<PlaybackSession | null>(null);
+  /** burned-in subtitles the person asked for stay in the picture through a reconnect */
+  const burned = (): { subtitleIndex?: number; burnInSubtitles?: boolean } => {
+    const i = sessionRef.current ? sitting.burnFor(sessionRef.current.itemId) : null;
+    return i === null ? {} : { subtitleIndex: i, burnInSubtitles: true };
+  };
   const afterStart = useCallback((s: PlaybackSession) => {
     unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)

@@ -30,11 +30,15 @@ async function start(page: Page) {
   await waitForPlayback(page, 0.3, 30_000);
 }
 type State = { t: number; paused: boolean; rate: number; dur: number; w: number; subs: number; err: string | null };
-const state = (page: Page): Promise<State> =>
-  page.evaluate(() => {
-    const v = document.querySelector('.vp video') as HTMLVideoElement;
-    return { t: v.currentTime, paused: v.paused, rate: v.playbackRate, dur: v.duration, w: v.videoWidth, subs: Array.from(v.textTracks).filter((x) => x.mode === 'showing').length, err: v.error?.message ?? null };
+const state = async (page: Page): Promise<State> => {
+  // between two episodes or channels the player is drawn anew: wait for its video, then read it
+  await page.locator('.vp video').waitFor({ state: 'attached' });
+  const s = await page.evaluate(() => {
+    const v = document.querySelector('.vp video') as HTMLVideoElement | null;
+    return v && { t: v.currentTime, paused: v.paused, rate: v.playbackRate, dur: v.duration, w: v.videoWidth, subs: Array.from(v.textTracks).filter((x) => x.mode === 'showing').length, err: v.error?.message ?? null };
   });
+  return s ?? state(page);
+};
 /** the picture is really moving: time goes on by itself, no loading ring over it */
 async function moving(page: Page) {
   const from = (await state(page)).t;

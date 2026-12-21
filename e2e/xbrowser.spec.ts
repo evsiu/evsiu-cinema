@@ -6,8 +6,6 @@ test('guest signs in, opens a title and searches', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/profiles?mockSpeed=6');
-  await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-guest').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/title/movie/m-tangram?mockSpeed=12');
