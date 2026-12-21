@@ -126,6 +126,40 @@ final class AppTests: XCTestCase {
         try waitForPlaying(more: again, "the film, second time,")
     }
 
+    /** another quality from the player's own menu: the film goes on from the same spot, in a new session */
+    func testQualitySwitchKeepsTheSpot() throws {
+        signIn()
+        go(.down, to: app.buttons["Details"].firstMatch, "the banner")
+        press(.select)
+        go(.down, to: app.buttons["Resume"], "Resume")
+        go(.right, to: app.buttons["Start over"], "Start over")
+        let before = try starts()
+        press(.select)
+        try waitForPlaying(more: before, "the film")
+        sleep(6)
+        let quality = app.buttons["Quality"].firstMatch
+        for _ in 0..<4 where !quality.exists { press(.up) }
+        shot("player-bar")
+        XCTAssertTrue(quality.exists, "no Quality menu in the player")
+        for _ in 0..<3 where !["Language", "Subtitles", "Quality", "Sleep timer"].contains(where: { app.buttons[$0].firstMatch.hasFocus }) { press(.up) }
+        for _ in 0..<5 where !quality.hasFocus { press(.left) }
+        for _ in 0..<5 where !quality.hasFocus { press(.right) }
+        press(.select)
+        let pick = app.buttons["720p"].firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5), "the menu has no 720p")
+        shot("quality-menu")
+        for _ in 0..<7 where !pick.hasFocus { press(.down) }
+        for _ in 0..<7 where !pick.hasFocus { press(.up) }
+        let playing = try starts()
+        press(.select)
+        try waitForPlaying(more: playing, "the film at 720p")
+        // the new session starts where the old one was, not at the beginning
+        let calls = try fetch("/__fake/calls") as? [[String: Any]] ?? []
+        let last = calls.last { ($0["path"] as? String)?.hasSuffix("/Sessions/Playing") == true }
+        let ticks = ((last?["body"] as? [String: Any])?["PositionTicks"] as? NSNumber)?.doubleValue ?? 0
+        XCTAssertGreaterThan(ticks / 10_000_000, 4, "the switch lost the spot")
+    }
+
     func testEverySectionShowsItsTitles() throws {
         signIn()
         for name in ["Movies", "Shows"] {
