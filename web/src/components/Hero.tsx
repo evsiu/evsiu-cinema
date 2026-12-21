@@ -28,6 +28,7 @@ import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
 import { logoWidth, warmPicture } from '../art/reveal';
 import { useArtShade } from './useArtShade';
+import { unattended } from '../app/motionRest';
 
 /** the title's own focal point (when its picture has one) as CSS variables, so the still, the Ken Burns layer and the trailer all crop around it */
 const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
@@ -61,6 +62,23 @@ const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?
 
 let heroVisible = true;
 let lastKeyAt = 0;
+/** run `fn` once when the tab is visible again or the person touches the app (the latest caller wins) */
+let attentionFn: (() => void) | null = null;
+function waitForAttention(fn: () => void): void {
+  const first = !attentionFn;
+  attentionFn = fn;
+  if (!first) return;
+  const opts: AddEventListenerOptions = { capture: true, passive: true };
+  const back = () => {
+    if (document.hidden) return;
+    const f = attentionFn;
+    attentionFn = null;
+    for (const ev of ['visibilitychange', 'pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) (ev === 'visibilitychange' ? document : window).removeEventListener(ev, back, opts);
+    // after the input that woke the app has been counted (motionRest listens in the same capture phase)
+    if (f) setTimeout(f, 0);
+  };
+  for (const ev of ['visibilitychange', 'pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) (ev === 'visibilitychange' ? document : window).addEventListener(ev, back, opts);
+}
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 
 
@@ -192,7 +210,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       // the D-pad ring (engine focus) counts, not only DOM focus: a TV web view's DOM focus can lag or be lost
       const focusOnHero = !!document.activeElement?.closest?.('.hero') || !!root.current?.querySelector('[data-focused="true"]');
       const idle = now - lastKeyAt > (focusOnHero ? HERO_FOCUS_IDLE_MS : 4000);
-      if (!previewing && !document.hidden && heroVisible && idle) {
+      if (!previewing && !document.hidden && heroVisible && idle && !unattended(now)) {
         rotatedAt.current = now;
         go(1);
       }
@@ -281,8 +299,11 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     clearTimeout(previewTimer.current);
     previewTimer.current = undefined;
     if (!tRef.current || !previewsAllowed(settings.autoplayPreviews)) return;
-    // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs
-    prefetchPreview(source, tRef.current, true);
+    // a hidden tab or an unattended screen starts nothing: it waits for the tab to come back / the next input instead of asking the
+    // server every 1.5 s (a desktop tab left open asked ~110 times a minute)
+    if (document.hidden || unattended()) return void waitForAttention(() => schedule(HERO_RETURN_MS, byPointer));
+    // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs; off screen: only once it is back
+    if (onScreen.current) prefetchPreview(source, tRef.current, true);
     previewTimer.current = setTimeout(() => {
       previewTimer.current = undefined;
       const cur = tRef.current;
@@ -291,7 +312,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const focusElsewhere = !!focused && !root.current?.contains(focused) && !onBar(focused) && document.documentElement.classList.contains('kbd');
       if (!cur) return;
       // not on screen / tab hidden right now: look again shortly, so a slide that came up meanwhile still gets its preview
-      if (!onScreen.current || document.hidden) return void schedule(1500, byPointer);
+      if (document.hidden || unattended()) return void schedule(0, byPointer);
+      if (!onScreen.current) return void schedule(1500, byPointer);
       if (focusElsewhere && !byPointer) return;
       pvStartedAt.current = performance.now();
       setPvFor(cur.id);
