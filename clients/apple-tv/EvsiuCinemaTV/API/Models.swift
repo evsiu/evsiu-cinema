@@ -215,6 +215,7 @@ struct LiveProgram: Decodable, Hashable {
     let start: String
     let end: String
     let episode: String?
+    let isSports: Bool?
 }
 
 struct LiveChannel: Decodable, Identifiable, Hashable {
@@ -250,6 +251,9 @@ struct LiveChannel: Decodable, Identifiable, Hashable {
     }
 
     func program(at iso: String) -> LiveProgram? { programs.first { $0.start <= iso && iso < $0.end } }
+
+    /** a sports channel, or one showing sports right now */
+    func isSports(at iso: String) -> Bool { group?.lowercased().contains("sport") == true || program(at: iso)?.isSports == true }
 }
 
 struct APIError: Decodable, Error, LocalizedError {

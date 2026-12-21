@@ -8,7 +8,7 @@ struct LiveView: View {
     @State private var playing: PlayRequest?
     @State private var now = LiveView.iso()
 
-    private static func iso() -> String {
+    static func iso() -> String {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return f.string(from: Date())
@@ -61,6 +61,7 @@ struct LiveView: View {
                     .accessibilityIdentifier("\(prefix)-channel-\(ch.number)")
             }
         }
+        .focusSection()
     }
 
     private func load() async {
@@ -86,7 +87,7 @@ struct LiveView: View {
     }
 }
 
-private struct ChannelTile: View {
+struct ChannelTile: View {
     let channel: LiveChannel
     let now: LiveProgram?
     let client: BFFClient?

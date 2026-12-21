@@ -46,7 +46,7 @@ struct ArtView: View {
         case .url(let u):
             AsyncImage(url: client?.url(u)) { phase in
                 switch phase {
-                case .success(let img): if fit { img.resizable().scaledToFit() } else { img.resizable().scaledToFill() }
+                case .success(let img): if fit { img.resizable().scaledToFit() } else { Color.clear.overlay(img.resizable().scaledToFill()).clipped() }
                 default: placeholder
                 }
             }

@@ -66,6 +66,9 @@ struct HomeView: View {
                 }
             }
             .padding(.top, 160)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Down from any tab lands on it, not on the row under the tab
+            .focusSection()
         }
     }
 
@@ -118,6 +121,7 @@ private struct RowView: View {
             }
             .scrollClipDisabled()
         }
+        .focusSection()
     }
 
     private func key(_ item: RowItem) -> String {

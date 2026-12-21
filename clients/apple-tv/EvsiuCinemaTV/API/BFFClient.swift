@@ -91,6 +91,13 @@ final class BFFClient {
     /** the channels with what is on now and next */
     func live() async throws -> [LiveChannel] { try await get("/api/live?hours=3") }
 
+    func scoreboard(league: String, day: String) async throws -> Scoreboard { try await get("/api/sports/scoreboard?league=\(Self.escape(league))&date=\(day)") }
+
+    /** the sports library: what is on, coming up and recorded */
+    func sports() async throws -> [SportsEvent] { try await get("/api/sports") }
+
+    func settings() async throws -> ProfileSettings? { try await (get("/api/settings") as SettingsAnswer).settings }
+
     func setFavorite(channelId: String, on: Bool) async throws {
         _ = try await request("/api/live/favorite", method: "POST", body: ["channelId": channelId, "on": on])
     }

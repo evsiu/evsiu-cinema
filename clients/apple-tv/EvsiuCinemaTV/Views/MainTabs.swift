@@ -15,6 +15,10 @@ struct MainTabs: View {
                 .tabItem { Text("Shows") }.tag("shows")
             LiveView()
                 .tabItem { Text("Live") }.tag("live")
+            if model.profile?.isKids != true {
+                SportsView()
+                    .tabItem { Text("Sports") }.tag("sports")
+            }
             MyListView(showing: tab == "mylist")
                 .tabItem { Text("My List") }.tag("mylist")
             SearchView()
@@ -49,14 +53,14 @@ struct TitleGrid: View {
     var onLast: () -> Void = {}
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(240), spacing: 48), count: 6), alignment: .leading, spacing: 56) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(232), spacing: 48), count: 6), alignment: .leading, spacing: 56) {
             ForEach(titles) { t in
                 NavigationLink(value: t) {
                     VStack(alignment: .leading, spacing: 10) {
                         ArtView(image: t.poster, client: client, label: t.title)
-                            .frame(width: 240, height: 360)
+                            .frame(width: 232, height: 348)
                             .clipShape(RoundedRectangle(cornerRadius: Tok.radius, style: .continuous))
-                        Text(t.title).font(Tok.ui(22)).foregroundStyle(Tok.ink2).lineLimit(1).frame(width: 240, alignment: .leading)
+                        Text(t.title).font(Tok.ui(22)).foregroundStyle(Tok.ink2).lineLimit(1).frame(width: 232, alignment: .leading)
                     }
                 }
                 .buttonStyle(.card)
@@ -65,6 +69,7 @@ struct TitleGrid: View {
             }
         }
         .padding(.vertical, 32)
+        .focusSection()
     }
 }
 

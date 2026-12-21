@@ -76,6 +76,8 @@ struct TitleView: View {
             Button { toggleList() } label: { Label("My List", systemImage: listed ? "checkmark" : "plus") }
         }
         .font(Tok.uiBold(26))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
     }
 
     private func load() async {
@@ -168,6 +170,8 @@ private struct EpisodesView: View {
                         .opacity(i == season ? 1 : 0.6)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 36) {
                     ForEach(seasons[min(season, seasons.count - 1)].episodes) { ep in

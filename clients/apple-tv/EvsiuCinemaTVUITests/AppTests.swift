@@ -41,8 +41,8 @@ final class AppTests: XCTestCase {
     /** press until it has the focus */
     private func go(_ b: XCUIRemote.Button, to el: XCUIElement, _ what: String, tries: Int = 8) {
         XCTAssertTrue(el.waitForExistence(timeout: 20), "\(what) isn't there")
-        for _ in 0..<tries where !el.hasFocus { press(b) }
-        XCTAssertTrue(el.hasFocus, "can't reach \(what)")
+        for _ in 0..<tries where !(el.exists && el.hasFocus) { press(b) }
+        XCTAssertTrue(el.exists && el.hasFocus, "can't reach \(what)")
     }
 
     private func signIn() {
@@ -115,12 +115,18 @@ final class AppTests: XCTestCase {
 
     func testEverySectionShowsItsTitles() throws {
         signIn()
-        for name in ["Movies", "Shows", "My List"] {
+        for name in ["Movies", "Shows"] {
             openTab(name)
+            go(.down, to: app.buttons["Details"].firstMatch, "the \(name) banner")
             press(.down)
-            XCTAssertTrue(app.staticTexts.count > 3, "\(name) is empty")
+            XCTAssertFalse(app.buttons["Details"].firstMatch.exists && app.buttons["Details"].firstMatch.hasFocus, "\(name) has no rows")
             shot(name)
         }
+        openTab("My List")
+        go(.down, to: app.buttons["The Long Meridian"].firstMatch, "the first title of My List")
+        shot("My List")
+        openTab("Sports")
+        shot("Sports")
         openTab("Search")
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 10), "no search field")
         shot("Search")
@@ -131,8 +137,9 @@ final class AppTests: XCTestCase {
         openTab("Live")
         XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 20), "no channels")
         shot("Live")
-        let tile = app.buttons.matching(NSPredicate(format: "identifier CONTAINS '-channel-'")).firstMatch
-        go(.down, to: tile, "the first channel")
+        let tiles = app.buttons.matching(NSPredicate(format: "identifier CONTAINS '-channel-'"))
+        for _ in 0..<6 where !tiles.allElementsBoundByIndex.contains(where: \.hasFocus) { press(.down) }
+        XCTAssertTrue(tiles.allElementsBoundByIndex.contains(where: \.hasFocus), "can't reach a channel")
         let before = try starts()
         press(.select)
         try waitForPlaying(more: before, "the channel")
