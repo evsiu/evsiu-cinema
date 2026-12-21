@@ -51,6 +51,9 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/dist/web ./dist/web
+# the setup tool, for a server that runs its TV app fetcher from this image (deploy/truenas/compose.yml, apk-fetch)
+COPY --from=build /app/deploy/setup/package.json ./setup/package.json
+COPY --from=build /app/deploy/setup/dist ./setup/dist
 RUN mkdir -p /cache && chown -R node:node /cache
 # the image proxy needs sharp's linux-musl binary (resize + AVIF/WebP): fail the build if it can't load and encode
 RUN node -e "import('sharp').then(({default:s})=>s({create:{width:8,height:8,channels:3,background:'#123'}}).avif().toBuffer()).then(b=>console.log('sharp ok',b.length)).catch(e=>{console.error('sharp broken:',e.message);process.exit(1)})"

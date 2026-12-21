@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the TV apps of the newest release on this server, where the installed apps find them as an update: Fire TV / Google TV,
-# the Zidoo's build and evsiu Home. (Friends' installs do this by themselves: apk-fetch in deploy/home/compose.yml.)
-# Installed apps start offering the update right away, so run it only when Edison has said yes to this release.
+# the Zidoo's build and evsiu Home. apk-fetch (deploy/truenas/compose.yml) does this by itself within 3 hours of a release; this is
+# for looking, or for not waiting. Installed apps offer the update right away.
 #
 #   sudo ./apk-publish.sh            show what the release has and what is here now; changes nothing
 #   sudo ./apk-publish.sh --go       fetch (checksums verified, the last good app stays until its successor is there), then show
@@ -9,7 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 APK_DIR="${APK_DIR:-/mnt/apps/appdata/evsiu-cinema/apk}"
-APP="${APP:-http://127.0.0.1:8095}"
+APP="${APP:-http://127.0.0.1:8473}"
 TAG="${APK_RELEASE_TAGS:-latest}"
 REPO="${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}"
 NODE_TAG="$(sed -n 's/^NODE_TAG=//p' ../.env.example)"

@@ -44,7 +44,8 @@ One release holds three apps, and each asks for its own: Fire TV / Google TV ask
 app's build, and the Zidoo's app refuses a `standard` build on its own as well. Before anything is published, `scripts/apk-gate.ts` checks the
 signing key, package, version code, Android level and processors of all three.
 
-The creator's own server has no apk-fetch, so publishing there is a step of its own: `deploy/truenas/apk-publish.sh`.
+The creator's own server fetches them with every release too (`apk-fetch` in `deploy/truenas/compose.yml`, run from the app's image). A build
+that is not in a release still goes there by hand and only with Edison's OK; `deploy/truenas/apk-publish.sh` shows what is served and fetches at once.
 
 ## What the user sees
 
