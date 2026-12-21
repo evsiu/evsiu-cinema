@@ -41,6 +41,8 @@ struct TitleView: View {
         .task {
             if let c = model.client { similar = (try? await c.similar(kind: summary.kind, id: summary.id)) ?? [] }
         }
+        // its own page: Back leaves it, Up never runs into the tabs
+        .toolbar(.hidden, for: .tabBar)
         .onDisappear { if playing == nil { waiting?.cancel() } }
     }
 

@@ -79,8 +79,13 @@ final class AppTests: XCTestCase {
     }
 
     private func waitForPlaying(more: Int, _ what: String) throws {
-        for _ in 0..<40 {
-            if try events().filter({ $0.hasSuffix("/Sessions/Playing") }).count > more { return }
+        // (the simulator's first film takes a while: its video decoder starts cold)
+        let from = Date()
+        for _ in 0..<120 {
+            if try events().filter({ $0.hasSuffix("/Sessions/Playing") }).count > more {
+                print("=== \(what) played after \(Int(Date().timeIntervalSince(from) * 1000)) ms")
+                return
+            }
             usleep(500_000)
         }
         shot("not-playing")
@@ -111,6 +116,11 @@ final class AppTests: XCTestCase {
         if !app.staticTexts["title-name"].waitForExistence(timeout: 3) { press(.menu) }
         XCTAssertTrue(app.staticTexts["title-name"].waitForExistence(timeout: 10), "Back doesn't leave the film")
         XCTAssertTrue(try events().contains { $0.hasSuffix("/Sessions/Playing/Stopped") }, "the server never heard the stop")
+        // once more: warm
+        let again = try starts()
+        go(.right, to: app.buttons["Start over"], "Start over")
+        press(.select)
+        try waitForPlaying(more: again, "the film, second time,")
     }
 
     func testEverySectionShowsItsTitles() throws {

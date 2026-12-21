@@ -8,14 +8,16 @@ struct HomeView: View {
     @State private var error: String?
     @State private var focusedBackdrop: ImageRef?
     @FocusState private var focusedCard: String?
+    @FocusState private var heroFocused: Bool
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .topLeading) {
                 backdrop
+                ScrollViewReader { scroll in
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 48) {
-                        hero
+                        hero.id("top")
                         ForEach(rows) { row in
                             RowView(row: row, client: model.client, focusedCard: $focusedCard)
                         }
@@ -23,6 +25,11 @@ struct HomeView: View {
                     }
                     .padding(.horizontal, Tok.gutter)
                     .padding(.bottom, 80)
+                }
+                // back on the banner is back at the very top: the tabs are on screen again, and Up reaches them
+                .onChange(of: heroFocused) { _, on in
+                    if on { withAnimation { scroll.scrollTo("top", anchor: .top) } }
+                }
                 }
             }
             .navigationDestination(for: TitleSummary.self) { t in
@@ -64,6 +71,7 @@ struct HomeView: View {
                 NavigationLink(value: h) {
                     Text("Details").font(Tok.uiBold(26))
                 }
+                .focused($heroFocused)
             }
             .padding(.top, 160)
             .frame(maxWidth: .infinity, alignment: .leading)
