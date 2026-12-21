@@ -84,7 +84,11 @@ sleep 12
 alive
 dismiss_account_screen
 shot 2-after-connect
-top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
+# (the stand-in home can come up between the line above and this look: bring the app back and look again, a few times)
+for i in 1 2 3; do
+  top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
+  case "$top" in *FallbackHome*|*"$LAUNCHERX"*) dismiss_account_screen;; *) break;; esac
+done
 note "top after connect: $top"
 case "$top" in *MainActivity*) note "ok: connected, the web app is showing";; *) note "FAIL: still not in the web app"; fail=1;; esac
 
