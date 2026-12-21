@@ -15,6 +15,15 @@ final class AppTests: XCTestCase {
         app.launch()
     }
 
+    /** what was on screen when a step failed, for the log */
+    override func tearDown() {
+        if testRun?.hasSucceeded == false {
+            shot("failed")
+            print("=== screen\n\(app.debugDescription)\n=== end")
+        }
+        app.terminate()
+    }
+
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: app.screenshot())
         a.name = name
@@ -29,8 +38,17 @@ final class AppTests: XCTestCase {
         }
     }
 
+    /** press until it has the focus */
+    private func go(_ b: XCUIRemote.Button, to el: XCUIElement, _ what: String, tries: Int = 8) {
+        XCTAssertTrue(el.waitForExistence(timeout: 20), "\(what) isn't there")
+        for _ in 0..<tries where !el.hasFocus { press(b) }
+        XCTAssertTrue(el.hasFocus, "can't reach \(what)")
+    }
+
     private func signIn() {
-        XCTAssertTrue(app.buttons["Edison"].firstMatch.waitForExistence(timeout: 30), "no profiles")
+        let me = app.buttons["Edison"].firstMatch
+        XCTAssertTrue(me.waitForExistence(timeout: 60), "no profiles")
+        go(.left, to: me, "the profile")
         press(.select)
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20), "not signed in")
     }
@@ -74,13 +92,14 @@ final class AppTests: XCTestCase {
         shot("home")
         let before = try starts()
         // the banner's film
-        press(.down)
+        go(.down, to: app.buttons["Details"].firstMatch, "the banner")
         press(.select)
         XCTAssertTrue(app.staticTexts["title-name"].waitForExistence(timeout: 15), "no title page")
         shot("title")
         XCTAssertTrue(app.buttons["Resume"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Start over"].exists)
-        for _ in 0..<4 where !app.buttons["Start over"].hasFocus { press(.right) }
+        if !app.buttons["Resume"].hasFocus { go(.down, to: app.buttons["Resume"], "Resume") }
+        go(.right, to: app.buttons["Start over"], "Start over")
         press(.select)
         try waitForPlaying(more: before, "the film")
         sleep(3)
@@ -110,7 +129,8 @@ final class AppTests: XCTestCase {
         openTab("Live")
         XCTAssertTrue(app.staticTexts["Channels"].waitForExistence(timeout: 20), "no channels")
         shot("Live")
-        press(.down)
+        let tile = app.buttons.matching(NSPredicate(format: "identifier CONTAINS '-channel-'")).firstMatch
+        go(.down, to: tile, "the first channel")
         let before = try starts()
         press(.select)
         try waitForPlaying(more: before, "the channel")

@@ -57,6 +57,7 @@ struct LiveView: View {
                     .contextMenu {
                         Button(ch.favorite ? "Remove from Favorites" : "Add to Favorites") { star(ch) }
                     }
+                    .accessibilityLabel([ch.number, ch.name, ch.program(at: now)?.title].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityIdentifier("\(prefix)-channel-\(ch.number)")
             }
         }

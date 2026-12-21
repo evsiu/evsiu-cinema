@@ -24,6 +24,7 @@ struct ProfilesView: View {
                         }
                     }
                     .buttonStyle(.card)
+                    .accessibilityLabel(p.name)
                 }
             }
             if let error { Text(error).font(Tok.ui(24)).foregroundStyle(Tok.err) }

@@ -60,6 +60,7 @@ struct TitleGrid: View {
                     }
                 }
                 .buttonStyle(.card)
+                .accessibilityLabel(t.title)
                 .onAppear { if t.id == titles.last?.id { onLast() } }
             }
         }

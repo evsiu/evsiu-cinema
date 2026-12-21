@@ -183,6 +183,7 @@ private struct EpisodesView: View {
                             }
                         }
                         .buttonStyle(.card)
+                        .accessibilityLabel("\(ep.number). \(ep.title)")
                     }
                 }
                 .padding(.vertical, 24)

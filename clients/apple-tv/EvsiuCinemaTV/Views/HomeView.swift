@@ -110,6 +110,7 @@ private struct RowView: View {
                             Card(item: item, wide: wide, client: client)
                         }
                         .buttonStyle(.card)
+                        .accessibilityLabel([item.title.title, item.caption].compactMap { $0 }.joined(separator: ", "))
                         .focused(focusedCard, equals: key(item))
                     }
                 }

@@ -75,6 +75,9 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" \
             -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
             | tee "$RUNNER_TEMP/test.log" | grep -E "Test Case|error:|Executed|\*\*"
+      - name: What was on screen
+        if: failure()
+        run: sed -n '/^=== screen/,/^=== end/p' "$RUNNER_TEMP/test.log" | cut -c1-220 | head -600
       - name: Logs and screenshots
         if: always()
         uses: actions/upload-artifact@v6
