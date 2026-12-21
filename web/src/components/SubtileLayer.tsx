@@ -63,7 +63,7 @@ function Open({ layer }: { layer: LayerState }) {
   useBackHandler(() => (close(true), true), true);
 
   // measure the tile and the panel, place the stack (or the sheet), clone the tile
-  useLayoutEffect(() => {
+  const place = () => {
     const vp = { w: window.innerWidth, h: window.innerHeight };
     const b = origin.getBoundingClientRect();
     const safeX = Math.max(24, Math.round(vp.w * 0.04));
@@ -79,6 +79,22 @@ function Open({ layer }: { layer: LayerState }) {
     // opened from the "..." button or a right-click: right next to that; a D-pad hold: beside the tile
     const near = layer.near;
     setPl(near && !sheet ? placeNear(near, size, vp, { safeX, safeY, tile: vis }) : placeStack(anchor, size, vp, { safeX, forceSheet: sheet }));
+  };
+  useLayoutEffect(() => {
+    place();
+    // opened while its row or page was still scrolling to it (a quick remote, a slow box): the hole and the list follow the tile until
+    // it has stood still for a few frames, instead of staying where it was passing through
+    const at = () => { const r = origin.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+    let last = at();
+    let still = 0;
+    const end = performance.now() + 900;
+    const follow = () => {
+      const now = at();
+      if (now.some((v, i) => Math.abs(v - last[i]!) > 0.5)) { still = 0; last = now; if (origin.isConnected) place(); } else still++;
+      if (still < 8 && performance.now() < end) raf = requestAnimationFrame(follow);
+    };
+    let raf = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
