@@ -11,28 +11,26 @@ import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { checkPlan, fmtSize, planDownload, smallerThatFits, stateFor, storageReserve, summarize, type DlScope, type DlState, type DlTarget, type Storage } from './plan';
-import { deviceId, deviceName, ensureServiceWorker, getEngine, iosTabNotInstalled, isPhone, readStorage, requestPersist } from './index';
+import { DOWNLOADS_USED, ensureServiceWorker, getEngine, getQueue, iosTabNotInstalled, isPhone, readStorage, requestPersist, supportsDownloads } from './index';
+import { nativeDownloads } from '../native/bridge';
+import { keepDownloads } from './keeper';
+import { queueKey, type QueueItem, type QueuePhase } from './queue';
 import { OutOfSpaceError } from './engine';
 import { useDownloads } from './ui';
 import type { LocalDownload } from './store';
 
-// ---- what was started a moment ago (the engine has no row until the licence call returns) ----
-const pending = new Set<string>();
-const pendingSubs = new Set<() => void>();
-const pkey = (titleId: string, ep?: string) => `${titleId}|${ep ?? ''}`;
-const setPending = (k: string, on: boolean) => {
-  if (on) pending.add(k);
-  else pending.delete(k);
-  pendingSubs.forEach((f) => f());
-};
-function usePending(): ReadonlySet<string> {
-  const [snap, setSnap] = useState<ReadonlySet<string>>(() => new Set(pending));
+/** what is waiting or being fetched for this device (downloads/queue.ts), live */
+export function useQueue(): { items: QueueItem[]; phases: ReadonlyMap<string, QueuePhase> } {
+  const { source } = useApp();
+  const on = supportsDownloads(source);
+  const read = useCallback(() => (on ? { items: getQueue(source).items(), phases: getQueue(source).phases() } : { items: [], phases: new Map<string, QueuePhase>() }), [source, on]);
+  const [snap, setSnap] = useState(read);
   useEffect(() => {
-    const f = () => setSnap(new Set(pending));
-    pendingSubs.add(f);
+    if (!on) return;
+    const f = () => setSnap(read());
     f();
-    return () => void pendingSubs.delete(f);
-  }, []);
+    return getQueue(source).subscribe(f);
+  }, [source, on, read]);
   return snap;
 }
 
@@ -45,80 +43,36 @@ export const expiryOf = (st: Pick<Settings, 'downloadKeepDays' | 'downloadAfterP
   afterPlayHours: st.downloadAfterPlayHours ?? DEFAULT_DOWNLOAD_POLICY.afterPlayHours,
 });
 
+/** the sizes offered here. The TV app's own saver has only been proven on the re-encoded copies, so Original is for browsers */
+const QUALITIES = (): DownloadQuality[] => (Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[]).filter((k) => k !== 'original' || !nativeDownloads());
+
 /** the quality a Download starts on for this device */
 export const deviceQuality = (): DownloadQuality => defaultQualityFor({ phone: isPhone(), saveData: saveData() });
 
 const SPACE_MSG = 'Out of space on this device. The download is paused: free up some space, then tap it to carry on.';
 
-/** fetch one film / episode onto the NAS (the normal on-demand path) and resolve once it can be played */
-function fetchToNas(source: CinemaSource, t: TitleDetail, episodeId?: string): Promise<void> {
-  return new Promise((res, rej) => {
-    let cancel: (() => void) | null = null;
-    let settled = false;
-    cancel = source.prepare(t, (ev) => {
-      if (settled) return;
-      if (ev.step === 'ready') (settled = true), cancel?.(), res();
-      else if (ev.step === 'failed') (settled = true), cancel?.(), rej(new Error(ev.message || 'Couldn’t find a copy to download'));
-    }, { episodeId });
-    if (settled) cancel();
-  });
-}
-
-/** save the targets one after another (a season is never saved in parallel; the next one's NAS fetch runs while the current
- *  one saves); stops on the profile limit or when the device runs out of space */
-export async function startDownloads(source: CinemaSource, t: TitleDetail, targets: Pick<DlTarget, 'episodeId' | 'fetch'>[], quality: DownloadQuality, toast: (m: string, k?: 'ok' | 'err' | 'info') => void, expiry = expiryOf({})): Promise<void> {
-  // show "downloading" at once; the service worker may take a moment to register
-  for (const x of targets) setPending(pkey(t.id, x.episodeId), true);
-  const e = getEngine(source);
-  await ensureServiceWorker();
-  void requestPersist();
-  toast(targets.length > 1 ? `Downloading ${targets.length} episodes…` : `Downloading ${t.title}…`, 'info');
-  const fetches = new Map<number, Promise<void>>();
-  const fetchAt = (i: number): Promise<void> => {
-    const x = targets[i];
-    if (!x?.fetch) return Promise.resolve();
-    let p = fetches.get(i);
-    if (!p) {
-      p = fetchToNas(source, t, x.episodeId);
-      p.catch(() => undefined);
-      fetches.set(i, p);
-    }
-    return p;
-  };
-  let failed = 0;
-  let stop = false;
-  for (let i = 0; i < targets.length; i++) {
-    const x = targets[i]!;
-    const k = pkey(t.id, x.episodeId);
-    if (stop) {
-      setPending(k, false);
-      continue;
-    }
-    try {
-      await fetchAt(i);
-      void fetchAt(i + 1);
-      await e.start({ titleId: t.id, episodeId: x.episodeId, quality, deviceId: deviceId(), deviceName: deviceName(), kind: t.kind, poster: t.poster?.kind === 'url' ? t.poster.url : undefined, ...expiry });
-    } catch (err) {
-      if (err instanceof OutOfSpaceError) {
-        toast(SPACE_MSG, 'err');
-        stop = true;
-        failed++;
-        continue;
-      }
-      const m = (err as Error).message || '';
-      if (!/already downloaded/i.test(m)) {
-        failed++;
-        if (/at a time/i.test(m) || targets.length === 1) {
-          toast(m || 'Couldn’t download that', 'err');
-          stop = true;
-        }
-      }
-    } finally {
-      setPending(k, false);
-    }
+/** save the targets one after another (a season is never saved in parallel; the next one's fetch runs while the current one saves).
+ *  The list outlives the page: closing the app only pauses it. Resolves when all of them are saved, failed or cancelled. */
+export async function startDownloads(source: CinemaSource, t: TitleDetail, targets: Pick<DlTarget, 'episodeId' | 'fetch' | 'label'>[], quality: DownloadQuality, toast: (m: string, k?: 'ok' | 'err' | 'info') => void, expiry = expiryOf({})): Promise<void> {
+  if (!targets.length) return;
+  try {
+    localStorage.setItem(DOWNLOADS_USED, '1');
+  } catch {
+    /* storage blocked */
   }
-  if (!failed) toast(targets.length > 1 ? 'Downloads ready' : `${t.title} is ready to watch offline`, 'ok');
-  else if (!stop) toast(`${failed} couldn’t be downloaded. Tap the icon to retry`, 'err');
+  void ensureServiceWorker();
+  void requestPersist();
+  void keepDownloads(source);
+  toast(targets.length > 1 ? `Downloading ${targets.length} episodes…` : `Downloading ${t.title}…`, 'info');
+  const out = await getQueue(source).add(targets.map((x) => ({
+    key: queueKey(t.id, x.episodeId), title: { id: t.id, title: t.title, kind: t.kind, availability: t.availability }, episodeId: x.episodeId, label: x.episodeId ? x.label : undefined,
+    quality, ...expiry, poster: t.poster?.kind === 'url' ? t.poster.url : undefined, fetch: x.fetch, profile: source.currentProfile()?.id,
+  })));
+  const failed = out.filter((o) => o.kind === 'failed');
+  const done = out.filter((o) => o.kind === 'done').length;
+  if (failed.some((o) => o.space)) toast(SPACE_MSG, 'err');
+  else if (failed.length) toast(targets.length === 1 || /at a time/i.test(failed[0]!.message) ? failed[0]!.message : `${failed.length} couldn’t be downloaded. Tap the icon to retry`, 'err');
+  else if (done === out.length) toast(targets.length > 1 ? 'Downloads ready' : `${t.title} is ready to watch offline`, 'ok');
 }
 
 /** carry on with a paused copy (out of space, the app closed, no connection) from where it stopped */
@@ -156,7 +110,7 @@ export function DlProvider({ t, enabled, season, children }: { t: TitleDetail; e
 function DlHost({ t, season, children }: { t: TitleDetail; season: number; children: ReactNode }) {
   const { source, toast, settings } = useApp();
   const { items } = useDownloads();
-  const pend = usePending();
+  const { phases: pend } = useQueue();
   const [scope, setScope] = useState<DlScope | null>(null);
   const stateOf = useCallback((ep?: string) => stateFor(items, t.id, ep, pend), [items, t.id, pend]);
   const retry = useCallback(
@@ -164,9 +118,14 @@ function DlHost({ t, season, children }: { t: TitleDetail; season: number; child
       const s = stateFor(items, t.id, ep, pend);
       if (s.kind === 'paused') return void resumeDownload(source, s.id, toast);
       void (async () => {
-        if (s.kind === 'failed') await getEngine(source).remove(s.id);
+        // the pieces it already has are kept, unless its licence is gone: then it starts over
+        if (s.kind === 'failed') {
+          const l = await getEngine(source).resume(s.id).catch(() => undefined);
+          if (l && l.status !== 'error') return void (l.status === 'done' && toast(`${l.rec.title} is ready to watch offline`, 'ok'));
+          await getEngine(source).remove(s.id);
+        }
         const target = planDownload(t, ep ? { kind: 'episode', episodeId: ep } : { kind: 'movie' }, 'standard').targets[0];
-        await startDownloads(source, t, [{ episodeId: ep, fetch: target?.fetch }], deviceQuality(), toast, expiryOf(settings));
+        await startDownloads(source, t, [{ episodeId: ep, fetch: target?.fetch, label: target?.label ?? '' }], deviceQuality(), toast, expiryOf(settings));
       })();
     },
     [items, t, pend, source, toast, settings],
@@ -200,7 +159,7 @@ export function DlMovieButton({ gate }: { gate?: { props?: object; label?: strin
   const d = useDl();
   if (!d || d.t.kind !== 'movie') return null;
   const s = d.stateOf();
-  const label = s.kind === 'done' ? 'Downloaded' : s.kind === 'working' ? `Downloading ${pct(s.progress)}` : s.kind === 'paused' ? `Paused ${pct(s.progress)}` : s.kind === 'failed' ? 'Retry download' : 'Download';
+  const label = s.kind === 'done' ? 'Downloaded' : s.kind === 'working' ? (s.phase === 'preparing' ? 'Preparing' : s.phase === 'waiting' ? 'Waiting' : `Downloading ${pct(s.progress)}`) : s.kind === 'paused' ? `Paused ${pct(s.progress)}` : s.kind === 'failed' ? 'Retry download' : 'Download';
   return (
     <Focusable
       className={`btn btn-pill dl-btn dl-${s.kind}`}
@@ -227,7 +186,7 @@ export function DlEpisodeButton({ e, gated }: { e: Episode; gated?: boolean }) {
     <Focusable
       className={`btn btn-circle dl-ep dl-${s.kind}`}
       testId={`ep-download-${e.season}-${e.number}`}
-      label={s.kind === 'done' ? `${name} downloaded. Open to remove it` : s.kind === 'working' ? `${name} downloading ${pct(s.progress)}` : s.kind === 'paused' ? `${name} paused${s.space ? ', out of space' : ''}. Resume` : s.kind === 'failed' ? `${name} download failed. Retry` : `Download ${name}`}
+      label={s.kind === 'done' ? `${name} downloaded. Open to remove it` : s.kind === 'working' ? (s.phase === 'preparing' ? `${name} is being prepared. Open to cancel` : s.phase === 'waiting' ? `${name} is waiting its turn. Open to cancel` : `${name} downloading ${pct(s.progress)}. Open to cancel`) : s.kind === 'paused' ? `${name} paused${s.space ? ', out of space' : ''}. Resume` : s.kind === 'failed' ? `${name} download failed. Retry` : `Download ${name}`}
       onEnter={() => (s.kind === 'failed' || s.kind === 'paused' ? d.retry(e.id) : d.open({ kind: 'episode', episodeId: e.id }))}
     >
       {s.kind === 'working' ? <Ring value={s.progress} size={20} /> : <Icon name={s.kind === 'done' ? 'check' : s.kind === 'failed' ? 'restart' : s.kind === 'paused' ? 'play' : 'download'} size={20} />}
@@ -322,7 +281,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
   const sum = summarize(states);
   const saved = items.filter((d) => d.rec.titleId === t.id && (d.status === 'done' || d.status === 'downloading' || d.status === 'queued' || d.status === 'paused') && (scope.kind === 'episode' ? d.rec.episodeId === scope.episodeId : scope.kind === 'season' ? plan.targets.some((x) => x.episodeId === d.rec.episodeId) : true));
   // a saved film / episode, the menu's "Manage downloads" row, or a season that is already all saved opens the manage view; anything else is the confirm
-  const showManage = scope.kind === 'movie' || scope.kind === 'episode' ? saved.length > 0 : (scope.kind === 'all' && !!scope.manage) || (plan.targets.length > 0 && sum.done + sum.working + sum.paused === plan.targets.length);
+  const showManage = scope.kind === 'movie' || scope.kind === 'episode' ? saved.length > 0 || sum.working > 0 : (scope.kind === 'all' && !!scope.manage) || (plan.targets.length > 0 && sum.done + sum.working + sum.paused === plan.targets.length);
   const todo = plan.targets.filter((_, i) => states[i]!.kind === 'none' || states[i]!.kind === 'failed');
   const todoBytes = todo.reduce((n, x) => n + x.bytes, 0);
   const todoPlan = { ...plan, targets: todo, bytes: todoBytes };
@@ -337,10 +296,14 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
   };
   const remove = async () => {
     const e = getEngine(source);
-    const mine = saved.length ? saved : items.filter((d) => d.rec.titleId === t.id);
+    const mine = saved;
+    const keys = plan.targets.filter((_, i) => states[i]!.kind === 'working').map((x) => queueKey(t.id, x.episodeId));
     onClose();
+    // the waiting ones first, so the next episode doesn't start while this one is being removed
+    const waiting = keys.length - mine.filter((d) => d.status === 'downloading' || d.status === 'queued').length;
+    if (keys.length) await getQueue(source).cancel(keys);
     for (const d of mine) await e.remove(d.rec.id);
-    toast(mine.length > 1 ? `${mine.length} downloads removed` : 'Download removed', 'ok');
+    toast(sum.working ? (waiting + mine.length > 1 ? 'Downloads cancelled' : 'Download cancelled') : mine.length > 1 ? `${mine.length} downloads removed` : 'Download removed', 'ok');
   };
   // what downloads may still use: the browser's figure less the reserve this app always leaves free (the same number the guard uses)
   const free = storage ? Math.max(0, storage.quota - storage.used - storageReserve(storage.quota)) : undefined;
@@ -388,7 +351,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
             </p>
           )}
           <FocusSection focusKey="DL-Q" className="dl-qualities">
-            {(Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[]).map((k) => (
+            {QUALITIES().map((k) => (
               <Focusable key={k} className={`season-opt${q === k ? ' on' : ''}`} selected={q === k} onEnter={() => setQ(k)} testId={`dl-q-${k}`}>
                 <span>
                   <strong>{DOWNLOAD_QUALITY[k].label}</strong>

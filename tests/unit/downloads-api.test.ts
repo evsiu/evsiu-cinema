@@ -9,7 +9,7 @@ const session = { title: 'Film', durationSec: 600, audioTracks: [], subtitleTrac
 async function make(profile: { id: string; isKids: boolean }, maxPerProfile = 30) {
   const app = Fastify();
   app.setErrorHandler((e: Error, _req, reply) => reply.code(e instanceof HttpError ? e.status : 500).send({ error: e.message, code: (e as HttpError).code }));
-  const catalog = { state: new StateDb(':memory:'), play: async () => session } as never;
+  const catalog = { state: new StateDb(':memory:'), play: async () => session, downloadKey: () => undefined, resumeOfKey: () => undefined, endDownloadStream: () => undefined } as never;
   let who = profile;
   registerDownloads(app, catalog, {
     session: () => ({ userId: who.id, profile: who }) as never,

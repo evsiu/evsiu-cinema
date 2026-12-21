@@ -1025,9 +1025,18 @@ export class LiveSource implements CinemaSource {
   /** Downloads & offline (server licences; the files themselves are stored by web/src/downloads) */
   downloadApi(): import('../../downloads/engine').DownloadApi {
     const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
+    // what this device plays, as for a normal play: a video it can decode is saved as it is instead of being re-encoded. (The TV app's own
+    // saver keeps the plain H.264 + AAC copy it has always been given.)
+    const device = () => (hasNativePlayer() ? {} : { caps: currentCaps() });
     return {
-      create: (b) => this.call(API.downloads, { ...J('POST', b), interactive: true }),
-      session: async (id) => (await this.call<{ session: import('../../../../shared/types').PlaybackSession }>(`${API.download(id)}/session`, { ...J('POST', {}), interactive: true })).session,
+      profileId: () => this.profile?.id,
+      create: async (b) => {
+        const audioLang = effectivePrefs(this.getSettings(), b.titleId).audioLang;
+        return { ...(await this.call<Omit<Awaited<ReturnType<import('../../downloads/engine').DownloadApi['create']>>, 'audioLang'>>(API.downloads, { ...J('POST', { ...b, ...device(), audioLang }), interactive: true })), audioLang };
+      },
+      stop: async (id) => void (await this.call(`${API.download(id)}/stop`, J('POST', {}))),
+      position: async (id, p) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/position`, { ...J('POST', { ...p, sentAt: Date.now() }), background: true })).download,
+      session: async (id, o) => (await this.call<{ session: import('../../../../shared/types').PlaybackSession }>(`${API.download(id)}/session`, { ...J('POST', { ...device(), audioLang: o?.audioLang }), interactive: true })).session,
       complete: async (id, bytes) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/complete`, J('POST', { bytes }))).download,
       failed: async (id) => void (await this.call(`${API.download(id)}/failed`, J('POST', {}))),
       played: async (id) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/played`, J('POST', {}))).download,

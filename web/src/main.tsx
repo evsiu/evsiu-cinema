@@ -101,6 +101,14 @@ function start(source: CinemaSource) {
   setTimeout(flush, 2500);
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+  // downloads that stopped half-way carry on, ended ones are deleted (only on a device that has saved something)
+  setTimeout(() => {
+    try {
+      if (localStorage.getItem('evsiu.dl') === '1' && import.meta.env.VITE_DEMO !== '1') void import('./downloads/keeper').then((m) => m.keepDownloads(source)).catch(() => undefined);
+    } catch {
+      /* storage blocked */
+    }
+  }, 4000);
   // a new server build reloads at the next route change (never mid-playback)
   startUpdateCheck({ isBusy: () => location.pathname.startsWith('/play') || location.hash.startsWith('#/play') });
   // passive client-link sampling from real traffic starts right away (no speed test on app start)

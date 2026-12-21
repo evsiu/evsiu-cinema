@@ -121,6 +121,8 @@ export interface JanitorDeps {
   restoreMyList?: (g: { kind: 'movie' | 'tv'; tmdbId: number; title: string }, seerrUserIds: number[]) => Promise<void>;
   /** Jellyfin library scan (catalog.jf.refreshLibraries) */
   refreshLibrary: (kind: 'movie' | 'tv') => Promise<unknown>;
+  /** what is streaming at this very moment (bytes or a report in the last two minutes), any profile, device downloads included: a row removal never pulls the file out from under it */
+  playingNow?: () => KeepEntry[];
   /** drop the BFF's cached pages / index for these titles ("movie:123", "tv:456") */
   afterRemoval: (keys: string[]) => void;
   audit: AuditLike;
@@ -175,6 +177,19 @@ const ms = (s?: string) => {
   return Number.isFinite(t) && t > 0 ? t : undefined;
 };
 
+/** run `f` over a list, at most `n` at a time, answers in the list's order */
+async function mapPool<T, R>(list: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(list.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) {
+      const at = i++;
+      out[at] = await f(list[at]!);
+    }
+  }));
+  return out;
+}
+
 export class Janitor {
   /** the clock (tests advance it) */
   clock: () => number = Date.now;
@@ -201,9 +216,23 @@ export class Janitor {
     return arrCall<T>(this.fetchImpl, e, method, path, query, body, method === 'GET' ? 15_000 : 60_000);
   }
 
+  private async queueRows(e: ArrEndpoint): Promise<{ id?: number; movieId?: number; seriesId?: number }[]> {
+    return (await this.call<{ records?: { id?: number; movieId?: number; seriesId?: number }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 1000 }))?.records ?? [];
+  }
+
   private async queued(e: ArrEndpoint, field: 'movieId' | 'seriesId'): Promise<Set<number>> {
-    const q = await this.call<{ records?: { movieId?: number; seriesId?: number }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 1000 });
-    return new Set((q?.records ?? []).map((r) => r[field]).filter((x): x is number => typeof x === 'number'));
+    return new Set((await this.queueRows(e)).map((r) => r[field]).filter((x): x is number => typeof x === 'number'));
+  }
+
+  /** downloads still running for a title that is being removed end with it: the arr forgets the title, so nothing else would ever clear them */
+  private async dropQueue(i: ArrInstance, arrId: number, who: Record<string, unknown>, target: string): Promise<void> {
+    try {
+      const rows = (await this.queueRows(i.e)).filter((r) => (i.kind === 'radarr' ? r.movieId : r.seriesId) === arrId && typeof r.id === 'number');
+      for (const r of rows) await this.call(i.e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false });
+      if (rows.length) this.d.audit.add({ ...who, action: 'janitor.queue.clear', target, ok: true, detail: { app: i.name, rows: rows.length } });
+    } catch (e) {
+      this.d.audit.add({ ...who, action: 'janitor.queue.clear', target, ok: false, detail: { app: i.name, error: (e as Error).message.slice(0, 200) } });
+    }
   }
 
   private async roots(e: ArrEndpoint): Promise<string[]> {
@@ -211,40 +240,48 @@ export class Janitor {
     return (rf ?? []).map((r) => (r.path ?? '').replace(/\/+$/, '')).filter((p) => p.startsWith('/') && p.length > 1);
   }
 
-  /** what the arrs have on disk right now */
-  async inputs(): Promise<{ movies: JanitorMovieInput[]; series: JanitorSeriesInput[] }> {
+  /** what the arrs have on disk right now; `only` ("movie:123", "tv:456") reads just those titles, so removing one never re-reads a whole library */
+  async inputs(only?: ReadonlySet<string>): Promise<{ movies: JanitorMovieInput[]; series: JanitorSeriesInput[] }> {
     const movies: JanitorMovieInput[] = [];
     const series: JanitorSeriesInput[] = [];
-    for (const inst of this.d.instances) {
-      const [roots, queue] = await Promise.all([this.roots(inst.e), this.queued(inst.e, inst.kind === 'radarr' ? 'movieId' : 'seriesId')]);
+    const wants = (kind: 'movie' | 'tv') => !only || [...only].some((k) => k.startsWith(`${kind}:`));
+    await Promise.all(this.d.instances.map(async (inst) => {
+      if (!wants(inst.kind === 'radarr' ? 'movie' : 'tv')) return;
+      const one = only?.size === 1 ? Number([...only][0]!.split(':')[1]) : undefined;
+      const [roots, queue, list] = await Promise.all([
+        this.roots(inst.e),
+        this.queued(inst.e, inst.kind === 'radarr' ? 'movieId' : 'seriesId'),
+        inst.kind === 'radarr' ? this.call<RadarrMovie[]>(inst.e, 'GET', '/api/v3/movie', one ? { tmdbId: one } : {}) : this.call<SonarrSeries[]>(inst.e, 'GET', '/api/v3/series'),
+      ]);
       if (inst.kind === 'radarr') {
-        for (const m of await this.call<RadarrMovie[]>(inst.e, 'GET', '/api/v3/movie')) {
-          if (!m.hasFile || !m.tmdbId || !m.path) continue;
+        for (const m of list as RadarrMovie[]) {
+          if (!m.hasFile || !m.tmdbId || !m.path || (only && !only.has(`movie:${m.tmdbId}`))) continue;
           movies.push({
             app: inst.name, arrId: m.id, tmdbId: m.tmdbId, title: m.title ?? `TMDB ${m.tmdbId}`, path: m.path, filePath: m.movieFile?.path, sizeBytes: m.movieFile?.size ?? m.sizeOnDisk ?? 0,
             importedAt: ms(m.movieFile?.dateAdded) ?? ms(m.added), downloading: queue.has(m.id), arrRoots: roots,
           });
         }
-        continue;
+        return;
       }
-      for (const s of await this.call<SonarrSeries[]>(inst.e, 'GET', '/api/v3/series')) {
-        if (!s.path) continue;
+      const shows = (list as SonarrSeries[]).filter((x) => x.path && (!only || only.has(`tv:${x.tmdbId}`)));
+      const read = await mapPool(shows, 6, async (s): Promise<JanitorSeriesInput> => {
         const [eps, files] = await Promise.all([
           this.call<SonarrEpisode[]>(inst.e, 'GET', '/api/v3/episode', { seriesId: s.id }),
           (s.statistics?.episodeFileCount ?? 1) > 0 ? this.call<SonarrEpisodeFile[]>(inst.e, 'GET', '/api/v3/episodefile', { seriesId: s.id }) : Promise.resolve([] as SonarrEpisodeFile[]),
         ]);
         const counts: Record<number, number> = {};
         for (const e of eps) if (e.seasonNumber > 0) counts[e.seasonNumber] = Math.max(counts[e.seasonNumber] ?? 0, e.episodeNumber);
-        series.push({
-          app: inst.name, arrId: s.id, tmdbId: s.tmdbId || undefined, tvdbId: s.tvdbId || undefined, title: s.title ?? `Series ${s.id}`, path: s.path, downloading: queue.has(s.id),
+        return {
+          app: inst.name, arrId: s.id, tmdbId: s.tmdbId || undefined, tvdbId: s.tvdbId || undefined, title: s.title ?? `Series ${s.id}`, path: s.path!, downloading: queue.has(s.id),
           wanted: eps.some((e) => e.monitored && !e.hasFile), episodeCounts: counts, addedAt: ms(s.added), arrRoots: roots,
           files: files.map((f) => {
             const mine = eps.filter((e) => e.episodeFileId === f.id).sort((a, b) => a.episodeNumber - b.episodeNumber);
             return { fileId: f.id, season: f.seasonNumber ?? mine[0]?.seasonNumber ?? 0, episodes: mine.map((e) => e.episodeNumber), episodeIds: mine.map((e) => e.id), path: f.path ?? '', sizeBytes: f.size ?? 0, importedAt: ms(f.dateAdded) };
           }).filter((f) => f.episodes.length > 0),
-        });
-      }
-    }
+        };
+      });
+      series.push(...read);
+    }));
     return { movies, series };
   }
 
@@ -458,6 +495,17 @@ export class Janitor {
    * and audits. The progress ledger is never touched. `o.guard` false = no keep-guard (the full clear's own explicit "include what is being watched").
    */
   private async execute(items: PlanItem[], dry: boolean, out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual', o: { prefix: string; guard: boolean }): Promise<void> {
+    const run = this.executeNow(items, dry, out, who, trigger, o);
+    if (dry) return run;
+    // whole titles leaving: a request for one of them meanwhile waits until this is over (removalOf)
+    const done = run.catch(() => undefined);
+    const keys = [...new Set(items.filter((i) => i.tmdbId && i.action !== 'delete-episode').map((i) => `${i.action === 'delete-movie' ? 'movie' : 'tv'}:${i.tmdbId}`))];
+    for (const k of keys) this.removals.set(k, done);
+    void done.then(() => { for (const k of keys) if (this.removals.get(k) === done) this.removals.delete(k); });
+    return run;
+  }
+
+  private async executeNow(items: PlanItem[], dry: boolean, out: JanitorRunView, who: Record<string, unknown>, trigger: 'schedule' | 'manual', o: { prefix: string; guard: boolean }): Promise<void> {
     const mode = this.cfg.mode;
     const inst = new Map(this.d.instances.map((i) => [i.name, i]));
     const seriesGoing = new Set(items.filter((i) => i.action === 'delete-series').map((i) => `${i.app}:${i.arrId}`));
@@ -527,7 +575,7 @@ export class Janitor {
       }
     }
     // 3. Seerr: titles that left the NAS completely (no other arr — the 4K one — still has a copy) become requestable
-    const { movies: stillMovies, series: stillSeries } = removed.length ? await this.inputs().catch(() => ({ movies: [] as JanitorMovieInput[], series: [] as JanitorSeriesInput[] })) : { movies: [], series: [] };
+    const { movies: stillMovies, series: stillSeries } = removed.length ? await this.inputs(new Set(removed.filter((r) => r.tmdbId).map((r) => `${r.action === 'delete-movie' ? 'movie' : 'tv'}:${r.tmdbId}`))).catch(() => ({ movies: [] as JanitorMovieInput[], series: [] as JanitorSeriesInput[] })) : { movies: [], series: [] };
     const gone = new Map<string, { kind: 'movie' | 'tv'; tmdbId: number; title: string }>();
     for (const r of removed) {
       if (!r.tmdbId || r.action === 'delete-episode') continue;
@@ -627,12 +675,29 @@ export class Janitor {
    * `o.forProfile`: a row removal by that profile. Only OTHER profiles' progress (in progress, the queued-next episode, a play open right
    * now) keeps the title; the person removing it has chosen to. Returns `kept` (and deletes nothing) when someone else holds it.
    */
-  async removeTitle(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }, o: { forProfile?: string; action?: string } = {}): Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }> {
+  removeTitle(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }, o: { forProfile?: string; action?: string } = {}): Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }> {
+    const k = `${kind}:${tmdbId}`;
+    // one removal of a title at a time; a request for it meanwhile waits for the end (removalOf), so the tail of the removal (the Seerr
+    // reset) can't wipe the new request
+    const p = (this.removals.get(k) ?? Promise.resolve()).catch(() => undefined).then(() => this.removeTitleNow(kind, tmdbId, actor, o));
+    const mine = p.finally(() => { if (this.removals.get(k) === mine) this.removals.delete(k); });
+    mine.catch(() => undefined);
+    this.removals.set(k, mine);
+    return p;
+  }
+  private removals = new Map<string, Promise<unknown>>();
+  /** the removal of this title that is running now, if any (settles when it is over, never rejects) */
+  removalOf(kind: 'movie' | 'tv', tmdbId: number): Promise<void> | undefined {
+    return this.removals.get(`${kind}:${tmdbId}`)?.then(() => undefined, () => undefined);
+  }
+
+  private async removeTitleNow(kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string; ip?: string }, o: { forProfile?: string; action?: string }): Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }> {
     if (!this.enabled) throw new HttpError(409, 'Radarr / Sonarr are not configured');
     const who = { actor: actor.id, actorName: actor.name, ip: actor.ip };
     const target = tmdbTitleId(kind, tmdbId);
     const prefix = o.action ?? 'janitor.manual';
-    const { movies, series } = await this.inputs();
+    const only = new Set([`${kind}:${tmdbId}`]);
+    const { movies, series } = await this.inputs(only);
     const hits = kind === 'movie' ? movies.filter((m) => m.tmdbId === tmdbId) : series.filter((x) => x.tmdbId === tmdbId);
     if (!hits.length) {
       if (o.forProfile) return { title: '', removed: 0, freedBytes: 0, errors: [] };
@@ -649,7 +714,10 @@ export class Janitor {
           ? 'another profile is part-way through it'
           : this.d.keepEntries && keepEntriesHold(this.d.keepEntries(this.cfg.idleDays, this.clock()).filter((e) => e.profile !== me), t)
             ? 'another profile is watching it'
-            : undefined;
+            // this very moment, whoever it is: the same person's TV, or a download being saved to a device
+            : this.d.playingNow && keepEntriesHold(this.d.playingNow(), t)
+              ? 'it is playing or being saved to a device right now'
+              : undefined;
       } catch {
         held = 'the watch list could not be read';
       }
@@ -663,6 +731,7 @@ export class Janitor {
     for (const h of hits) {
       const i = inst.get(h.app);
       if (!i) continue;
+      if (h.downloading) await this.dropQueue(i, h.arrId, who, target);
       const size = 'sizeBytes' in h ? h.sizeBytes : (h as JanitorSeriesInput).files?.reduce((n, f) => n + f.sizeBytes, 0) ?? 0;
       try {
         // no import exclusion: an exclusion would outlive the title (a leftover) and this library is load / offload, the title comes back on Play
@@ -678,8 +747,9 @@ export class Janitor {
     }
     if (!out.removed) return out;
     // the same follow-ups as a scheduled removal, once no other arr (the 4K one) still has a copy
-    const after = await this.inputs().catch(() => ({ movies: [] as JanitorMovieInput[], series: [] as JanitorSeriesInput[] }));
-    const still = kind === 'movie' ? after.movies.some((m) => m.tmdbId === tmdbId) : after.series.some((x) => x.tmdbId === tmdbId);
+    const after = await this.inputs(only).catch(() => ({ movies: [] as JanitorMovieInput[], series: [] as JanitorSeriesInput[] }));
+    // (a copy whose delete failed is still there, also when the arrs can't be read again)
+    const still = hits.length > out.removed || (kind === 'movie' ? after.movies.some((m) => m.tmdbId === tmdbId) : after.series.some((x) => x.tmdbId === tmdbId));
     if (!still) {
       if (this.d.removeJellyfinItems) {
         try {

@@ -978,6 +978,10 @@ export async function startFakeArrs(o: { onMovieDeleted?: (m: FakeArrMovie) => v
   // Radarr
   app.get('/radarr/api/v3/rootfolder', async () => state.radarrRoots.map((path, i) => ({ id: i + 1, path, accessible: true, freeSpace: 1e12 })));
   app.get('/radarr/api/v3/queue', async () => page(state.radarrQueue));
+  app.delete<{ Params: { id: string } }>('/radarr/api/v3/queue/:id', async (req, reply) => {
+    state.radarrQueue = state.radarrQueue.filter((r) => String((r as { id?: number }).id) !== req.params.id);
+    return reply.code(200).send();
+  });
   app.get<{ Querystring: { tmdbId?: string } }>('/radarr/api/v3/movie', async (req) => state.movies.filter((m) => !req.query.tmdbId || String(m.tmdbId) === req.query.tmdbId).map((m) => ({ ...m, sizeOnDisk: m.movieFile?.size ?? 0 })));
   app.delete<{ Params: { id: string } }>('/radarr/api/v3/movie/:id', async (req, reply) => {
     const m = state.movies.find((x) => String(x.id) === req.params.id);

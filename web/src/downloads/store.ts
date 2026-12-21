@@ -22,10 +22,18 @@ export interface LocalDownload {
   /** subtitle tracks saved as local VTT: name inside /_dl/<id>/ */
   subs: { label: string; language: string; name: string }[];
   audio: { label: string; language: string }[];
+  /** the language it was asked for in: a later fresh stream must carry the same sound */
+  audioLang?: string;
   durationSec: number;
   chapters: { name: string; startSec: number }[];
   /** where playback stopped (offline, local) */
   positionSec: number;
+  /** when that spot was saved here (this device's clock) or watched elsewhere (the server's) */
+  positionAt?: number;
+  /** a spot the server has not heard of yet */
+  unsent?: { positionSec: number; at: number; creditsAtSec?: number };
+  /** what the stored files were cut from: a fresh stream must match it, or its pieces do not belong with the stored ones */
+  shape?: string;
   lastPlayedAt?: number;
 }
 
@@ -40,6 +48,8 @@ export interface FileStore {
   put(id: string, name: string, body: ArrayBuffer | string, type: string): Promise<void>;
   has(id: string, name: string): Promise<boolean>;
   removeAll(id: string): Promise<void>;
+  /** the copies that have files here */
+  ids?(): Promise<string[]>;
   /** bytes the browser says this origin uses (best effort) */
   usage(): Promise<{ used: number; quota: number } | null>;
 }
@@ -113,6 +123,10 @@ export class CacheFiles implements FileStore {
     const prefix = dlUrl(id, '');
     for (const k of await c.keys()) if (new URL(k.url).pathname.startsWith(prefix)) await c.delete(k);
   }
+  async ids() {
+    const c = await caches.open(DL_CACHE);
+    return [...new Set((await c.keys()).map((k) => decodeURIComponent(new URL(k.url).pathname.split('/')[2] ?? '')).filter(Boolean))];
+  }
   async usage() {
     try {
       const st = (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage;
@@ -126,6 +140,9 @@ export class CacheFiles implements FileStore {
 
 export class MemoryFiles implements FileStore {
   files = new Map<string, { body: ArrayBuffer | string; type: string }>();
+  async ids() {
+    return [...new Set([...this.files.keys()].map((k) => k.split('/')[0]!))];
+  }
   async put(id: string, name: string, body: ArrayBuffer | string, type: string) {
     this.files.set(`${id}/${name}`, { body, type });
   }

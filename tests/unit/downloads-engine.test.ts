@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DownloadEngine, OutOfSpaceError, isQuotaError, type DownloadApi } from '../../web/src/downloads/engine';
+import { DownloadEngine, OutOfSpaceError, failureKind, isQuotaError, type DownloadApi } from '../../web/src/downloads/engine';
 import { MemoryFiles, MemoryMeta } from '../../web/src/downloads/store';
 import { DEFAULT_DOWNLOAD_POLICY, issueExpiry, type DownloadView } from '../../shared/downloads';
 
@@ -13,7 +13,7 @@ const pages: Record<string, string> = {
   'https://nas/s/en.vtt': 'WEBVTT\n\n00:00.000 --> 00:01.000\nhi',
 };
 function make(over: Partial<DownloadApi> = {}, now = () => T0) {
-  const api: DownloadApi = { create: vi.fn(async () => ({ download: view(), session, estimateBytes: 1 })), complete: vi.fn(async () => view({ state: 'ready' })), failed: vi.fn(async () => {}), played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })), session: vi.fn(async () => session), renew: vi.fn(async () => view({ state: 'ready' })), revoke: vi.fn(async () => {}), list: vi.fn(async () => [view()]), ...over } as DownloadApi;
+  const api: DownloadApi = { create: vi.fn(async () => ({ download: view(), session, estimateBytes: 1 })), complete: vi.fn(async () => view({ state: 'ready' })), failed: vi.fn(async () => {}), played: vi.fn(async () => view({ firstPlayedAt: T0, expiresAt: T0 + 48 * 3600e3 })), session: vi.fn(async () => session), renew: vi.fn(async () => view({ state: 'ready' })), revoke: vi.fn(async () => {}), stop: vi.fn(async () => {}), list: vi.fn(async () => [view()]), ...over } as DownloadApi;
   const files = new MemoryFiles();
   const meta = new MemoryMeta();
   const e = new DownloadEngine({ api, files, meta, now, fetchText: async (u) => pages[u] ?? Promise.reject(new Error('404 ' + u)), fetchBuf: async () => new ArrayBuffer(100) });
@@ -144,7 +144,7 @@ describe('download engine: out of space, expiry setting, renewal', () => {
     const done = await e.resume('d1');
     expect(done!.status).toBe('done');
     expect(await files.has('d1', 'r2.ts')).toBe(true);
-    expect(api.session).toHaveBeenCalledWith('d1');
+    expect(api.session).toHaveBeenCalledWith('d1', { audioLang: undefined });
   });
   it('never calls a copy complete when a file is missing', async () => {
     const { e, files } = make();
@@ -256,5 +256,149 @@ describe('download engine: the TV app saves the copy itself (dl:1)', () => {
     expect(out!.status).toBe('done');
     expect(api.session).not.toHaveBeenCalled();
     expect((n.started[1] as { url: string }).url).toBe('https://nas/m/master.m3u8');
+  });
+});
+
+describe('download engine: carries on by itself, and stops when told', () => {
+  const http = (status: number, code?: string) => Object.assign(new Error(`${status}`), { status, code });
+  const wire = (e: DownloadEngine, o: Record<string, unknown>) => Object.assign((e as never as { d: Record<string, unknown> }).d, { retryMs: [0, 0], restartMs: [0, 0] }, o);
+
+  it('sorts failures: try again, ask for a fresh stream, give up', () => {
+    expect(failureKind(new TypeError('Failed to fetch'))).toBe('retry');
+    expect([0, 429, 502, 503].map((s) => failureKind(http(s)))).toEqual(['retry', 'retry', 'retry', 'retry']);
+    expect([401, 404, 410].map((s) => failureKind(http(s)))).toEqual(['stream', 'stream', 'stream']);
+    expect(failureKind(http(400))).toBe('fatal');
+    expect(failureKind(Object.assign(new Error('x'), { name: 'QuotaExceededError', status: 500 }))).toBe('fatal');
+  });
+  it('a dropped connection on one piece is asked again, not a failed download', async () => {
+    const { e, api } = make();
+    let n = 0;
+    wire(e, { fetchBuf: async () => { if (++n <= 2) throw new TypeError('Failed to fetch'); return new ArrayBuffer(100); } });
+    expect((await e.start(opts)).status).toBe('done');
+    expect(api.session).not.toHaveBeenCalled();
+  });
+  it('a stream that died (server restart) is replaced by a fresh one; stored pieces are kept', async () => {
+    const { e, api } = make();
+    const asked: string[] = [];
+    wire(e, { concurrency: 1, fetchBuf: async (u: string) => { asked.push(u); if (asked.length === 2) throw http(410); return new ArrayBuffer(100); } });
+    expect((await e.start(opts)).status).toBe('done');
+    expect(api.session).toHaveBeenCalledTimes(1);
+    expect(asked.filter((u) => u.endsWith('s0.ts'))).toHaveLength(1); // not fetched twice
+    expect(api.failed).not.toHaveBeenCalled();
+  });
+  it('a server that stays away pauses the copy (it carries on later); autoResume finishes it', async () => {
+    const { e, api, meta } = make();
+    let up = false;
+    wire(e, { fetchBuf: async () => { if (!up) throw new TypeError('Failed to fetch'); return new ArrayBuffer(100); } });
+    expect((await e.start(opts)).status).toBe('paused');
+    expect((await meta.get('d1'))!.reason).toBe('offline');
+    expect(api.failed).not.toHaveBeenCalled();
+    expect(api.stop).toHaveBeenCalledWith('d1');
+    up = true;
+    await e.autoResume();
+    expect((await meta.get('d1'))!.status).toBe('done');
+  });
+  it('autoResume leaves alone what the person paused and what belongs to another profile', async () => {
+    const { e, api, meta } = make({ profileId: () => 'p' });
+    await e.start(opts);
+    const l = (await meta.get('d1'))!;
+    await meta.put({ ...l, status: 'paused', reason: 'user' });
+    await e.autoResume();
+    await meta.put({ ...l, status: 'paused', reason: 'interrupted', rec: { ...l.rec, profile: 'someone else' } });
+    await e.autoResume();
+    expect(api.session).not.toHaveBeenCalled();
+  });
+  it('removing a running download leaves nothing behind (no ghost row, no late pieces)', async () => {
+    const { e, files, meta, api } = make();
+    let go = () => {};
+    const hold = new Promise<void>((r) => (go = r));
+    // the piece is already on its way when Remove is pressed, and lands after it
+    wire(e, { concurrency: 1, fetchBuf: async () => { await hold; return new ArrayBuffer(100); } });
+    const run = e.start(opts);
+    await vi.waitFor(async () => expect((await meta.get('d1'))?.shape).toBeTruthy());
+    const gone = e.remove('d1');
+    go();
+    await gone;
+    await run;
+    expect(await meta.all()).toHaveLength(0);
+    expect(files.files.size).toBe(0);
+    expect(api.revoke).toHaveBeenCalledWith('d1');
+  });
+  it('another version of the title on resume starts over instead of mixing the two', async () => {
+    const { e, api, files } = make();
+    let calls = 0;
+    wire(e, { concurrency: 1, fetchBuf: async () => { if (++calls === 2) throw Object.assign(new Error('stop'), { name: 'AbortError' }); return new ArrayBuffer(100); } });
+    expect((await e.start(opts)).status).toBe('paused');
+    const other = { ...(session as object), mediaSourceId: 'a-better-copy' };
+    (api.session as ReturnType<typeof vi.fn>).mockResolvedValue(other);
+    const wiped = vi.spyOn(files, 'removeAll');
+    await e.resume('d1');
+    expect(wiped).toHaveBeenCalledTimes(1);
+    expect(api.complete).toHaveBeenLastCalledWith('d1', 200); // both pieces from the new one
+    expect(calls).toBe(4);
+  });
+  it('a licence left over from an offline delete no longer blocks a new download', async () => {
+    let n = 0;
+    const create = vi.fn(async () => { if (++n === 1) throw http(409, 'download_exists'); return { download: view(), session, estimateBytes: 1 }; });
+    const { e, api } = make({ create, list: vi.fn(async () => [view({ id: 'old', state: 'ready' })]) });
+    expect((await e.start(opts)).status).toBe('done');
+    expect(api.revoke).toHaveBeenCalledWith('old');
+  });
+  it('sync gives back licences this device no longer holds, but not one that is just being made, nor other devices’', async () => {
+    const age = (ms: number) => ({ remainingMs: issueExpiry(T0) - T0 - ms });
+    const { e, api } = make({ list: vi.fn(async () => [view({ id: 'gone', state: 'ready', ...age(600_000) }), view({ id: 'new', ...age(5_000) }), view({ id: 'ipad', deviceId: 'other', ...age(600_000) })]) });
+    wire(e, { deviceId: 'x' });
+    await e.sync();
+    expect((api.revoke as ReturnType<typeof vi.fn>).mock.calls).toEqual([['gone']]);
+  });
+  it('another profile signing in does not delete this one’s copies', async () => {
+    const { e, meta } = make({ profileId: () => 'someone else', list: vi.fn(async () => []) });
+    await e.start(opts);
+    await e.sync();
+    expect(await meta.all()).toHaveLength(1);
+  });
+  it('a copy another tab is saving is not called interrupted', async () => {
+    const { e, meta } = make();
+    await e.start(opts);
+    await meta.put({ ...(await meta.get('d1'))!, status: 'downloading' });
+    wire(e, { lock: async () => false });
+    await e.recoverInterrupted();
+    expect((await meta.get('d1'))!.status).toBe('downloading');
+  });
+});
+
+describe('download engine: one resume point with normal watching', () => {
+  it('starts from where the title was watched to, and follows a newer spot from another device', async () => {
+    const at = T0 - 5000;
+    const { e, meta, api } = make({ create: vi.fn(async () => ({ download: view({ resume: { positionSec: 900, at } }), session, estimateBytes: 1 })) });
+    expect((await e.start(opts)).positionSec).toBe(900);
+    (api.list as ReturnType<typeof vi.fn>).mockResolvedValue([view({ state: 'ready', resume: { positionSec: 2000, at: T0 + 1 } })]);
+    await e.sync();
+    expect((await meta.get('d1'))!.positionSec).toBe(2000);
+  });
+  it('watched offline: kept until the server has it, then sent once', async () => {
+    let online = false;
+    const position = vi.fn(async () => { if (!online) throw new TypeError('Failed to fetch'); return view(); });
+    const { e, meta } = make({ position, list: vi.fn(async () => { if (!online) throw new TypeError('x'); return [view({ state: 'ready', resume: { positionSec: 10, at: T0 - 1 } })]; }) });
+    await e.start(opts);
+    await e.savePosition('d1', 1234);
+    await e.sendPosition('d1');
+    expect((await meta.get('d1'))!.unsent).toMatchObject({ positionSec: 1234 });
+    online = true;
+    await e.sync();
+    expect(position).toHaveBeenLastCalledWith('d1', expect.objectContaining({ positionSec: 1234, at: T0, durationSec: 60 }));
+    expect((await meta.get('d1'))!).toMatchObject({ positionSec: 1234 });
+    expect((await meta.get('d1'))!.unsent).toBeUndefined();
+    await e.sync();
+    expect(position).toHaveBeenCalledTimes(2);
+  });
+  it('watched to the end: starts over here, counts as finished there', async () => {
+    const position = vi.fn(async () => view());
+    const { e, meta } = make({ position });
+    await e.start(opts);
+    await e.savePosition('d1', 60, { restart: true });
+    await e.sendPosition('d1');
+    expect((await meta.get('d1'))!.positionSec).toBe(0);
+    expect(position).toHaveBeenCalledWith('d1', expect.objectContaining({ positionSec: 60 }));
   });
 });

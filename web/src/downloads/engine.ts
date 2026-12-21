@@ -20,6 +20,26 @@ export interface StartOpts {
   afterPlayHours?: number;
 }
 
+/** what a server / network failure means for a download: `retry` = the same request may work in a moment (no connection, a restart,
+ *  a busy server), `stream` = the stream itself is gone (a server restart, a long pause): only a fresh one helps, `fatal` = asking again won't help */
+export function failureKind(e: unknown): 'retry' | 'stream' | 'fatal' {
+  const x = e as { name?: string; status?: number } | null;
+  if (!x || x.name === 'AbortError' || isQuotaError(e)) return 'fatal';
+  if (x.name === 'TypeError' || x.name === 'TimeoutError' || x.name === 'NetworkError') return 'retry';
+  const st = x.status;
+  if (st === undefined) return 'fatal';
+  if (st === 0 || st === 408 || st === 425 || st === 429 || st >= 500) return 'retry';
+  return st === 401 || st === 403 || st === 404 || st === 410 ? 'stream' : 'fatal';
+}
+
+const aborted = (): Error => Object.assign(new Error('stopped'), { name: 'AbortError' });
+const sleep = (ms: number, signal?: AbortSignal): Promise<void> => new Promise((res, rej) => {
+  if (signal?.aborted) return rej(aborted());
+  const stop = () => (clearTimeout(t), rej(aborted()));
+  const t = setTimeout(() => (signal?.removeEventListener('abort', stop), res()), ms);
+  signal?.addEventListener('abort', stop, { once: true });
+});
+
 /** the device ran out of room part-way: the copy is paused (its stored files are kept and whole) and a season stops there */
 export class OutOfSpaceError extends Error {
   constructor() {
@@ -35,15 +55,21 @@ export const isQuotaError = (e: unknown): boolean => {
 };
 
 export interface DownloadApi {
-  create(body: StartOpts): Promise<{ download: DownloadView; session: PlaybackSession; estimateBytes: number }>;
+  create(body: StartOpts): Promise<{ download: DownloadView; session: PlaybackSession; estimateBytes: number; audioLang?: string }>;
   /** a fresh stream for a copy that stopped part-way */
-  session(id: string): Promise<PlaybackSession>;
+  session(id: string, o?: { audioLang?: string }): Promise<PlaybackSession>;
   complete(id: string, bytes: number): Promise<DownloadView>;
   failed(id: string): Promise<void>;
   played(id: string): Promise<DownloadView>;
   renew(id: string): Promise<DownloadView>;
   revoke(id: string): Promise<void>;
   list(): Promise<DownloadView[]>;
+  /** paused: the server may stop making the stream */
+  stop?(id: string): Promise<void>;
+  /** where the copy was watched to, for Continue Watching on every device */
+  position?(id: string, p: { positionSec: number; durationSec?: number; at: number; creditsAtSec?: number }): Promise<DownloadView>;
+  /** who is signed in: another profile's copies on this device are not in this one's list, and must not be taken for deleted ones */
+  profileId?(): string | undefined;
 }
 
 export interface EngineDeps {
@@ -59,13 +85,37 @@ export interface EngineDeps {
   native?: import('../native/bridge').NativeDl | null;
   /** how often the native progress is read (ms; default 1000) */
   pollMs?: number;
+  /** this device's id at the server (one licence per title per device) */
+  deviceId?: string;
+  /** waits before a failed piece is asked again (ms) */
+  retryMs?: number[];
+  /** waits before the download carries on with a fresh stream after a piece kept failing; a saved piece in between starts the list again (ms) */
+  restartMs?: number[];
+  /** run `f` as the only tab working on `id`; false when another tab is on it (Web Locks; absent: this is the only tab) */
+  lock?(id: string, f: () => Promise<void>): Promise<boolean>;
 }
 
 type Listener = () => void;
 
+/** what a stream is made of: the file, the codecs and every piece's length */
+function shapeOf(session: PlaybackSession, texts: ReadonlyMap<string, string>): string {
+  let h = 5381;
+  let pieces = 0;
+  let codecs = '';
+  for (const t of texts.values()) {
+    for (const line of t.split(/\r?\n/)) {
+      if (line.startsWith('#EXT-X-STREAM-INF')) codecs = `${/CODECS="([^"]*)"/.exec(line)?.[1] ?? ''}/${/RESOLUTION=([\dx]+)/.exec(line)?.[1] ?? ''}`;
+      if (!line.startsWith('#EXTINF')) continue;
+      pieces++;
+      for (let i = 0; i < line.length; i++) h = ((h * 33) ^ line.charCodeAt(i)) >>> 0;
+    }
+  }
+  return `${session.mediaSourceId ?? ''}|${codecs}|${pieces}|${h.toString(36)}`;
+}
+
 export class DownloadEngine {
   private listeners = new Set<Listener>();
-  private running = new Map<string, AbortController>();
+  private running = new Map<string, { ac: AbortController; done: Promise<void> }>();
   private now: () => number;
   constructor(private d: EngineDeps) {
     this.now = d.now ?? Date.now;
@@ -83,13 +133,45 @@ export class DownloadEngine {
     return this.d.meta.all();
   }
 
-  /** Start a new download (movie, or one episode). Resolves when it is stored (or throws). */
-  async start(o: StartOpts): Promise<LocalDownload> {
-    const { download, session } = await this.d.api.create(o);
-    const local: LocalDownload = { rec: { keepDays: o.keepDays, afterPlayHours: o.afterPlayHours, ...download }, status: 'queued', progress: 0, bytesDone: 0, subs: [], audio: session.audioTracks.map((a) => ({ label: a.label, language: a.language })), durationSec: session.durationSec, chapters: session.chapters ?? [], positionSec: 0 };
+  /** is this one being worked on in this tab */
+  isRunning(id: string): boolean {
+    return this.running.has(id);
+  }
+
+  /** the licence and stream for a new copy. A licence this device holds at the server without a copy here (deleted with no connection,
+   *  or the browser cleared its storage) used to refuse the download as "already downloaded" for up to two weeks: it is given back first */
+  private async create(o: StartOpts): ReturnType<DownloadApi['create']> {
+    try {
+      return await this.d.api.create(o);
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'download_exists') throw e;
+      const here = new Set((await this.d.meta.all()).map((l) => l.rec.id));
+      const stale = (await this.d.api.list()).filter((v) => v.deviceId === o.deviceId && v.titleId === o.titleId && (v.episodeId ?? '') === (o.episodeId ?? '') && (v.state === 'issued' || v.state === 'ready'));
+      if (!stale.length || stale.some((v) => here.has(v.id))) throw e;
+      for (const v of stale) await this.d.api.revoke(v.id);
+      return this.d.api.create(o);
+    }
+  }
+
+  /** Start a new download (movie, or one episode). Resolves when it is stored (or throws). `signal`: cancelled before it had a row here. */
+  async start(o: StartOpts, signal?: AbortSignal): Promise<LocalDownload> {
+    const { download, session, audioLang } = await this.create(o);
+    if (signal?.aborted) {
+      await this.d.api.revoke(download.id).catch(() => undefined);
+      throw aborted();
+    }
+    const id = download.id;
+    const cancel = () => this.running.get(id)?.ac.abort();
+    signal?.addEventListener('abort', cancel, { once: true });
+    const local: LocalDownload = { rec: { keepDays: o.keepDays, afterPlayHours: o.afterPlayHours, ...download }, status: 'queued', progress: 0, bytesDone: 0, subs: [], audio: session.audioTracks.map((a) => ({ label: a.label, language: a.language })), durationSec: session.durationSec, chapters: session.chapters ?? [], positionSec: download.resume?.positionSec ?? 0, positionAt: download.resume?.at, audioLang };
     await this.d.meta.put(local);
     this.emit();
     await this.run(local, session);
+    signal?.removeEventListener('abort', cancel);
+    if (signal?.aborted) {
+      await this.remove(id);
+      throw aborted();
+    }
     const out = (await this.d.meta.get(download.id)) ?? local;
     if (out.status === 'paused' && out.reason === 'space') throw new OutOfSpaceError();
     return out;
@@ -111,26 +193,160 @@ export class DownloadEngine {
     }
     let session: PlaybackSession;
     try {
-      session = await this.d.api.session(id);
+      session = await this.d.api.session(id, { audioLang: l.audioLang });
     } catch (e) {
-      await this.d.meta.put({ ...l, status: 'paused', error: (e as Error).message || 'Couldn’t reach the server', reason: 'offline' });
+      // no connection carries on by itself later; a refusal (the copy ended, the title is gone) does not
+      const wait = failureKind(e) === 'retry';
+      // removed while the server was asked: nothing may bring its row back
+      if (await this.d.meta.get(id)) await this.d.meta.put({ ...l, status: wait ? 'paused' : 'error', error: (e as Error).message || 'Couldn’t reach the server', reason: wait ? 'offline' : undefined });
       this.emit();
       throw e;
     }
-    await this.run({ ...l, status: 'queued', error: undefined, reason: undefined }, session);
+    const now = await this.d.meta.get(id);
+    if (!now) {
+      await this.d.api.revoke(id).catch(() => undefined);
+      return undefined;
+    }
+    await this.run({ ...now, status: 'queued', error: undefined, reason: undefined }, session);
     const out = await this.d.meta.get(id);
     if (out?.status === 'paused' && out.reason === 'space') throw new OutOfSpaceError();
     return out;
   }
 
   pause(id: string): void {
-    this.running.get(id)?.abort();
+    this.running.get(id)?.ac.abort();
   }
 
-  private async run(l: LocalDownload, session: PlaybackSession | null): Promise<void> {
+  /** end a running download and wait until it has really stopped, so nothing it was still writing lands after a delete */
+  private async halt(id: string): Promise<void> {
+    const r = this.running.get(id);
+    r?.ac.abort();
+    await r?.done;
+  }
+
+  private run(l: LocalDownload, session: PlaybackSession | null): Promise<void> {
     const id = l.rec.id;
     const ac = new AbortController();
-    this.running.set(id, ac);
+    const work = () => this.work(l, session, ac);
+    const done = (this.d.lock ? this.d.lock(id, work).then(() => undefined) : work()).catch(() => undefined).then(() => {
+      this.running.delete(id);
+      this.emit();
+    });
+    this.running.set(id, { ac, done });
+    return done;
+  }
+
+  /** ask for one piece, again after a short wait when the connection or the server hiccups */
+  private async again<T>(f: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    const waits = this.d.retryMs ?? [1000, 3000, 8000];
+    for (let i = 0; ; i++) {
+      try {
+        return await f();
+      } catch (e) {
+        if (signal.aborted) throw aborted();
+        if (failureKind(e) !== 'retry' || i >= waits.length) throw e;
+        await sleep(waits[i]!, signal);
+      }
+    }
+  }
+
+  /** the whole copy; when its stream dies on the way (a server restart, a long sleep) it carries on with a fresh one */
+  private async passes(l: LocalDownload, first: PlaybackSession, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<PlaybackSession> {
+    const waits = this.d.restartMs ?? [2000, 10_000, 30_000, 60_000];
+    let session: PlaybackSession | null = first;
+    let left = 0;
+    for (;;) {
+      const had = l.bytesDone;
+      try {
+        session ??= await this.d.api.session(l.rec.id, { audioLang: l.audioLang });
+        await this.pass(l, session, signal, set);
+        return session;
+      } catch (e) {
+        if (signal.aborted) throw aborted();
+        // a refusal from the licence itself (ended, removed) is final; from the stream it only means "ask for a new one"
+        const kind = session || failureKind(e) === 'retry' ? failureKind(e) : 'fatal';
+        if (l.bytesDone > had) left = 0;
+        if (kind === 'fatal' || left >= waits.length || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e;
+        await sleep(waits[left++]!, signal);
+        session = null;
+      }
+    }
+  }
+
+  private async pass(l: LocalDownload, session: PlaybackSession, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<void> {
+    const id = l.rec.id;
+    const text$ = (u: string) => this.again(() => this.d.fetchText(u, signal), signal);
+    const buf$ = (u: string) => this.again(() => this.d.fetchBuf(u, signal), signal);
+    const n = nameAllocator();
+    const texts = new Map<string, string>();
+    // 1. direct files (no HLS): one big file
+    if (session.protocol === 'direct') {
+      const ref: Ref = { url: new URL(session.url, location.href).toString(), name: 'video.mp4', playlist: false };
+      const buf = await buf$(ref.url);
+      await this.d.files.put(id, ref.name, buf, 'video/mp4');
+      await set({ entry: ref.name, bytesDone: buf.byteLength, progress: 0.95 });
+    } else {
+      // 2. crawl playlists breadth-first; rewrite as we go
+      const entryName = 'master.m3u8';
+      const entryAbs = new URL(session.url, location.href).toString();
+      const queue: { url: string; out: string }[] = [{ url: entryAbs, out: entryName }];
+      const bin: Ref[] = [];
+      let first = true;
+      while (queue.length) {
+        const q = queue.shift()!;
+        let text = await text$(q.url);
+        if (first) text = firstVariantOnly(text);
+        first = false;
+        const before = n.refs.length;
+        const rewritten = rewritePlaylist(text, q.url, n.alloc);
+        texts.set(q.out, rewritten);
+        for (const r of n.refs.slice(before)) (r.playlist ? queue.push({ url: r.url, out: r.name }) : bin.push(r));
+      }
+      // the pieces already here came from another version of the title (a better copy arrived, the browser now takes another codec): start over,
+      // half of one and half of the other would break in the middle
+      const shape = shapeOf(session, texts);
+      if (l.shape && l.shape !== shape) {
+        await this.d.files.removeAll(id);
+        await set({ bytesDone: 0, progress: 0 });
+      }
+      await set({ shape });
+      for (const [name, body] of texts) await this.d.files.put(id, name, body, contentTypeFor(name));
+      // 3. segments, N at a time, skipping files already stored (resume)
+      const total = bin.length || 1;
+      let done = 0;
+      // a resumed download keeps counting from what it had stored (the files it skips below were counted then): the size it reports
+      // as complete used to be only the part fetched after the resume
+      let bytes = l.bytesDone || 0;
+      const conc = this.d.concurrency ?? 4;
+      let i = 0;
+      // one failed segment stops the other workers too (they used to keep fetching until the list ran out)
+      let failure: unknown = null;
+      const worker = async () => {
+        while (i < bin.length && failure === null) {
+          const r = bin[i++];
+          if (!(await this.d.files.has(id, r.name))) {
+            const buf = await buf$(r.url);
+            await this.d.files.put(id, r.name, buf, contentTypeFor(r.name));
+            bytes += buf.byteLength;
+            l.bytesDone = bytes; // kept on the record, so a pause / error in between saves it too
+          }
+          done++;
+          if (done % 8 === 0 || done === total) await set({ progress: Math.min(0.95, (done / total) * 0.95), bytesDone: bytes });
+        }
+      };
+      const guarded = () => worker().catch((e) => {
+        if (failure === null) failure = e;
+      });
+      await Promise.all(Array.from({ length: conc }, guarded));
+      if (failure !== null) throw failure;
+      // never call a copy complete unless every file it plays is really there (a cleared cache, a write the browser dropped)
+      for (const r of bin) if (!(await this.d.files.has(id, r.name))) throw new Error('A part of this download is missing — tap to retry');
+      await set({ entry: entryName, bytesDone: bytes });
+    }
+  }
+
+  private async work(l: LocalDownload, session: PlaybackSession | null, ac: AbortController): Promise<void> {
+    const id = l.rec.id;
     const set = async (p: Partial<LocalDownload>) => {
       Object.assign(l, p);
       await this.d.meta.put(l);
@@ -143,68 +359,11 @@ export class DownloadEngine {
         return;
       }
       if (!session) throw new Error('No stream to download from');
-      const n = nameAllocator();
-      const texts = new Map<string, string>();
-      // 1. direct files (no HLS): one big file
-      if (session.protocol === 'direct') {
-        const ref: Ref = { url: new URL(session.url, location.href).toString(), name: 'video.mp4', playlist: false };
-        const buf = await this.d.fetchBuf(ref.url, ac.signal);
-        await this.d.files.put(id, ref.name, buf, 'video/mp4');
-        await set({ entry: ref.name, bytesDone: buf.byteLength, progress: 0.95 });
-      } else {
-        // 2. crawl playlists breadth-first; rewrite as we go
-        const entryName = 'master.m3u8';
-        const entryAbs = new URL(session.url, location.href).toString();
-        const queue: { url: string; out: string }[] = [{ url: entryAbs, out: entryName }];
-        const bin: Ref[] = [];
-        let first = true;
-        while (queue.length) {
-          const q = queue.shift()!;
-          let text = await this.d.fetchText(q.url, ac.signal);
-          if (first) text = firstVariantOnly(text);
-          first = false;
-          const before = n.refs.length;
-          const rewritten = rewritePlaylist(text, q.url, n.alloc);
-          texts.set(q.out, rewritten);
-          for (const r of n.refs.slice(before)) (r.playlist ? queue.push({ url: r.url, out: r.name }) : bin.push(r));
-        }
-        for (const [name, body] of texts) await this.d.files.put(id, name, body, contentTypeFor(name));
-        // 3. segments, N at a time, skipping files already stored (resume)
-        const total = bin.length || 1;
-        let done = 0;
-        // a resumed download keeps counting from what it had stored (the files it skips below were counted then): the size it reports
-        // as complete used to be only the part fetched after the resume
-        let bytes = l.bytesDone || 0;
-        const conc = this.d.concurrency ?? 4;
-        let i = 0;
-        // one failed segment stops the other workers too (they used to keep fetching until the list ran out)
-        let failure: unknown = null;
-        const worker = async () => {
-          while (i < bin.length && failure === null) {
-            const r = bin[i++];
-            if (!(await this.d.files.has(id, r.name))) {
-              const buf = await this.d.fetchBuf(r.url, ac.signal);
-              await this.d.files.put(id, r.name, buf, contentTypeFor(r.name));
-              bytes += buf.byteLength;
-              l.bytesDone = bytes; // kept on the record, so a pause / error in between saves it too
-            }
-            done++;
-            if (done % 8 === 0 || done === total) await set({ progress: Math.min(0.95, (done / total) * 0.95), bytesDone: bytes });
-          }
-        };
-        const guarded = () => worker().catch((e) => {
-          if (failure === null) failure = e;
-        });
-        await Promise.all(Array.from({ length: conc }, guarded));
-        if (failure !== null) throw failure;
-        // never call a copy complete unless every file it plays is really there (a cleared cache, a write the browser dropped)
-        for (const r of bin) if (!(await this.d.files.has(id, r.name))) throw new Error('A part of this download is missing — tap to retry');
-        await set({ entry: entryName, bytesDone: bytes });
-      }
+      const used = await this.passes(l, session, ac.signal, set);
       // 4. subtitles → local VTT (best effort; a missing one never fails the download)
       const subs: LocalDownload['subs'] = [];
       let k = 0;
-      for (const t of session.subtitleTracks ?? []) {
+      for (const t of used.subtitleTracks ?? []) {
         if (t.dup || !t.url || (t.format && t.format !== 'vtt')) continue;
         try {
           const text = await this.d.fetchText(new URL(t.url, location.href).toString(), ac.signal);
@@ -215,21 +374,21 @@ export class DownloadEngine {
           /* skip */
         }
       }
+      if (ac.signal.aborted) throw aborted();
       await set({ subs, progress: 1, status: 'done', error: undefined, reason: undefined });
       await this.d.api.complete(id, l.bytesDone).then((v) => set({ rec: { ...l.rec, ...v } })).catch(() => undefined);
     } catch (e) {
       // paused, out of space or offline: the copy keeps every whole file it stored (a file is written in one go, never half) and
       // carries on from there; only a real fault (the server refused, a broken stream) is an error
-      const aborted = (e as Error).name === 'AbortError';
-      const space = isQuotaError(e);
-      const offline = !aborted && !space && typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (aborted || space || offline) await set({ status: 'paused', error: space ? 'Not enough space on this device' : offline ? 'Waiting for a connection' : undefined, reason: space ? 'space' : offline ? 'offline' : 'user' });
+      const stopped = (e as Error).name === 'AbortError' || ac.signal.aborted;
+      const space = !stopped && isQuotaError(e);
+      const offline = !stopped && !space && (failureKind(e) === 'retry' || (typeof navigator !== 'undefined' && navigator.onLine === false));
+      if (!this.d.native) void this.d.api.stop?.(id).catch(() => undefined);
+      if (stopped || space || offline) await set({ status: 'paused', error: space ? 'Not enough space on this device' : offline ? 'Waiting for a connection' : undefined, reason: space ? 'space' : offline ? 'offline' : 'user' });
       else {
         await set({ status: 'error', error: (e as Error).message || 'Download failed', reason: undefined });
         await this.d.api.failed(id).catch(() => undefined);
       }
-    } finally {
-      this.running.delete(id);
     }
   }
 
@@ -295,18 +454,48 @@ export class DownloadEngine {
     return l;
   }
 
-  async savePosition(id: string, positionSec: number): Promise<void> {
+  /** `at`: where the person really is. A finished copy starts over here (`restart`), while the server hears it was watched to the end. */
+  async savePosition(id: string, at: number, o: { restart?: boolean; creditsAtSec?: number } = {}): Promise<void> {
     const l = await this.d.meta.get(id);
     if (!l) return;
-    l.positionSec = positionSec;
+    const t = this.now();
+    l.positionSec = o.restart ? 0 : at;
+    l.positionAt = t;
+    l.unsent = { positionSec: at, at: t, creditsAtSec: o.creditsAtSec };
     await this.d.meta.put(l);
   }
 
-  async remove(id: string): Promise<void> {
-    this.running.get(id)?.abort();
+  /** tell the server where a copy was watched to; with no connection it stays noted and goes with the next sync */
+  async sendPosition(id: string): Promise<void> {
+    const l = await this.d.meta.get(id);
+    const p = l?.unsent;
+    if (!l || !p || !this.d.api.position || !this.mine(l)) return;
+    try {
+      await this.d.api.position(id, { ...p, durationSec: l.durationSec || undefined });
+    } catch (e) {
+      if (failureKind(e) === 'retry') return; // later
+    }
+    const now = await this.d.meta.get(id);
+    if (now?.unsent && now.unsent.at === p.at) await this.d.meta.put({ ...now, unsent: undefined });
+  }
+
+  /** the signed-in profile's copy (several people can save to one iPad; the server only lists and serves each one's own) */
+  private mine(l: LocalDownload): boolean {
+    const p = this.d.api.profileId?.();
+    return !p || !l.rec.profile || l.rec.profile === p;
+  }
+
+  private async wipe(id: string): Promise<void> {
+    await this.halt(id);
     this.d.native?.remove(id);
     await this.d.files.removeAll(id);
     await this.d.meta.remove(id);
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.wipe(id);
+    this.emit();
+    // no connection: the licence is given back by the next sync (or by downloading it again)
     await this.d.api.revoke(id).catch(() => undefined);
     this.emit();
   }
@@ -321,12 +510,29 @@ export class DownloadEngine {
           void this.run(l, null);
           continue;
         }
-        l.status = 'paused';
-        l.reason = 'interrupted';
-        l.error = undefined;
-        await this.d.meta.put(l);
+        const park = async () => {
+          const now = await this.d.meta.get(l.rec.id);
+          if (now && (now.status === 'downloading' || now.status === 'queued') && !this.running.has(l.rec.id)) await this.d.meta.put({ ...now, status: 'paused', reason: 'interrupted', error: undefined });
+        };
+        // another tab that is saving it right now holds its lock: it is not interrupted at all
+        if (this.d.lock) await this.d.lock(l.rec.id, park);
+        else await park();
       }
     }
+  }
+
+  private continuing: Promise<void> | null = null;
+  /** carry on, one after another, with every copy that stopped for a reason the person did not choose (the app closed, no connection) */
+  autoResume(): Promise<void> {
+    return (this.continuing ??= (async () => {
+      const p = this.d.api.profileId?.();
+      if (this.d.api.profileId && !p) return;
+      for (const l of await this.d.meta.all()) {
+        if (l.status !== 'paused' || (l.reason !== 'interrupted' && l.reason !== 'offline') || !this.mine(l) || this.running.has(l.rec.id)) continue;
+        const ok = await this.resume(l.rec.id).then(() => true, (e) => failureKind(e) !== 'retry');
+        if (!ok) return; // still no connection: the next try is for later
+      }
+    })().catch(() => undefined).then(() => void (this.continuing = null)));
   }
 
   /** Delete every copy that has ended (local clock or server revoke). Safe to call on boot, on resume and hourly. */
@@ -335,14 +541,22 @@ export class DownloadEngine {
     let n = 0;
     for (const l of await this.d.meta.all()) {
       if (isExpired(l.rec, t)) {
-        this.d.native?.remove(l.rec.id);
-        await this.d.files.removeAll(l.rec.id);
-        await this.d.meta.remove(l.rec.id);
+        await this.wipe(l.rec.id);
         n++;
       }
     }
     if (n) this.emit();
     return n;
+  }
+
+  /** files with no copy that owns them (an older version could leave some behind): only at a start, before anything is being saved */
+  async sweepOrphans(): Promise<number> {
+    const ids = (await this.d.files.ids?.()) ?? [];
+    if (!ids.length) return 0;
+    const here = new Set((await this.d.meta.all()).map((l) => l.rec.id));
+    const gone = ids.filter((id) => !here.has(id) && !this.running.has(id));
+    for (const id of gone) await this.d.files.removeAll(id);
+    return gone.length;
   }
 
   /** Online: line the local list up with the server (revoked elsewhere → delete here; expiry/first-play from the server). */
@@ -354,7 +568,20 @@ export class DownloadEngine {
       return;
     }
     const byId = new Map(server.map((s) => [s.id, s]));
-    for (const l of await this.d.meta.all()) {
+    const local = await this.d.meta.all();
+    // licences this device holds without a copy (deleted while offline, storage cleared): given back, so the title can be saved again and
+    // the list on other devices is true. One made in the last two minutes may be a download that is just starting in another tab.
+    const here = new Set(local.map((l) => l.rec.id));
+    for (const s of server) {
+      const age = s.expiresAt - s.remainingMs - s.issuedAt;
+      if (this.d.deviceId && s.deviceId === this.d.deviceId && !here.has(s.id) && (s.state === 'ready' || s.state === 'issued') && age > 120_000) await this.d.api.revoke(s.id).catch(() => undefined);
+    }
+    for (const was of local) {
+      if (!this.mine(was)) continue;
+      await this.sendPosition(was.rec.id);
+      // being written right now, or deleted / changed since the list was read: never put an old row back over it
+      const l = await this.d.meta.get(was.rec.id);
+      if (!l || (this.running.has(l.rec.id) && byId.get(l.rec.id)?.state !== 'revoked')) continue;
       let s = byId.get(l.rec.id);
       // a copy that finished here while the server never heard (complete() failed, then the server's sweep gave it up as
       // 'failed'): tell it again instead of deleting a good copy
@@ -365,9 +592,7 @@ export class DownloadEngine {
       // a part-saved copy the server gave up on (no word for hours) stays: Resume asks the server to carry it on
       const partial = l.status === 'paused' || l.status === 'downloading' || l.status === 'queued';
       if (!s || s.state === 'revoked' || (s.state === 'failed' && !partial)) {
-        this.d.native?.remove(l.rec.id);
-        await this.d.files.removeAll(l.rec.id);
-        await this.d.meta.remove(l.rec.id);
+        await this.wipe(l.rec.id);
       } else {
         let v = s;
         // played offline: the server has not heard of the first play yet. Tell it now; until it answers the local (shorter) clock
@@ -377,6 +602,9 @@ export class DownloadEngine {
         // an unwatched copy renews while online (a fresh window, never past the hard cap): like "renew download" on the streaming apps
         if (l.status === 'done' && wantsRenew({ ...l.rec, ...v, keepDays: v.keepDays ?? l.rec.keepDays }, this.now())) v = await this.d.api.renew(l.rec.id).catch(() => v);
         l.rec = { ...l.rec, expiresAt: v.expiresAt, firstPlayedAt: v.firstPlayedAt ?? l.rec.firstPlayedAt, revokedAt: v.revokedAt, keepDays: v.keepDays ?? l.rec.keepDays, afterPlayHours: v.afterPlayHours ?? l.rec.afterPlayHours };
+        // watched further (or again) on another device since: this copy starts from there too
+        if (s.resume && !l.unsent && s.resume.at > (l.positionAt ?? 0)) (l.positionSec = s.resume.positionSec), (l.positionAt = s.resume.at);
+        if (!(await this.d.meta.get(l.rec.id))) continue;
         await this.d.meta.put(l);
         if (this.d.native && l.entry === 'native') this.d.native.update(this.nativeCopy(l));
       }
