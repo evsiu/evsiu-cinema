@@ -2,7 +2,8 @@
 // send what ADB would have shown, for our own apps only: their own log lines, crash and freeze reports (Android's exit records,
 // main-thread stacks), what each play really used (decoders, HDR, audio passthrough, dropped frames), frame times per screen and the
 // device report. Kept on disk as one JSON line per report (a day per file, a week, at most MAX_BYTES a day) plus the newest in
-// memory; an admin reads them back with GET /api/diag. Nothing here can reach the device: it only receives.
+// memory; an admin reads them back with GET /api/diag. Nothing here can reach the device: it only receives (a test mode command
+// line's output arrives here as kind "shell", see shared/testmode.ts).
 import { appendFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -16,7 +17,7 @@ export interface DiagReport {
   body: unknown;
 }
 
-const KINDS = new Set(['log', 'crash', 'anr', 'freeze', 'exit', 'play', 'frames', 'device', 'note']);
+const KINDS = new Set(['log', 'crash', 'anr', 'freeze', 'exit', 'play', 'frames', 'device', 'note', 'shell']);
 export const DIAG_MAX_BODY = 192 * 1024;
 const MAX_BYTES = 40 * 1024 * 1024; // per day file
 const KEEP_DAYS = 7;

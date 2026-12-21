@@ -1,12 +1,19 @@
 // Test mode: a device the viewer switched on (Settings > Help, at most an hour, ends by itself) lets an admin open a
 // screen or start a title on it, for checking a new box from afar (the Zidoo, whose firmware blocks debugging).
-// Nothing else: no settings, no installs, no sign-in, no outside pages. Everything a command can do, a remote can.
+// The Android TV app also takes (21 Dec 2026, Edison: full control of the Zidoo, whose ADB is gone): a remote key pressed inside
+// the app, and a command run on the box as the app (Android's app sandbox, what `adb shell` as our app would see), its output
+// reported back as a "shell" diagnostics report (GET /api/diag?kind=shell). Only while the viewer has test mode on, admins only.
 
 export const TEST_MODE_MAX_MIN = 60;
 
 export type TestCommand =
   | { kind: 'open'; path: string }
-  | { kind: 'play'; titleId: string; episodeId?: string };
+  | { kind: 'play'; titleId: string; episodeId?: string }
+  | { kind: 'key'; key: string }
+  | { kind: 'shell'; id: string; cmd: string };
+
+/** the remote's keys a test command can press (the TV app maps them; no Home / Power: those leave the app) */
+export const TEST_KEYS = ['up', 'down', 'left', 'right', 'ok', 'back', 'menu', 'playpause', 'play', 'pause', 'stop', 'next', 'previous', 'rewind', 'forward', 'info'] as const;
 
 /** only this app's own screens: "/settings", "/title/movie/m-123?x=1". No other site, no scheme, no "//host", no ".." */
 export function safePath(p: unknown): string | null {
@@ -28,10 +35,16 @@ export function parseTestCommand(c: unknown): TestCommand | null {
     if (o.episodeId !== undefined && !(typeof o.episodeId === 'string' && ID.test(o.episodeId))) return null;
     return { kind: 'play', titleId: o.titleId, ...(o.episodeId ? { episodeId: o.episodeId as string } : {}) };
   }
+  if (o.kind === 'key' && typeof o.key === 'string' && (TEST_KEYS as readonly string[]).includes(o.key.toLowerCase())) return { kind: 'key', key: o.key.toLowerCase() };
+  if (o.kind === 'shell' && typeof o.cmd === 'string' && o.cmd.trim() && o.cmd.length <= 2000 && !o.cmd.includes('\u0000')) {
+    const id = typeof o.id === 'string' && ID.test(o.id) ? o.id : `c${Date.now().toString(36)}`;
+    return { kind: 'shell', id, cmd: o.cmd };
+  }
   return null;
 }
 
-/** where the app goes for a command */
-export function commandPath(c: TestCommand): string {
+/** where the app goes for a command (null: a key or a command line, handled on the box without moving) */
+export function commandPath(c: TestCommand): string | null {
+  if (c.kind === 'key' || c.kind === 'shell') return null;
   return c.kind === 'open' ? c.path : `/play/${encodeURIComponent(c.titleId)}${c.episodeId ? `?episode=${encodeURIComponent(c.episodeId)}` : ''}`;
 }

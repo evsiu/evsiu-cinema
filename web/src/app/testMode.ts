@@ -3,6 +3,14 @@
 import { commandPath, TEST_MODE_MAX_MIN, type TestCommand } from '../../../shared/testmode';
 import type { CinemaSource } from '../../../shared/types';
 
+/** a remote key or a command line: only the Android TV app can (its output reaches the server as a diagnostics report) */
+function onBox(c: TestCommand): void {
+  void import('../native/bridge').then((b) => {
+    if (c.kind === 'key') b.nativeKey(c.key);
+    else if (c.kind === 'shell') b.nativeShell(c.id, c.cmd);
+  });
+}
+
 const KEY = 'evsiu-test-mode';
 const DEVICE_KEY = 'evsiu-test-device';
 const POLL_MS = 4000;
@@ -67,7 +75,11 @@ export function runTestMode(source: CinemaSource, go: (path: string, cmd: TestCo
       if (!r || !r.until) set(null); // the server forgot it (a restart, or it ended): off here too
       else {
         if (r.until !== until) set(r.until);
-        if (r.cmd) go(commandPath(r.cmd), r.cmd);
+        if (r.cmd) {
+          const path = commandPath(r.cmd);
+          if (path) go(path, r.cmd);
+          else onBox(r.cmd);
+        }
       }
     } catch { /* offline for a moment: try again next turn */ }
     if (!stopped && testModeUntil()) timer = setTimeout(() => void tick(), POLL_MS);

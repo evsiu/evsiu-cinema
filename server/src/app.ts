@@ -1326,14 +1326,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
     return { devices: testModes.list() };
   });
-  app.post<{ Body: { device?: string; cmd?: unknown } }>('/api/testmode/send', { bodyLimit: 1024 }, async (req) => {
+  app.post<{ Body: { device?: string; cmd?: unknown } }>('/api/testmode/send', { bodyLimit: 4096 }, async (req) => {
     const s = session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
     const cmd = parseTestCommand(req.body?.cmd);
-    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app) or "play" (a title)');
+    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app), "play" (a title), "key" (a remote key) or "shell" (a command on the TV app)');
     if (!testModes.send(deviceId(req.body?.device), cmd)) throw new HttpError(409, 'That device is not in test mode');
     req.log.info({ device: req.body?.device, cmd, by: s.profile.id }, 'test mode command');
-    return { ok: true };
+    return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };
   });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
   const audioLang = (l: unknown) => {

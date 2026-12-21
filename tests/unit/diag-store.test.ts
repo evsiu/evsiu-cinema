@@ -14,7 +14,7 @@ describe('parseDiag', () => {
     expect(r).toEqual({ at: 5, device: 'zidoo-abc12345', app: 'com.evsiu.home', version: '0.1.0-main.270', kind: 'anr', profile: 'p-edison', body: { stack: 'x' } });
   });
   it('refuses unknown kinds, odd device ids and app names', () => {
-    expect(parseDiag({ device: 'zidoo-abc12345', app: 'com.evsiu.home', kind: 'shell' }, 'p', 1)).toBeNull();
+    expect(parseDiag({ device: 'zidoo-abc12345', app: 'com.evsiu.home', kind: 'install' }, 'p', 1)).toBeNull();
     expect(parseDiag({ device: '../../etc', app: 'com.evsiu.home', kind: 'log' }, 'p', 1)).toBeNull();
     expect(parseDiag({ device: 'zidoo-abc12345', app: 'Bad App', kind: 'log' }, 'p', 1)).toBeNull();
   });

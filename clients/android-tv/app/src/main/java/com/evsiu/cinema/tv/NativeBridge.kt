@@ -49,7 +49,7 @@ class NativeBridge(private val activity: MainActivity) {
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1,pv:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1,pv:1,shell:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
@@ -213,6 +213,16 @@ class NativeBridge(private val activity: MainActivity) {
         if (ok) Prefs(activity).homeSession = id.ifEmpty { null }
     }
 
+    /**
+     * Test mode (the web app passes these on only while the viewer has it on, shared/testmode.ts): run a command on the box as this
+     * app, its output reported to the server (RemoteShellRunner.kt), or press one of the remote's keys inside this app.
+     */
+    @JavascriptInterface
+    fun shell(id: String, cmd: String) = RemoteShellRunner.run(id, cmd)
+
+    @JavascriptInterface
+    fun key(name: String) = RemoteShellRunner.key(name)
+
     /** the methods whose answer the GeckoView page keeps a copy of (they never take an argument): pushed again after every call */
     val snapshotNames = listOf("capabilities", "version", "features", "soundOutput", "dlStorage", "pvMax")
 
@@ -250,6 +260,8 @@ class NativeBridge(private val activity: MainActivity) {
             "exitApp" -> exitApp()
             "setDebugProbe" -> setDebugProbe(a.getOrNull(0) == true)
             "setSession" -> setSession(s(0))
+            "shell" -> shell(s(0), s(1))
+            "key" -> key(s(0))
             else -> null
         }.let { if (it is Unit) null else it }
     }

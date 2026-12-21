@@ -13,6 +13,15 @@ describe('test mode', () => {
     expect(parseTestCommand({ kind: 'play', titleId: 'a/b' })).toBeNull();
     expect(commandPath({ kind: 'play', titleId: 's-1', episodeId: 'e 2' })).toBe('/play/s-1?episode=e%202');
   });
+  it('remote keys inside the app (never Home / Power) and a command line for the TV app, which move nowhere', () => {
+    expect(parseTestCommand({ kind: 'key', key: 'OK' })).toEqual({ kind: 'key', key: 'ok' });
+    for (const k of ['home', 'power', 'settings', 3]) expect(parseTestCommand({ kind: 'key', key: k })).toBeNull();
+    expect(parseTestCommand({ kind: 'shell', id: 'p1', cmd: 'getprop | grep adb' })).toEqual({ kind: 'shell', id: 'p1', cmd: 'getprop | grep adb' });
+    expect(parseTestCommand({ kind: 'shell', id: 'bad id', cmd: 'id' })).toMatchObject({ kind: 'shell', cmd: 'id', id: expect.stringMatching(/^c[0-9a-z]+$/) });
+    for (const cmd of ['', '   ', 'x'.repeat(2001), 'id\u0000rm', 7]) expect(parseTestCommand({ kind: 'shell', id: 'p1', cmd })).toBeNull();
+    expect(commandPath({ kind: 'key', key: 'ok' })).toBeNull();
+    expect(commandPath({ kind: 'shell', id: 'p1', cmd: 'id' })).toBeNull();
+  });
   it('ends by itself, at most an hour, commands only while on', () => {
     let t = 0;
     const m = new TestModes(() => t);

@@ -51,6 +51,9 @@ interface EvsiuNative {
   dlUpdate?(json: string): void;
   dlStorage?(): string;
   dlPlay?(json: string): boolean;
+  /** test mode ("shell:1"): a command run on the box as the app, output reported to the server; a remote key inside the app */
+  shell?(id: string, cmd: string): void;
+  key?(name: string): void;
   /** the gecko build (GeckoView, clients/android-tv bridge.js): false until the app has pushed its answers; absent in the web view */
   ready?(): boolean;
 }
@@ -655,4 +658,18 @@ export function shareNativeSession(id: string | null): void {
   } catch {
     /* an older app */
   }
+}
+
+/** test mode only (app/testMode.ts): run a command on the box as the TV app; false outside the TV app */
+export function nativeShell(id: string, cmd: string): boolean {
+  const n = native();
+  if (!n || typeof n.shell !== 'function') return false;
+  try { n.shell(id, cmd); return true; } catch { return false; }
+}
+
+/** test mode only: press one of the remote's keys inside the TV app */
+export function nativeKey(name: string): boolean {
+  const n = native();
+  if (!n || typeof n.key !== 'function') return false;
+  try { n.key(name); return true; } catch { return false; }
 }
