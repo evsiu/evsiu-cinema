@@ -121,6 +121,7 @@ import com.evsiu.cinema.core.RecoveryOptions
 import com.evsiu.cinema.core.RecoveryPolicy
 import com.evsiu.cinema.core.RecoveryStep
 import com.evsiu.cinema.core.SegmentSpec
+import com.evsiu.cinema.core.Sitting
 import com.evsiu.cinema.core.SleepTimer
 import com.evsiu.cinema.core.SportsAdDirector
 import com.evsiu.cinema.core.SportsAds
@@ -321,7 +322,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var shownLogo: Bitmap? = null
 
     // sleep timer, sound adjustments
-    private val sleep = SleepTimer()
+    // (they live on through the next episode and a reconnect, which each open a new player screen: core/Sitting.kt)
+    private val sitting = Sitting.current
+    private val sleep = sitting.sleep
     private var fx: FxEngine? = null
 
     /** repeated audio underruns while Atmos / DD+ / TrueHD / DTS pass through → Dolby Digital 5.1 from the next play */
@@ -467,6 +470,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     /** everything that belongs to one session (a zap hands this activity a new one) */
     private fun resetSession() {
+        sitting.open(spec.itemId)
         subtitleIndex = spec.subtitleIndex
         recovery = RecoveryPolicy(spec.isHls, RecoveryOptions())
         upNext = UpNextController(enabled = spec.next != null && spec.prefs.autoplayNext, stillWatching = spec.prefs.stillWatching)
@@ -606,12 +610,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             // a fingertip needs more than the D-pad's 30 dp line
             scrub.layoutParams = scrub.layoutParams.also { it.height = (44 * resources.displayMetrics.density).toInt() }
         }
-        val speeds = floatArrayOf(1f, 1.25f, 1.5f, 2f, 0.75f)
-        var speedAt = 0
         btnSpeed.setOnClickListener {
-            speedAt = (speedAt + 1) % speeds.size
-            player?.setPlaybackSpeed(speeds[speedAt])
-            android.widget.Toast.makeText(this, if (speeds[speedAt] == 1f) "Normal speed" else "${speeds[speedAt]}× speed", android.widget.Toast.LENGTH_SHORT).show()
+            val speed = Sitting.nextSpeed(sitting.speedFor(spec.titleId, isLive))
+            sitting.setSpeed(spec.titleId, speed)
+            player?.setPlaybackSpeed(speed)
+            android.widget.Toast.makeText(this, if (speed == 1f) "Normal speed" else "${speed}× speed", android.widget.Toast.LENGTH_SHORT).show()
         }
         // the list panel (subtitles / audio / info / resume) sits exactly on top of the transport bar, right edges aligned
         val dp = resources.displayMetrics.density
@@ -726,6 +729,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         })
         playerView.player = p
         applySubtitleLook()
+        val speed = sitting.speedFor(spec.titleId, isLive)
+        if (speed != 1f) p.setPlaybackSpeed(speed)
         player = p
     }
 
@@ -1026,8 +1031,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val pos = p.currentPosition
         if (p.playbackState != Player.STATE_IDLE) p.stop()
         p.seekTo(pos)
+        // (paused stays paused: the retry only loads the stream again)
         p.prepare()
-        p.playWhenReady = true
     }
 
     /**
@@ -2923,7 +2928,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         if (!isLive) {
             items += getString(if (spec.next != null) R.string.sleep_end_episode else R.string.sleep_end_movie) to {
-                sleep.endOfEpisode()
+                sitting.sleepAtEnd(spec.itemId)
                 hidePanel()
             }
         }
