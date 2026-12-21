@@ -3,7 +3,6 @@ package com.evsiu.cinema.tv
 import android.app.Instrumentation
 import com.evsiu.cinema.core.RemoteShell
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 /**
  * Test mode's command line and remote keys on the box (core/RemoteShell.kt holds the rules). Commands run one at a time as this
@@ -39,7 +38,14 @@ object RemoteShellRunner {
                         }
                     } catch (_: Exception) { }
                 }.also { it.isDaemon = true; it.start() }
-                if (p.waitFor(RemoteShell.TIMEOUT_MS, TimeUnit.MILLISECONDS)) exit = p.exitValue() else { timedOut = true; p.destroy() }
+                // Process.waitFor(timeout) is API 26; the oldest Fire TV sticks run 25, so poll for the exit instead
+                val until = System.currentTimeMillis() + RemoteShell.TIMEOUT_MS
+                while (exit == null) {
+                    try { exit = p.exitValue() } catch (_: IllegalThreadStateException) {
+                        if (System.currentTimeMillis() >= until) { timedOut = true; p.destroy(); break }
+                        Thread.sleep(50)
+                    }
+                }
                 reader.join(1000)
             } catch (e: Exception) {
                 synchronized(out) { out.append("could not run: ").append(e.toString()) }
