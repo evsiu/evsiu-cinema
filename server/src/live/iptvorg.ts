@@ -21,6 +21,7 @@ import { LiveHistory } from './livestart';
 import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
 import { ChannelNumbers } from './numbering';
+import { favKey } from '../../../shared/channel-health';
 
 export interface IptvConfig {
   enabled: boolean;
@@ -125,9 +126,10 @@ export function mergeSameId(pool: IptvEntry[], maxAlts = 8): IptvEntry[] {
 }
 
 /** trim to the limit but never drop a priority channel; priority channels also sort first */
-export function limitChannels(all: IptvEntry[], max: number): IptvEntry[] {
-  const pri = all.filter((e) => PRIORITY.test(e.name));
-  const rest = all.filter((e) => !PRIORITY.test(e.name));
+export function limitChannels(all: IptvEntry[], max: number, keep: (name: string) => boolean = () => false): IptvEntry[] {
+  const first = (e: IptvEntry) => PRIORITY.test(e.name) || keep(e.name);
+  const pri = all.filter(first);
+  const rest = all.filter((e) => !first(e));
   return [...pri, ...rest.slice(0, Math.max(0, max - pri.length))];
 }
 
@@ -586,6 +588,10 @@ export class IptvOrg {
   private names?: { src: string; map: Map<string, string> };
   /** set by the channel check (server/src/live/channelcheck.ts): the stream it last saw playing, when that is not the first one */
   preferUrl?: (name: string) => string | undefined;
+  /** somebody starred this channel: it stays in the lineup whatever a sweep finds (its tile says when it is off air) */
+  starred?: (name: string) => boolean;
+  /** the channel check saw no programme on this stream of the channel while another of its streams plays */
+  badStream?: (name: string, url: string) => boolean;
   /** the channel check retired this channel (dead for a week): leave it out of the lineup */
   retired?: (name: string) => boolean;
   /** every published channel with its streams in play order, for the channel check */
@@ -726,7 +732,10 @@ export class IptvOrg {
     const w = this.preferUrl?.(this.nameOf(k));
     const first = this.urls?.map.get(k);
     // when the check promoted an alternative to lead (urlFor), the playlist's first stream takes its place among the fallbacks
-    return w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
+    const all = w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
+    // a stream that showed only a "not available" card (or nothing) answers fast, so it could win the start-up race against the one that plays
+    const good = this.badStream ? all.filter((u) => !this.badStream!(this.nameOf(k), u)) : all;
+    return good.length ? good : all;
   }
   /** is the VPN up (egress.ts VpnCheck)? unset = no gate (tests, mock) */
   vpnUp?: () => boolean;
@@ -777,6 +786,17 @@ export class IptvOrg {
   private logoAlt = new Map<string, string>();
   private logoMiss = new Map<string, number>();
   private logoQ: Promise<unknown> = Promise.resolve();
+  /** starred channels the sources no longer list come back from the lineup published last, with the streams they had */
+  private keepStarred(pool: IptvEntry[]): IptvEntry[] {
+    if (!this.starred || !this.m3u) return pool;
+    const have = new Set(pool.map((e) => favKey(e.name)));
+    const lost = parseM3u(this.m3u).filter((e) => !have.has(favKey(e.name)) && this.starred!(e.name));
+    if (lost.length) this.log(`iptv: kept ${lost.length} starred channels the sources no longer list: ${lost.map((e) => e.name).join(', ')}`);
+    return [...pool, ...lost.map((e): IptvEntry => {
+      const h = /\/iptv\/logo\/([0-9a-f]+)/.exec(e.logo ?? '')?.[1];
+      return { ...e, quality: 0, logo: h ? this.logoSrc.get(h) : e.logo, logoAlt: h ? this.logoAlt.get(h) : undefined, alts: this.altMap.get(e.name.trim().toLowerCase()) ?? [] };
+    })];
+  }
   private proxyLogo(u: string, alt?: string): string | undefined {
     if (!/^https?:\/\//i.test(u)) return undefined;
     const h = createHash('sha1').update(u).digest('hex').slice(0, 16);
@@ -946,6 +966,7 @@ export class IptvOrg {
         pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo && (!e.logo || e.logoWeak !== false)) { swapped++; return { ...e, logo: u, logoAlt: undefined, logoWeak: false }; } return e; });
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
+      pool = this.keepStarred(pool);
       // ids can repeat across sources; probe by url
       const proven = (u: string) => Date.now() - (this.healthy.get(u) ?? 0) < 3 * 3600_000;
       // without a VPN the re-streams are not probed (nothing may fetch them): they stay listed, and the play gate explains why they won't start
@@ -976,13 +997,18 @@ export class IptvOrg {
       const live = limitChannels(
         pool.flatMap((e, i) => {
           const c = cands[i]!;
+          // starred: kept with the streams it has, even when none answered just now (21 Dec 2026)
+          const star = !!this.starred?.(e.name);
+          if (!c.length && star) return [{ ...e, alts: e.alts ?? [] }];
           const url = c[0];
           // dead for a week on every check (channelcheck.ts retired): out of the lineup, so its place goes to a channel that plays
-          return url && !this.retired?.(e.name) ? [{ ...e, url, alts: c.slice(1) }] : [];
+          return url && (star || !this.retired?.(e.name)) ? [{ ...e, url, alts: c.slice(1) }] : [];
         }),
         this.cfg.maxChannels,
+        (n) => !!this.starred?.(n),
       );
-      if (live.length === 0 && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
+      // (starred channels are kept without an answer, so they don't count as one)
+      if ((live.length === 0 || (this.cfg.probe && !cands.some((c) => c.length))) && this.m3u) throw new Error('no stream answered; keeping the previous playlist');
       this.altMap = new Map(live.filter((e) => e.alts?.length).map((e) => [e.name.trim().toLowerCase(), e.alts!]));
       this.playVersion++;
       // every channel keeps the number it had; new ones take the next free number of their block (numbering.ts)

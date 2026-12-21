@@ -166,3 +166,40 @@ test.describe('Live on a desktop', () => {
     await expect(page.getByTestId(`fav-${id}`)).toHaveAttribute('aria-pressed', 'false', { timeout: 15_000 });
   });
 });
+
+test.describe('A starred channel that is off air (21 Dec 2026)', () => {
+  for (const [name, q, size] of [['desktop', '', { width: 1440, height: 900 }], ['TV', '&layout=tv', { width: 1920, height: 1080 }], ['phone', '', { width: 390, height: 844 }]] as const) {
+    test(`${name}: keeps its tile, says OFF AIR, streams nothing, and is LIVE again without a reload`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.clock.install();
+      await signIn(page, '');
+      await page.goto('/live/channels?mockSpeed=6');
+      for (let i = 0; i < 3; i++) {
+        const star = page.locator('.channel-tile .ch-star:not(.on)').first();
+        await star.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await star.click();
+        await expect(page.locator('.channel-tile .ch-star.on')).toHaveCount(i + 1);
+      }
+      await page.goto(`/live?mockSpeed=6${q}`);
+      const tiles = page.locator('.lps-tile');
+      await expect(tiles.first()).toBeVisible({ timeout: 15_000 });
+      const count = await tiles.count();
+      const first = tiles.first();
+      const id = (await first.getAttribute('data-cid'))!;
+      await expect(first.locator('.lps-badge')).toHaveText('LIVE');
+      await page.evaluate((x) => localStorage.setItem('evsiu.mockOffAir', x), id);
+      await page.clock.runFor(61_000);
+      await expect(first).toHaveClass(/dead/);
+      await expect(first.locator('.lps-badge')).toHaveText('OFF AIR');
+      await expect(first.locator('video')).toHaveCount(0);
+      await expect(tiles).toHaveCount(count);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/offair-${name}.png` });
+      // the badge fits its tile
+      const fits = await first.evaluate((t) => { const b = t.querySelector('.lps-badge')!.getBoundingClientRect(); const p = t.querySelector('.lps-pic')!.getBoundingClientRect(); return b.left >= p.left && b.right <= p.right; });
+      expect(fits).toBe(true);
+      await page.evaluate(() => localStorage.removeItem('evsiu.mockOffAir'));
+      await page.clock.runFor(61_000);
+      await expect(first.locator('.lps-badge')).toHaveText('LIVE');
+    });
+  }
+});

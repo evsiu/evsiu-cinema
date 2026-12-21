@@ -508,8 +508,10 @@ export class LiveCatalog {
     const hs = cfg.headStore.enabled ? createHeadStore(cfg, (p) => this.warmer.localPath(p)) : null;
     this.heads = hs?.heads ?? null;
     if (hs) this.warmer.setMemory(hs.mem);
+    // (stars go to this.state, never the constructor's optional `state`: the server passes none, so until 21 Dec 2026 no star was ever stored
+    // here and one was lost whenever Jellyfin gave its channel a new id)
     // (the last guide is kept on disk so a restart answers the Live page at once: live/guidedisk.ts)
-    this.liveTv = new LiveTvService(jf, this.cache, Date.now, state ? { get: (u) => state.liveFavs(u), set: (u, k, n, on) => state.setLiveFav(u, k, n, on) } : undefined, process.env.VITEST ? undefined : guideDiskCopy(join(cfg.cacheDir, 'live-guide')));
+    this.liveTv = new LiveTvService(jf, this.cache, Date.now, { get: (u) => this.state.liveFavs(u), set: (u, k, n, on) => this.state.setLiveFav(u, k, n, on) }, process.env.VITEST ? undefined : guideDiskCopy(join(cfg.cacheDir, 'live-guide')));
     // round 9: certifications and Seerr user ids survive a restart (state DB kv_cache)
     if (this.merged) {
       // every movie / TV detail the catalog reads (kids certifications too) carries its videos: remember the trailer
@@ -736,6 +738,8 @@ export class LiveCatalog {
   /** one Get of one episode per person per 3 s: a prewarm and a Play (or a double click) that arrive together make one Sonarr call, one budget unit, one audit line */
   /** which live channels are off air right now (shared/channel-health.ts): the relay and /api/play report into it, the guide reads it */
   readonly channelHealth = new ChannelHealth();
+  /** a play just failed on this channel: check whether it is the channel (set by app.ts; a channel that plays loses its flag again) */
+  liveDoubt?: (name: string) => void;
   /** per guide (each length is its own array: Live asks 6 h then 24 h, the keep-warm 36 h): one slot made them evict each other, so every ask rebuilt */
   private deadGuide = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
   private deadGuideHevc = new WeakMap<LiveChannel[], { version: string; out: LiveChannel[] }>();
@@ -744,7 +748,7 @@ export class LiveCatalog {
   /** the HEVC stream of a channel with no H.264 one, for the TV app (IptvOrg.hevcUrlFor) */
   liveHevc?: (name: string) => string | undefined;
   /** the channel check's verdicts (server/src/live/channelcheck.ts): channels hidden because they never show a picture */
-  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number; recheck?(name: string): void };
+  liveHidden?: { isHidden(name: string): boolean; count(): number; version: number; /** look at the channel now: does it play? (undefined: not looked at) */ look?(name: string): Promise<boolean | undefined> };
   private readonly episodeGetOnce = new Coalescer<StatusResponse>(3_000);
   /** the pipeline timings sink (routes8.ts): one note per release decision, keyed like the PrepareTracker */
   onPrepareNote?: (key: string, note: { action: string; reason: string; picked?: { title: string; group: string; indexer: string; sizeMb: number; rank: number }; droppedGroups?: string[]; droppedCount?: number; considered?: number; searchMs?: number; grabMs?: number }) => void;
@@ -2492,6 +2496,11 @@ export class LiveCatalog {
     return this.liveTv.linkSports({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, events).catch(() => events);
   }
 
+  /** the starred channels and whether each can play now, from the same guide the Live page shows */
+  async liveStatus(s: Session, playsHevc = false): Promise<{ id: string; dead: boolean }[]> {
+    return (await this.live(s, 6, playsHevc)).filter((c) => c.favorite).map((c) => ({ id: c.id, dead: !!c.dead }));
+  }
+
   /** one guide programme's synopsis (the guide payload leaves them out; the focused / opened cell asks) */
   liveOverview(s: Session, programId: string): Promise<string> {
     return this.liveTv.overview({ token: s.token, userId: s.userId, isKids: s.profile.isKids }, programId);
@@ -3735,17 +3744,21 @@ export class LiveCatalog {
   }
 
   async play(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
+    // a starred channel that is not in the lineup right now keeps its tile (live/livetv.ts missingStarred): a press says so
+    const gone = this.liveTv.goneName(s.userId, titleId);
+    if (gone !== undefined) throw new HttpError(503, offAirMessage(gone), undefined, 'channel_unavailable');
     const pid = parseTitleId(titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
     // a channel the picture check hid (no picture: a dead feed, or the source's own "not available" card, 14 Dec 2026 ESPN) still sits in
-    // the guide when it is a favourite, greyed: a press says it is off air instead of playing that card, and asks the check to look again
-    // now, so a channel that came back plays on the next press
-    if (ch && this.liveHidden?.isHidden(ch.Name ?? '')) {
-      if (!o.preview) this.liveHidden.recheck?.(ch.Name ?? '');
-      throw new HttpError(503, offAirMessage(ch.Name ?? ''), undefined, 'channel_unavailable');
+    // the guide when it is a favourite, greyed: a press looks at it right then (LIVE_LOOK_MS at most) and plays it when it is back,
+    // so nobody is told "not on air" from an hours-old check; otherwise the press says it is off air instead of playing that card
+    const chName = ch ? this.liveTv.realName?.(ch.Name ?? '', ch.ChannelNumber) ?? ch.Name ?? '' : '';
+    if (ch && this.liveHidden?.isHidden(chName)) {
+      const back = o.preview ? undefined : await Promise.race([this.liveHidden.look?.(chName), new Promise<undefined>((r) => { setTimeout(() => r(undefined), Number(process.env.LIVE_LOOK_MS ?? 9_000)).unref?.(); })]).catch(() => undefined);
+      if (!back) throw new HttpError(503, offAirMessage(chName), undefined, 'channel_unavailable');
     }
     if (!ch || o.preview) return this.playOnce(s, titleId, o);
-    const name = ch.Name ?? '';
+    const name = chName;
     const status = (e: unknown): number => (e as { status?: number; response?: { status?: number } }).status ?? (e as { response?: { status?: number } }).response?.status ?? 500;
     // a channel that already failed its retry a moment ago is down for a few minutes: say so at once instead of another spinner
     if (this.channelHealth.isDown(name)) throw new HttpError(503, CHANNEL_DOWN_MESSAGE, undefined, 'channel_unavailable');
@@ -3760,6 +3773,7 @@ export class LiveCatalog {
         if (status(e2) >= 500) {
           // retried once, failed again: down for a short while (shared/channel-health.ts), and a clear answer for the player
           this.channelHealth.down(name, 'play-500');
+          this.liveDoubt?.(name);
           throw new HttpError(503, CHANNEL_DOWN_MESSAGE, undefined, 'channel_unavailable');
         }
         throw e2;

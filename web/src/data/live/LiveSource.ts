@@ -491,6 +491,9 @@ export class LiveSource implements CinemaSource {
   getLiveGuide(opts: { hours?: number; sports?: boolean } = {}): Promise<LiveChannel[]> {
     return this.call(API.live, { query: { hours: opts.hours, sports: opts.sports ? 1 : undefined }, memo: true });
   }
+  getLiveStatus(): Promise<{ id: string; dead: boolean }[]> {
+    return this.call(API.liveStatus, { background: true });
+  }
   async getProgramOverview(programId: string): Promise<string> {
     return (await this.call<{ overview: string }>(API.liveProgram(programId))).overview;
   }

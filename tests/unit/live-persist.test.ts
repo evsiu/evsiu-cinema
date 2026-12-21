@@ -164,3 +164,48 @@ describe('IptvOrg: what the relay learns survives a restart', () => {
     expect(org.playlist()).toContain('https://ok/a.m3u8');
   });
 });
+
+describe('a starred channel never leaves the lineup (21 Dec 2026: ESPN)', () => {
+  it('kept when none of its streams answer, and when the sources stop listing it; an unstarred one goes', async () => {
+    const dead = new Set<string>();
+    const row = (id: string) => ({ id: `${id}.us`, name: id, country: 'US', categories: ['news'] });
+    let ids = ['Alpha', 'Beta', 'Gamma'];
+    const f = (async (u: string) => {
+      const n = /\/(channels|streams|feeds|logos)\.json/.exec(u)?.[1];
+      if (n) return new Response(JSON.stringify(n === 'channels' ? ids.map(row) : n === 'streams' ? ids.map((i) => ({ channel: `${i}.us`, url: `https://s/${i}.m3u8`, quality: '720p' })) : []));
+      if (u.includes('github.com')) return new Response(JSON.stringify({ tree: [] }));
+      return dead.has(u) ? new Response('', { status: 404 }) : new Response('#EXTM3U\n#EXTINF:4,\nseg.ts\n');
+    }) as unknown as typeof fetch;
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-star-')), 'k', f);
+    org.starred = (n) => n === 'Beta';
+    org.retired = (n) => n === 'Beta';
+    const names = () => org.channelStreams().map((c) => c.name).sort();
+    const number = () => /tvg-chno="([^"]+)"[^\n]*,Beta\n/.exec(org.playlist())?.[1];
+    await org.refresh();
+    expect(names()).toEqual(['Alpha', 'Beta', 'Gamma']);
+    const num = number();
+    dead.add('https://s/Beta.m3u8'); dead.add('https://s/Gamma.m3u8');
+    await org.refresh();
+    expect(names()).toEqual(['Alpha', 'Beta']);
+    ids = ['Alpha'];
+    await org.refresh();
+    expect(names()).toEqual(['Alpha', 'Beta']);
+    expect(org.urlFor('Beta')).toBe('https://s/Beta.m3u8');
+    expect(number()).toBe(num);
+    // every stream silent: that is the server's own trouble, the lineup stays as it was
+    ids = ['Alpha', 'Gamma'];
+    dead.add('https://s/Alpha.m3u8');
+    await org.refresh();
+    expect(names()).toEqual(['Alpha', 'Beta']);
+  });
+  it('a stream that showed only a card is left out of the race, unless it is all there is', () => {
+    const org = new IptvOrg(cfg, mkdtempSync(join(tmpdir(), 'iptv-badurl-')), 'k', (async () => new Response('')) as typeof fetch);
+    const o = org as unknown as { m3u: string; altMap: Map<string, string[]> };
+    o.m3u = '#EXTM3U\n#EXTINF:-1 tvg-id="e" group-title="Sports",ESPN\nhttps://o/1.m3u8\n';
+    o.altMap.set('espn', ['https://o/2.m3u8', 'https://o/3.m3u8']);
+    org.badStream = (n, u) => n === 'ESPN' && u.endsWith('/2.m3u8');
+    expect(org.altsFor('ESPN')).toEqual(['https://o/3.m3u8']);
+    org.badStream = () => true;
+    expect(org.altsFor('ESPN')).toHaveLength(2);
+  });
+});

@@ -25,6 +25,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import { VpnMark } from '../components/VpnMark';
 import { useChannelFav } from '../components/useChannelFav';
 import { useFocusFollowsItem } from '../nav/followFocus';
+import { useStarredStatus } from '../components/starredStatus';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
 import '../styles/live-calm.css';
@@ -105,9 +106,10 @@ export function LivePage() {
     if (!haveFull && peekPage('live:guide:6')?.data === undefined) await loadPage('live:guide:6', () => source.getLiveGuide({ hours: 6 })).catch(() => undefined);
     return source.getLiveGuide({ hours: 24 });
   }, [version], 'live:guide');
-  const data = full.data ?? quick.data;
-  const error = data ? undefined : full.error ?? quick.error;
+  const loaded = full.data ?? quick.data;
+  const error = loaded ? undefined : full.error ?? quick.error;
   const reload = full.reload;
+  const data = useStarredStatus(loaded, reload);
   const [sheet, setSheet] = useState<{ ch: LiveChannel; p: LiveProgram } | null>(null);
   const groups = useMemo(() => [...new Set((data ?? []).map((c) => c.group).filter((g): g is string => !!g))].sort(), [data]);
   const withBlocks = useMemo(() => {
@@ -124,7 +126,7 @@ export function LivePage() {
   const none = channels.length === 0;
   useInitialFocus(data ? (tab === 'guide' && !none ? 'GUIDE' : tab === 'channels' && !none ? 'CHT-0' : `LIVE-TAB-${tab}`) : null, [!!data, tab]);
   const max = multiviewMax(source.caps().cls);
-  const mvIds = (data ?? []).filter((c) => c.favorite).slice(0, max);
+  const mvIds = (data ?? []).filter((c) => c.favorite && !c.dead).slice(0, max);
   const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
   // one lane of filters: All, Favorites, then the channel groups (Favorites and a group are each a view of their own, never both)
   const lanes = ['', '★', ...(groups.length > 1 ? groups : [])];
