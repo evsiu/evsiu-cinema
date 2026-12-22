@@ -1,77 +1,16 @@
-import postcss from 'postcss';
 // PostCSS pass that keeps the stylesheet working on the oldest engine we ship to: Samsung Tizen 6.5 (Chromium 85).
 // - selector lists that mix :focus-visible (Chromium 86) with other selectors are split, because one unknown
 //   pseudo-class drops the whole rule (and with it the D-pad focus styles)
 // - `inset` (Chromium 87) is rewritten to top/right/bottom/left
-// - logical box properties (margin-inline, padding-block, inset-inline, *-inline-start ...: Chromium 87) become their physical
-//   sides. The app is left-to-right only, so start = left and end = right. Without this the Zidoo's WebView 83 and Tizen 6.5
-//   drop them: Settings lost its centring and sports rows their side padding (measured in real Chromium 83, 19 Dec 2026).
+// - `padding-inline`, `margin-block`, … (Chromium 87) are rewritten to their physical sides
+// - an outline follows rounded corners only from Chromium 94: before that the focus ring is drawn as a shadow, which always did
 // - `aspect-ratio` (Chromium 88): explicit heights in an @supports-not block in app.css (checked by the audit test)
-// - `color-mix()` (Chromium 111) needs a plain colour declared before it (checked by the CSS audit test)
-const LOGICAL = /^(margin|padding|inset)-(inline|block)(?:-(start|end))?$/;
-/** Space-separated values, keeping calc(...)/var(...) groups whole. */
-function splitValue(v) {
-  const out = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of v.trim()) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (/\s/.test(ch) && depth === 0) {
-      if (cur) out.push(cur);
-      cur = '';
-    } else cur += ch;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-// :is() / :where() arrived in Chromium 88. Older engines (the Zidoo's WebView 83, Tizen 6.5 = 85) drop every rule that uses them,
-// so for those engines alone each such rule gets a copy with the groups written out as a plain selector list, inside
-// `@supports not selector(:is(a))` (selector() queries exist since Chromium 83; modern engines skip the copy, so nothing changes
-// there). Rules with :is inside :not(...) or :has(...) are left alone (no plain equivalent).
-const NO_IS = 'not selector(:is(a))';
-function closeParen(s, open) {
-  let depth = 0;
-  for (let i = open; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')' && --depth === 0) return i;
-  }
-  return -1;
-}
-function splitTop(s) {
-  const out = [];
-  let depth = 0;
-  let cur = '';
-  for (const ch of s) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else cur += ch;
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
-/** One selector with its :is()/:where() groups expanded into plain selectors, or null when it can't be (or would be huge). */
-export function expandIs(sel, limit = 64) {
-  const m = /:(is|where)\(/.exec(sel);
-  if (!m) return [sel];
-  const before = sel.slice(0, m.index);
-  if (/:(not|has)\([^)]*$/.test(before)) return null; // inside :not( / :has(
-  const open = m.index + m[0].length - 1;
-  const close = closeParen(sel, open);
-  if (close < 0) return null;
-  const args = splitTop(sel.slice(open + 1, close));
-  const out = [];
-  for (const a of args) {
-    const rest = expandIs(before + a + sel.slice(close + 1), limit);
-    if (!rest) return null;
-    out.push(...rest);
-    if (out.length > limit) return null;
-  }
-  return out;
-}
+// - `:is()` / `:where()` (Chromium 88) and `:not(:focus-visible)`: a spelled-out copy of the rule that only an engine without
+//   them reads (@supports not selector(...)), so nothing changes anywhere else; see spellOut below
+// - `color-mix()` (Chromium 111) needs a plain colour declared before it (checked by the CSS audit test); it moves into its own @supports,
+//   because with a var() inside an old engine keeps the line and then paints nothing instead of using the one before
+import postcss from 'postcss';
+
 const MODERN_PSEUDO = /:(focus-visible|has|is|where)\(|:focus-visible/;
 
 // One highlight at a time (8 Dec 2026): in D-pad / keyboard mode (html.kbd) the pointer's :hover must not light a second control. A page that
@@ -86,6 +25,68 @@ export function gateHover(sel) {
   return `html:not(.kbd) ${sel}`;
 }
 
+// Every other current engine knows these, so only what a Samsung TV can match is copied: it always has the TV layout
+// and the night look (not always the plain glass: the Zidoo's own web view, Chromium 83, gets the clear one).
+const NOT_ON_TV = /:not\(\.layout-tv\)|(?<!:not\()\[data-theme=['"]?day|:hover/;
+const TYPE = /^(?:[a-z][\w-]*|\*)/i;
+function splitTop(list) {
+  const out = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && !depth) {
+      out.push(list.slice(from, i).trim());
+      from = i + 1;
+    }
+  }
+  return [...out, list.slice(from).trim()];
+}
+const classWeight = (sel) => (sel.match(/[.[]|:(?!not\(|:)/g) ?? []).length;
+/** the same selector without :is() / :where() / :not(:focus-visible), one per combination; null when it can't be written that way */
+export function spellOut(sel) {
+  const s = sel.replace(/:where\(:not\(:focus-visible\)\)|:not\(:focus-visible\)/g, '');
+  const m = /:(?:is|where)\(/.exec(s);
+  if (!m) return /:(focus-visible|has\()/.test(s) ? null : [s];
+  let depth = 1;
+  let end = m.index + m[0].length;
+  for (; depth; end++) depth += s[end] === '(' ? 1 : s[end] === ')' ? -1 : 0;
+  const before = s.slice(0, m.index);
+  if ((before.match(/\(/g) ?? []).length !== (before.match(/\)/g) ?? []).length) return null; // inside a :not(): not a plain list
+  const out = [];
+  const arms = splitTop(s.slice(m.index + m[0].length, end - 1));
+  // :is() weighs as much as its heaviest entry, so the lighter ones are brought up to it (`:not(._)` is a class that never exists)
+  const heaviest = m[0] === ':is(' ? Math.max(...arms.map(classWeight)) : 0;
+  for (const part of arms) {
+    const arm = part + ':not(._)'.repeat(Math.max(0, heaviest - classWeight(part)));
+    if (/[^\s>+~]$/.test(before) && TYPE.test(arm)) return null; // `.a:is(b)` would read `.ab`
+    const rest = spellOut(before + arm + s.slice(end));
+    if (!rest) return null;
+    out.push(...rest);
+  }
+  return out;
+}
+// physical sides (the app is left-to-right only, so start = left and end = right): inset-inline-start is itself Chromium 87
+const SIDES = { inline: ['left', 'right'], block: ['top', 'bottom'] };
+const physical = (decl) => {
+  const [box, axis, edge] = decl.prop.split('-');
+  const name = (side) => (box === 'inset' ? side : `${box}-${side}`);
+  const [a, z] = SIDES[axis];
+  if (edge) decl.cloneBefore({ prop: name(edge === 'start' ? a : z) });
+  else {
+    const [start, end = start] = postcss.list.space(decl.value);
+    decl.cloneBefore({ prop: name(a), value: start });
+    decl.cloneBefore({ prop: name(z), value: end });
+  }
+  decl.remove();
+};
+const LOGICAL = Object.fromEntries(['margin', 'padding', 'inset'].flatMap((box) => ['inline', 'block'].flatMap((axis) => ['', '-start', '-end'].map((edge) => [`${box}-${axis}${edge}`, physical]))));
+const FOCUSED = /\[data-focused|\.is-focused/;
+const RINGED = Symbol('ringed');
+const SPELLED = Symbol('spelled out');
+
 export default function compat() {
   return {
     postcssPlugin: 'evsiu-compat',
@@ -95,19 +96,37 @@ export default function compat() {
         const gated = rule.selectors.map(gateHover);
         if (gated.some((g, i) => g !== rule.selectors[i])) rule.selectors = gated;
       }
-      if (/:(is|where)\(/.test(rule.selector) && !(rule.parent?.type === 'atrule' && rule.parent.params === NO_IS)) {
-        const plain = [];
-        for (const sel of rule.selectors) {
-          if (!/:(is|where)\(/.test(sel)) continue;
-          const e = expandIs(sel);
-          if (e) plain.push(...e.filter((x) => !MODERN_PSEUDO.test(x)));
-        }
+      if (!rule[SPELLED] && /:(is|where)\(|:not\(:focus-visible\)/.test(rule.selector) && (rule.parent?.type !== 'atrule' || /^(media|supports)$/.test(rule.parent.name))) {
+        rule[SPELLED] = true;
+        const plain = rule.selectors.filter((x) => /:(is|where)\(|:not\(:focus-visible\)/.test(x)).flatMap((x) => spellOut(x) ?? []).filter((x) => !NOT_ON_TV.test(x));
         if (plain.length) {
-          const at = rule.clone({ selectors: [...new Set(plain)] });
-          const wrap = postcss.atRule({ name: 'supports', params: NO_IS });
-          wrap.append(at);
-          rule.after(wrap);
+          const need = /:(is|where)\(/.test(rule.selector) ? ':is(a)' : ':focus-visible';
+          const old = postcss.atRule({ name: 'supports', params: `not selector(${need})` });
+          const copy = rule.clone({ selectors: [...new Set(plain)] });
+          copy[SPELLED] = true;
+          old.append(copy);
+          rule.after(old);
         }
+      }
+      const ring = !rule[RINGED] && FOCUSED.test(rule.selector) && rule.nodes.find((d) => d.prop === 'outline' && /^\d/.test(d.value));
+      if (ring) {
+        rule[RINGED] = true;
+        const [width, , ...colour] = postcss.list.space(ring.value);
+        const inside = rule.nodes.some((d) => d.prop === 'outline-offset' && d.value.startsWith('-'));
+        const own = rule.nodes.find((d) => d.prop === 'box-shadow' && d.value !== 'none');
+        const old = postcss.atRule({ name: 'supports', params: 'not (accent-color: auto)' });
+        const copy = postcss.rule({ selectors: rule.selectors });
+        copy[RINGED] = true;
+        copy.append({ prop: 'outline-color', value: 'transparent', important: true }, { prop: 'box-shadow', important: true, value: `${inside ? 'inset ' : ''}0 0 0 ${width} ${colour.join(' ')}${own ? `, ${own.value}` : ''}` });
+        old.append(copy);
+        rule.after(old);
+      }
+      const mixed = rule.nodes.filter((d) => d.type === 'decl' && d.value.includes('color-mix('));
+      if (mixed.length && !/color-mix/.test(rule.parent?.params ?? '')) {
+        const only = postcss.atRule({ name: 'supports', params: '(color: color-mix(in srgb, red, red))' });
+        only.append(postcss.rule({ selectors: rule.selectors, nodes: mixed.map((d) => d.clone()) }));
+        for (const d of mixed) d.remove();
+        rule.after(only);
       }
       if (rule.selectors.length < 2) return;
       const modern = rule.selectors.filter((s) => MODERN_PSEUDO.test(s));
@@ -117,30 +136,18 @@ export default function compat() {
       rule.selectors = legacy;
       rule.after(clone);
     },
-    Declaration(decl) {
-      if (decl.prop === 'inset') {
+    Declaration: {
+      inset(decl) {
         // replace (not prepend): the minifier would otherwise drop the longhands as overridden by the shorthand
-        const [t, r = t, b = t, l = r] = splitValue(decl.value);
+        const v = decl.value.split(/\s+/);
+        const [t, r = t, b = t, l = r] = v;
         decl.cloneBefore({ prop: 'top', value: t });
         decl.cloneBefore({ prop: 'right', value: r });
         decl.cloneBefore({ prop: 'bottom', value: b });
         decl.cloneBefore({ prop: 'left', value: l });
         decl.remove();
-        return;
-      }
-      const m = LOGICAL.exec(decl.prop);
-      if (!m) return;
-      const [, box, axis, edge] = m; // margin|padding|inset, inline|block, start|end|undefined
-      const sides = axis === 'inline' ? ['left', 'right'] : ['top', 'bottom'];
-      const name = (side) => (box === 'inset' ? side : `${box}-${side}`);
-      if (edge) {
-        decl.cloneBefore({ prop: name(edge === 'start' ? sides[0] : sides[1]) });
-      } else {
-        const [a, b = a] = splitValue(decl.value);
-        decl.cloneBefore({ prop: name(sides[0]), value: a });
-        decl.cloneBefore({ prop: name(sides[1]), value: b });
-      }
-      decl.remove();
+      },
+      ...LOGICAL,
     },
   };
 }

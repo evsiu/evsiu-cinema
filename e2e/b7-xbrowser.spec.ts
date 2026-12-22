@@ -1,10 +1,8 @@
 // Batch 7: the same D-pad walk in every engine and at every size: Home, TV layout (keyboard), 6 rows down and back, none skipped, ring on screen,
-// and the page scroll animation settles on the row line. Run by the chromium / firefox / webkit projects of playwright.b7x.config.ts.
+// and the page scroll animation settles on the row line. Run by playwright.xbrowser.config.ts.
 import { expect, test, type Page } from '@playwright/test';
 
 async function signInKb(page: Page, layout: string) {
-  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => localStorage.clear());
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
@@ -12,10 +10,9 @@ async function signInKb(page: Page, layout: string) {
 const cur = (page: Page) => page.evaluate(() => (window as any).__evsiuNav.getCurrentFocusKey() as string);
 
 for (const layout of ['tv', 'web']) {
-  test(`Home ${layout}: six rows down and back, in order, ring on screen`, async ({ page }) => {
+  test(`Home ${layout}: six rows down and back, in order, ring on screen`, async ({ page, browserName }) => {
     test.setTimeout(120_000);
     await signInKb(page, layout);
-    await page.goto(`/?mockSpeed=6&layout=${layout}`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
     await page.evaluate(() => (window as any).__evsiuNav.setFocus('HERO-play'));
     await page.waitForTimeout(600);
@@ -24,13 +21,13 @@ for (const layout of ['tv', 'web']) {
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(450);
       down.push(await cur(page));
-      const m = await page.evaluate(() => {
+      // by now the scroll has arrived; WebKit without a graphics card (CI) draws a new row in 0.2-1.4 s, so there it gets the time to arrive
+      const outside = () => page.evaluate(() => {
         const el = document.querySelector(`[data-fk="${(window as any).__evsiuNav.getCurrentFocusKey()}"]`) as HTMLElement;
         const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: innerHeight - r.bottom };
+        return Math.round(Math.max(0, -r.top, r.bottom - innerHeight));
       });
-      expect(m.top, `${down[down.length - 1]} above the screen`).toBeGreaterThanOrEqual(-1);
-      expect(m.bottom, `${down[down.length - 1]} below the screen`).toBeGreaterThanOrEqual(-1);
+      await expect.poll(outside, { message: `${down[down.length - 1]} off the screen, px`, timeout: browserName === 'webkit' ? 5_000 : 250 }).toBeLessThanOrEqual(1);
     }
     expect(new Set(down).size, down.join(' > ')).toBe(down.length);
     expect(down.slice(1).every((k) => !/^(TAB|TOP)/.test(k))).toBeTruthy();

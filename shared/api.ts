@@ -58,6 +58,8 @@ export const API = {
   ads: '/api/ads',
   adFile: '/api/ads/file/:id',
   live: '/api/live',
+  /** the starred channels and whether each can play now (small: an open Live page asks every minute) */
+  liveStatus: '/api/live/status',
   /** a guide programme's synopsis (the guide ships without them) */
   liveWarm: '/api/live/warm',
   /** a cached still / short animated WebP of a live channel for tiles on devices with no live decoder (204 = none: keep the logo) */

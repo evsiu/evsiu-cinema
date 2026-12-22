@@ -167,6 +167,23 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await expect(page.locator('.toast').filter({ hasText: 'Removed' }).first()).toBeVisible();
   });
 
+  test('Menu on a tile that is still being wired: the layer opens beside the tile, not on top of it', async ({ page }) => {
+    await signIn(page);
+    await focusTile(page, 'ROW-trending-1');
+    // a slow box: the key comes before the tile has its hold handler, the browser's own menu event right after it
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-fk="ROW-trending-1"]')!;
+      const was = el.getAttribute('data-hold')!;
+      el.removeAttribute('data-hold');
+      window.addEventListener('contextmenu', () => el.setAttribute('data-hold', was), { capture: true, once: true });
+      window.addEventListener('keydown', () => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: el.getBoundingClientRect().left + 40, clientY: el.getBoundingClientRect().top + 40 })), { once: true });
+    });
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await geometry(page);
+  });
+
   test('every wired tile type opens a layer that fits the TV screen (brand, season, genre, collection group, collection)', async ({ page }) => {
     await signIn(page);
     const opened: string[] = [];

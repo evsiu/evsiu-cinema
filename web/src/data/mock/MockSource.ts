@@ -756,7 +756,8 @@ export class MockSource implements CinemaSource {
   }
   async searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
     await this.lat(60, 140);
-    signal?.throwIfAborted();
+    // (throwIfAborted needs Chromium 100; Samsung TVs have 85)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     // like the BFF (catalog.ts searchPage): a structured question ("90s sci-fi", a person, a runtime, 4K) is answered by the
     // structured search and paged like any other, with its interpretation ("1990s · Sci-Fi")
     const text = (q.q ?? '').trim();
@@ -957,6 +958,13 @@ export class MockSource implements CinemaSource {
     const from = Math.floor(now / 1800_000) * 1800_000 - 1800_000;
     const to = from + (opts.hours ?? 24) * 3600_000;
     return this.guide().map((c) => ({ ...c, programs: c.programs.filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < to) }));
+  }
+
+  /** no channel is off air in the mock, except the ids in localStorage 'evsiu.mockOffAir' (tests) */
+  async getLiveStatus(): Promise<{ id: string; dead: boolean }[]> {
+    let off: string[] = [];
+    try { off = (localStorage.getItem('evsiu.mockOffAir') ?? '').split(','); } catch { /* no storage */ }
+    return this.guide().filter((c) => c.favorite).map((c) => ({ id: c.id, dead: off.includes(c.id) }));
   }
 
   async getProgramOverview(programId: string): Promise<string> {

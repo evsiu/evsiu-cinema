@@ -1,0 +1,154 @@
+// Every page of the app on every browser family and screen size (playwright.xbrowser.config.ts): it opens without a script error, shows
+// its content, fits the width of the screen (no sideways scrolling) and keeps every control reachable; then the everyday actions.
+import { expect, test, type Page } from '@playwright/test';
+
+const PAGES = [
+  '/', '/movies', '/shows', '/sports', '/sports/f1', '/sports/olympics', '/live', '/live/channels', '/live/recordings', '/mylist', '/search', '/browse',
+  '/collections', '/genre/scifi', '/brand/marvel', '/service/netflix', '/title/movie/m-meridian', '/title/show/s-lowtide', '/person/p-elias', '/downloads',
+  '/settings/playback', '/settings/appearance', '/settings/about', '/settings/install',
+];
+
+async function signIn(page: Page) {
+  await page.goto('/profiles?mockSpeed=6');
+  await page.getByTestId('profile-edison').click();
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+/** in-app navigation, the way a tap goes through the router */
+const go = (page: Page, url: string) => page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
+
+/** what sticks out of the screen: the page itself scrolling sideways, or a button cut by the edge outside a row that scrolls */
+const cutOff = (page: Page) =>
+  page.evaluate(() => {
+    const out: string[] = [];
+    const w = document.documentElement.clientWidth;
+    const extra = document.documentElement.scrollWidth - w;
+    if (extra > 1) out.push(`page is ${extra}px too wide`);
+    const scrolls = (el: Element | null): boolean => {
+      for (let e = el; e && e !== document.body; e = e.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(e).overflowX)) return true;
+      return false;
+    };
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>('button, a, input, [role="button"]'))) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom < 0 || r.top > innerHeight * 3 || getComputedStyle(el).visibility === 'hidden') continue;
+      if ((r.right > w + 2 || r.left < -2) && !scrolls(el.parentElement)) out.push(`${el.dataset.testid ?? el.className} at ${Math.round(r.left)}..${Math.round(r.right)} of ${w}`);
+    }
+    return out;
+  });
+
+test('every page opens, without a script error, inside the screen', async ({ page }) => {
+  test.setTimeout(5 * 60_000);
+  const bad: string[] = [];
+  let at = '';
+  page.on('pageerror', (e) => bad.push(`${at}: ${e.message}`));
+  await signIn(page);
+  for (at of PAGES) {
+    await go(page, at);
+    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: at }).toBeGreaterThan(20);
+    await page.waitForTimeout(600);
+    for (const c of await cutOff(page)) bad.push(`${at}: ${c}`);
+  }
+  expect(bad).toEqual([]);
+});
+
+test('pages opened from scratch, one after another, never take the browser down', async ({ page }) => {
+  await signIn(page);
+  // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
+  for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
+    await page.goto(url);
+    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
+  }
+});
+
+test('Home scrolls to its end and back, rows fill in on the way', async ({ page }) => {
+  await signIn(page);
+  const rows = page.locator('[data-row-id]');
+  await expect(rows.first()).toBeVisible();
+  let last = -1;
+  for (let i = 0; i < 40; i++) {
+    await page.evaluate(() => window.scrollBy(0, innerHeight * 0.8));
+    await page.waitForTimeout(150);
+    const y = await page.evaluate(() => scrollY);
+    if (y === last) break;
+    last = y;
+  }
+  expect(last).toBeGreaterThan(500);
+  await page.waitForTimeout(500);
+  // at the bottom there are titles, not a blank screen
+  expect(await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid^="card-"], [data-row-id] a, [data-row-id] button')).filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight; }).length)).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('search, open a result, add it to My List, find it there, remove it', async ({ page }) => {
+  await signIn(page);
+  await go(page, '/search');
+  await expect(page.getByTestId('search-page')).toBeVisible();
+  const box = page.locator('input[type="search"], .search-page input, [data-testid="search-input"]').first();
+  await box.click();
+  await box.pressSequentially('tangram');
+  await expect(box).toHaveValue('tangram');
+  await page.locator('[data-testid^="card-"]').filter({ hasText: /Tangram/i }).first().click();
+  await expect(page.getByTestId('title-page')).toBeVisible();
+  const star = page.getByTestId('title-mylist');
+  await expect(star).toBeVisible();
+  const label = await star.getAttribute('aria-label');
+  await star.click();
+  await expect(star).not.toHaveAttribute('aria-label', label!);
+  await go(page, '/mylist');
+  const tile = page.locator('[data-testid^="card-"]').filter({ hasText: /Tangram/i });
+  if (label === 'Add to My List') await expect(tile.first()).toBeVisible();
+  else await expect(tile).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByTestId('title-mylist')).toBeVisible();
+  await page.getByTestId('title-mylist').click();
+  await expect(page.getByTestId('title-mylist')).toHaveAttribute('aria-label', label!);
+});
+
+test('Live: the guide is there, a channel search narrows it, recordings open', async ({ page }) => {
+  await signIn(page);
+  await go(page, '/live');
+  await expect(page.getByTestId('live-page')).toBeVisible();
+  await expect(page.locator('.gp').first()).toBeVisible({ timeout: 20_000 });
+  await go(page, '/live/channels');
+  await expect(page.locator('.channel-tile').first()).toBeVisible();
+  const all = await page.locator('.channel-tile').count();
+  const name = (await page.locator('.channel-tile').first().innerText()).trim().split('\n').find((t) => /[a-z]{3}/i.test(t))!;
+  const find = page.getByTestId('live-find');
+  if ((await find.evaluate((e) => e.tagName)) !== 'INPUT') await find.click();
+  const input = page.locator('.live-page input').first();
+  await input.fill(name);
+  await expect.poll(() => page.locator('.channel-tile').count()).toBeLessThan(all);
+  await expect(page.locator('.channel-tile').first()).toBeVisible();
+  await go(page, '/live/recordings');
+  await expect(page.getByTestId('live-page')).toBeVisible();
+});
+
+test('a setting changed stays changed after a reload', async ({ page }) => {
+  await signIn(page);
+  await go(page, '/settings/playback');
+  const row = page.getByTestId('setting-autoplayNext');
+  const value = row.locator('.setting-val');
+  await expect(value).toBeVisible();
+  const was = (await value.innerText()).trim();
+  await row.click();
+  await expect(value).not.toHaveText(was);
+  const now = (await value.innerText()).trim();
+  await page.waitForTimeout(500);
+  await page.reload();
+  await expect(value).toHaveText(now);
+});
+
+test('leaving a page that is still loading goes where you asked, not back to it', async ({ page }) => {
+  await signIn(page);
+  // the page's own scripts are slow, so they are still on their way when the person leaves (Safari and Firefox then cancel them)
+  await page.route(/\/assets\/(?!index-)[^/]*\.js/, async (r) => {
+    await new Promise((res) => setTimeout(res, 1500));
+    await r.continue().catch(() => undefined);
+  });
+  await page.goto('/title/movie/m-meridian', { waitUntil: 'commit' });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => void setTimeout(() => (location.href = '/live'), 0));
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe('/live');
+  await page.waitForTimeout(2500);
+  expect(new URL(page.url()).pathname).toBe('/live');
+});

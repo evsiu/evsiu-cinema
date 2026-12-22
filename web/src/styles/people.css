@@ -26,7 +26,7 @@ html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
 .psn-head-text { min-width: 0; flex: 1; }
 .psn-kicker { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; }
 .psn-mixed { padding: 0.1rem 0.7rem; border-radius: 999px; background: rgba(90, 160, 255, 0.22);
-  background: color-mix(in srgb, var(--media, #5aa0ff) 22%, transparent); color: var(--ink); font-weight: 500; letter-spacing: 0; text-transform: none; }
+  background: rgba(90, 160, 255, 0.22); background: color-mix(in srgb, var(--media, #5aa0ff) 22%, transparent); color: var(--ink); font-weight: 500; letter-spacing: 0; text-transform: none; }
 .psn .person-name { font-weight: 400; }
 .psn-bio { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0.8rem 0 0.4rem; font-weight: 300; }
 .psn-bio.open { -webkit-line-clamp: unset; display: block; }
@@ -41,7 +41,7 @@ html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
 .psn-tl-row { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; gap: 0.8rem; font-size: 0.85rem; color: var(--ink2); }
 .psn-tl-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .psn-tl-track { position: relative; height: 0.5rem; border-radius: 999px; background: rgba(255, 255, 255, 0.08);
-  background: color-mix(in srgb, var(--ink) 8%, transparent); margin-right: 3px; }
+  background: rgba(238, 242, 247, 0.08); background: color-mix(in srgb, var(--ink) 8%, transparent); margin-right: 3px; }
 .psn-tl-track i { position: absolute; top: 0; width: 3px; height: 100%; border-radius: 2px; background: var(--media, #5aa0ff); opacity: 0.85; }
 .psn-tl-ends { display: flex; justify-content: space-between; width: 100%; }
 
@@ -50,7 +50,7 @@ html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
 .psn-note { padding: 0 var(--gutter); margin: 0 0 0.6rem; }
 .psn-bar { display: flex; flex-wrap: wrap; gap: 0.6rem; padding: 0.35rem var(--gutter); align-items: center; }
 .psn-find { height: 2.6rem; min-width: 14rem; padding: 0 1rem; border-radius: 999px; border: 0; outline: 0; background: rgba(255, 255, 255, 0.1);
-  background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font: inherit; font-size: 0.98rem; font-weight: 400; }
+  background: rgba(238, 242, 247, 0.1); background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); font: inherit; font-size: 0.98rem; font-weight: 400; }
 .psn-grid { margin-top: 1.2rem; }
 .psn-decade { grid-column: 1 / -1; margin: 0.8rem 0 -0.6rem; font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; color: var(--ink); }
 .psn-decade .count { margin-left: 0.4rem; font-size: 0.9rem; color: var(--ink2); }

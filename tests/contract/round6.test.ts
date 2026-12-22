@@ -58,6 +58,7 @@ describe('audio track chosen by the BFF and sent as AudioStreamIndex', () => {
     const [pi] = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
     expect((pi.body as { AudioStreamIndex?: number }).AudioStreamIndex).toBe(2);
     expect(r.audioChoice).toBeUndefined();
+    expect(r.audioIndex).toBe(2); // the player's menu shows the track that plays, not a guess
   });
   it('one PlaybackInfo per Play (no double call) and media segments fetched in the same round trip', async () => {
     const n = fakes.calls.length;

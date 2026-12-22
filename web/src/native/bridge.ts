@@ -418,7 +418,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     qualityPath: s.qualityPath,
     audioTracks: s.audioTracks,
     subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
-    audioIndex: s.audioChoice?.index ?? s.audioIndex,
+    audioIndex: s.audioIndex ?? s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
     subtitleIndex: subIdx,
     segments: s.segments,

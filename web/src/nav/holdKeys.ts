@@ -44,6 +44,7 @@ const focusedTile = (): HTMLElement | null => {
 let keyHold: Hold | null = null;
 let ptrHold: Hold | null = null;
 let installed = false;
+let lastMenuAt = -Infinity;
 let lastArrowAt = -1e9;
 let keyTarget: HTMLElement | null = null;
 let ptrTarget: HTMLElement | null = null;
@@ -97,6 +98,7 @@ export function initHold(): void {
         lastArrowAt = performance.now();
         return;
       }
+      if (isMenuKey(e)) lastMenuAt = performance.now();
       const sel = isSelectKey(e);
       // while the machine is busy with an Enter that began on a tile (charging, or the layer it opened with the key still down), every
       // Enter keydown (its auto-repeat) is swallowed here: the D-pad engine must not press the layer's first item
@@ -188,6 +190,11 @@ export function initHold(): void {
       e.preventDefault();
       if (layerOpen()) return;
       ptrHold?.cancel();
+      // the Menu key makes this event too, when it was pressed before the tile was wired: no pointer to open next to, so beside the tile
+      if (performance.now() - lastMenuAt < 500) {
+        if (!openFor(el, 'menu')) shakeTile(el);
+        return;
+      }
       // (a right-click makes no click event; only a touch long-press that is still down has one coming)
       if (openFor(el, 'pointer', { l: (e as MouseEvent).clientX, t: (e as MouseEvent).clientY, w: 0, h: 0 })) swallowClickUntil = ptrStart ? performance.now() + 700 : 0;
       else shakeTile(el);

@@ -72,6 +72,9 @@ describe('starred strip', () => {
     const all = ['Bloomberg Television', 'Yahoo! Finance', 'CNN', 'Fox', 'ESPN', 'NBC'].map((n, i) => ch(`c${i}`, n, true)).concat(ch('z', 'Other'));
     expect(starredStrip(all).map((c) => c.name)).toEqual(['Bloomberg Television', 'Yahoo! Finance', 'CNN', 'Fox', 'ESPN', 'NBC']);
   });
+  it('"News12+ New York" and "News12 New York" both keep a tile', () => {
+    expect(starredStrip([ch('a', 'News12 New York', true), ch('b', 'News12+ New York', true)])).toHaveLength(2);
+  });
   it('drops a duplicate id or name even if the server sent both', () => {
     const all = [ch('a', 'Bloomberg TV', true), ch('b', 'Bloomberg TV', true), ch('a', 'Bloomberg TV', true), ch('e', 'ESPN', true)];
     expect(starredStrip(all).map((c) => c.id)).toEqual(['a', 'e']);
@@ -105,5 +108,37 @@ describe('a star / unstar holds every time (14 Dec 2026)', () => {
     await expect(svc.favorite(s, 'jf-c9', true)).resolves.toBeUndefined();
     expect(map.has('cnn')).toBe(true);
     expect((await svc.guide(s, 24))[0]!.favorite).toBe(true);
+  });
+});
+
+describe('a starred channel always keeps its tile (21 Dec 2026: ESPN dropped out of Live now)', () => {
+  const cnn = { Id: 'c9', Name: 'CNN', ChannelNumber: '300' };
+  it('a channel Jellyfin gave a new id (its stream address changed) keeps its star', async () => {
+    const items: unknown[] = [{ Id: 'e1', Name: 'ESPN', ChannelNumber: '500', UserData: { IsFavorite: true } }];
+    const { svc, map, setFavorite } = service(items);
+    await svc.guide(s, 24);
+    expect(map.get('espn')).toBe('ESPN'); // copied into our own store
+    const again = service([{ Id: 'e2', Name: 'ESPN', ChannelNumber: '500' }], [], [...map]);
+    const g = await again.svc.guide(s, 24);
+    expect(g.map((c) => [c.id, c.favorite])).toEqual([['jf-e2', true]]);
+    expect(again.setFavorite).toHaveBeenCalledWith('t', 'u1', 'e2', true);
+    expect(setFavorite).not.toHaveBeenCalled();
+  });
+  it('one that left the lineup stays, marked off air, until it is un-starred', async () => {
+    const { svc, map, setFavorite } = service([cnn], [prog('p1', 'c9')], [['espn', 'ESPN'], ['cnn', 'CNN']]);
+    const g = await svc.guide(s, 24);
+    expect(g.map((c) => [c.name, !!c.favorite, !!c.dead])).toEqual([['CNN', true, false], ['ESPN', true, true]]);
+    expect(starredStrip(g).map((c) => c.name)).toContain('ESPN');
+    const id = g[1]!.id;
+    expect(svc.goneName('u1', id)).toBe('ESPN');
+    expect(svc.goneName('u1', 'jf-c9')).toBeUndefined();
+    setFavorite.mockClear();
+    await svc.favorite(s, id, false);
+    expect(map.has('espn')).toBe(false);
+    expect(setFavorite).not.toHaveBeenCalled(); // Jellyfin has no such channel
+    expect((await svc.guide(s, 24)).map((c) => c.name)).toEqual(['CNN']);
+  });
+  it('an empty channel list (Jellyfin still starting) invents nothing', async () => {
+    expect(await service([], [], [['espn', 'ESPN']]).svc.guide(s, 24)).toEqual([]);
   });
 });

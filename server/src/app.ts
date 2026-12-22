@@ -5,7 +5,7 @@ import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
 import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
 import { PartyGifs, registerGifs } from './party/gifs';
-import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
+import { CHANNEL_DOWN_MESSAGE, favKey } from '../../shared/channel-health';
 import { statusSig } from '../../shared/prepare-stage';
 import { configureResume } from '../../shared/ledger';
 import { registerBrandRoutes, registerCollectionRoutes } from './catalog/collections';
@@ -108,7 +108,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { directHosts, egressFetch, restreamGuard, splitFetch, VpnCheck } from './live/egress';
+import { directHosts, egressFetch, reachable, restreamGuard, splitFetch, VpnCheck } from './live/egress';
 import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { capMaster, pruneDominated } from './live/streamrank';
@@ -481,10 +481,25 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       });
       app.addHook('onReady', async () => org.start(() => org.register(cfg.jellyfinUrl, jf.authHeader(cfg.jellyfinApiKey)).catch((e) => app.log.warn(`iptv-org: Jellyfin registration failed: ${(e as Error).message}`))));
       app.addHook('onClose', async () => org.stop());
+      // starred channels: the lineup never drops one, and the channel check looks at them every few minutes
+      let stars = { at: 0, keys: new Set<string>() };
+      const liveCat = catalog;
+      const starred = (name: string): boolean => {
+        if (Date.now() - stars.at > 5_000) { try { stars = { at: Date.now(), keys: liveCat.state.liveFavKeys() }; } catch { /* closing */ } }
+        return stars.keys.has(favKey(name));
+      };
+      org.starred = starred;
       // which free channels really show a picture (server/src/live/channelcheck.ts): blank / dead ones leave the guide, and come back when they play
       if (process.env.LIVE_CHECK !== 'off') {
-        const check = new ChannelCheck({ channels: () => org.channelStreams(), fetch: org.streamFetch(), file: join(cfg.cacheDir, 'iptv', 'channel-check.json'), log: (m) => app.log.info(m) });
+        const online = reachable(rawEgress);
+        const check = new ChannelCheck({ channels: () => org.channelStreams(), fetch: org.streamFetch(), file: join(cfg.cacheDir, 'iptv', 'channel-check.json'), starred, online, onOk: (name) => liveCat.channelHealth.ok(name), log: (m) => app.log.info(m) });
         catalog.liveHidden = check;
+        org.badStream = (name, url) => check.isBadStream(name, url);
+        catalog.liveDoubt = (name) => {
+          void check.look(name).catch(() => undefined);
+          // our own way out is down (VPN or internet): that is no fault of the channel
+          void online().then((up) => { if (!up) liveCat.channelHealth.ok(name); });
+        };
         org.preferUrl = (name) => check.workingUrl(name);
         org.retired = (name) => check.retired(name);
         org.checkSummary = () => check.summary();
@@ -1063,6 +1078,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     lastLive = { s, hours: hours > 0 ? Math.max(hours, 36) : 36, at: Date.now() };   // 36 h is the shared upstream window every guide length is cut from
     return reply.type('application/json; charset=utf-8').send(liveBodyFor(s, hours, req.query.sports === '1', g, true, tvApp));
   });
+  /** the starred channels' state: an open Live page keeps its tiles true with this instead of the whole guide */
+  app.get(API.liveStatus, async (req) => catalog.liveStatus(session(req), /\bevsiuCinemaTV\//.test(String(req.headers['user-agent'] ?? ''))));
   /** one programme's synopsis, on demand (the guide omits them) */
   app.get<{ Params: { id: string } }>('/api/live/program/:id', async (req) => ({ overview: await catalog.liveOverview(session(req), req.params.id) }));
   app.get(API.myList, async (req) => catalog.myList(session(req)));
@@ -2823,6 +2840,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!up) {
         catalog.liveBad?.(pt.liveName ?? '');
         catalog.channelHealth.fail(pt.liveName ?? '', 'all-down');
+        catalog.liveDoubt?.(pt.liveName ?? '');
         // every stream of the channel failed: say so plainly (the player shows "not on air" instead of retrying for minutes) and answer the
         // player's own retries at once for a few seconds, so they cost it nothing
         liveDown.set(req.params.tok, Date.now() + 12_000);
@@ -2851,6 +2869,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
               // retried once already: the channel is down for a short while, and the player is told so (503 channel_unavailable) instead of
               // retrying a segment that is not there
               catalog.channelHealth.down(pt.liveName ?? '', 'segment-404');
+              catalog.liveDoubt?.(pt.liveName ?? '');
               catalog.liveBad?.(pt.liveName ?? '');
               return reply.code(503).header('retry-after', '30').send({ error: CHANNEL_DOWN_MESSAGE, code: 'channel_unavailable' });
             }

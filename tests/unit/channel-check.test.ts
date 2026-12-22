@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ChannelCheck, fetchSample, ffmpegCheckArgs, judgeFrames, mediaSegments, parseSignalStats, spawnCheckRunner, type FrameStat } from '../../server/src/live/channelcheck';
+import { ChannelCheck, fetchSample, ffmpegCheckArgs, ffmpegSoundArgs, hasProgrammeSound, judgeFrames, mediaSegments, parseSignalStats, spawnCheckRunner, type FrameStat } from '../../server/src/live/channelcheck';
 import { feedFamily, misfiledStreams, selectChannels } from '../../server/src/live/iptvorg';
 import { hideCheckedChannels } from '../../shared/channel-health';
 import { orderByNumber } from '../../shared/live/channelOrder';
@@ -112,7 +112,7 @@ describe('ChannelCheck', () => {
     const s = c.record('Blank TV', 'black', undefined);
     expect(c.isHidden('Blank TV')).toBe(true);
     expect(c.count()).toBe(1);
-    expect(s.next - t.now).toBe(4 * 3600_000);            // backoff grows while it stays bad
+    expect(s.next - t.now).toBe(3600_000);                // backoff grows while it stays bad
     const v = c.version;
     c.record('Blank TV', 'ok', undefined);
     expect(c.isHidden('Blank TV')).toBe(false);
@@ -255,7 +255,7 @@ describe('retired channels (dead for a week leave the lineup)', () => {
 
 describe('a press on a hidden channel looks at it again (14 Dec 2026: ESPN showed its source\'s "not available" card)', () => {
   const H = 3600_000;
-  it('re-checks at once, at most every 10 minutes, and a channel that plays again is shown', async () => {
+  it('re-checks at once, at most once a minute, and a channel that plays again is shown', async () => {
     const t = { now: 1_000 * H };
     let picture: 'black' | 'ok' = 'black';
     const files: Record<string, string | Buffer> = { 'http://espn.test/i.m3u8': '#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n', 'http://espn.test/a.ts': Buffer.alloc(5000, 1) };
@@ -267,24 +267,115 @@ describe('a press on a hidden channel looks at it again (14 Dec 2026: ESPN showe
     t.now += H;
     c.record('ESPN', 'black', undefined);
     expect(c.isHidden('ESPN')).toBe(true);
-    c.recheck('ESPN');
-    await new Promise((r) => setTimeout(r, 20));
+    expect(await c.look('ESPN')).toBe(false);
     expect(runs).toBe(1);
     expect(c.isHidden('ESPN')).toBe(true); // still the card
     picture = 'ok';
-    c.recheck('ESPN'); // a second press a moment later: not again so soon
-    await new Promise((r) => setTimeout(r, 20));
+    expect(await c.look('ESPN')).toBeUndefined(); // a second press a moment later: not again so soon
     expect(runs).toBe(1);
-    t.now += 11 * 60_000;
-    c.recheck('ESPN');
-    await new Promise((r) => setTimeout(r, 20));
+    t.now += 61_000;
+    expect(await c.look('ESPN')).toBe(true);
     expect(runs).toBe(2);
     expect(c.isHidden('ESPN')).toBe(false);
-    c.recheck('ESPN'); // a shown channel is never re-checked by a press
-    await new Promise((r) => setTimeout(r, 20));
+    expect(await c.look('Not in the lineup')).toBeUndefined();
     expect(runs).toBe(2);
   });
   it('a "not available" card (white words on black, under a tenth of the picture) reads as no picture', () => {
     expect(judgeFrames(Array.from({ length: 16 }, () => ({ yavg: 22, yhigh: 18, ydif: 0 })))).toBe('black');
+  });
+});
+
+describe('the status is right (21 Dec 2026: "sometimes its not accurate")', () => {
+  const M = 60_000;
+  const lv = (v: number[]) => v.map((x) => `lavfi.astats.Overall.RMS_level=${x}\n`).join('');
+  const music = lv(Array.from({ length: 40 }, (_, i) => -20 - (i % 7)));
+  const still = stats(Array.from({ length: 16 }, () => ({ ydif: 0 })));
+  const moving = stats(Array.from({ length: 16 }, () => ({ ydif: 3 })));
+  /** streams by host: 'ok' moves, 'still' is a card, 'music' a card with music, anything else does not answer */
+  const make = (streams: Record<string, string>, t: { now: number }, o: Partial<ConstructorParameters<typeof ChannelCheck>[0]> = {}) => {
+    const seen: string[] = [];
+    const f = (async (u: string) => {
+      const kind = streams[new URL(u).host];
+      if (!kind) return new Response('', { status: 404 });
+      if (u.endsWith('.m3u8')) { seen.push(new URL(u).host); return new Response('#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n'); }
+      return new Response(Buffer.alloc(5000, kind.charCodeAt(0)) as unknown as BodyInit);
+    }) as unknown as typeof fetch;
+    const run = async (args: string[], input: Buffer) => {
+      const kind = String.fromCharCode(input[0]!);
+      if (args.includes('-vn')) return kind === 'm' ? music : lv(Array.from({ length: 40 }, () => -120));
+      return kind === 'o' ? moving : still;
+    };
+    const c = new ChannelCheck({ channels: () => Object.keys(streams).map((h) => ({ name: h.split('.')[0]!, urls: [`http://${h}/i.m3u8`] })), fetch: f, run, file: join(mkdtempSync(join(tmpdir(), 'cc-')), 'c.json'), now: () => t.now, gapMs: 0, ...o });
+    return { c, seen };
+  };
+  it('programme sound: music or speech moves; silence, a test tone and too little sound are not a programme', () => {
+    expect(hasProgrammeSound(music)).toBe(true);
+    expect(hasProgrammeSound(lv(Array.from({ length: 40 }, () => -120)))).toBe(false);
+    expect(hasProgrammeSound(lv(Array.from({ length: 40 }, (_, i) => -18 + (i % 2) * 0.1)))).toBe(false);
+    expect(hasProgrammeSound(lv([-20, -30]))).toBe(false);
+    expect(hasProgrammeSound('lavfi.astats.Overall.RMS_level=-inf\n'.repeat(30))).toBe(false);
+  });
+  it('a music channel\'s still card is on air; a silent card is not', async () => {
+    const { c } = make({ 'radio.test': 'music', 'card.test': 'still' }, { now: 0 });
+    expect((await c.checkOne('radio', ['http://radio.test/i.m3u8'])).verdict).toBe('ok');
+    expect((await c.checkOne('card', ['http://card.test/i.m3u8'])).verdict).toBe('still');
+  });
+  it('an outage of the server itself is not counted against any channel', async () => {
+    const t = { now: 0 };
+    let up = false;
+    const { c } = make({}, t, { channels: () => [{ name: 'A', urls: ['http://a.test/i.m3u8'] }, { name: 'B', urls: ['http://b.test/i.m3u8'] }], online: async () => up });
+    expect(await c.sweep()).toBe(0);
+    expect(c.state('A')).toBeUndefined();
+    expect(await c.look('A')).toBeUndefined();
+    up = true;
+    expect(await c.sweep()).toBe(2);
+    expect(c.state('A')!.verdict).toBe('dead');
+  });
+  it('starred channels come first and are looked at every 10 minutes, up or down; the rest every 6 hours', async () => {
+    const t = { now: 0 };
+    const { c, seen } = make({ 'one.test': 'ok', 'two.test': 'ok', 'espn.test': 'ok' }, t, { starred: (n) => n === 'espn' });
+    expect(await c.sweep()).toBe(3);
+    expect(seen[0]).toBe('espn.test');
+    t.now += 11 * M;
+    expect(await c.sweep()).toBe(1);
+    expect(seen.at(-1)).toBe('espn.test');
+    t.now += 6 * 60 * M;
+    expect(await c.sweep()).toBe(3);
+  });
+  it('a starred channel that goes off air says so after two looks 10 minutes apart, and is back at the first good one', async () => {
+    const t = { now: 0 };
+    const streams: Record<string, string> = { 'espn.test': 'ok' };
+    const back: string[] = [];
+    const { c } = make(streams, t, { channels: () => [{ name: 'espn', urls: ['http://espn.test/i.m3u8'] }], starred: () => true, onOk: (n) => back.push(n) });
+    await c.sweep();
+    delete streams['espn.test'];
+    t.now += 10 * M; await c.sweep();
+    expect(c.isHidden('espn')).toBe(false);
+    t.now += 10 * M; await c.sweep();
+    expect(c.isHidden('espn')).toBe(true);
+    streams['espn.test'] = 'ok';
+    t.now += 10 * M; await c.sweep();
+    expect(c.isHidden('espn')).toBe(false);
+    expect(back).toEqual(['espn', 'espn']);
+  });
+  it('remembers which of a channel\'s streams showed only a card while another plays', async () => {
+    const { c } = make({ 'card.test': 'still', 'good.test': 'ok' }, { now: 0 });
+    await c.checkOne('ESPN', ['http://card.test/i.m3u8', 'http://good.test/i.m3u8']);
+    expect(c.workingUrl('ESPN')).toBe('http://good.test/i.m3u8');
+    expect(c.isBadStream('ESPN', 'http://card.test/i.m3u8')).toBe(true);
+    expect(c.isBadStream('ESPN', 'http://good.test/i.m3u8')).toBe(false);
+  });
+  it('a press and the sweep at the same moment are one check, not two bad marks', async () => {
+    const { c } = make({ 'espn.test': 'still' }, { now: 0 });
+    const [a, b] = await Promise.all([c.checkOne('espn', ['http://espn.test/i.m3u8']), c.checkOne('espn', ['http://espn.test/i.m3u8'])]);
+    expect(a).toBe(b);
+    expect(a.bad).toBe(1);
+  });
+  it.skipIf(!hasFfmpeg)('the real ffmpeg tells music from a tone and from silence', async () => {
+    const clip = (src: string) => spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:size=320x180:rate=25', '-f', 'lavfi', '-i', src, '-t', '4', '-c:v', 'libx264', '-c:a', 'aac', '-f', 'mpegts', 'pipe:1'], { maxBuffer: 1e7 }).stdout as Buffer;
+    const hear = async (src: string) => hasProgrammeSound((await spawnCheckRunner()(ffmpegSoundArgs(), clip(src), 20_000)) ?? '');
+    expect(await hear("aevalsrc='0.4*sin(880*t)*abs(sin(3*t))'")).toBe(true);
+    expect(await hear('sine=frequency=1000')).toBe(false);
+    expect(await hear('anullsrc')).toBe(false);
   });
 });

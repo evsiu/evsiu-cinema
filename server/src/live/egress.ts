@@ -99,6 +99,26 @@ export class VpnCheck {
   stop(): void { if (this.timer) clearInterval(this.timer); }
 }
 
+/**
+ * Can the server reach the outside the way the channels are reached (through the VPN proxy when there is one)? A yes is kept `keepMs`, a no is
+ * asked again every time. An outage of ours must not be taken for hundreds of dead channels.
+ */
+export function reachable(f: typeof fetch, keepMs = 60_000, now: () => number = Date.now): () => Promise<boolean> {
+  let okAt = -Infinity;
+  let busy: Promise<boolean> | undefined;
+  const ask = async (): Promise<boolean> => {
+    for (const u of ['https://www.cloudflare.com/cdn-cgi/trace', 'https://api.ipify.org', 'https://iptv-org.github.io/']) {
+      try {
+        const r = await f(u, { signal: AbortSignal.timeout(8_000), headers: { 'user-agent': 'evsiu-cinema/reach-check' } });
+        void r.body?.cancel().catch(() => undefined);
+        if (r.ok) { okAt = now(); return true; }
+      } catch { /* the next one */ }
+    }
+    return false;
+  };
+  return () => (now() - okAt < keepMs ? Promise.resolve(true) : (busy ??= ask().finally(() => { busy = undefined; })));
+}
+
 /** refuses every request to a re-stream host while no VPN is up, so nothing (relay, probes, previews, the channel check) can fetch one
  * from the home address. `isRestream` is iptvorg.ts's test, passed in to keep this module free of lineup code. */
 export function restreamGuard(base: typeof fetch, isRestream: (url: string) => boolean, vpnUp: () => boolean): typeof fetch {

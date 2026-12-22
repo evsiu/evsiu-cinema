@@ -8,7 +8,7 @@ const CRAWL_PORT = Number(process.env.E2E_CRAWL_PORT ?? 4320);
 const liveCommand = (port: number) => `STREAM_AVAILABLE_ONLY=0 ENFORCE_2FA=true LIVE_PORT=${port} NODE_ENV=test npx tsx tests/live-fake/run.ts`;
 
 // E2E runs the production build served by the real BFF in MODE=mock, so the SPA falls back to MockSource
-// (exactly what `docker run -e MODE=mock` does). Chromium only; the preinstalled browser lives in /opt/pw-browsers.
+// (exactly what `docker run -e MODE=mock` does). Chromium only here; Safari, Firefox, Edge, iPhone, iPad: playwright.xbrowser.config.ts.
 export default defineConfig({
   testDir: 'e2e',
   outputDir: 'test-results/artifacts',
@@ -28,10 +28,6 @@ export default defineConfig({
     { name: 'mock', testIgnore: /(live|tizen|xbrowser|webos)\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 } },
     { name: 'live-fake', testMatch: /(live|tizen)\.spec/, testIgnore: /r11-crawl\.live\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${LIVE_PORT}` } },
     { name: 'live-crawl', testMatch: /r11-crawl\.live\.spec/, use: { ...devices['Desktop Chrome'], viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, baseURL: `http://127.0.0.1:${CRAWL_PORT}` } },
-    { name: 'firefox', testMatch: /xbrowser\.spec/, use: { ...devices['Desktop Firefox'], launchOptions: {} } },
-    { name: 'webkit', testMatch: /xbrowser\.spec/, use: { ...devices['Desktop Safari'], launchOptions: {} } },
-    { name: 'iphone', testMatch: /xbrowser\.spec/, use: { ...devices['iPhone 15'], launchOptions: {} } },
-    { name: 'pixel', testMatch: /xbrowser\.spec/, use: { ...devices['Pixel 7'] } },
   ],
   webServer: [
     {

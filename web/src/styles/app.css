@@ -71,6 +71,11 @@ p {
   outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
+/* Samsung TVs (Chromium 85) don't know :focus-visible and would draw the browser's own square outline on top of our highlight */
+@supports not selector(:focus-visible) {
+  :focus { outline: none; }
+  a { color: #9e9eff; } /* a plain link: its own default is a dark blue that can't be read on black */
+}
 
 /* ---------- Liquid Glass (CSS approximation) ---------- */
 .glass {
@@ -871,8 +876,9 @@ html.kbd .card.is-focused .land-play,
 .card-more:focus-visible {
   opacity: 1;
 }
+/* (not on a TV, which also says "hover: none": the remote opens the same list by holding OK or with Menu) */
 @media (hover: none) {
-  .card-more {
+  html:not(.layout-tv) .card-more {
     opacity: 1;
   }
 }

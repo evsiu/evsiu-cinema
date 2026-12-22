@@ -190,12 +190,12 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     const [kw, xkw, companies] = await Promise.all([resolveAll(s.keywords, b.keyword?.bind(b)), resolveAll(s.excludeKeywords, b.keyword?.bind(b)), resolveAll(companyRefs, b.company?.bind(b))]);
     // a recipe whose keywords / companies can't be resolved is hidden, never shown as a plain genre list
     if (kw === null || companies === null || (s.keywords?.length && !kw.length)) return null;
-    let networks: number[] = [...(s.networks ?? [])];
+    let networks: number[] = [];
     let partsFound = false;
     if (s.seeds?.length) {
       if (!b.seed) return null;
       const res = await Promise.all(s.seeds.map((x) => b.seed!(x).catch(() => null)));
-      networks = [...new Set([...networks, ...res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : []))])];
+      networks = [...new Set(res.flatMap((r) => r?.networks ?? (typeof r?.network === 'number' ? [r.network] : [])))];
       res.forEach((r, i) => {
         if (!r?.parts?.length || !kinds.includes('movie')) return;
         partsFound = true;

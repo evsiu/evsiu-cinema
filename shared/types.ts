@@ -691,9 +691,9 @@ export interface BrandArt {
   backgrounds?: Record<string, string>;
   /** brand ids whose studio / network mark is still being looked up, or whose page could not be checked yet: the client asks again in a few seconds instead of keeping the lettering for the session */
   pending?: string[];
-  /** tiles that retired on their own (a service TMDB no longer lists, a studio with nothing to show): left off the shelf and out of "Inside …"; their houses move up */
+  /** tiles that retired on their own (a service that is gone or no longer big, a studio with nothing to show): left off the shelf and out of "Inside …" */
   retired?: string[];
-  /** tiles the server added on its own (new studios / networks / services, confirmed over several days): shown like any other tile */
+  /** tiles the server added on its own (new big streaming services, confirmed over several days): shown like any other tile */
   added?: import('./catalog/tile-scout').AddedTile[];
 }
 
@@ -1147,7 +1147,7 @@ export interface PlaybackSession {
   preview?: boolean;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
-  /** the audio track this session plays (the viewer's own pick has no audioChoice) */
+  /** the audio track this session plays, chosen by the BFF or asked for by the person: what the audio menu shows as on */
   audioIndex?: number;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
   audioChoice?: { index: number; reason: string; mode: 'bitstream' | 'decode' | 'convert' };
@@ -1452,6 +1452,8 @@ export interface CinemaSource {
   /** channels with their guide (default: from 30 min ago, 24 h) */
   /** `sports`: only the channels and airings that look like sport (the sports pages, game page and recorder), a fraction of the full guide */
   getLiveGuide(opts?: { hours?: number; sports?: boolean }): Promise<LiveChannel[]>;
+  /** the starred channels and whether each is off air right now */
+  getLiveStatus?(): Promise<{ id: string; dead: boolean }[]>;
   /** a guide programme's synopsis: the guide payload omits them (fetched for the focused / opened programme) */
   getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;

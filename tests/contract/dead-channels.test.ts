@@ -84,7 +84,8 @@ describe('dead channels (real BFF)', () => {
     (catalog as unknown as { playOnce: unknown }).playOnce = async (...a: unknown[]) => { calls++; return real.apply(catalog, a); };
     const asked: string[] = [];
     let hidden = true;
-    catalog.liveHidden = { isHidden: (n) => hidden && n === 'Desert 3', count: () => (hidden ? 1 : 0), version: 1, recheck: (n) => { asked.push(n); } };
+    let back = false;
+    catalog.liveHidden = { isHidden: (n) => hidden && n === 'Desert 3', count: () => (hidden ? 1 : 0), version: 1, look: async (n) => { asked.push(n); return back; } };
     try {
       const r = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
       expect(r.statusCode).toBe(503);
@@ -102,10 +103,39 @@ describe('dead channels (real BFF)', () => {
       catalog.liveAvc = async () => 'http://gone.origin.test/master.m3u8';
       const ok = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
       expect(ok.statusCode).toBe(200);
+      // still marked, but the look this press asked for finds it playing: that same press plays
+      hidden = true;
+      back = true;
+      const now = await app.inject({ method: 'POST', url: `/api/play/jf-${CHANNEL_IDS.desert3}`, headers: H(), payload: {} });
+      expect(now.statusCode).toBe(200);
+      expect(asked).toEqual(['Desert 3', 'Desert 3']);
     } finally {
       (catalog as unknown as { playOnce: unknown }).playOnce = real;
       catalog.liveHidden = undefined;
     }
+  });
+  it('a star is stored by this server itself (built the way production builds it), keeps its tile when the channel is gone, and /api/live/status tells its state', async () => {
+    const sess = catalog.sessions.get(sid)!;
+    const before = new Map(catalog.state.liveFavs(sess.userId));
+    const channelId = `jf-${CHANNEL_IDS.desert3}`;
+    const url = '/api/live/favorite';
+    expect((await app.inject({ method: 'POST', url, headers: H(), payload: { channelId, on: true } })).statusCode).toBeLessThan(300);
+    expect(catalog.state.liveFavs(sess.userId).get('desert3')).toBe('Desert 3');
+    expect(catalog.state.liveFavKeys().has('desert3')).toBe(true);
+    // a channel that is not in Jellyfin's list any more
+    catalog.state.setLiveFav(sess.userId, 'goneespn', 'Gone ESPN', true);
+    const live = (await catalog.liveTv.guide(sess, 6)).filter((c) => c.favorite);
+    expect(live.map((c) => c.name)).toContain('Desert 3');
+    catalog.channelHealth.down('Desert 3', 'play-500');
+    try {
+      const st = (await app.inject({ method: 'GET', url: '/api/live/status', headers: H() })).json() as { id: string; dead: boolean }[];
+      expect(st.find((x) => x.id === `jf-${CHANNEL_IDS.desert3}`)).toEqual({ id: `jf-${CHANNEL_IDS.desert3}`, dead: true });
+    } finally {
+      catalog.channelHealth.ok('Desert 3');
+      catalog.state.setLiveFav(sess.userId, 'goneespn', '', false);
+      if (!before.has('desert3')) await app.inject({ method: 'POST', url, headers: H(), payload: { channelId, on: false } });
+    }
+    expect(catalog.state.liveFavs(sess.userId)).toEqual(before);
   });
   it('a play that answers 5xx once is retried once; a play that fails its retry marks the channel DOWN at once (503 "unavailable right now"), and a press while it is down answers at once', async () => {
     const real = (catalog as unknown as { playOnce: (...a: unknown[]) => Promise<unknown> }).playOnce;

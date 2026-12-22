@@ -8,10 +8,10 @@ import { join } from 'node:path';
 import { transform } from 'esbuild';
 import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
-import compat, { gateHover } from '../../web/postcss-compat.mjs';
+import compat, { gateHover, spellOut } from '../../web/postcss-compat.mjs';
 
 async function builtCss(): Promise<string> {
-  const src = ['web/src/styles/tokens.css', 'web/src/styles/app.css'].map((f) => readFileSync(f, 'utf8')).join('\n');
+  const src = (readdirSync('web/src', { recursive: true }) as string[]).filter((f) => f.endsWith('.css')).sort().map((f) => readFileSync(join('web/src', f), 'utf8')).join('\n');
   const out = await postcss([compat()]).process(src, { from: undefined });
   return (await transform(out.css, { loader: 'css', target: 'chrome85', minify: false })).code;
 }
@@ -33,9 +33,11 @@ describe('CSS for Chromium 85 (Tizen 6.5)', () => {
       if (d.prop === 'inset') issues.push(`inset in ${(d.parent as postcss.Rule).selector}`);
       if (/^(margin|padding|inset)-(inline|block)/.test(d.prop)) issues.push(`${d.prop} (Chromium 87) in ${(d.parent as postcss.Rule).selector}`);
       if (/\b\d+(dvh|svh|lvh)\b/.test(d.value)) issues.push(`${d.value} in ${(d.parent as postcss.Rule).selector}`);
+      // every color-mix sits in its own @supports (the plugin's work) and the rule before it has a plain value for the same property
       if (/color-mix\(/.test(d.value)) {
-        const prev = d.prev();
-        if (!(prev && prev.type === 'decl' && prev.prop === d.prop && !/color-mix/.test(prev.value))) issues.push(`color-mix without fallback in ${(d.parent as postcss.Rule).selector}`);
+        const at = (d.parent as postcss.Rule).parent as postcss.AtRule;
+        const before = at.type === 'atrule' && /color-mix/.test(at.params) ? (at.prev() as postcss.Rule | undefined) : undefined;
+        if (!before?.nodes?.some((x) => x.type === 'decl' && x.prop === d.prop && !/color-mix/.test(x.value))) issues.push(`color-mix without fallback in ${(d.parent as postcss.Rule).selector}`);
       }
     });
     root.walkAtRules((a) => {
@@ -47,12 +49,33 @@ describe('CSS for Chromium 85 (Tizen 6.5)', () => {
     const root = postcss.parse(await builtCss());
     const users: string[] = [];
     const fallbacks = new Set<string>();
-    root.walkDecls('aspect-ratio', (d) => void users.push((d.parent as postcss.Rule).selector));
+    root.walkDecls('aspect-ratio', (d) => void (d.value !== 'auto' && users.push(...(d.parent as postcss.Rule).selectors)));
     root.walkAtRules('supports', (a) => {
       if (/not \(aspect-ratio/.test(a.params)) a.walkRules((r) => r.selectors.forEach((s) => fallbacks.add(s)));
     });
     expect(users.length).toBeGreaterThan(0);
     expect(users.filter((u) => !fallbacks.has(u))).toEqual([]);
+  });
+  it('a TV rule written with :is() / :where() also exists spelled out, for engines that skip it', async () => {
+    expect(spellOut('html.layout-tv :is(.a, .b:not(.on)) small')).toEqual(['html.layout-tv .a small', 'html.layout-tv .b:not(.on) small'].map((x, i) => (i ? x : 'html.layout-tv .a:not(._) small')));
+    expect(spellOut('.x:where(.y):is(:hover, :active)')).toEqual(['.x.y:hover', '.x.y:active']);
+    expect(spellOut('.t:not(.is-focused):not(:focus-visible)')).toEqual(['.t:not(.is-focused)']);
+    expect(spellOut('.a:is(b)')).toBeNull();
+    const root = postcss.parse(await builtCss());
+    const missing: string[] = [];
+    const spelled = new Set<string>();
+    root.walkAtRules('supports', (a) => {
+      if (/not selector\(/.test(a.params)) a.walkRules((r) => r.selectors.forEach((s) => spelled.add(s.replace(/\s+/g, ' '))));
+    });
+    root.walkRules((r) => {
+      for (const s of r.selectors) if (/^html\.layout-tv.*:(is|where)\(/.test(s) && !(spellOut(s) ?? ['-']).every((x) => spelled.has(x.replace(/\s+/g, ' ')))) missing.push(s);
+    });
+    expect(spelled.size).toBeGreaterThan(50);
+    expect(missing).toEqual([]);
+  });
+  it('the focus ring is a shadow where an outline would be square (before Chromium 94)', async () => {
+    const css = (await postcss([compat()]).process(".x[data-focused='true'] { outline: 3px solid rgba(1, 2, 3, 0.5); outline-offset: 2px; box-shadow: var(--glow); }", { from: undefined })).css.replace(/\s+/g, ' ');
+    expect(css).toContain("@supports not (accent-color: auto) { .x[data-focused='true'] { outline-color: transparent !important; box-shadow: 0 0 0 3px rgba(1, 2, 3, 0.5), var(--glow) !important");
   });
   it('every :hover is off in D-pad mode (html.kbd): one highlight at a time, Chromium 85 safe', async () => {
     expect(gateHover('.card:hover .card-art')).toBe('html:not(.kbd) .card:hover .card-art');

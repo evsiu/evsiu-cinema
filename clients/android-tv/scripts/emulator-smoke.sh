@@ -41,6 +41,9 @@ quiet_google_tv_launcher() {
     note "note: could not switch off Google TV's launcher; dismissing its account screen instead"
   fi
   adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
+  # with no launcher left Android opens its own empty stand-in (FallbackHome), sometimes seconds later and then on top of the app:
+  # call for Home now and let it arrive before the app starts
+  adb shell input keyevent 3; sleep 4
   return 0
 }
 # (with the launcher off, Android puts its empty stand-in home, FallbackHome, on top at a moment of its own choosing)
