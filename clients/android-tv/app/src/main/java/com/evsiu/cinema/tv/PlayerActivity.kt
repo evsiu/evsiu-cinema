@@ -2825,8 +2825,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
         }
         views.forEach { panelItems.addView(it) }
-        // past either end of the list (or sideways) the ring stays where it is: it used to land on the bar behind the open panel, and OK
-        // then pressed something there. Back closes the panel
+        // past either end of the list (or sideways) the ring stays where it is instead of looking for the bar behind the open panel. Back
+        // closes the panel
         views.forEach { v ->
             v.id = View.generateViewId()
             v.nextFocusLeftId = v.id
