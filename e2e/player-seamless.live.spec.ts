@@ -26,8 +26,9 @@ const vid = (page: Page): Promise<Vid> =>
   });
 const sessionId = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { playSessionId: string } } }).__evsiuPlayer.session.playSessionId);
 
+type Answer = { playSessionId: string; audioTracks: { index: number; language: string; label: string; isDefault: boolean }[] };
 /** the bodies of every POST /api/play this page made */
-async function openFilm(page: Page): Promise<Record<string, unknown>[]> {
+async function openFilm(page: Page, edit?: (s: Answer) => void): Promise<Record<string, unknown>[]> {
   const plays: Record<string, unknown>[] = [];
   await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
   // the clip with ranges, so the picture can really jump
@@ -44,9 +45,10 @@ async function openFilm(page: Page): Promise<Record<string, unknown>[]> {
     plays.push(body);
     // the first play starts at the top of the clip (the fixture's resume point is past its end)
     const res = await r.fetch(plays.length === 1 ? { postData: JSON.stringify({ ...body, startSec: 2 }) } : {});
-    const j = (await res.json()) as { playSessionId: string };
+    const j = (await res.json()) as Answer;
     // the fake Jellyfin answers every PlaybackInfo with the same id; the real one never does (a new id is what makes a new player)
     j.playSessionId = `${j.playSessionId}-${plays.length}`;
+    edit?.(j);
     return r.fulfill({ response: res, json: j });
   });
   await page.goto('/profiles');
@@ -177,4 +179,17 @@ test('fast-forward keys: one press jumps at once, quick ones after it land as on
   expect((await seeks()) - n0, 'the first press and one jump for the rest').toBeLessThanOrEqual(2);
   expect((await vid(page)).t).toBeLessThan(5);
   expect(plays.length).toBe(1);
+});
+
+test('quality switches keep the language that is playing, also when it was never picked and is not the first one listed', async ({ page }) => {
+  // none marked default, another language listed first (Spider-Man: Portuguese on top, English playing)
+  const plays = await openFilm(page, (s) => {
+    s.audioTracks = s.audioTracks.map((t) => ({ ...t, isDefault: false, language: t.index === 1 ? 'fr' : 'pt', label: t.index === 1 ? 'French' : 'Portuguese' })).reverse();
+  });
+  await pickQuality(page);
+  await pickQuality(page);
+  expect(plays.slice(1).map((p) => p.audioIndex)).toEqual([1, 1]);
+  await showBar(page);
+  await page.getByTestId('vp-tracks').click();
+  await expect(page.getByTestId('tracks-panel').locator('.vp-opt.on').filter({ hasText: 'French' }).first()).toBeVisible();
 });

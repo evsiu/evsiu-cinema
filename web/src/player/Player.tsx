@@ -197,7 +197,7 @@ export default function PlayerPage() {
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
       yourLang: yourLanguage(settings),
       subtitleIndex: (x) => {
-        const heard = x.audioTracks.find((a) => a.index === x.audioChoice?.index) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
+        const heard = x.audioTracks.find((a) => a.index === (x.audioIndex ?? x.audioChoice?.index)) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
         const spoken = heard?.variant ?? heard?.language;
         const st = source.getSettings();
         return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
@@ -942,7 +942,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
   const prefs = effectivePrefs(settings, session.titleId);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
-  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
+  const [audio, setAudio] = useState<number>(session.audioIndex ?? session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
   const [sub, setSub] = useState<number>(() => {
     const burned = sitting.burnFor(session.itemId);
