@@ -2,7 +2,7 @@
 import type { CinemaSource as Source } from '../../../shared/types';
 import { DownloadEngine } from './engine';
 import { CacheFiles, IdbMeta, MemoryFiles } from './store';
-import { nativeDownloads } from '../native/bridge';
+import { nativeDownloads } from '../native/downloads';
 import { DownloadQueue, type QueueItem } from './queue';
 import { SHELL_CACHE } from '../app/updateCheck';
 

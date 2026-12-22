@@ -235,9 +235,10 @@ describe('gecko build: waits for the app to push its answers', () => {
         return old;
       },
     });
-    expect(bridge.nativeDownloads()!.read).toBeUndefined(); // web view: answers are the truth
+    const { nativeDownloads } = await import('../../web/src/native/downloads');
+    expect(nativeDownloads()!.read).toBeUndefined(); // web view: answers are the truth
     n.ready = () => true;
-    const dl = bridge.nativeDownloads()!;
+    const dl = nativeDownloads()!;
     expect((await dl.read!('a')).state).toBe('failed');
     truth = 'done';
     expect((await dl.read!('a')).state).toBe('done');

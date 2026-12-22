@@ -81,8 +81,8 @@ export interface EngineDeps {
   now?: () => number;
   /** parallel segment fetches (default 4) */
   concurrency?: number;
-  /** the TV app saves the bytes itself (native/bridge.ts nativeDownloads): no playlist crawl here, only its progress */
-  native?: import('../native/bridge').NativeDl | null;
+  /** the TV app saves the bytes itself (native/downloads.ts): no playlist crawl here, only its progress */
+  native?: import('../native/downloads').NativeDl | null;
   /** how often the native progress is read (ms; default 1000) */
   pollMs?: number;
   /** how many looks a just-started native copy may still answer as before (default 6) */
@@ -401,7 +401,7 @@ export class DownloadEngine {
   }
 
   /** how the TV app's copy is doing right now */
-  private async nativeState(id: string): Promise<ReturnType<import('../native/bridge').NativeDl['state']>> {
+  private async nativeState(id: string): Promise<ReturnType<import('../native/downloads').NativeDl['state']>> {
     const nat = this.d.native!;
     return nat.read ? nat.read(id) : nat.state(id);
   }

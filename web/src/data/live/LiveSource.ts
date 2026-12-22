@@ -32,7 +32,7 @@ import type {
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
-import { hasNativePlayer, nativeDownloads, shareNativeSession } from '../../native/bridge';
+import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/castCaps';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
@@ -1041,7 +1041,7 @@ export class LiveSource implements CinemaSource {
     const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
     // what this device plays, as for a normal play: a video it can decode is saved as it is instead of being re-encoded. In the TV app that is
     // what its own player and the TV / soundbar take; its saver may also store the file itself (`wholeFile`)
-    const device = () => ({ caps: currentCaps(), ...(nativeDownloads()?.keeps ? { wholeFile: true } : {}) });
+    const device = () => ({ caps: currentCaps(), ...(nativeFeatures().has('dlk:1') ? { wholeFile: true } : {}) });
     return {
       profileId: () => this.profile?.id,
       create: async (b) => {

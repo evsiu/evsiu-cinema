@@ -7,7 +7,7 @@ import { Icon } from '../components/Icon';
 import { Focusable, useBackHandler } from '../nav/spatial';
 import { attachStream } from '../player/hls';
 import { fmtBytes, getEngine, supportsDownloads } from './index';
-import { nativeDownloads } from '../native/bridge';
+import { nativeDownloads } from '../native/downloads';
 import { creditsStart } from '../../../shared/up-next-rules';
 import { keepDownloads } from './keeper';
 import { dlUrl, type LocalDownload } from './store';
