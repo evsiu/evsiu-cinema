@@ -17,6 +17,7 @@ on:
       - web/src/player/playerKeys.ts
       - server/src/security/hardening.ts
       - e2e/webos.spec.ts
+      - scripts/gradle-ci.sh
       - .github/workflows/tv-emulators.yml
   workflow_dispatch:
 
@@ -65,7 +66,8 @@ jobs:
           EVSIU_GECKO_ABIS: x86_64
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
-          if [ "${{ matrix.flavor }}" = gecko ]; then ./gradlew --no-daemon :app:assembleGeckoDebug; else ./gradlew --no-daemon :app:assembleStandardDebug; fi
+          if [ "${{ matrix.flavor }}" = gecko ]; then task=:app:assembleGeckoDebug; else task=:app:assembleStandardDebug; fi
+          "$GITHUB_WORKSPACE/scripts/gradle-ci.sh" "$RUNNER_TEMP/gradle.log" --no-daemon "$task"
       - name: Which TV system image
         id: img
         run: |
