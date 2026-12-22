@@ -75,12 +75,17 @@ export interface FollowDeps {
   retry: (t: FollowTarget, attempt: number) => Promise<RetryResult>;
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
+  /** called on every look of a follow's first `WAITING_MS`: somebody sits on the Preparing screen, background reads give way */
+  onWaiting?: () => void;
   /**
    * the follow ended with no copy on its way: every allowed copy failed ('exhausted') or the retry found nothing to grab ('nothing-left').
    * The catalog records it as not found, so the status stops saying "Searching" while nothing searches, and the not-found schedule keeps trying
    */
   onGiveUp?: (t: FollowTarget, why: 'exhausted' | 'nothing-left', reason: string) => void;
 }
+
+/** background reads give way to a new title for at most this long (a title nobody can find must not hold them for the whole window) */
+const WAITING_MS = 3 * 60_000;
 
 const IMPORTED = /imported|downloadFolderImported|movieFileRenamed|episodeFileRenamed/i;
 const t = (s?: string) => Date.parse(s ?? '') || 0;
@@ -195,6 +200,7 @@ export class GrabFollower {
         this.counters.expired++;
         return;
       }
+      if (this.now() - run.startedAt < WAITING_MS) this.d.onWaiting?.();
       await this.sleep(this.now() - fastFrom < (this.cfg.fastForMs ?? 0) ? fastPoll : this.cfg.pollMs);
       if (run.stopped) return;
       let rows: HistoryRow[];

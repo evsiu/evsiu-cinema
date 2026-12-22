@@ -539,7 +539,7 @@ export class LiveCatalog {
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
       this.prefilter.attach({ notFound: this.notFound });
       // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
-      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key),
+      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), onWaiting: () => this.warmer.hush(5_000),
         // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
         // then the takedown watch) keep looking. A record the retry's own search made (indexers down, taken down) is kept; every allowed copy
         // failing in a row is a takedown (11 Dec 2026, Clayface: four copies failed and the title sat in "Searching indexers")
@@ -2874,6 +2874,7 @@ export class LiveCatalog {
       return this.getEpisode(s, titleId, start, 'get', audioLang);
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
+    this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
@@ -5039,7 +5040,10 @@ export class LiveCatalog {
   private async getEpisodeNow(s: Session, titleId: string, episodeId: string, reason = 'get', audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
-    if (reason === 'get') this.notFound.forget(`${titleId}|now|${episodeId}`);
+    if (reason === 'get') {
+      this.notFound.forget(`${titleId}|now|${episodeId}`);
+      this.warmer.hush(20_000);
+    }
     const ep = parseTmdbEpisode(episodeId);
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');

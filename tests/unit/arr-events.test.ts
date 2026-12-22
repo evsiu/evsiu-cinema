@@ -148,6 +148,14 @@ describe('AltMountWatcher', () => {
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 
+  it('tells the arr at once when AltMount gave a copy up, once, and warms nothing (The Odyssey, 22 Dec)', async () => {
+    const { w, calls, kicked } = mk(() => [{ nzo_id: 'f1', status: 'Failed', storage: '', category: 'movies', completed: doneNow() }]);
+    await w.tick();
+    await w.tick();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual(['http://radarr:7878/api/v3/command']);
+    expect(kicked).toHaveLength(0);
+  });
+
   it('waits for the path to appear (mapped to the BFF mount) before kicking', async () => {
     const seen: string[] = [];
     let n = 0;

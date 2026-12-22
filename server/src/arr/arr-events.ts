@@ -398,13 +398,16 @@ export class AltMountWatcher {
       this.primed = true;
       for (const sl of slots) {
         const id = sl.nzo_id;
-        if (!id || this.seen.has(id) || String(sl.status ?? '').toLowerCase() !== 'completed') continue;
+        if (!id || this.seen.has(id) || !/^(completed|failed)$/i.test(String(sl.status ?? ''))) continue;
         this.seen.set(id, now);
         // what finished before we started looking (or long ago) is not news
         const doneAt = Number(sl.completed) * 1000;
         if (first && (!Number.isFinite(doneAt) || now - doneAt > 120_000)) continue;
         if (Number.isFinite(doneAt) && now - doneAt > 120_000) continue;
-        await this.kick(sl);
+        // a copy AltMount gave up on: the arr hears it now, not on its once-a-minute look, so the next copy starts at once
+        // (22 Dec, The Odyssey: 21 s between the two)
+        if (/^failed$/i.test(String(sl.status))) await this.refresh(sl);
+        else await this.kick(sl);
       }
       if (this.seen.size > 500) for (const k of [...this.seen.keys()].slice(0, 250)) this.seen.delete(k);
     } catch (e) {
@@ -430,6 +433,13 @@ export class AltMountWatcher {
     }
     // warm what the arr's import reads now; the long head for Jellyfin's probe only once the arr has imported (see PrewarmPhase)
     if (raw && visible && this.deps.prewarm) this.prewarmPhased(this.mapPath(raw), sl.nzo_id);
+    const { cat, kicked } = await this.refresh(sl);
+    this.deps.onKicked?.({ nzoId: sl.nzo_id ?? '', category: cat, kicked, pathMs: (this.deps.now ?? Date.now)() - t0, visible });
+    if (sl.nzo_id) for (const k of kicked) void this.follow(k, sl.nzo_id);
+  }
+
+  /** the arr of this item's category re-reads its downloads now */
+  private async refresh(sl: SabSlot): Promise<{ cat: string; kicked: ('sonarr' | 'radarr')[] }> {
     const cat = String(sl.category ?? '').toLowerCase();
     const arrs = this.deps.arrs();
     const targets: ('sonarr' | 'radarr')[] = /tv|sonarr|series|show/.test(cat) ? ['sonarr'] : /movie|radarr|film/.test(cat) ? ['radarr'] : ['sonarr', 'radarr'];
@@ -446,8 +456,7 @@ export class AltMountWatcher {
         this.deps.log?.('altmount-watch kick', { k, error: (err as Error).message });
       }
     }));
-    this.deps.onKicked?.({ nzoId: sl.nzo_id ?? '', category: cat, kicked, pathMs: (this.deps.now ?? Date.now)() - t0, visible });
-    if (sl.nzo_id) for (const k of kicked) void this.follow(k, sl.nzo_id);
+    return { cat, kicked };
   }
 
   private imported = new Map<string, () => void>();

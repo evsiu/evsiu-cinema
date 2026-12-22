@@ -85,7 +85,7 @@ const mk = (h: (u: string, init?: RequestInit) => Response) => {
   const dir = mkdtempSync(join(tmpdir(), 'logos-')); dirs.push(dir);
   const calls: { url: string; ua?: string }[] = [];
   const f = (async (u: string, init?: RequestInit) => { calls.push({ url: String(u), ua: (init?.headers as Record<string, string> | undefined)?.['user-agent'] }); return h(String(u), init); }) as unknown as typeof fetch;
-  return { logos: new Logos({ dir, fetchImpl: f, hostGapMs: 0 }), calls };
+  return { logos: new Logos({ dir, fetchImpl: f }), calls };
 };
 const img = () => new Response(new Uint8Array(png), { status: 200, headers: { 'content-type': 'image/png' } });
 const html = () => new Response('<html>nope</html>', { status: 200, headers: { 'content-type': 'text/html' } });
