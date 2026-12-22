@@ -49,7 +49,6 @@ export interface ReportOutcome {
   position: number;
 }
 
-const ticks = (sec: number) => Math.round(sec * 10_000_000);
 const secs = (t?: number | null) => (t ? t / 10_000_000 : 0);
 const num = (v: unknown) => Number(v ?? 0) || undefined;
 
@@ -420,7 +419,4 @@ export class ProgressService {
     }
     return out;
   }
-
-  /** the Jellyfin user data equivalent for tests / diagnostics */
-  static ticks = ticks;
 }

@@ -1235,10 +1235,6 @@ export class LiveCatalog {
   }
 
   /** A service page: that service's Top 10 (Netflix: fused with its official chart), what's new on it, its categories. */
-  async servicePage(s: Session, id: string): Promise<ServicePage> {
-    return (await this.servicePageWithMeta(s, id)).value as ServicePage;
-  }
-
   servicePageWithMeta(s: Session, id: string) {
     const svc = serviceById(id);
     if (!svc) throw new HttpError(404, 'Unknown service');
@@ -4324,11 +4320,6 @@ export class LiveCatalog {
     void this.jf.stopEncoding(prev.token, prev.playSessionId).catch(() => {});
   }
   readonly keepAlive = new TranscodeKeepAlive((token, id) => this.jf.ping(token, id), { idleMs: Number(process.env.TRANSCODE_KEEPALIVE_IDLE_MIN || 10) * 60_000 });
-  /** the stream proxy saw bytes for this play: it counts as a screen whether or not its player sends reports */
-  /** a trailer / live-tile preview play (it never counts as a screen) */
-  isPreviewPlay(playSessionId: string): boolean {
-    return this.previewPlays.has(playSessionId);
-  }
 
   /** titles being played or downloaded right now (bytes or a report within IN_USE_MIN, 30 min): retention never removes them */
   inUseKeepEntries(windowMs = Number(process.env.IN_USE_MIN || 30) * 60_000): KeepEntry[] {
