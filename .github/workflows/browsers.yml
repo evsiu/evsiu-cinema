@@ -1,4 +1,4 @@
-# The player and every page on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge and Android Chrome (playwright.xbrowser.config.ts).
+# The player and every page on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge, Android Chrome and Samsung's TV browser (playwright.xbrowser.config.ts).
 # Only when something these browsers draw or run has changed: a server- or TV-app-only change skips it.
 name: Browsers
 
@@ -37,6 +37,7 @@ jobs:
           - { name: "Firefox", install: firefox, projects: "--project=firefox" }
           # Chrome and Edge themselves are already on GitHub's machines
           - { name: "Chrome, Edge, Android phone", install: "", projects: "--project=chrome --project=edge --project=android" }
+          - { name: "Samsung TV (Chromium 85)", install: "", projects: "--project=samsung" }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -46,6 +47,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - if: matrix.install != ''
         run: npx playwright install --with-deps ${{ matrix.install }}
+      - if: contains(matrix.projects, 'samsung')
+        run: |
+          mkdir -p "$RUNNER_TEMP/c85"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/c85.zip" https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/782797/chrome-linux.zip
+          unzip -q "$RUNNER_TEMP/c85.zip" -d "$RUNNER_TEMP/c85"
+          "$RUNNER_TEMP/c85/chrome-linux/chrome" --version
+          echo "CHROMIUM_85=$RUNNER_TEMP/c85/chrome-linux/chrome" >> "$GITHUB_ENV"
       - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
         env:
           CI: "true"

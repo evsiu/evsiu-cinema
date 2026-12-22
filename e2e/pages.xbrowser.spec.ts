@@ -50,6 +50,15 @@ test('every page opens, without a script error, inside the screen', async ({ pag
   expect(bad).toEqual([]);
 });
 
+test('pages opened from scratch, one after another, never take the browser down', async ({ page }) => {
+  await signIn(page);
+  // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
+  for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
+    await page.goto(url);
+    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
+  }
+});
+
 test('Home scrolls to its end and back, rows fill in on the way', async ({ page }) => {
   await signIn(page);
   const rows = page.locator('[data-row-id]');

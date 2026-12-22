@@ -10,7 +10,7 @@ async function signInKb(page: Page, layout: string) {
 const cur = (page: Page) => page.evaluate(() => (window as any).__evsiuNav.getCurrentFocusKey() as string);
 
 for (const layout of ['tv', 'web']) {
-  test(`Home ${layout}: six rows down and back, in order, ring on screen`, async ({ page }) => {
+  test(`Home ${layout}: six rows down and back, in order, ring on screen`, async ({ page, browserName }) => {
     test.setTimeout(120_000);
     await signInKb(page, layout);
     await page.waitForTimeout(3000);
@@ -21,13 +21,13 @@ for (const layout of ['tv', 'web']) {
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(450);
       down.push(await cur(page));
-      const m = await page.evaluate(() => {
+      // by now the scroll has arrived; WebKit without a graphics card (CI) draws a new row in 0.2-1.4 s, so there it gets the time to arrive
+      const outside = () => page.evaluate(() => {
         const el = document.querySelector(`[data-fk="${(window as any).__evsiuNav.getCurrentFocusKey()}"]`) as HTMLElement;
         const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: innerHeight - r.bottom };
+        return Math.round(Math.max(0, -r.top, r.bottom - innerHeight));
       });
-      expect(m.top, `${down[down.length - 1]} above the screen`).toBeGreaterThanOrEqual(-1);
-      expect(m.bottom, `${down[down.length - 1]} below the screen`).toBeGreaterThanOrEqual(-1);
+      await expect.poll(outside, { message: `${down[down.length - 1]} off the screen, px`, timeout: browserName === 'webkit' ? 5_000 : 1 }).toBeLessThanOrEqual(1);
     }
     expect(new Set(down).size, down.join(' > ')).toBe(down.length);
     expect(down.slice(1).every((k) => !/^(TAB|TOP)/.test(k))).toBeTruthy();

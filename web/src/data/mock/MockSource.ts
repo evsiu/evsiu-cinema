@@ -756,7 +756,8 @@ export class MockSource implements CinemaSource {
   }
   async searchPage(q: SearchQuery, signal?: AbortSignal): Promise<SearchPage> {
     await this.lat(60, 140);
-    signal?.throwIfAborted();
+    // (throwIfAborted needs Chromium 100; Samsung TVs have 85)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     // like the BFF (catalog.ts searchPage): a structured question ("90s sci-fi", a person, a runtime, 4K) is answered by the
     // structured search and paged like any other, with its interpretation ("1990s · Sci-Fi")
     const text = (q.q ?? '').trim();

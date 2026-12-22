@@ -95,6 +95,14 @@ test('play, pause, skip, drag the bar, chapters: the picture lands where it was 
   await expect.poll(async () => Math.abs((await state(page)).t - 30)).toBeLessThan(4);
   await moving(page);
   await bar(page);
+  if (await page.locator('html.layout-tv').count()) {
+    // the remote: Right jumps ahead, held it runs on
+    const from = (await state(page)).t;
+    for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await state(page)).t, { timeout: 20_000 }).toBeGreaterThan(from + 9);
+    await moving(page);
+    return;
+  }
   await page.mouse.move(box.x + box.width * 0.5, y);
   await page.mouse.down();
   for (const f of [0.55, 0.6, 0.65, 0.7]) await page.mouse.move(box.x + box.width * f, y);
@@ -178,6 +186,8 @@ test('the next episode starts by itself, keeps the speed, and the mini player ke
   expect((await state(page)).rate).toBe(1.25);
 
   await page.goBack();
+  // a TV has no mini player: Back ends the film there
+  if (await page.locator('html.layout-tv').count()) return void (await expect(page.locator('.vp video')).toHaveCount(0));
   const mini = page.getByTestId('mini-player');
   await expect(mini).toBeVisible();
   const t0 = await page.evaluate(() => document.querySelector('video')!.currentTime);
