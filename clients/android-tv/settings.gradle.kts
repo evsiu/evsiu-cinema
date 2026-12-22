@@ -2,6 +2,9 @@
 //   :app  — the Android app (WebView shell for the web UI + native Media3 player)
 //   :core — plain Kotlin/JVM: capability mapping, remote keys, frame-rate matching, server check, bridge payloads
 pluginManagement {
+    // Google's own copy of Maven Central, asked first: Maven Central refuses busy GitHub runners (429), and Gradle gives up on
+    // a repository that refuses instead of trying the next one. Files too new for the copy still come from Maven Central.
+    val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
     repositories {
         google {
             content {
@@ -10,15 +13,18 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        maven(centralMirror) { name = "MavenCentralMirror" }
         mavenCentral()
         gradlePluginPortal()
     }
 }
 
 dependencyResolutionManagement {
+    val centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        maven(centralMirror) { name = "MavenCentralMirror" }
         mavenCentral()
     }
 }
