@@ -2693,7 +2693,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       plan,
       async (p, signal, partial) => {
         const t0 = Date.now();
-        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, maxBw, take, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x) });
+        const r = await resolveCandidate(p.url, liveResolveDeps, { deep, maxBw, take, playlistMs: p.timeoutMs, signal, onPlaylist: (x) => partial(x), hint: deep ? h.hint(p.url, maxBw) : undefined });
+        if (deep && r?.variant) h.noteVariant(p.url, r.variant.url, maxBw);
         return r ? { value: r, full: r.full, ms: Date.now() - t0 } : null;
       },
       {
