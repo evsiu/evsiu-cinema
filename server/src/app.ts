@@ -551,6 +551,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       setHeaders: (res, path) => {
         if (/\/assets\//.test(path)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
         else res.header('Cache-Control', 'no-cache');
+        // the Samsung app's own page (file://) loads its current version from here (scripts/build-tizen.mjs); its fonts need this
+        if (/[\\/]tv[\\/]samsung[\\/]/.test(path)) res.header('Access-Control-Allow-Origin', '*');
       },
     });
     app.setNotFoundHandler((req, reply) => {

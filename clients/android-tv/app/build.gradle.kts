@@ -60,7 +60,8 @@ android {
             // GeckoView needs Android 8 (the Zidoo runs 11). Both ARM engines: the Zidoo Z9X has a 64-bit CPU but very likely a
             // 32-bit Android (an arm64-only build was refused with "App not installed", 19 Dec 2026); Android picks the right one.
             minSdk = 26
-            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
+            // (EVSIU_GECKO_ABIS: the emulator test builds it for x86_64, .github/workflows/tv-emulators.yml)
+            ndk { abiFilters += prop("evsiu.geckoAbis", "EVSIU_GECKO_ABIS", "armeabi-v7a,arm64-v8a").split(",") }
         }
     }
 

@@ -36,7 +36,7 @@ export default defineConfig({
   webServer: [
     {
       // production build served by the real BFF in MODE=mock (browser falls back to MockSource)
-      command: `npm run build && npm run build:demo && npm run build:tizen && MODE=mock PORT=${PORT} HOST=127.0.0.1 WEB_DIR=dist/web node server/dist/index.js`,
+      command: `npm run build && npm run build:demo && MODE=mock PORT=${PORT} HOST=127.0.0.1 WEB_DIR=dist/web node server/dist/index.js`,
       url: `http://127.0.0.1:${PORT}/healthz`,
       timeout: 240_000,
       reuseExistingServer: !process.env.CI,

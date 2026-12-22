@@ -78,7 +78,7 @@ describe('JS APIs for Chromium 85', () => {
   it('built bundles contain no post-Chromium-85 builtins (checked when dist/ exists)', () => {
     const files = [
       ...(existsSync('dist/web/assets') ? readdirSync('dist/web/assets').filter((f) => f.endsWith('.js')).map((f) => join('dist/web/assets', f)) : []),
-      ...(existsSync('dist/tizen/app.js') ? ['dist/tizen/app.js'] : []),
+      ...(existsSync('dist/tizen/assets') ? readdirSync('dist/tizen/assets').filter((f) => f.endsWith('.js')).map((f) => join('dist/tizen/assets', f)) : []),
     ];
     const forbidden: [string, RegExp][] = [
       ['Array.prototype.at', /(?<![.\w$])[\w$)\]]\.at\(/],
