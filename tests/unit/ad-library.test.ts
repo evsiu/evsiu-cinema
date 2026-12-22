@@ -14,7 +14,8 @@ import { playableAds } from '../../web/src/player/ads';
 import type { AdJob } from '../../shared/types';
 
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0 && spawnSync('ffprobe', ['-version']).status === 0;
-const ff = (args: string[]) => execFileSync('ffmpeg', ['-hide_banner', '-v', 'error', '-y', ...args]);
+// (a limit: on 22 Dec one ffmpeg hung here on GitHub's machine, and the whole job ran into its 30 minutes without a word about where)
+const ff = (args: string[]) => execFileSync('ffmpeg', ['-nostdin', '-hide_banner', '-v', 'error', '-y', ...args], { timeout: 60_000, killSignal: 'SIGKILL' });
 
 describe('names, codecs and the ffmpeg recipe', () => {
   it('cleans names into safe file names that read well', () => {
