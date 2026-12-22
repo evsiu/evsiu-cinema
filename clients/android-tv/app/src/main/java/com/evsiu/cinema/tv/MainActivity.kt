@@ -161,14 +161,27 @@ class MainActivity : TvActivity(), PageHost {
         val now = SystemClock.uptimeMillis()
         rescues = if (now - lastRescue < 60_000) rescues + 1 else 1
         lastRescue = now
+        android.util.Log.w("EvsiuPage", "rescue: $why")
         DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page rescue", "why" to why, "url" to page.url, "loading" to page.loading, "try" to rescues))
-        if (rescues >= 2) recreate() else load()
+        if (rescues >= 2) return recreate()
+        // back to the page that was open, not Home (a play page would start the film again)
+        pendingPath = pendingPath ?: com.evsiu.cinema.core.PageRescue.path(base, page.url)
+        load()
     }
 
     /** a moment after a load or a return to the app: the page must have drawn something */
     private val pageCheck = Runnable {
         if (!front || !::page.isInitialized || offline.visibility == View.VISIBLE) return@Runnable
-        askPage("(function(){var r=document.getElementById('root');return r&&r.childElementCount?1:0})()", 4_000) { v -> if (v != "1") rescue(if (v == null) "no answer" else "empty page") }
+        askPage("(function(){var r=document.getElementById('root');return r&&r.childElementCount?1:0})()", 4_000) { v ->
+            val verdict = com.evsiu.cinema.core.PageRescue.verdict(v)
+            android.util.Log.i("EvsiuPage", "check: $verdict") // read by emulator-smoke.sh
+            when (verdict) {
+                com.evsiu.cinema.core.PageRescue.FINE -> Unit
+                // the page is alive but could not run the check: that says nothing about what it shows, so it is never reloaded for it
+                com.evsiu.cinema.core.PageRescue.UNKNOWN -> DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page check", "answer" to v?.take(80), "url" to page.url))
+                else -> rescue(verdict)
+            }
+        }
     }
 
     private fun watchPage(afterMs: Long) {

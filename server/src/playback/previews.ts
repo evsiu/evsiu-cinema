@@ -815,7 +815,10 @@ export function ffmpegArgs(v: PreviewVariant, headers: Record<string, string>, s
     // them by itself: previews never have subtitles (Edison, 10 Dec), so the SEI units are dropped (nothing else lives there)
     ...(v.codec !== 'vp09' ? ['-bsf:v', 'filter_units=remove_types=6'] : []),
     '-t', String(durSec),
-    '-movflags', 'frag_keyframe+empty_moov+default_base_moof',
+    // delay_moov: the header waits for the first sound packet. Written before it, a clip whose AAC came as ADTS (HLS sources) had no
+    // decoder settings for its sound: Chromium and the TV player guess them, Gecko (the Zidoo's app, Firefox) drops the track and
+    // the preview is silent (22 Dec 2026). use_editlist 0 keeps the clock exactly as it was (see above: no edit list).
+    '-movflags', 'frag_keyframe+empty_moov+default_base_moof+delay_moov', '-use_editlist', '0',
     '-f', 'mp4', 'pipe:1',
   ];
 }

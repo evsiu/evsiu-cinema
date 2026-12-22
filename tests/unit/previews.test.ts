@@ -64,7 +64,7 @@ describe('key validation and yt-dlp arguments', () => {
   it('ffmpeg: copy-mux of both inputs (DASH) or one (progressive) into fragmented MP4 on stdout', () => {
     const dash = ffmpegArgs({ height: 1080, videoUrl: 'https://v', audioUrl: 'https://a', aac: true }, { 'User-Agent': 'UA', Accept: '*/*' }, 8, 60);
     expect(dash.filter((x) => x === '-i')).toHaveLength(2);
-    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -bsf:v filter_units=remove_types=6 -t 60 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1');
+    expect(dash.join(' ')).toContain('-map 0:v:0 -map 1:a:0 -c copy -bsf:a aac_adtstoasc -bsf:v filter_units=remove_types=6 -t 60 -movflags frag_keyframe+empty_moov+default_base_moof+delay_moov -use_editlist 0 -f mp4 pipe:1');
     expect(dash[dash.indexOf('-ss') + 1]).toBe('8');
     expect(dash[dash.indexOf('-user_agent') + 1]).toBe('UA');
     expect(dash[dash.indexOf('-headers') + 1]).toBe('Accept: */*\r\n');
@@ -537,6 +537,24 @@ describe('where the picture ends (the trailer\'s closing black / title card)', (
     execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=8', '-c:v', 'libx264', '-preset', 'ultrafast', '-movflags', 'frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', plain]);
     const q = await clipLook('ffmpeg', readFileSync(plain));
     expect(q?.endSec).toBe(q?.lengthSec);
+  });
+});
+
+describe('preview sound on every engine', () => {
+  // the Zidoo's app and Firefox (Gecko) drop a sound track whose header lacks its decoder settings; Chromium guesses them (22 Dec 2026)
+  it.skipIf(!hasFfmpeg())('an HLS trailer (ADTS sound) comes out with the sound settings in its header, on the same clock', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-adts-'));
+    const ts = join(dir, 'in.ts');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=12', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '24', '-bf', '0', '-c:a', 'aac', ts]);
+    const args = ffmpegArgs({ height: 720, videoUrl: ts, aac: true }, {}, 4, 5, false);
+    args.splice(args.indexOf('-rw_timeout'), 2); // a file has no such option
+    const clip = join(dir, 'clip.mp4');
+    writeFileSync(clip, execFileSync('ffmpeg', args, { maxBuffer: 64 * 1024 * 1024 }));
+    const streams = (JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-of', 'json', clip], { encoding: 'utf8' })) as { streams: { codec_type: string; extradata_size?: number; start_time: string }[] }).streams;
+    const audio = streams.find((x) => x.codec_type === 'audio')!;
+    const video = streams.find((x) => x.codec_type === 'video')!;
+    expect(audio.extradata_size ?? 0).toBeGreaterThan(0);
+    expect(Math.abs(Number(audio.start_time) - Number(video.start_time))).toBeLessThan(0.3);
   });
 });
 

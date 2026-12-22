@@ -164,6 +164,19 @@ note "after the play link: $(top_activity) | $(screen_text)"
 adb shell input keyevent 20; sleep 1; shot 7-play-bar
 adb shell input keyevent 4; sleep 3
 adb shell input keyevent 4; sleep 3
+# leaving the player: the app looks at its page 6 s after the player closes and 20 s after a load. The answer must arrive (the page's
+# Content-Security-Policy refused it on the Zidoo's build until 22 Dec 2026) and a page that works must never be reloaded
+if [ "$FLAVOR" = gecko ]; then
+  sleep 24
+  shot 7b-after-play
+  seen=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(check|rescue): .*' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+  case "$seen" in
+    *rescue:*|*"check: unknown"*) note "FAIL: the app misread its page: $seen"; fail=1;;
+    *"check: fine"*) note "ok: the app and its page hear each other: $seen";;
+    *) note "FAIL: the page check never ran: $seen"; fail=1;;
+  esac
+  note "screen after the player: $(screen_text)"
+fi
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
 if adb shell am start -W -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d "package:$PKG" 2>&1 | grep -q "Error"; then
