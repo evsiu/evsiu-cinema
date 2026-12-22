@@ -26,7 +26,7 @@ const vid = (page: Page): Promise<Vid> =>
   });
 const sessionId = (page: Page) => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { playSessionId: string } } }).__evsiuPlayer.session.playSessionId);
 
-type Answer = { playSessionId: string; audioTracks: { index: number; language: string; label: string; isDefault: boolean }[] };
+type Answer = { playSessionId: string; audioIndex?: number; audioTracks: { index: number; language: string; label: string; isDefault: boolean }[] };
 /** the bodies of every POST /api/play this page made */
 async function openFilm(page: Page, edit?: (s: Answer) => void): Promise<Record<string, unknown>[]> {
   const plays: Record<string, unknown>[] = [];
@@ -182,13 +182,18 @@ test('fast-forward keys: one press jumps at once, quick ones after it land as on
 });
 
 test('quality switches keep the language that is playing, also when it was never picked and is not the first one listed', async ({ page }) => {
-  // none marked default, another language listed first (Spider-Man: Portuguese on top, English playing)
+  // none marked default, another language listed first (Spider-Man: Portuguese on top, English playing). Which track plays depends on
+  // the language earlier specs left on the shared server, so the first answer says it
+  let playing: number | undefined;
   const plays = await openFilm(page, (s) => {
-    s.audioTracks = s.audioTracks.map((t) => ({ ...t, isDefault: false, language: t.index === 1 ? 'fr' : 'pt', label: t.index === 1 ? 'French' : 'Portuguese' })).reverse();
+    playing ??= s.audioIndex;
+    const on = (t: { index: number }) => t.index === playing;
+    s.audioTracks = s.audioTracks.map((t) => ({ ...t, isDefault: false, language: on(t) ? 'fr' : 'pt', label: on(t) ? 'French' : 'Portuguese' })).sort((a, b) => Number(on(a)) - Number(on(b)));
   });
+  expect(playing).toBeDefined();
   await pickQuality(page);
   await pickQuality(page);
-  expect(plays.slice(1).map((p) => p.audioIndex)).toEqual([1, 1]);
+  expect(plays.slice(1).map((p) => p.audioIndex)).toEqual([playing, playing]);
   await showBar(page);
   await page.getByTestId('vp-tracks').click();
   await expect(page.getByTestId('tracks-panel').locator('.vp-opt.on').filter({ hasText: 'French' }).first()).toBeVisible();
