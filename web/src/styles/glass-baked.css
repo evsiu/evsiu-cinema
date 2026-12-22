@@ -53,3 +53,8 @@ html.glass-baked:not([data-theme='day']) .set-rail[data-gl], html.glass-baked:no
 html.glass-baked:not([data-theme='day']) .tabbar { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.5); }
 /* the channel tiles: the same glass (they were flat navy plates) */
 html.glass-baked:not([data-theme='day']) .lv2 .channel-tile:not(.is-focused) { background: var(--atv-plate); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+
+/* the search page's theme tiles: the same glass (they were flat grey plates) */
+html.glass-baked:not([data-theme='day']) .sm-tile:not(.is-focused) { background: var(--atv-plate); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+/* no blur under the top bar here, so what scrolls under it is dimmed a little more: the banner's text read through the logo and the tabs */
+html.glass-baked:not([data-theme='day']) .tabbar-wrap::before { background: linear-gradient(rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.62) 40%, rgba(0, 0, 0, 0.32) 68%, rgba(0, 0, 0, 0.1) 88%, rgba(0, 0, 0, 0) 100%); }

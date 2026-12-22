@@ -15,6 +15,14 @@ describe('request budget', () => {
     expect(t).toBeGreaterThanOrEqual(1900);
     expect(t).toBeLessThanOrEqual(2100); // 6 requests: 2 in the burst, 4 more at 500 ms each
   });
+  it('a league page (25 requests) goes out at once after a quiet spell; the average stays at 2 a second', async () => {
+    let t = 0;
+    const lim = new RateLimiter(2, 8, () => t, async (ms) => { t += ms; }, 30);
+    for (let i = 0; i < 25; i++) (await lim.acquire())();
+    expect(t).toBe(0);
+    for (let i = 0; i < 25; i++) (await lim.acquire())();
+    expect(t).toBeGreaterThanOrEqual(9900); // the burst is spent: 20 more at 500 ms each
+  });
   it('caps concurrency', async () => {
     const lim = new RateLimiter(1000, 2);
     const a = await lim.acquire(), b = await lim.acquire();

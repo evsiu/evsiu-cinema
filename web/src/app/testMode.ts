@@ -2,6 +2,7 @@
 // While on, the app asks the server every few seconds for an admin's "open this screen" / "play this title" and does it.
 import { commandPath, TEST_MODE_MAX_MIN, type TestCommand } from '../../../shared/testmode';
 import type { CinemaSource } from '../../../shared/types';
+import { boxModel } from './deviceModel';
 
 /** a remote key or a command line: only the Android TV app can (its output reaches the server as a diagnostics report) */
 function onBox(c: TestCommand): void {
@@ -48,6 +49,8 @@ export function deviceId(): string {
 
 /** a short name an admin recognises: the TV model from the user agent, else the browser */
 export function deviceName(ua: string = navigator.userAgent): string {
+  const box = boxModel(ua);
+  if (box) return box;
   const android = /Android [\d.]+; ([^;)]+?)(?: Build|\))/.exec(ua);
   if (android) return android[1]!.trim();
   if (/Tizen/.test(ua)) return 'Samsung TV';

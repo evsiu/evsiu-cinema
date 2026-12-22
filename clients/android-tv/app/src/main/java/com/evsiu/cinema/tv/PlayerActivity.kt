@@ -51,6 +51,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -75,6 +76,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.evsiu.cinema.core.AdBox
 import com.evsiu.cinema.core.PlayIntent
+import com.evsiu.cinema.core.FileTrack
 import com.evsiu.cinema.core.FrozenPicture
 import com.evsiu.cinema.core.AdCarry
 import com.evsiu.cinema.core.AdCues
@@ -141,6 +143,7 @@ import com.evsiu.cinema.core.SessionActions
 import com.evsiu.cinema.core.StallWatch
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
+import com.evsiu.cinema.core.TrackMatch
 import com.evsiu.cinema.core.SwipeAdjust
 import com.evsiu.cinema.core.PartyCommand
 import com.evsiu.cinema.core.PartyEcho
@@ -1213,6 +1216,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
         if (isLive) applyLiveCaptions(tracks)
         updateSubsButton(tracks)
+        noteAudio(tracks)
         applyFx()
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
         val fmt = video?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
@@ -1239,10 +1243,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         if (groups.size < 2) return
         val chosen = if (wanted != null) {
-            val ordered = spec.audioTracks.sortedBy { it.index }
-            val n = ordered.indexOfFirst { it.index == wanted }
-            if (n < 0 || n >= groups.size) return
-            groups[n]
+            fileGroup(wanted, tracks)?.takeIf { it.type == C.TRACK_TYPE_AUDIO } ?: return
         } else {
             // the BFF named none: the profile's language, then the richest track this device can play (core/AudioPick.kt)
             val i = AudioPick.best(groups.map { audioCandidate(it) }, spec.prefs.audioLang)
@@ -1265,31 +1266,88 @@ class PlayerActivity : TvActivity(), Player.Listener {
      * in a transcode, a format this device can't render). The menu lists only tracks this returns a group for.
      */
     private fun subtitleGroupFor(index: Int, tracks: Tracks): Tracks.Group? {
-        val text = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT && it.isSupported }
-        val external = text.firstOrNull { g -> g.length > 0 && g.getTrackFormat(0).id?.endsWith("ext-$index") == true }
-        return external ?: run {
-            // embedded (direct-played MKV/MP4: SRT/ASS/PGS/DVB read from the container): the n-th track of that language in file order.
-            // Bitmap tracks (PGS) are never side-loaded, and the BFF gives them a URL too, so the ordinal counts all tracks of the language
-            val (lang, nth) = SubtitlePick.ordinalInLanguage(spec.subtitleTracks, index) ?: SubtitlePick.embeddedOrdinal(spec.subtitleTracks, index) ?: return@run null
-            val embedded = text.filter { g -> g.length > 0 && g.getTrackFormat(0).id?.contains("ext-") != true }
-            val sameLang = embedded.filter { g -> SubtitlePick.sameLanguage(g.getTrackFormat(0).language, lang) }
-            sameLang.getOrNull(nth) ?: embedded.getOrNull(nth)
+        // the track inside the file first: it is read along with the film. The whole-track address makes the server read the
+        // whole film before the first line, and the picture waits for it
+        if (!spec.isHls && spec.offlineId == null) fileGroup(index, tracks)?.takeIf { it.type == C.TRACK_TYPE_TEXT && it.isSupported }?.let { return it }
+        return tracks.groups.firstOrNull { g -> g.type == C.TRACK_TYPE_TEXT && g.isSupported && g.length > 0 && g.getTrackFormat(0).id?.endsWith("ext-$index") == true }
+    }
+
+    /** the file's sound and text tracks as core/TrackMatch.kt compares them with the server's list */
+    private fun fileTracks(tracks: Tracks): List<Pair<Tracks.Group, FileTrack>> =
+        tracks.groups.filter { (it.type == C.TRACK_TYPE_AUDIO || it.type == C.TRACK_TYPE_TEXT) && it.length > 0 && it.getTrackFormat(0).id?.contains("ext-") != true }.map { g ->
+            val f = g.getTrackFormat(0)
+            // text is parsed while it loads: its own type is then in `codecs`
+            g to FileTrack(f.id, f.language, if (f.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) f.codecs else f.sampleMimeType)
         }
+
+    /** the group in a direct-played file that is the server's track [index], or null */
+    private fun fileGroup(index: Int, tracks: Tracks): Tracks.Group? {
+        val file = fileTracks(tracks)
+        return file.getOrNull(TrackMatch.find(spec.audioTracks + spec.subtitleTracks, index, file.map { it.second }))?.first
+    }
+
+    /** the windows this track is shown from when the stream itself does not carry it */
+    private fun cuesOf(index: Int): String? = spec.subtitleTracks.firstOrNull { it.index == index }?.cues
+
+    private var windowed: WindowedSubtitles? = null
+
+    /** a language pick, for the box's own log and the play report */
+    private fun notePick(what: String) {
+        android.util.Log.i("EvsiuPlayer", what)
+        playReport.pick(what)
+    }
+
+    private var pickedTextAt = 0L
+
+    /** the first line of a picked subtitle track is on screen */
+    private fun textShown() {
+        if (pickedTextAt == 0L) return
+        notePick("subtitles: first line after ${SystemClock.elapsedRealtime() - pickedTextAt} ms")
+        pickedTextAt = 0L
+    }
+
+    private var playingAudio: String? = null
+
+    /** the sound track that is really selected, noted when it changes */
+    private fun noteAudio(tracks: Tracks) {
+        val f = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }?.getTrackFormat(0) ?: return
+        val now = "${f.id} ${f.language} ${f.sampleMimeType}"
+        if (now == playingAudio) return
+        playingAudio = now
+        notePick("audio: now $now")
+    }
+
+    private fun showWindowed(base: String?) {
+        windowed?.stop()
+        windowed = base?.let { b -> WindowedSubtitles(b, { positionSec() }, {
+            if (it.isNotEmpty()) textShown()
+            playerView.subtitleView?.setCues(it)
+        }).also { it.start() } }
+    }
+
+    override fun onCues(cueGroup: CueGroup) {
+        if (cueGroup.cues.isNotEmpty()) textShown()
+        // the player empties the subtitle view on a seek or a track change: not while the windows draw in it
+        windowed?.let { w -> playerView.post { w.redraw() } }
     }
 
     /** @return false when the wanted track is not in this stream (a bitmap track in a transcode, say): text is then off */
     private fun applySubtitle(index: Int, tracks: Tracks = player?.currentTracks ?: Tracks.EMPTY): Boolean {
         val p = player ?: return false
         subtitleIndex = index
+        val group = if (index < 0) null else subtitleGroupFor(index, tracks)
+        val cues = if (index < 0 || group != null) null else cuesOf(index)
+        showWindowed(cues)
+        notePick("subtitles: $index ${if (group != null) "track ${group.getTrackFormat(0).id}" else if (cues != null) "windows" else "none"}")
+        pickedTextAt = if (group != null || cues != null) SystemClock.elapsedRealtime() else 0L
         val b = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
         if (index < 0) {
             p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             return true
         }
-        val group = subtitleGroupFor(index, tracks)
         if (group == null) {
             p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-            return false
+            return cues != null
         }
         p.trackSelectionParameters = b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, 0)).build()
         return true
@@ -2829,9 +2887,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showSubtitlePanel() {
         if (isLive) return showCaptionsPanel()
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
+        // (a picture track that needs burning in elsewhere is drawn here when it is inside the file itself)
         val now = player?.currentTracks ?: Tracks.EMPTY
         val known = now.groups.any { it.type == C.TRACK_TYPE_TEXT }
-        val tracks = spec.subtitleTracks.filter { !it.dup && it.format != "burn-in" && (!known || subtitleGroupFor(it.index, now) != null) }
+        val tracks = spec.subtitleTracks.filter { !it.dup && (if (known) it.cues != null || subtitleGroupFor(it.index, now) != null else it.format != "burn-in") }
         val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to {
             applySubtitle(-1)
             hidePanel()
@@ -2857,8 +2916,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
         // the web app remembers the pick for this title, as it does for a pick in its own player
-        val n = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.indexOfFirst { it.mediaTrackGroup == g.mediaTrackGroup }
-        if (!spec.isHls && !isLive) spec.audioTracks.sortedBy { it.index }.getOrNull(n)?.let { emit(PlayerEvents.AUDIO, mapOf("audioIndex" to it.index)) }
+        val file = fileTracks(p.currentTracks)
+        val picked = TrackMatch.indexOf(spec.audioTracks + spec.subtitleTracks, file.indexOfFirst { it.first.mediaTrackGroup == g.mediaTrackGroup }, file.map { it.second })
+        if (!spec.isHls && !isLive) picked?.let { emit(PlayerEvents.AUDIO, mapOf("audioIndex" to it)) }
+        val f = g.getTrackFormat(0)
+        notePick("audio: $picked track ${f.id} ${f.language} ${f.sampleMimeType}")
         switchLoad?.switchedAtMs = SystemClock.elapsedRealtime()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
         if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
@@ -2930,9 +2992,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
-        val inFile = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        val playable = inFile.filter { it.isSupported }
-        val groups = AudioOrder.menu(spec.audioTracks, playable.map { inFile.indexOf(it) to it.getTrackFormat(0).label }, inFile.size).map { playable[it] }
+        val playable = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        val file = if (spec.isHls) emptyList() else fileTracks(p.currentTracks)
+        val shown = playable.map { g -> TrackMatch.indexOf(spec.audioTracks + spec.subtitleTracks, file.indexOfFirst { it.first == g }, file.map { it.second }) to g.getTrackFormat(0).label }
+        val groups = AudioOrder.menu(spec.audioTracks, shown).map { playable[it] }
         warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
             showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
@@ -3584,6 +3647,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     override fun onDestroy() {
         ui.removeCallbacksAndMessages(null)
+        showWindowed(null)
         if (::spec.isInitialized) {
             sendStop()
             if (!closing) emit(PlayerEvents.CLOSED, reportExtra())

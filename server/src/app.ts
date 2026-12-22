@@ -43,6 +43,7 @@ import type { PrepareCancelBody, PrewarmBody, ResolveBody, StatusResponse } from
 import { parseTitleId } from './catalog/map';
 import type { RemoteCommand } from '../../shared/types';
 import { JellyfinAdapter, knownPassword } from './upstream/jellyfin';
+import { keepWal } from './wal-keeper';
 import { Warmer, warmConfigFromEnv } from './playback/warm';
 import { SeerrClient, seerrOptionsFromEnv } from './upstream/seerr';
 import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
@@ -310,6 +311,11 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       cat.state.audit.prune(400);
       if (path && cfg.backup.cmd) execFile('/bin/sh', ['-c', cfg.backup.cmd], { env: { ...process.env, EVSIU_BACKUP: path }, timeout: 10 * 60_000 }, () => undefined);
     });
+    // the database's checkpoints wait for the disk: done on a worker, so a slow disk never holds up a request (server/src/wal-keeper.ts)
+    const stopWal = process.env.NODE_ENV === 'test' ? async () => undefined : keepWal(cat.state.db, cfg.stateFile, {
+      onCheckpoint: (c) => { if (c.error || c.ms > 2000) app.log.warn(c, 'slow disk: a database checkpoint waited'); },
+      onError: (e) => app.log.warn(`database checkpoints are back on the main thread: ${e.message}`),
+    });
     // the RAM head store's candidates (Up Next of every active profile, …) every 5 minutes
     const headTick = setInterval(() => void cat.refreshHeads().catch(() => 0), 5 * 60_000);
     headTick.unref();
@@ -391,6 +397,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       stopBackup();
       clearInterval(headTick);
       await cat.stopWarming();
+      await stopWal();
       cat.state.close();
     });
     // free live TV from iptv-org (IPTV_ORG=on): one curated, probed M3U that Jellyfin reads as a tuner (server/src/live/iptvorg.ts).
@@ -847,7 +854,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // Sports hub: scoreboards, standings and headlines (server/src/sports/espn.ts, in-memory cache only); kids profiles get nothing
   // batch 1: a request budget for ESPN (about 2 req/s), a gzip disk cache for the heavy feeds, and the health book of every outside source (state ok / stale / hidden, kept in kv across restarts)
-  const sportsLimiter = new SportsRateLimiter(2, 6);
+  // a burst of 30: opening a league asks for ~25 things at once (15 days of games, table, leaders, news). At 2 a second that took 11 s (22 Dec);
+  // ESPN answers 8 at once in 0.3 s, and the average stays at 2 a second
+  const sportsLimiter = new SportsRateLimiter(2, 8, undefined, undefined, 30);
   const sportsDisk = new DiskCache(join(cfg.cacheDir, 'sports'));
   const savedHealth = (() => { try { const raw = catalog.state.kvAll('srchealth').find((x) => x.key === 'book')?.value; return raw ? JSON.parse(raw) : undefined; } catch { return undefined; } })();
   // sports data goes through the VPN like every outside call, except the hosts that refuse VPN exits (ESPN: server/src/live/egress.ts)
@@ -2258,6 +2267,21 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       touched = Date.now();
       catalog.streamActive(s, pt.playSessionId);
     };
+    // a direct play is often ONE request for the whole film, logged once at its start: the check before a deploy looks for stream lines of the
+    // last two minutes, so an open one (paused too) says so every minute. Reports alone don't tell: the Zidoo sent none on 22 Dec
+    if (req.method === 'GET' && /\/stream(\?|$)/.test(rest + qs)) {
+      const open = setInterval(() => req.log.info('still open: /api/stream/'), 60_000);
+      open.unref();
+      reply.raw.once('close', () => clearInterval(open));
+    }
+    // direct play: where in the file the player's read is, for the read-ahead (Warmer.took). Only a response that has carried 16 MB counts:
+    // the short reads of a file's index (its end) are not where the picture is
+    let tookAt = 0;
+    const took = (from: number, bytes: number) => {
+      if (bytes < 16 * 1024 * 1024 || Date.now() - tookAt < 2000) return;
+      tookAt = Date.now();
+      catalog.warmer.took(pt.playSessionId, from + bytes);
+    };
     // RAM head store: a direct-play range starting in the head (or the tail) is answered from tmpfs, the rest spliced
     // from Jellyfin in the same response
     const he = pt.head && req.method === 'GET' && /\/stream(\?|$)/.test(rest + qs) ? catalog.heads?.byId(pt.head) : undefined;
@@ -2281,6 +2305,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         served.body.on('data', (c: Buffer) => {
           bytes += c.length;
           keepActive();
+          took(served.start, bytes);
         });
         served.body.on('end', count);
         reply.raw.on('close', () => {
@@ -2491,9 +2516,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
     };
     const body = source;
+    const from = /\/stream(\?|$)/.test(rest + qs) ? Number(/^bytes (\d+)-/.exec(upstream.headers.get('content-range') ?? 'bytes 0-')?.[1] ?? NaN) : NaN;
     body.on('data', (c: Buffer) => {
       bytes += c.length;
       keepActive();
+      if (Number.isFinite(from)) took(from, bytes);
     });
     body.on('end', count);
     body.on('close', count);

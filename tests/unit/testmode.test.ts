@@ -41,6 +41,7 @@ describe('test mode', () => {
 
 describe('test mode device name', () => {
   it('names the TV', () => {
+    expect(deviceName('Mozilla/5.0 (Android 11; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0 evsiuCinemaTV/0.18.7 evsiuModel/Z9X_8K')).toBe('Z9X 8K');
     expect(deviceName('Mozilla/5.0 (Linux; Android 11; Z9X 8K Build/RD2A.211001.002; wv) AppleWebKit/537.36 Chrome/83.0.4103.120')).toBe('Z9X 8K');
     expect(deviceName('Mozilla/5.0 (Linux; Android 9; AFTMM Build/PS7633) AppleWebKit/537.36')).toBe('AFTMM');
     expect(deviceName('Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5)')).toBe('Samsung TV');

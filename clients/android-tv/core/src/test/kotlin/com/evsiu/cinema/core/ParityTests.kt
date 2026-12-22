@@ -449,16 +449,16 @@ class AudioOrderTest {
 
     @Test
     fun theMenuFollowsTheSessionsOrderNotTheFiles() {
-        assertEquals(listOf(1, 0, 2), AudioOrder.menu(session, listOf(0 to null, 1 to null, 2 to null), 3))
+        assertEquals(listOf(1, 0, 2), AudioOrder.menu(session, listOf(1 to null, 2 to null, 3 to null)))
         // the first track can't be played here and is left out: the others keep their own names
-        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(1 to null, 2 to null), 3))
+        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(2 to null, 3 to null)))
         // renditions named by the server
-        assertEquals(listOf(1, 0), AudioOrder.menu(session, listOf(0 to "French", 1 to "English"), 2))
+        assertEquals(listOf(1, 0), AudioOrder.menu(session, listOf(null to "French", null to "English")))
     }
 
     @Test
     fun aTrackItCannotPlaceLeavesTheFilesOrder() {
-        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(0 to "x", 1 to "y"), 2))
-        assertEquals(listOf(0, 1), AudioOrder.menu(emptyList(), listOf(0 to null, 1 to null), 2))
+        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(null to "x", null to "y")))
+        assertEquals(listOf(0, 1), AudioOrder.menu(emptyList(), listOf(1 to null, null to null)))
     }
 }

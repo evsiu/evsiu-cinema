@@ -13,7 +13,7 @@ import { cachedPalette, paletteFor } from './artPalette';
 import { DEFAULT_PALETTE, SwarmEngine, swarmDpr, type LoaderState, type SwarmInput, type SwarmSnapshot } from './swarm';
 import { createRenderer, type SwarmRenderer } from './swarmRender';
 import { composeBalls, TIGHT, type SwarmVariant } from './swarmScenes';
-import { createTvGovernor, watchOnScreen } from './tvBudget';
+import { createTvGovernor, createTvPace, watchOnScreen } from './tvBudget';
 import type { FxInput } from './swarmFx';
 
 type FxMod = typeof import('./swarmFx');
@@ -151,6 +151,8 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, palet
     let lastPx = 0;
     let finishSent = false;
     const gov = createTvGovernor(readProbe, () => Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1)); // TV cost cap (fx/tvBudget.ts)
+    const pace = createTvPace(readProbe); // 60 drawings a second on a TV that can (fx/tvBudget.ts)
+    let lastRaf = 0;
     const vis = watchOnScreen(canvas); // no drawing while hidden / off-screen
 
     const frame = (now: number) => {
@@ -186,14 +188,19 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, palet
       if (stop) return;
       raf = requestAnimationFrame(tick);
       const e = env();
-      const fps = lowQ ? 20 : e.tv || e.fx === 'lite' ? 30 : 60;
+      const fps = lowQ ? 20 : e.tv ? pace.fps() : e.fx === 'lite' ? 30 : 60;
       const gapMs = 1000 / fps;
       if (!vis.on()) {
         last = 0; // resume with a normal first step, not one long one
+        lastRaf = 0;
         return;
       }
+      if (e.tv && lastRaf) pace.refresh(now - lastRaf);
+      lastRaf = now;
       if (now - last < gapMs - 3) return;
-      if (!slowChecked && last) {
+      if (pace.held() && readProbe() === null) writeProbe(true);
+      // (at 60 on a TV the pace above decides first: a box that can't hold 60 goes to 30, not straight to the low quality)
+      if (!slowChecked && last && !(e.tv && fps === 60)) {
         gaps.push(now - last);
         if (gaps.length >= 60) {
           slowChecked = true;

@@ -231,7 +231,7 @@ function DebugProbeRow() {
       focusKey="SET-debug-probe"
       onEnter={() => {
         setNativeDebugProbe(!on);
-        setState(nativeDebugProbe());
+        setState(on ? 'off' : 'pending'); // (what was asked for: the Zidoo's app answers from a copy that is one call old)
       }}
     >
       <span>Debugging check</span>
@@ -278,7 +278,7 @@ function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | n
             onEnter={() => {
               const next = SOUND_CHOICES[(SOUND_CHOICES.indexOf(sound.choice) + 1) % SOUND_CHOICES.length]!;
               setNativeSound(next);
-              setSound(nativeSound() ?? { choice: next, fallback: false });
+              setSound({ choice: next, fallback: false }); // never read back: the Zidoo's app would answer with the choice before this one, so it could not be changed there
             }}
           >
             <span className="setting-label">

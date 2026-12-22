@@ -6,7 +6,9 @@ import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import com.evsiu.cinema.core.PageRescue
 import com.evsiu.cinema.core.ServerCheck
+import com.evsiu.cinema.core.VoiceLink
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -19,6 +21,7 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebRequestError
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The web UI in GeckoView (the gecko build). GeckoView has no JavaScript interface, so `window.evsiuNative` is made by a built-in
@@ -42,11 +45,14 @@ class GeckoPage(
     override var url: String? = null
         private set
 
+    /** the last page that can be opened again (a play page can't: it would start the film again), for [save] */
+    private var lastPath: String? = null
+
     private var port: WebExtension.Port? = null
     /** script runs waiting for the page's port (the page is loading) */
     private val queued = ArrayList<JSONObject>()
     private val waiting = HashMap<Int, (String) -> Unit>()
-    private var nextId = 1
+    private val nextId = AtomicInteger(1)
     /** a document is on its way in (its bridge may not be connected yet) */
     override var loading = false
         private set
@@ -107,6 +113,7 @@ class GeckoPage(
 
             override fun onLocationChange(session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean) {
                 this@GeckoPage.url = url
+                PageRescue.path(host.base, url)?.let { lastPath = it }
             }
 
             override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
@@ -225,9 +232,20 @@ class GeckoPage(
     override fun reload() = session.reload()
 
     override fun eval(js: String, done: ((String) -> Unit)?) {
-        val id = nextId++
+        val id = nextId.getAndIncrement()
         if (done != null) synchronized(waiting) { waiting[id] = done }
         send(JSONObject().put("t", "eval").put("id", id).put("js", js))
+    }
+
+    // every player event takes the bridge's thread, so one that waits for fresh answers can't be overtaken by the next
+    override fun event(js: String, refresh: Boolean) {
+        if (refresh) pushSnapshot()
+        work { eval(js) }
+    }
+
+    override fun menu(repeat: Boolean): Boolean {
+        eval(PageScripts.menuJs(repeat))
+        return true
     }
 
     override fun setSeeThrough(on: Boolean) {
@@ -253,11 +271,22 @@ class GeckoPage(
         session.close()
     }
 
-    override fun save(out: Bundle) = Unit
+    // GeckoView's own session state is not used (it would bring back a play page): the page's address is enough, the web app keeps the rest
+    override fun save(out: Bundle) {
+        lastPath?.let { out.putString(STATE_PATH, it) }
+    }
 
-    override fun restore(state: Bundle): Boolean = false
+    override fun restore(state: Bundle): Boolean {
+        val path = state.getString(STATE_PATH) ?: return false
+        lastPath = path
+        Log.i("EvsiuPage", "restore: $path") // read by emulator-smoke.sh
+        load(host.base + VoiceLink.withTvLayout(path))
+        return true
+    }
 
     private companion object {
+        const val STATE_PATH = "evsiu.path"
+
         @Volatile
         private var rt: GeckoRuntime? = null
         @Volatile

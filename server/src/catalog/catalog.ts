@@ -93,6 +93,7 @@ import { envNumber } from '../envparse';
 import { ReleaseLedger, ledgerConfigFromEnv } from '../pipeline/release-ledger';
 import { arrCall } from '../arr/arrhttp';
 import { RESOLVE_REASONS, type ResolveOutcome, type ResolveAhead, type ResolveReason } from '../pipeline/resolve-ahead';
+import { isJapaneseAnime } from '../pipeline/release-rank';
 import { WantedList } from '../pipeline/wanted';
 import { pathTail } from '../pipeline/verify';
 import type { ProvenStore } from '../pipeline/proven';
@@ -546,7 +547,7 @@ export class LiveCatalog {
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
       this.prefilter.attach({ notFound: this.notFound });
       // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
-      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key),
+      this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), onWaiting: () => this.warmer.hush(5_000),
         // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
         // then the takedown watch) keep looking. A record the retry's own search made (indexers down, taken down) is kept; every allowed copy
         // failing in a row is a takedown (11 Dec 2026, Clayface: four copies failed and the title sat in "Searching indexers")
@@ -2924,6 +2925,7 @@ export class LiveCatalog {
       return this.getEpisode(s, titleId, start, 'get', audioLang);
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
+    this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
@@ -3161,7 +3163,7 @@ export class LiveCatalog {
     const [first, gap, tries] = known ? [250, 400, 30] : [300, 400, 36];
     for (let i = 0; i < tries; i++) {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
-      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string } }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
+      const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string }; genres?: string[] }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
       if (m.hasFile || this.cancelGen.get(`movie:${tmdbId}`) !== gen) return;
       if (repeat && m.monitored !== false) return;
@@ -3175,6 +3177,7 @@ export class LiveCatalog {
       const searchFrom = Date.now();
       const req: PrefilterRequest = {
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
+        bothAudio: isJapaneseAnime(m),
         ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       };
@@ -3506,7 +3509,7 @@ export class LiveCatalog {
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
-      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb, title: d.title, ...(Number(String(d.releaseDate ?? '').slice(0, 4)) ? { year: Number(String(d.releaseDate).slice(0, 4)) } : {}), ...((d as { originalTitle?: string }).originalTitle ? { alt: [(d as { originalTitle?: string }).originalTitle!] } : {}) }, ...(consumer ? { consumer } : {}) });
+      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb, title: d.title, ...(Number(String(d.releaseDate ?? '').slice(0, 4)) ? { year: Number(String(d.releaseDate).slice(0, 4)) } : {}), ...((d as { originalTitle?: string }).originalTitle ? { alt: [(d as { originalTitle?: string }).originalTitle!] } : {}) }, bothAudio: isJapaneseAnime(d), ...(consumer ? { consumer } : {}) });
     }
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
@@ -3521,9 +3524,10 @@ export class LiveCatalog {
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy
-    const td = (await this.seerrDetails('tv', ep.tmdb, s.seerrUserId).catch(() => undefined)) as { name?: string; originalName?: string } | undefined;
+    const td = (await this.seerrDetails('tv', ep.tmdb, s.seerrUserId).catch(() => undefined)) as { name?: string; originalName?: string; genres?: { name: string }[]; originalLanguage?: string } | undefined;
+    const japanese = !!td && isJapaneseAnime(td);
     const names = [td?.name, td?.originalName].filter((x): x is string => !!x);
-    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode, ...(names.length ? { names } : {}) } });
+    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode, ...(names.length ? { names } : {}) }, anime: japanese, bothAudio: japanese });
   }
 
   /** may our own jobs restart Jellyfin / the mount right now? (never while someone watches or a playback report came in the last 15 min) */
@@ -5169,7 +5173,10 @@ export class LiveCatalog {
   private async getEpisodeNow(s: Session, titleId: string, episodeId: string, reason = 'get', audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
-    if (reason === 'get') this.notFound.forget(`${titleId}|now|${episodeId}`);
+    if (reason === 'get') {
+      this.notFound.forget(`${titleId}|now|${episodeId}`);
+      this.warmer.hush(20_000);
+    }
     const ep = parseTmdbEpisode(episodeId);
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');

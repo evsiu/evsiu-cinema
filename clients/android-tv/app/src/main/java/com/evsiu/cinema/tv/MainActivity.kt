@@ -106,9 +106,10 @@ class MainActivity : TvActivity(), PageHost {
         registerHdmiReceiver()
         // saved copies whose time is up are deleted on start (and any download the app was closed in the middle of carries on)
         Thread { try { OfflineDownloads.sweep(this) } catch (_: RuntimeException) { /* next start */ } }.start()
-        pendingPath = voicePath(intent)
+        // a rebuild (the page's engine died) keeps the intent it was opened with: following it again would start that film a second time
+        pendingPath = if (savedInstanceState == null) voicePath(intent) else null
         // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
-        if (savedInstanceState == null || pendingPath != null || !page.restore(savedInstanceState)) load()
+        if (savedInstanceState == null || pendingPath != null || !page.restore(savedInstanceState)) load() else watchPage(LOAD_CHECK_MS)
     }
 
     // ACTION_HDMI_AUDIO_PLUG is a protected system broadcast; the exported/not-exported flag only exists on API 33+
@@ -129,7 +130,19 @@ class MainActivity : TvActivity(), PageHost {
         showOffline("${getString(R.string.offline_body)} ($description)")
     }
 
-    override fun onPageGone() = recreate()
+    override fun onPageGone() {
+        // the same page again; one that took its engine down twice within a minute is not opened a third time (Home instead)
+        val now = SystemClock.uptimeMillis()
+        rebuild(keepPage = lastGone == 0L || now - lastGone > 60_000)
+        lastGone = now
+    }
+
+    private var keepPage = true
+
+    private fun rebuild(keepPage: Boolean) {
+        this.keepPage = keepPage
+        recreate()
+    }
 
     private fun load() {
         // a system web view older than the web UI needs draws every screen with broken spacing: say how to update it (core/WebViewFloor.kt).
@@ -163,7 +176,7 @@ class MainActivity : TvActivity(), PageHost {
         lastRescue = now
         android.util.Log.w("EvsiuPage", "rescue: $why")
         DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page rescue", "why" to why, "url" to page.url, "loading" to page.loading, "try" to rescues))
-        if (rescues >= 2) return recreate()
+        if (rescues >= 2) return rebuild(keepPage = false)
         // back to the page that was open, not Home (a play page would start the film again)
         pendingPath = pendingPath ?: com.evsiu.cinema.core.PageRescue.path(base, page.url)
         load()
@@ -284,7 +297,7 @@ class MainActivity : TvActivity(), PageHost {
     private fun deliver(json: String) {
         if (!::page.isInitialized) return
         val lit = Json.stringify(json) // a JS string literal (U+2028/2029 escaped)
-        page.eval("window.__evsiuNativeEvent&&window.__evsiuNativeEvent($lit)")
+        page.event("window.__evsiuNativeEvent&&window.__evsiuNativeEvent($lit)", refresh = com.evsiu.cinema.core.PageRescue.changesAnswers(json))
     }
 
     /** Menu (☰) on the profile picker: change the server (the web Settings page only offers it in packaged builds) */
@@ -307,6 +320,10 @@ class MainActivity : TvActivity(), PageHost {
                 openUpdates()
                 return true
             }
+        }
+        // GeckoView keeps Menu from the page: the tile's list and "Update available" open on it, like on every other box
+        if (event.keyCode == KeyEvent.KEYCODE_MENU && event.action == KeyEvent.ACTION_DOWN && ::page.isInitialized && page.view.hasFocus()) {
+            if (page.menu(repeat = event.repeatCount > 0)) return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -375,7 +392,7 @@ class MainActivity : TvActivity(), PageHost {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::page.isInitialized) page.save(outState)
+        if (::page.isInitialized && keepPage) page.save(outState)
     }
 
     override fun onDestroy() {
@@ -396,6 +413,8 @@ class MainActivity : TvActivity(), PageHost {
     }
 
     private companion object {
+        /** when the engine last went away under the page (kept across the rebuild that follows) */
+        var lastGone = 0L
         const val LOAD_CHECK_MS = 20_000L
         const val EXTRA_PV_VIEW = "pv_view"
         const val PV_DUMP_JS = "(function(){var o=[];var b=document.querySelector('[data-testid=hero-preview]');var r=b?b.getBoundingClientRect():null;" +
