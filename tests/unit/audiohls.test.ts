@@ -56,7 +56,7 @@ describe('audio playlist', () => {
     const a = ffmpegArgs('/m/f.mkv', 2, 10, '/d', 4);
     expect(a).toContain('0:2');
     expect(a[a.indexOf('-ss') + 1]).toBe((10 * SEG_SEC).toFixed(3));
-    expect(a[a.indexOf('-start_number') + 1]).toBe('10');
+    expect(a[a.indexOf('-start_number') + 1]).toBe('60');
     expect(a.indexOf('-readrate')).toBeLessThan(a.indexOf('-i'));
     // A/V sync: no -copyts (the MP4 muxer re-based it to the track's first sample); a seek from 0 too, and the gap before a
     // late-starting track filled, so segment N always starts at N x 3.84 s of the file
@@ -177,6 +177,64 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     expect(tfdt(s2!)).toBeCloseTo(2 * SEG_SEC - PRIMING, 3);
     expect(tfdt(s3!)).toBeCloseTo(3 * SEG_SEC - PRIMING, 1);
     expect(side.active).toBeLessThanOrEqual(3);
+  }, 60_000);
+  it('a segment goes out in parts as it is made: whole frames, no gap, and byte for byte what a full read gives', async () => {
+    /** [start, end) of every fragment, in 48 kHz ticks */
+    const spans = (b: Buffer) => {
+      const out: [number, number][] = [];
+      for (let i = 0; i < b.length; i += b.readUInt32BE(i)) {
+        const type = b.toString('latin1', i + 4, i + 8);
+        expect(['moof', 'mdat']).toContain(type); // no 'styp' or 'sidx' of the small files
+        if (type !== 'moof') continue;
+        const m = b.subarray(i, i + b.readUInt32BE(i));
+        const t = Math.round(tfdt(m) * 48000);
+        out.push([t, t + m.readUInt32BE(m.indexOf('trun') + 8) * 1024]); // sample count x one AAC frame
+      }
+      return out;
+    };
+    for (const seg of [0, 2, 3]) {
+      const got = (await side.open('k-p', file, 1, seg))!;
+      const parts = [got.first];
+      for await (const p of got.rest) parts.push(p);
+      expect(parts).toHaveLength(6);
+      const all = Buffer.concat(parts);
+      expect(all.equals((await side.read('k-p', file, 1, seg))!)).toBe(true);
+      const sp = parts.flatMap(spans);
+      sp.slice(1).forEach(([from], i) => expect(from).toBe(sp[i][1]));
+      expect(sp.at(-1)![1] - sp[0][0]).toBe(180 * 1024);
+      // and the next segment follows on
+      if (seg === 2) expect(spans((await side.read('k-p', file, 1, 3))!)[0][0]).toBe(sp.at(-1)![1]);
+    }
+    // the film ends inside its last segment (30 s = 7.8 segments): what there is, then a clean end
+    const last = (await side.open('k-p', file, 1, 7))!;
+    let n = 1;
+    for await (const _ of last.rest) n += _ ? 1 : 0;
+    expect(n).toBeGreaterThanOrEqual(5);
+  }, 60_000);
+  it('the first part does not wait for the rest of the segment, a job stopped half way is taken up again, and a sound that cannot go on is an error, not a short answer', async () => {
+    const slow = new AudioSidecar({ cacheDir: join(dir, 'slow'), readRate: 1, ffmpeg: join(dir, 'slow-ffmpeg') });
+    // read at playback speed from the first byte: a whole segment takes 3.84 s
+    writeFileSync(join(dir, 'slow-ffmpeg'), '#!/bin/sh\nfor a; do shift; [ "$a" = 40 ] && a=0.1; set -- "$@" "$a"; done\nexec ffmpeg "$@"\n', { mode: 0o755 });
+    try {
+      const t0 = Date.now();
+      const got = (await slow.open('s-1', file, 1, 3))!;
+      expect(got.first.length).toBeGreaterThan(1000);
+      expect(Date.now() - t0).toBeLessThan(2600);
+      slow.killPlay('s-');
+      let n = 1;
+      for await (const _ of got.rest) n += _ ? 1 : 0;
+      expect(n).toBe(6);
+      const ac = new AbortController();
+      const cut = (await slow.open('s-1', file, 1, 5, 0, ac.signal))!;
+      ac.abort();
+      await expect(
+        (async () => {
+          for await (const _ of cut.rest) void _;
+        })(),
+      ).rejects.toThrow(/half way/);
+    } finally {
+      slow.close();
+    }
   }, 60_000);
   it('E-AC-3 renditions (devices that pass Dolby through) sit on the same timeline, with the AC-3 encoder delay', async () => {
     side.layout('k-e', 2, { codec: 'eac3', srcChannels: 1 });

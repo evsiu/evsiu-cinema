@@ -1,9 +1,10 @@
 // the ffmpeg wrapper Jellyfin runs (deploy/truenas/jellyfin-ffmpeg/ffmpeg): after a jump its pieces must fall where Jellyfin's list says
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { findSide } from '../../server/src/playback/firstpiece';
 
 const wrapper = resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffmpeg');
 let dir = '';
@@ -15,7 +16,7 @@ beforeAll(() => {
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function run(args: string[], env: Record<string, string> = {}): string[] {
-  return execFileSync('sh', [wrapper, ...args], { env: { ...process.env, EVSIU_FF_REAL: join(dir, 'real'), EVSIU_FF_OFFFILE: join(dir, 'off'), ...env }, encoding: 'utf8' }).trimEnd().split('\n');
+  return execFileSync('sh', [wrapper, ...args], { env: { ...process.env, EVSIU_FF_REAL: join(dir, 'real'), EVSIU_FF_OFFFILE: join(dir, 'off'), EVSIU_FF_FIRSTOFF: join(dir, 'first-off'), ...env }, encoding: 'utf8' }).trimEnd().split('\n');
 }
 /** the shape Jellyfin 12 starts a jump with */
 const jump = (ss: string | undefined, n: number, codec = 'copy') => [
@@ -47,5 +48,46 @@ describe('jellyfin ffmpeg wrapper: pieces after a jump', () => {
     expect(after(run(jump('00:11:00.201', 172), { EVSIU_FF_CUTS: '0' }), '-hls_time')).toBe('3');
     const args = jump('00:11:00.201', 172);
     expect(run(args, { EVSIU_FF_OFF: '1' })).toEqual(args);
+  });
+});
+
+describe('jellyfin ffmpeg wrapper: the first seconds as a growing file', () => {
+  const FILM = '/media/A Film (2026)/a film.mkv';
+  /** Jellyfin 12's own line for a browser jump (22 Dec, from its log), pieces in `t` */
+  const line = (t: string, o: { ss?: string; codec?: string; seg?: string } = {}) => [
+    '-analyzeduration', '200M', '-probesize', '1G', ...(o.ss === '' ? [] : ['-ss', o.ss ?? '00:56:51.491']), '-readrate', '10', '-readrate_catchup', '1000', '-fflags', '+genpts', '-f', 'matroska', '-i', `file:${FILM}`,
+    '-map_metadata', '-1', '-map_chapters', '-1', '-threads', '0', '-map', '0:0', '-map', '0:1', '-map', '-0:s', '-codec:v:0', o.codec ?? 'copy', '-tag:v:0', 'hvc1', '-bsf:v', 'hevc_mp4toannexb', '-start_at_zero',
+    '-codec:a:0', 'libfdk_aac', '-ac', '2', '-copyts', '-avoid_negative_ts', 'disabled', '-f', 'hls', '-hls_time', '3', '-hls_segment_type', o.seg ?? 'fmp4', '-hls_fmp4_init_filename', 'job-1.mp4', '-start_number', '404',
+    '-hls_segment_filename', join(t, 'job%d.mp4'), '-hls_playlist_type', 'vod', '-y', join(t, 'job.m3u8'),
+  ];
+  const fresh = () => mkdtempSync(join(dir, 'tc-'));
+
+  it('adds one output to the same ffmpeg: the same picture, no sound, ended after 14 s of film; Jellyfin\'s own part is untouched', () => {
+    const t = fresh();
+    const plain = run(line(t), { EVSIU_FF_FIRST: '0' });
+    const out = run(line(t));
+    expect(out.slice(0, plain.length)).toEqual(plain);
+    const more = out.slice(plain.length);
+    expect(more.slice(0, 10)).toEqual(['-map', '0:0', '-codec:v:0', 'copy', '-tag:v:0', 'hvc1', '-bsf:v', 'hevc_mp4toannexb', '-an', '-sn']);
+    expect(after(more, '-to')).toBe('3425.491');
+    expect(more.filter((a) => a === '-i')).toHaveLength(0); // the film is read once
+    expect(more.at(-1)).toMatch(/\/evsiu-first\/job\.evsiu-first-404-[0-9a-f]{12}-h0\.1-l14-t\d{13}\.mp4$/); // 56:51 is far past 404 x 3 s: every keyframe cuts
+  });
+  it('the app finds the file by the piece, the film and the piece length', async () => {
+    const t = fresh();
+    const p = run(line(t)).at(-1)!;
+    writeFileSync(p, '');
+    expect(await findSide(join(t, 'evsiu-first'), 404, FILM, 0)).toEqual({ path: p, hlsTime: 0.1 });
+  });
+  it('a play from the start has no -ss: the file ends 14 s in', () => expect(after(run(line(fresh(), { ss: '' })), '-to')).toBe('14.000'));
+  it('not for a converted picture or TS pieces, and off by itself with the switch file', () => {
+    for (const o of [{ codec: 'hevc_qsv' }, { seg: 'mpegts' }]) {
+      const t = fresh();
+      expect(run(line(t, o)).at(-1)).toBe(join(t, 'job.m3u8'));
+      expect(existsSync(join(t, 'evsiu-first'))).toBe(false);
+    }
+    const t = fresh();
+    writeFileSync(join(dir, 'sw'), '');
+    expect(run(line(t), { EVSIU_FF_FIRSTOFF: join(dir, 'sw') }).at(-1)).toBe(join(t, 'job.m3u8'));
   });
 });

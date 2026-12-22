@@ -23,6 +23,14 @@ import { join } from 'node:path';
 import { dropEdits, trackEdits } from './fmp4';
 
 export const SEG_SEC = 3.84;
+/**
+ * A segment is made and sent in this many parts of 0.64 s (30 AAC frames, 32 Opus, 20 Dolby: whole frames in each). After a jump into
+ * a part of the film that isn't stored yet, the sound of 3.84 s of film means reading 20-30 MB of a 4K film first, and the sound was as
+ * late as the picture (22 Dec, The Odyssey: 7.1 s and 7.4 s). The first part goes out after the first 0.64 s; the player adds the rest as it comes.
+ */
+export const SEG_PARTS = 6;
+/** a jump this many segments past what the job has made waits for it; further ahead a new job is faster (the read is paced) */
+const REACH = 3;
 
 export interface AudioRendition {
   index: number;
@@ -142,7 +150,12 @@ interface Job {
   by: number;
   /** started ahead of a possible switch (warm): read at playback speed, and stopped soon unless a real request comes */
   warm?: boolean;
+  /** ffmpeg reached the end of the file (exit code 0) */
+  whole?: boolean;
 }
+
+/** a finished part's file and its job's first segment; 'end': the film ended before this part */
+type PartAt = { path: string; startSeg: number } | 'end';
 
 /** one segment request's limits: an absolute deadline (a wait in the lock or a followed restart never extends it), its place
  *  in the order requests arrived, and the player's connection (a request the player dropped stops waiting at once) */
@@ -234,9 +247,9 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
     '-af', [...pre, audioFilter(srcChannels, ch)].join(','),
     ...audioCodecArgs(codec, ch), '-ac', String(ch), '-ar', '48000',
-    '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
+    '-f', 'hls', '-hls_time', String(SEG_SEC / SEG_PARTS), '-hls_list_size', '4',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
-    '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
+    '-start_number', String(startSeg * SEG_PARTS), '-hls_segment_filename', join(dir, '%d.m4s'),
     join(dir, 'out.m3u8'),
   ];
 }
@@ -245,6 +258,19 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
  *  (never below 0: with no video delay the first 21 ms of priming stay at the very start of the file) */
 export function audioShiftTicks(startSeg: number, primingSec: number, videoShiftSec: number): number {
   return Math.max(0, Math.round((startSeg * SEG_SEC + videoShiftSec - primingSec) * 48000));
+}
+
+/** one part as it goes out: ffmpeg's segment type and index boxes describe a file of its own, and a part is a piece of one */
+export function onlyFragments(b: Buffer): Buffer {
+  const keep: Buffer[] = [];
+  for (let i = 0; i + 8 <= b.length; ) {
+    const size = b.readUInt32BE(i);
+    if (size < 8 || i + size > b.length) return b; // not the plain boxes ffmpeg writes here: leave it as it is
+    const type = b.toString('latin1', i + 4, i + 8);
+    if (type !== 'styp' && type !== 'sidx') keep.push(b.subarray(i, i + size));
+    i += size;
+  }
+  return Buffer.concat(keep);
 }
 
 export class AudioSidecar {
@@ -294,6 +320,7 @@ export class AudioSidecar {
     });
     proc.on('close', (code) => {
       job.done = true;
+      job.whole = code === 0;
       if (code && code !== 255 && err) console.warn('[audio-sidecar]', JSON.stringify({ key, index, seg, code, err: err.slice(0, 400) }));
     });
     proc.on('error', (e) => {
@@ -422,15 +449,48 @@ export class AudioSidecar {
     const init = await readFile(initFile);
     // ffmpeg's HLS fMP4 output does not mark the AAC encoder's 1024 priming samples with an edit list (measured: every
     // sidecar path sat +21 ms late): take them from the edit list when there is one, else from the encoder
-    if (!this.priming.has(key)) this.priming.set(key, trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || PRIMING_SEC[this.codecOf(key)]);
+    if (!this.priming.has(key)) this.priming.set(key, this.primingOf(key, init));
     if (seg === 'init') return dropEdits(init) ?? init;
-    const r = await segP;
-    if (!r) return null;
-    const buf = await readFile(r.path);
-    const shiftSec = await videoShift;
-    // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N × 3.84 s, the
-    // priming out of the way and onto the picture's presentation delay
-    return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec));
+    const parts: Buffer[] = [];
+    for await (const p of this.parts(key, file, index, seg, ask, segP, videoShift)) parts.push(p);
+    return parts.length ? Buffer.concat(parts) : null;
+  }
+
+  /** read(), part by part as ffmpeg makes them: the first one, and the rest to follow. null when the segment cannot be made. */
+  async open(key: string, file: string, index: StreamRef, seg: number, videoShift: number | Promise<number> = 0, signal?: AbortSignal): Promise<{ first: Buffer; rest: AsyncGenerator<Buffer> } | null> {
+    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
+    const initP = this.init(key, file, index);
+    const segP = this.segment(key, file, index, seg, ask);
+    const initFile = await initP;
+    if (!initFile) return null;
+    this.initAt.set(key, this.now());
+    if (!this.priming.has(key)) this.priming.set(key, this.primingOf(key, await readFile(initFile)));
+    const rest = this.parts(key, file, index, seg, ask, segP, videoShift);
+    const first = await rest.next();
+    return first.done ? null : { first: first.value, rest };
+  }
+
+  /** the encoder's delay: ffmpeg's HLS fMP4 output does not mark it with an edit list (see read) */
+  private primingOf(key: string, init: Buffer): number {
+    return trackEdits(init)?.find((e) => e.handler === 'soun')?.mediaSec || PRIMING_SEC[this.codecOf(key)];
+  }
+
+  /** Throws when the sound stops half way (a cut answer the player asks for again), ends empty when it never started. */
+  private async *parts(key: string, file: string, index: StreamRef, seg: number, ask: SegAsk, firstP: Promise<PartAt | null>, videoShift: number | Promise<number>): AsyncGenerator<Buffer> {
+    for (let k = 0; k < SEG_PARTS; k++) {
+      const r = await (k === 0 ? firstP : this.segment(key, file, index, seg, ask, k));
+      if (r === 'end') return; // the film ends inside this segment
+      if (!r) {
+        if (k === 0) return;
+        throw new Error('the sound of this part stopped half way');
+      }
+      const buf = await readFile(r.path);
+      const shiftSec = await videoShift;
+      // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N x 3.84 s, the
+      // priming out of the way and onto the picture's presentation delay
+      const out = onlyFragments(shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec)));
+      if (out.length) yield out; // (at the film's end ffmpeg can close with an empty one)
+    }
   }
 
   /** requests seen so far (orders them: a request may only replace a job that an earlier request started) */
@@ -441,7 +501,7 @@ export class AudioSidecar {
   // of its reach and restarts it at 1081, which kills 980's ffmpeg, and so on: ~1,200 ffmpeg starts and no sound for 25 s (and
   // every followed restart got a fresh timeout). Frankenweenie froze 45 s on one jump (10 Dec). Now only a newer request may
   // replace a job, a dropped request stops waiting, and the deadline is fixed when the request arrives.
-  private async segment(key: string, file: string, index: StreamRef, seg: number, ask: SegAsk): Promise<{ path: string; startSeg: number } | null> {
+  private async segment(key: string, file: string, index: StreamRef, seg: number, ask: SegAsk, part = 0): Promise<PartAt | null> {
     const job = await this.serial(key, async () => {
       if (ask.signal?.aborted || this.now() > ask.until) return null;
       let j = this.jobs.get(key);
@@ -451,7 +511,7 @@ export class AudioSidecar {
         return j;
       }
       // a seek (behind the job's start, or far past what it has made so far) starts a new job at that segment
-      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + 8) {
+      if (!j || (j.done && !(await this.has(j, seg))) || seg < j.start || seg > j.start + (await this.produced(j)) + REACH) {
         // a later request moved the job somewhere else (a seek): the player has moved on, so this older one gives way instead of
         // taking it back. Neighbours asked together (segments 2 and 3, decided in either order) still share one job.
         if (j && j.by > ask.by && Math.abs(seg - j.start) > 8) return null;
@@ -462,49 +522,49 @@ export class AudioSidecar {
       return j;
     });
     if (!job) return null;
-    const name = `${seg}.m4s`;
+    const no = seg * SEG_PARTS + part;
+    const at = { path: join(job.dir, `${no}.m4s`), startSeg: job.start };
     for (;;) {
       if (ask.signal?.aborted) return null;
       // a request for an earlier segment replaced this job while we waited (requests that arrive together can be decided in
       // any order: the one for segment 3 starts a job at 3, the one for segment 2 then restarts it at 2): follow the new job
       // instead of reporting the killed one's missing file as "cannot be made"
-      if (this.jobs.get(key) !== job) return this.now() < ask.until && !ask.ahead ? this.segment(key, file, index, seg, ask) : null;
-      if (await this.ready(job, name)) {
+      if (this.jobs.get(key) !== job) return this.now() < ask.until && !ask.ahead ? this.segment(key, file, index, seg, ask, part) : null;
+      // read before the list: a job that ends between the two has written its last list by then
+      const over = job.done;
+      if (no < (await this.madeUpTo(job))) {
         job.lastUse = this.now();
-        return { path: join(job.dir, name), startSeg: job.start };
+        return at;
       }
-      if (job.done) {
+      if (over) {
         // killed while the check above was reading its playlist (a request for an earlier segment replaced it): follow the new job
         if (this.jobs.get(key) !== job) continue;
-        return (await this.ready(job, name)) ? { path: join(job.dir, name), startSeg: job.start } : null;
+        return part > 0 && job.whole ? 'end' : null;
       }
       if (this.now() > ask.until) return null;
       await new Promise((r) => setTimeout(r, 40));
     }
   }
 
-  /** how many segments from job.start the job has finished (its playlist lists only complete segments) */
-  private async produced(job: Job): Promise<number> {
+  /** the number after the last finished part (ffmpeg's list holds complete parts only, the last few of them) */
+  private async madeUpTo(job: Job): Promise<number> {
     try {
       const t = await readFile(join(job.dir, 'out.m3u8'), 'utf8');
-      return (t.match(/#EXTINF/g) ?? []).length;
+      const from = /#EXT-X-MEDIA-SEQUENCE:(\d+)/.exec(t);
+      return from ? Number(from[1]) + (t.match(/#EXTINF/g) ?? []).length : 0;
     } catch {
       return 0;
     }
   }
 
-  private async has(job: Job, seg: number): Promise<boolean> {
-    return seg >= job.start && seg < job.start + (await this.produced(job));
+  /** how many whole segments from job.start the job has finished */
+  private async produced(job: Job): Promise<number> {
+    return Math.max(0, Math.floor((await this.madeUpTo(job)) / SEG_PARTS) - job.start);
   }
 
-  /** a segment exists once the playlist lists it (ffmpeg renames temp files only when a segment is complete) */
-  private async ready(job: Job, name: string): Promise<boolean> {
-    try {
-      const t = await readFile(join(job.dir, 'out.m3u8'), 'utf8');
-      return t.split('\n').includes(name);
-    } catch {
-      return false;
-    }
+  private async has(job: Job, seg: number): Promise<boolean> {
+    // the film's last segment has fewer parts
+    return seg >= job.start && seg * SEG_PARTS < (await this.madeUpTo(job));
   }
 
   /** stops the key's job; the returned promise settles when its files are gone */
