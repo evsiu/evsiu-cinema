@@ -16,6 +16,8 @@ data class TrackSpec(
     val format: String?,
     /** another track of the same language and kind is the one to offer: kept for index mapping, left out of the menu */
     val dup: Boolean = false,
+    /** text subtitles in windows around the playhead (core/CueWindows.kt), absolute; null = only the whole track */
+    val cues: String? = null,
 )
 
 data class SegmentSpec(val type: String, val startSec: Double, val endSec: Double)
@@ -167,6 +169,8 @@ data class PlaySpec(
                     url = m.str("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
                     format = m.str("format"),
                     dup = m.bool("dup") ?: false,
+                    // (a picture track's windows are .sup files, for the web player)
+                    cues = if (m.str("format") == "pgs") null else CueWindows.absolute(m.str("cues"), url),
                 )
             }
             val qp = o["qualityPath"].obj()
@@ -338,8 +342,8 @@ object SubtitlePick {
         return if (n < 0) null else t.language to n
     }
 
-    /** can the player show this track from an external file? (Media3 text sidecars; bitmaps are only read from the container) */
-    fun sideLoaded(t: TrackSpec): Boolean = t.url != null && (t.format == null || t.format == "vtt" || t.format == "ass")
+    /** can the player show this track from an external file? Not one with windows: those show at once (CueWindows). (Media3 text sidecars; bitmaps are only read from the container) */
+    fun sideLoaded(t: TrackSpec): Boolean = t.url != null && t.cues == null && (t.format == null || t.format == "vtt" || t.format == "ass")
 
     /** ISO 639-2/B ↔ 639-1 for matching ExoPlayer's normalised language tags against Jellyfin's 3-letter codes */
     fun sameLanguage(a: String?, b: String?): Boolean {

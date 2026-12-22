@@ -178,6 +178,9 @@ if [ "$FLAVOR" = gecko ]; then
   note "screen after the player: $(screen_text)"
 fi
 
+# audio and subtitle switching in the native player, with a two-language film
+bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
+
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
 if adb shell am start -W -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d "package:$PKG" 2>&1 | grep -q "Error"; then
   note "warn: this image has no per-app Install-unknown-apps screen (the updater falls back to Security / Settings)"

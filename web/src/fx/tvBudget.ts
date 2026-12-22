@@ -6,7 +6,8 @@
 //   2. on-screen watch: no drawing while the tab is hidden or the loader is scrolled / covered out of the viewport.
 //   3. a one-line summary for Settings > About.
 // Everything is optional: no storage, no IntersectionObserver or no performance clock just means "no cap" / "always visible".
-const KEY = 'evsiu-tv-dpr'; // '1' = stay at 1 (trial failed or not allowed), '2' = DPR 2 proved itself on this box
+// (v2: until 22 Dec 2026 the decision was taken before the GPU probe had its answer, so every 4K box was stored as 1 and drew a soft loader)
+const KEY = 'evsiu-tv-dpr-v2'; // '1' = stay at 1 (trial failed or not allowed), '2' = DPR 2 proved itself on this box
 
 function read(): string | null {
   try {
@@ -77,6 +78,7 @@ export function createTvGovernor(probeOk: () => boolean | null, screenPx: () => 
         line = `DPR ${level}, median frame ${m.toFixed(1)} ms`;
         return;
       }
+      if (read() === null && ok && probeOk() === null && !FIRE_TV()) return; // the probe is still measuring: decide on the next window
       // level 1 and healthy: is a trial allowed at all?
       const allowed = read() === null && ok && probeOk() === true && screenPx() >= 2500 && !FIRE_TV();
       if (allowed) {
@@ -87,6 +89,60 @@ export function createTvGovernor(probeOk: () => boolean | null, screenPx: () => 
         settled = true;
         if (read() === null) write('1');
         line = `DPR 1${FIRE_TV() ? ' (Fire TV: fixed)' : ''}, median frame ${m.toFixed(1)} ms`;
+      }
+    },
+  };
+}
+
+const FPS_KEY = 'evsiu-tv-fps'; // '30' = this box could not hold 60 (twice in a row); '30?' = once
+/**
+ * How often the loader draws on a TV. 30 a second was a fixed cap made for the Fire TV; on a 60 Hz box with a real GPU every other
+ * refresh shows the same picture and the bubbles look like they stutter (Zidoo, Edison, 22 Dec 2026). So a TV that is not a Fire TV and
+ * whose GPU probe has not failed starts at 60 and is measured on the time between screen refreshes; the first half second is left out (the
+ * page is still starting). Only a box that misses twice in a row stays at 30 for good.
+ */
+export interface TvPace {
+  fps(): 30 | 60;
+  /** the gap between two animation frames, drawn or not */
+  refresh(gapMs: number): void;
+  /** measured, and it holds 60 */
+  held(): boolean;
+}
+export function createTvPace(probe: () => boolean | null): TvPace {
+  const get = () => {
+    try {
+      return localStorage.getItem(FPS_KEY);
+    } catch {
+      return null;
+    }
+  };
+  const set = (v: string | null) => {
+    try {
+      if (v === null) localStorage.removeItem(FPS_KEY);
+      else localStorage.setItem(FPS_KEY, v);
+    } catch {
+      /* no storage */
+    }
+  };
+  let fps: 30 | 60 = FIRE_TV() || probe() === false || get() === '30' ? 30 : 60;
+  let gaps: number[] = [];
+  let lead = 0;
+  let settled = fps === 30;
+  return {
+    fps: () => fps,
+    held: () => settled && fps === 60,
+    refresh(gapMs) {
+      if (settled || gapMs <= 0) return;
+      if (lead < 500) return void (lead += gapMs);
+      gaps.push(gapMs);
+      if (gaps.length < 90) return;
+      settled = true;
+      const m = median(gaps);
+      gaps = [];
+      if (m <= 21) set(null);
+      else {
+        fps = 30;
+        set(get() === '30?' ? '30' : '30?');
       }
     },
   };

@@ -30,6 +30,12 @@ class PlayReport(private val openedAtMs: Long) {
     var fps: Float? = null
     var mode: String? = null
     private val errors = ArrayList<String>()
+    /** what the viewer picked in the Audio and Subtitles panels and what came of it, in order (a pick that did nothing left no trace on 22 Dec 2026) */
+    private val picks = ArrayList<String>()
+
+    fun pick(what: String) {
+        if (picks.size < MAX_PICKS) picks += what
+    }
 
     fun firstFrame(nowMs: Long) {
         if (firstFrameMs == null) firstFrameMs = (nowMs - openedAtMs).coerceAtLeast(0)
@@ -58,10 +64,12 @@ class PlayReport(private val openedAtMs: Long) {
         "fps" to fps,
         "mode" to mode,
         "errors" to errors.toList(),
+        "picks" to picks.toList(),
     )
 
     companion object {
         const val MAX_ERRORS = 5
+        const val MAX_PICKS = 20
 
         /** C.COLOR_TRANSFER_*: 6 = PQ (HDR10 / DV base), 7 = HLG, 3 = SDR */
         fun transferName(t: Int): String? = when (t) {
