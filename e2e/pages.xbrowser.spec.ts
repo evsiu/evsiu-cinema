@@ -54,7 +54,6 @@ test('pages opened from scratch, one after another, never take the browser down'
   await signIn(page);
   // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
   for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
-    await page.waitForTimeout(700); // no faster than a person: the app may still be settling its own address, and Safari and Firefox refuse to cross that
     await page.goto(url);
     await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
   }
@@ -137,4 +136,19 @@ test('a setting changed stays changed after a reload', async ({ page }) => {
   await page.waitForTimeout(500);
   await page.reload();
   await expect(value).toHaveText(now);
+});
+
+test('leaving a page that is still loading goes where you asked, not back to it', async ({ page }) => {
+  await signIn(page);
+  // the page's own scripts are slow, so they are still on their way when the person leaves (Safari and Firefox then cancel them)
+  await page.route(/\/assets\/(?!index-)[^/]*\.js/, async (r) => {
+    await new Promise((res) => setTimeout(res, 1500));
+    await r.continue().catch(() => undefined);
+  });
+  await page.goto('/title/movie/m-meridian', { waitUntil: 'commit' });
+  await page.waitForTimeout(800);
+  await page.evaluate(() => void setTimeout(() => (location.href = '/live'), 0));
+  await expect.poll(() => new URL(page.url()).pathname, { timeout: 15_000 }).toBe('/live');
+  await page.waitForTimeout(2500);
+  expect(new URL(page.url()).pathname).toBe('/live');
 });

@@ -132,11 +132,24 @@ export function startUpdateCheck(opts: { everyMs?: number; isBusy?: () => boolea
 }
 
 /**
+ * The page is on its way out (another address, a refresh). Safari and Firefox cancel the scripts still loading then, which looks just
+ * like a missing chunk: a reload at that moment took the person back to the page they were leaving. The mark ends by itself, because
+ * a link that turns out to be a download leaves the page where it is.
+ */
+let leavingUntil = 0;
+const LEAVING_MS = 10_000;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => void (leavingUntil = Date.now() + LEAVING_MS));
+  window.addEventListener('pageshow', () => void (leavingUntil = 0)); // back from the browser's page cache
+}
+
+/**
  * A code-split chunk failed to load: almost always a page opened before an update asking for a chunk the new build no
  * longer has. Reload the same URL once (into the new build) instead of leaving the route broken; a second failure
  * within a minute is a real network problem and is left to the page's error state.
  */
 export function recoverFromStaleChunk(): boolean {
+  if (Date.now() < leavingUntil) return false;
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return false;
   const KEY = 'evsiu.cinema.chunkReloadAt';
   try {
