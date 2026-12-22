@@ -27,9 +27,11 @@ dependencyResolutionManagement {
         google()
         maven(centralMirror) { name = "MavenCentralMirror" }
         mavenCentral()
-        // GeckoView (the gecko build only)
-        maven("https://maven.mozilla.org/maven2/") {
-            content { includeGroup("org.mozilla.geckoview") }
+        // GeckoView (the gecko build only) comes from Mozilla and nowhere else: asked after Maven Central, a busy hour there (429) stopped
+        // the build before Mozilla was ever asked
+        exclusiveContent {
+            forRepository { maven("https://maven.mozilla.org/maven2/") { name = "Mozilla" } }
+            filter { includeGroup("org.mozilla.geckoview") }
         }
     }
 }
