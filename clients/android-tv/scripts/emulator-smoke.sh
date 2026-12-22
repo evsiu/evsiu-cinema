@@ -83,17 +83,15 @@ alive
 dismiss_account_screen
 shot 1-setup
 # Enter in the address field = Connect. With Android's on-screen keyboard open, Enter presses that keyboard's first key instead ("q"
-# lands in the address, 22 Dec): close it first, and when it opened in between, take the letter out and press again.
-keyboard_open() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
-close_keyboard() { local i; for i in 1 2 3; do keyboard_open || return 0; adb shell input keyevent 4; sleep 1; done; }
-for i in 1 2 3; do
-  close_keyboard
-  adb shell input keyevent 66
-  sleep 2
+# lands in the address, 22 Dec). The letter is the only sure sign: "mInputShown" is true on the phone image with no keyboard on
+# screen, and Back then leaves the app. So: one Back only after a letter came in, take it out, press again.
+adb shell input keyevent 66; sleep 2
+for i in 1 2; do
   screen_text | grep -qE ':4319[a-z]' || break
-  note "note: the on-screen keyboard took the Enter key; pressing again"
-  close_keyboard
+  note "note: the on-screen keyboard took the Enter key; closing it and pressing again"
+  adb shell input keyevent 4; sleep 1
   adb shell input keyevent 123; adb shell input keyevent 67
+  adb shell input keyevent 66; sleep 2
 done
 sleep 10
 alive
