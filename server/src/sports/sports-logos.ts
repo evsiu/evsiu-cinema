@@ -2,14 +2,14 @@
 // - Only the closed list of ESPN logo folders in shared/sports-art.ts is ever fetched (no open proxy); the id is a short slug / number.
 // - The upstream must answer an image content type, over 300 bytes, with PNG / JPEG / WebP magic bytes (ESPN answers a miss with a 200 HTML page).
 // - Output is WebP with alpha, fit inside a square of a whitelisted width, cached on disk; misses are remembered (a marker file) so a logo ESPN lacks
-//   costs one request per TTL; one upstream request at a time per host with a minimum gap, and a real browser User-Agent.
+//   costs one request per TTL; at most 8 upstream requests at a time per host, and a real browser User-Agent.
 // - Served behind the same login as every /api route, `immutable` + a strong ETag (304 on If-None-Match). Private personal display only.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { logoUpstream, validLogoRef, LOGO_DIRS, type LogoRef, type LogoScope } from '../../../shared/sports-art';
-import { Inflight } from '../speed';
+import { Inflight, limiter } from '../speed';
 import { IMAGE_WIDTHS, snapWidth } from '../images/images';
 import { sniff } from './portraits';
 
@@ -30,8 +30,8 @@ export interface LogoDeps {
   now?: () => number;
   missTtlMs?: number;
   errorTtlMs?: number;
-  /** minimum gap between two upstream requests to one host */
-  hostGapMs?: number;
+  /** upstream requests to one host at once */
+  perHost?: number;
   timeoutMs?: number;
   log?: (line: string) => void;
 }
@@ -39,27 +39,18 @@ export interface LogoDeps {
 export class Logos {
   private missUntil = new Map<string, number>();
   private inflight = new Inflight();
-  private hostTail = new Map<string, Promise<void>>();
-  private hostLast = new Map<string, number>();
+  private hosts = new Map<string, ReturnType<typeof limiter>>();
   stats = { fetched: 0, served: 0, diskHits: 0, misses: 0, negativeHits: 0, rejected: 0 };
   constructor(private d: LogoDeps) {}
   private now = () => (this.d.now ?? Date.now)();
   private key = (r: LogoRef) => createHash('sha1').update(`${r.scope}/${r.dir}/${r.id}`).digest('hex').slice(0, 24);
   private file = (n: string) => join(this.d.dir, n);
 
-  /** one request per host at a time, at least hostGapMs apart */
+  /** at most `perHost` requests to a host at once (a grid of 30 flags one after the other took 4 s) */
   private async paced<T>(host: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.hostTail.get(host) ?? Promise.resolve();
-    let release!: () => void;
-    const mine = new Promise<void>((r) => { release = r; });
-    this.hostTail.set(host, prev.then(() => mine));
-    await prev;
-    try {
-      const wait = (this.hostLast.get(host) ?? 0) + (this.d.hostGapMs ?? 60) - Date.now();
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-      this.hostLast.set(host, Date.now());
-      return await fn();
-    } finally { release(); }
+    const lim = this.hosts.get(host) ?? limiter(this.d.perHost ?? 8);
+    this.hosts.set(host, lim);
+    return lim(fn);
   }
 
   private async original(r: LogoRef): Promise<{ body: Buffer } | { miss: 'missing' | 'error' }> {

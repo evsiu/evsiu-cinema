@@ -59,6 +59,8 @@ export interface WarmConfig {
   fillHoldMaxMs?: number;
   /** a play with no progress report for this long (an app killed without a stop, a script, a long pause) stops filling; the next report restarts it */
   fillIdleMs?: number;
+  /** a play that gave no sign of life for this long while a newer play started (left without a stop) reads no further than `fillAfterSec` ahead */
+  leftMs?: number;
 }
 
 export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmConfig {
@@ -78,6 +80,7 @@ export function warmConfigFromEnv(env: NodeJS.ProcessEnv = process.env): WarmCon
     fillPauseMs: Number(env.WARM_FILL_PAUSE_SEC ?? 10) * 1000,
     fillHoldMaxMs: Number(env.WARM_FILL_HOLD_MAX_SEC ?? 30) * 1000,
     fillIdleMs: Number(env.WARM_FILL_IDLE_MIN ?? 10) * 60_000,
+    leftMs: Number(env.WARM_LEFT_SEC ?? 60) * 1000,
     // the model says ~170 Mbps; the NAS measured 48-67 Mbps for one cold stream and no gain from more (2026-10-31), so the
     // starting estimate (used until the first real measurement) is capped: a too-hopeful prior starts playback early and stalls
     priorMbps: Math.min(usenetIngestMbps(Number(env.LINE_MBPS ?? 223) * 0.8, { conns: Number(env.USENET_CONNECTIONS ?? 20) }), Number(env.WARM_PRIOR_CAP_MBPS ?? 60)),
@@ -107,6 +110,12 @@ export function provisionalPlay(priorMbps: number | undefined, planFor: (rIngest
   const p = planFor(priorMbps * PROVISIONAL_PRIOR_SHARE);
   return p.mode === 'now' ? p : null;
 }
+
+/** at most this much content is measured packet by packet for the start plan */
+const PROBE_MAX_SEC = 900;
+
+/** no progress report for this long (the players send one every 10 s): the bytes a direct play takes stand in for them */
+const REPORTS_GONE_MS = 45_000;
 
 export type WarmState = 'local' | 'queued' | 'warming' | 'done' | 'error' | 'cancelled';
 
@@ -181,6 +190,10 @@ interface Job {
   filled: number;
   /** when the last progress report came (0 = none yet: the play's start counts) */
   reportedAt: number;
+  /** when the player last asked for a piece (0 = never) */
+  askedAt: number;
+  /** when the player's own file read (direct play) last took bytes (0 = never) */
+  tookAt: number;
   /** the file's keyframe index (MKV Cues): where a moment sits on disk; until it is read (or for other files) the average bitrate places it */
   cues?: CueIndex;
   jumpedAt: number;
@@ -243,6 +256,8 @@ export class Warmer {
   private mem: { readonly prefetch: boolean } | null = null;
   /** every fill (all plays) waits until then: a play is starting or jumping and needs the line to itself */
   private quietUntil = 0;
+  /** background reads hold until then: somebody waits for a new title (see hush) */
+  private hushUntil = 0;
   /** the play the quiet is for (its own fill follows its own rules: fillAfterSec at the start, fillPauseMs after a jump) */
   private quietFor: Job | null = null;
 
@@ -328,7 +343,7 @@ export class Warmer {
     const localEnd = startByte + Math.max(0, input.localBytes ?? 0);
     const job: Job = {
       id, input, state: 'queued', startByte, offset: Math.min(input.sizeBytes, localEnd), playedByte: startByte, playedSec: input.startSec, est: new ThroughputEstimator(0.35, 256 * 1024),
-      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], fillReads: new Set(), filled: 0, reportedAt: 0, jumpedAt: 0, holdAt: 0, servedAt: 0, holdSec: -1,
+      bins: [], probedToSec: input.startSec, probing: false, abort: new AbortController(), startedAt: this.now(), fillInflight: [], fillReads: new Set(), filled: 0, reportedAt: 0, askedAt: 0, tookAt: 0, jumpedAt: 0, holdAt: 0, servedAt: 0, holdSec: -1,
       ranges: localEnd > startByte ? [[startByte, Math.min(input.sizeBytes, localEnd)]] : [],
     };
     this.jobs.set(id, job);
@@ -412,6 +427,35 @@ export class Warmer {
     return this.cfg.cacheMaxBytes;
   }
 
+  /** the read-ahead holds at least `fillAfterSec` of content in front of the playhead */
+  private comfortable(job: Job): boolean {
+    return (job.offset - job.playedByte) / Math.max(1, (job.input.avgMbps * 1e6) / 8) >= (this.cfg.fillAfterSec ?? 90);
+  }
+
+  /** the last sign that somebody is watching this play: its start, a report, a piece asked for, bytes of the file taken */
+  private aliveAt(job: Job): number {
+    return Math.max(job.startedAt, job.reportedAt, job.askedAt, job.tookAt);
+  }
+
+  /**
+   * Left without a stop: silent for `leftMs` while a play that started after its last sign of life runs. 22 Dec: The Batman, left for
+   * Lanterns on the Fire TV with no stop, went on reading at full line speed beside it, up to the 48 GB the cache may hold ahead.
+   * A paused play somebody comes back to reports again and carries on.
+   */
+  private left(job: Job): boolean {
+    const at = this.aliveAt(job);
+    if (this.now() - at < (this.cfg.leftMs ?? 60_000)) return false;
+    for (const j of this.jobs.values()) if (j !== job && j.startedAt > at) return true;
+    return false;
+  }
+
+  /** the read-ahead gives way: another play is starting or jumping, or nobody watches this one any more */
+  private mustYield(job: Job): boolean {
+    if (this.hushUntil > this.now()) return true;
+    if (job !== this.quietFor && (this.quietFor ? this.holdLeft(this.quietFor) : this.quietUntil - this.now()) > 0) return true;
+    return this.left(job) || this.now() - this.aliveAt(job) > (this.cfg.fillIdleMs ?? 600_000);
+  }
+
   private async run(job: Job): Promise<void> {
     const read: Reader = this.deps.read ?? defaultRead;
     void this.fill(job);
@@ -419,6 +463,16 @@ export class Warmer {
       while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
         // don't run further ahead of playback than the cache can hold
         if (job.offset - job.playedByte > this.aheadLimit(job)) {
+          await new Promise<void>((res) => {
+            const t = setTimeout(res, 1000);
+            job.wake = () => (clearTimeout(t), res());
+            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
+          });
+          job.wake = undefined;
+          continue;
+        }
+        // far enough ahead for now, and the line is wanted elsewhere (or nobody is watching this one any more)
+        if (this.comfortable(job) && this.mustYield(job)) {
           await new Promise<void>((res) => {
             const t = setTimeout(res, 1000);
             job.wake = () => (clearTimeout(t), res());
@@ -476,7 +530,8 @@ export class Warmer {
     // the bins describe the stretch from the start position on, for the start plan: after a jump they serve nothing, and the
     // read-ahead's offset then sits past a gap, which the probe read as cached (10 Dec: ffprobe pulled up to 407 MB of uncached
     // Usenet data around the jump target while the player waited)
-    if (!prober || job.probing || job.jumpedAt) return;
+    // once the picture runs the plan is made: probing on read every byte of a film twice (22 Dec: 1 GB in 15 s off the disk)
+    if (!prober || job.probing || job.jumpedAt || job.reportedAt || job.probedToSec - job.input.startSec >= PROBE_MAX_SEC) return;
     const bytesPerSec = Math.max(1, (job.input.avgMbps * 1e6) / 8);
     const fromByte = job.startByte + Math.max(0, job.probedToSec - job.input.startSec) * bytesPerSec;
     // only the stretch actually held: the range that contains the next byte to probe
@@ -543,7 +598,8 @@ export class Warmer {
     if (job.abort.signal.aborted) return null;
     // nobody is reporting this play any more (no stop came: Night at the Museum 2 was filled to the last byte 11 min after its
     // script ended, 10 Dec, evicting other titles from the 60 GB cache)
-    if (this.now() - (job.reportedAt || job.startedAt) > (this.cfg.fillIdleMs ?? 600_000)) return null;
+    if (this.now() - this.aliveAt(job) > (this.cfg.fillIdleMs ?? 600_000)) return null;
+    if (this.left(job) || this.hushUntil > this.now()) return 1000;
     // memory pressure: no fill at all, the read-ahead alone keeps playback going
     if (this.mem && !this.mem.prefetch) return 2000;
     const pause = job.jumpedAt && job.holdAt === job.jumpedAt ? this.holdLeft(job) : 0;
@@ -630,6 +686,7 @@ export class Warmer {
   requestAt(id: string, sec: number, picture = false): void {
     const j = this.jobs.get(id);
     if (!j || !Number.isFinite(sec) || sec < 0) return;
+    j.askedAt = this.now();
     const ahead = sec - j.playedSec;
     if (ahead < -5 || ahead > JUMP_AHEAD_SEC) this.position(id, sec);
     // the player asks for the next picture piece once the first one is in: the start or jump is served, the fills may go on
@@ -639,16 +696,47 @@ export class Warmer {
     }
   }
 
+  /**
+   * A direct play took the file up to `byte` in one response that has been flowing for a while. It keeps the play alive, and stands in for
+   * the position while the player sends no reports: 22 Dec, the page behind the Zidoo's native player was gone, so no report came for whole
+   * films, and a read-ahead that trusts reports alone would have stopped `fillAfterSec` past the start while the film ran on.
+   */
+  took(id: string, byte: number): void {
+    const j = this.jobs.get(id);
+    if (!j || !Number.isFinite(byte) || byte < 0) return;
+    j.tookAt = this.now();
+    if (this.now() - Math.max(j.startedAt, j.reportedAt) < REPORTS_GONE_MS) return;
+    this.moveTo(j, byte, (byte * 8) / Math.max(1, j.input.avgMbps * 1e6));
+  }
+
+  /**
+   * Somebody waits for a new title: its availability check and first reads need the line, so every fill, and every read-ahead that is
+   * `fillAfterSec` ahead, holds for `ms`. 22 Dec, The Odyssey: the check of its first copy timed out three times (60 s) beside two
+   * read-aheads at full line speed. A play with less in hand is never held.
+   */
+  hush(ms: number): void {
+    const fresh = this.hushUntil <= this.now();
+    this.hushUntil = Math.max(this.hushUntil, this.now() + ms);
+    if (!fresh) return;
+    for (const j of this.jobs.values()) {
+      for (const ac of j.fillReads) ac.abort();
+      if (this.comfortable(j)) j.aheadRead?.abort();
+    }
+  }
+
   /** Progress reports move the play position (warming may then run further ahead). */
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
     if (!j) return;
-    const played = this.byteOf(j, positionSec);
+    j.reportedAt = this.now();
+    this.moveTo(j, this.byteOf(j, positionSec), positionSec);
+  }
+
+  private moveTo(j: Job, played: number, positionSec: number): void {
     // forward progress never moves the playhead behind the start, but a real seek BACK before it must (the read-ahead follows it there)
     const before = j.playedByte;
     j.playedByte = Math.max(0, played);
     j.playedSec = Math.max(0, positionSec);
-    j.reportedAt = this.now();
     j.wake?.();
     const jumped = Math.abs(j.playedByte - before) > Math.max(48 * 1024 * 1024, ((j.input.avgMbps * 1e6) / 8) * 45);
     if (jumped) {
@@ -686,7 +774,11 @@ export class Warmer {
       by.servedAt = 0;
       by.holdSec = -1;
     }
-    for (const j of this.jobs.values()) for (const ac of j.fillReads) ac.abort();
+    for (const j of this.jobs.values()) {
+      for (const ac of j.fillReads) ac.abort();
+      // another play's read-ahead gives way too once it has enough in hand (it could hold the line up to the whole cache ahead)
+      if (by && j !== by && this.comfortable(j)) j.aheadRead?.abort();
+    }
   }
 
   /**
