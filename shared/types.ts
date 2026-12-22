@@ -1445,6 +1445,8 @@ export interface CinemaSource {
   /** channels with their guide (default: from 30 min ago, 24 h) */
   /** `sports`: only the channels and airings that look like sport (the sports pages, game page and recorder), a fraction of the full guide */
   getLiveGuide(opts?: { hours?: number; sports?: boolean }): Promise<LiveChannel[]>;
+  /** the starred channels and whether each is off air right now */
+  getLiveStatus?(): Promise<{ id: string; dead: boolean }[]>;
   /** a guide programme's synopsis: the guide payload omits them (fetched for the focused / opened programme) */
   getProgramOverview(programId: string): Promise<string>;
   setChannelFavorite(channelId: string, on: boolean): Promise<void>;

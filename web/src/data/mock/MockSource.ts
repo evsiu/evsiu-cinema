@@ -959,6 +959,13 @@ export class MockSource implements CinemaSource {
     return this.guide().map((c) => ({ ...c, programs: c.programs.filter((p) => Date.parse(p.end) > from && Date.parse(p.start) < to) }));
   }
 
+  /** no channel is off air in the mock, except the ids in localStorage 'evsiu.mockOffAir' (tests) */
+  async getLiveStatus(): Promise<{ id: string; dead: boolean }[]> {
+    let off: string[] = [];
+    try { off = (localStorage.getItem('evsiu.mockOffAir') ?? '').split(','); } catch { /* no storage */ }
+    return this.guide().filter((c) => c.favorite).map((c) => ({ id: c.id, dead: off.includes(c.id) }));
+  }
+
   async getProgramOverview(programId: string): Promise<string> {
     return this.guide().flatMap((c) => c.programs).find((p) => p.id === programId)?.overview ?? '';
   }

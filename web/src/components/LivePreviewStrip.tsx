@@ -64,7 +64,7 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
   }, [tvLayout, favs.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const everFocused = focusId !== null;
   const held = tvLayout && ((everFocused && dwellId !== focusId) || (everFocused && !rowFocused));
-  const plan = held ? { play: [], warm: [] } : planPreviews({ ids: favs.map((c) => c.id).filter((id) => tvLayout || inView === null || inView.includes(id)), focusId: tvLayout ? dwellId : focusId, tv: tvLayout, max, failed });
+  const plan = held ? { play: [], warm: [] } : planPreviews({ ids: favs.filter((c) => !c.dead).map((c) => c.id).filter((id) => tvLayout || inView === null || inView.includes(id)), focusId: tvLayout ? dwellId : focusId, tv: tvLayout, max, failed });
   const playing = favs.filter((c) => plan.play.includes(c.id));
   const key = playing.map((c) => c.id).join(',');
   const { sessions, bump, fail, policy } = useLivePreviews('strip', playing.map((c) => c.id), visible, failures);
@@ -121,18 +121,18 @@ export function LivePreviewStrip({ channels, heading = 'your starred channels', 
         {favs.map((c, i) => {
           const now = c.programs.find((p) => Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now());
           return (
-            <Focusable key={`slot-${i}`} focusKey={`LPS-${i}`} className={`lps-tile${hues.has(c.id) ? ' hued' : ''}`} style={hues.has(c.id) ? ({ ['--th' as string]: String(hues.get(c.id)) } as CSSProperties) : undefined} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
+            <Focusable key={`slot-${i}`} focusKey={`LPS-${i}`} className={`lps-tile${hues.has(c.id) ? ' hued' : ''}${c.dead ? ' dead' : ''}`} style={hues.has(c.id) ? ({ ['--th' as string]: String(hues.get(c.id)) } as CSSProperties) : undefined} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => (bump(), setFocusId(c.id))} onPointerMove={() => (bump(), !tvLayout && focusId !== c.id && setFocusId(c.id))} extraProps={{ 'data-cid': c.id }} label={`${c.name}${c.dead ? ', not on air right now' : now ? `, now ${now.title}` : ''}`} testId={`lps-${c.id}`}>
               <div className="lps-pic">
                 {!c.logo && <span className="lps-fallback" aria-hidden="true">{c.name}</span>}
                 <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} className="lps-logo" />
                 {policy.mode === 'still' && policy.engine === 'none' && <LiveThumb name={c.name} kind={thumbKindFor(policy)} />}
                 {sessions[c.id] && plan.play.includes(c.id) && <PreviewVideo key={sessions[c.id]!.playSessionId} session={sessions[c.id]!} onFail={() => fail(c.id)} onFrame={() => setFramed((m) => (m[c.id] ? m : { ...m, [c.id]: true }))} />}
-                <span className="lps-badge">LIVE</span>
+                <span className="lps-badge">{c.dead ? 'OFF AIR' : 'LIVE'}</span>
                 {c.vpn && <VpnMark c={c} />}
               </div>
               <div className="lps-meta">
                 <span className="lps-name">{c.name}</span>
-                {now && <span className="lps-now muted">{now.title}</span>}
+                {c.dead ? <span className="lps-now muted">Not on air right now</span> : now && <span className="lps-now muted">{now.title}</span>}
               </div>
             </Focusable>
           );
