@@ -53,6 +53,19 @@ describe('decide (pure)', () => {
 });
 
 describe('GrabFollower', () => {
+  it('asks background reads to give way while it waits, for the first 3 minutes only', async () => {
+    let now = T0;
+    const asked: number[] = [];
+    const f = new GrabFollower({ enabled: true, pollMs: 1000, maxRetries: 1, windowMs: 10 * 60_000 }, {
+      fetchImpl: new FakeArr().fetch, now: () => now, sleep: async (ms) => { now += ms; },
+      retry: async () => ({ grabbed: false, reason: '' }), onWaiting: () => asked.push(now - T0),
+    });
+    await f.follow({ key: 'k', kind: 'radarr', e: { url: 'http://radarr', apiKey: 'k' }, itemId: 1, label: 'x' });
+    expect(asked[0]).toBe(0);
+    expect(Math.max(...asked)).toBeLessThan(3 * 60_000);
+    expect(now - T0).toBeGreaterThan(9 * 60_000);
+  });
+
   it('Dune: the arr\'s own pick fails in seconds, the next live copy is grabbed at once, and the import ends the follow', async () => {
     const w = world({ retry: () => {
       // the retry grabbed the next copy; it imports a minute later

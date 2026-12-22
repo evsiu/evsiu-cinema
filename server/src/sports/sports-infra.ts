@@ -26,19 +26,19 @@ export const TTL_CLASS = {
 } as const;
 export type TtlClass = keyof typeof TTL_CLASS;
 
-/** token bucket (requests per second, burst = 1 second's worth) plus a concurrency cap. `acquire` resolves when a request may start; call the returned release when it ends. */
+/** token bucket (requests per second on average, `burst` at once after a quiet spell: default one second's worth) plus a concurrency cap. `acquire` resolves when a request may start; call the returned release when it ends. */
 export class RateLimiter {
   private tokens: number;
   private last: number;
   private active = 0;
   private waiters: (() => void)[] = [];
-  constructor(private rps = 2, private maxConcurrent = 6, private now: () => number = Date.now, private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))) {
-    this.tokens = rps;
+  constructor(private rps = 2, private maxConcurrent = 6, private now: () => number = Date.now, private sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)), private burst = rps) {
+    this.tokens = burst;
     this.last = now();
   }
   private refill(): void {
     const t = this.now();
-    this.tokens = Math.min(this.rps, this.tokens + ((t - this.last) / 1000) * this.rps);
+    this.tokens = Math.min(this.burst, this.tokens + ((t - this.last) / 1000) * this.rps);
     this.last = t;
   }
   async acquire(): Promise<() => void> {

@@ -565,7 +565,7 @@ export function quietBoardTtl(e: { value: Scoreboard; at: number } | undefined, 
   return [QUIET_TTL_MS, Math.max(QUIET_TTL_MS, until - e.at)];
 }
 
-/** ESPN is asked for about 2 requests a second at most (6 in flight); a 429 or 5xx is recorded in the health book and the cached copy is served */
+/** ESPN is asked for about 2 requests a second on average (a burst when a page opens, 8 in flight); a 429 or 5xx is recorded in the health book and the cached copy is served */
 export class EspnSports {
   private get: ReturnType<typeof politeFetch>;
   constructor(private cache: SwrCache, private f: typeof fetch = fetch, private now: () => number = Date.now, private opts: { disk?: DiskCache; health?: HealthBook; limiter?: RateLimiter } = {}) {
