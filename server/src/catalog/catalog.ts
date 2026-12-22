@@ -69,6 +69,7 @@ import { SearchService, tmdbDiscoverParams } from './search-service';
 import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
+import { Awards } from './awards';
 import { McuPhases, PHASE_NAMES } from './mcu-phases';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
@@ -467,8 +468,13 @@ export class LiveCatalog {
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
       // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
-      collectionTitles: async (sess, ids, limit = 100) => {
-        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
+      collectionTitles: async (sess, ids, limit, o) => {
+        const read = async (id: string) => {
+          const r = await this.collectionRow(sess as unknown as Session, id, { limit, anySeason: o?.anySeason, budgetMs: 7000 }).catch(() => ({ row: null, partial: true }));
+          if (r.partial) o?.failed?.();
+          return r.row?.items ?? [];
+        };
+        const rows = await Promise.all(ids.map(read));
         const seen = new Set<string>();
         return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
       },
@@ -1427,29 +1433,32 @@ export class LiveCatalog {
   private collectionsSvc: CollectionsService | null = null;
   get collections(): CollectionsService | null {
     if (!this.collectionsSvc && this.seerr) {
-      this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region);
+      this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region, undefined, new Awards(this.cfg.cacheDir, this.wikidataFetch()));
       this.collectionsSvc.useTmdb(this.sharedTmdb);
     }
     return this.collectionsSvc;
   }
 
   /** one collection's row for this profile (kids: certifications checked like every catalog row); null = hidden */
-  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
+  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; anySeason?: boolean; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
     const svc = this.collections;
     if (!svc) return { row: null, partial: false };
     // a collection's own page (and the seasonal list built from them) waits for the real answer on a cold cache (right after a restart a
     // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
     const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
-    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
+    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, anySeason: o.anySeason, ...b }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
   private phases: McuPhases | null = null;
   private mcuPhases(): McuPhases {
-    // tests and the fake stack never call Wikidata: they use the copy saved with the app
+    return (this.phases ??= new McuPhases(this.cfg.cacheDir, this.wikidataFetch()));
+  }
+  /** tests and the fake stack never call Wikidata: they use the copies saved with the app */
+  private wikidataFetch(): typeof fetch {
     const offline = process.env.NODE_ENV === 'test' || !!process.env.VITEST;
-    return (this.phases ??= new McuPhases(this.cfg.cacheDir, offline ? ((() => Promise.reject(new Error('offline'))) as unknown as typeof fetch) : this.fetchImpl));
+    return offline ? () => Promise.reject(new Error('offline')) : this.fetchImpl;
   }
 
   /** a film's TMDB collection (film series), remembered for a week: a tile's series rows read hundreds of films and the answer rarely changes */

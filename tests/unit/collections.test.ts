@@ -216,7 +216,7 @@ describe('planCollection', () => {
   it('sagas come from the seed title’s TMDB collection, released parts only, in release order', async () => {
     const parts = [cand('movie', 4, { date: '2005-01-01' }), cand('movie', 1, { date: '1977-05-25' }), cand('movie', 9, { date: '2099-01-01' }), cand('movie', 2, { date: '1980-05-21' }), cand('movie', 3, { date: '1983-05-25' }), cand('movie', 5, { date: undefined })];
     const b = new FakeBackend({ parts });
-    const row = await planCollection(b, 'star-wars', { now });
+    const row = await planCollection(b, 'indiana-jones', { now });
     expect(row!.items.map((m) => m.tmdbId)).toEqual([1, 2, 3, 4]);
     expect(b.queries).toHaveLength(0);
   });

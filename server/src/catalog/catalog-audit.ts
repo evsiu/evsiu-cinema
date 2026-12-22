@@ -172,7 +172,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session, pace = 1): Pro
     });
     recall.sort((a, b) => a.id.localeCompare(b.id));
     const fixedSize = new Set(COLLECTIONS.filter((c) => c.group === 'franchises' && c.source.seeds?.length).map((c) => c.id)); // a film series is as long as it is (Middle-earth is six films)
-    const curated = new Set(COLLECTIONS.filter((c) => (c.source as { titles?: readonly unknown[] }).titles?.length).map((c) => c.id)); // a hand-made list is as long as it is; only an empty one is a problem
+    const curated = new Set(COLLECTIONS.filter((c) => c.source.titles?.length || c.source.award).map((c) => c.id)); // a hand-made list is as long as it is; only an empty one is a problem
     const thinCollections = collections.filter((c) => (curated.has(c.id) || fixedSize.has(c.id) ? c.titles < 4 : c.titles < 12)).map((c) => `${c.id} (${c.titles})`); // a series or hand-made list is as long as it is, but a page needs 4 to show at all
     // every "See all" that opens Browse is followed once: it must list something, and on a service page it must stay on that service
     progress!.phase = 'see-all links';

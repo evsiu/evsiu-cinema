@@ -26,9 +26,10 @@ export interface ServiceDef {
 
 export const SERVICES: ServiceDef[] = [
   { id: 'netflix', label: 'Netflix', chip: 'NETFLIX', mono: 'N', names: [['Netflix', 'Netflix Standard with Ads', 'Netflix basic with Ads']] },
-  { id: 'max', label: 'HBO Max', chip: 'HBO MAX', mono: 'M', names: [['HBO Max', 'Max', 'HBO Max Amazon Channel', 'Max Amazon Channel'], ['HBO Now', 'HBO Go']] },
+  { id: 'max', label: 'HBO Max', chip: 'HBO MAX', mono: 'M', names: [['HBO Max', 'Max'], ['HBO Max Amazon Channel', 'Max Amazon Channel'], ['HBO Now', 'HBO Go']] },
   { id: 'disney', label: 'Disney+', chip: 'DISNEY+', mono: 'D', names: [['Disney Plus', 'Disney+']] },
   { id: 'prime', label: 'Prime Video', chip: 'PRIME', mono: 'P', names: [['Amazon Prime Video', 'Amazon Prime Video with Ads', 'Prime Video']] },
+  // the channel inside Prime Video lags behind the service: 11 titles were on it alone, long gone from HBO Max (Prometheus, 22 Dec 2026)
   // "Apple TV" alone is also the name of the store (rent/buy) on some TMDB snapshots, so it is a fallback only
   { id: 'appletv', label: 'Apple TV', chip: 'APPLE TV', mono: 'A', names: [['Apple TV Plus', 'Apple TV+'], ['Apple TV']] },
   { id: 'hulu', label: 'Hulu', chip: 'HULU', mono: 'H', names: [['Hulu']] },
@@ -88,11 +89,16 @@ export interface CategoryDef {
   keywords?: string;
   /** keep only titles whose original language is not English */
   international?: boolean;
+  /** original languages to ask for (ISO 639-1, pipe = OR) */
+  languages?: string;
   /** the evsiu genre ids a title must carry to count (used to filter trending / official lists into the row) */
   genreIds?: number[];
   /** where the row's "See all" goes when the category is not one of the app's genres (no /genre page): the same titles, every one of them */
   seeAll?: string;
 }
+
+/** the screen languages of the International row. Not Japanese: anime (which has a row of its own) fills that list; live-action Japanese titles come from the services' popular lists */
+const WORLD_LANGUAGES = 'ko|es|fr|de|it|pt|hi|ta|te|ml|bn|zh|cn|th|id|tl|vi|tr|ar|he|fa|ru|uk|pl|cs|hu|ro|el|da|sv|no|fi|is|nl';
 
 export const CATEGORIES: CategoryDef[] = [
   { id: 'action', title: 'Action & Adventure', movieGenres: '28|12', tvGenres: '10759', genreIds: [28, 12, 10759] },
@@ -107,7 +113,7 @@ export const CATEGORIES: CategoryDef[] = [
   { id: 'family', title: 'Family & Kids', movieGenres: '10751', tvGenres: '10751|10762', genreIds: [10751, 10762] },
   { id: 'documentary', title: 'Documentary', movieGenres: '99', tvGenres: '99', genreIds: [99] },
   { id: 'anime', title: 'Anime', movieGenres: '16', tvGenres: '16', keywords: '210024', genreIds: [16], seeAll: '/collections/anime' },
-  { id: 'international', title: 'International', international: true, seeAll: '/theme/foreign-language' },
+  { id: 'international', title: 'International', international: true, languages: WORLD_LANGUAGES, seeAll: '/theme/foreign-language' },
   { id: 'reality', title: 'Reality', tvGenres: '10764', genreIds: [10764], seeAll: '/theme/reality' },
 ];
 

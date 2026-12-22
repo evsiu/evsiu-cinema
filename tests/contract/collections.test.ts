@@ -17,6 +17,8 @@ import { COLLECTIONS, parseDateOverride } from '../../shared/catalog/collections
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { CollectionsService } from '../../server/src/catalog/collections';
+import { Awards } from '../../server/src/catalog/awards';
+import savedAwards from '../../server/src/catalog/awards.json';
 import { SeerrClient } from '../../server/src/upstream/seerr';
 import { IDS } from '../fixtures/jellyfin';
 import { startFakes } from './fakes';
@@ -30,6 +32,7 @@ for (const c of COLLECTIONS) {
   for (const [k, t, y] of c.source.titles ?? []) KNOWN.set(normTitle(t), { year: y, kind: k === 'm' ? 'movie' : 'tv' });
   for (const s of c.source.seeds ?? []) KNOWN.set(normTitle(s.title), { year: s.year, kind: s.kind });
 }
+const WINNERS = new Map(savedAwards.map((f) => [f.tmdb, f]));
 const idOf = (s: string) => 800000 + ([...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 90000);
 
 interface Seen {
@@ -60,6 +63,8 @@ function collectionFetch(seen: Seen[], responses: { template: string; body: unkn
       return json({ page: 1, totalPages: 1, totalResults: 1, results: [hit] }, '/search');
     }
     const movie = path.match(/^\/movie\/(\d+)$/);
+    const winner = movie && WINNERS.get(Number(movie[1]));
+    if (winner) return json({ id: Number(movie[1]), title: winner.title, overview: '', releaseDate: `${winner.year}-06-01`, posterPath: '/w.jpg', runtime: 120, genres: [], adult: false, video: false, status: 'Released', voteAverage: 8, voteCount: 5000, popularity: 9, originalLanguage: 'en', credits: { cast: [], crew: [] } }, '/movie/{movieId}');
     if (movie && Number(movie[1]) >= 800000 && Number(movie[1]) < 890000) {
       const id = Number(movie[1]);
       return json({ id, title: 'Seed', overview: '', releaseDate: '1977-05-25', runtime: 120, genres: [], adult: false, video: false, status: 'Released', voteAverage: 8, popularity: 9, originalLanguage: 'en', collection: { id: 10 + (id % 50), name: 'Saga' }, credits: { cast: [], crew: [] } }, '/movie/{movieId}');
@@ -92,7 +97,7 @@ describe('collections build from the Seerr fakes', () => {
   let svc: CollectionsService;
   const at = parseDateOverride('2026-10-20', new Date());
   beforeAll(() => {
-    svc = new CollectionsService(new SeerrClient(fakes.seerrUrl, 'seerr-key', collectionFetch(seen, responses)), null, 'US', () => at);
+    svc = new CollectionsService(new SeerrClient(fakes.seerrUrl, 'seerr-key', collectionFetch(seen, responses)), null, 'US', () => at, new Awards(null, () => Promise.reject(new Error('offline'))));
   });
   const SOURCES: [string, string][] = [
     ['superhero', 'keyword'],
@@ -101,7 +106,8 @@ describe('collections build from the Seerr fakes', () => {
     ['a24', 'company'],
     ['star-wars', 'seed → TMDB collection'],
     ['hbo-prestige', 'seed → network'],
-    ['oscar-winners', 'curated titles'],
+    ['oscar-winners', 'award winners by TMDB id'],
+    ['anime-essentials', 'curated titles'],
     ['westerns', 'genre'],
     ['short-sweet', 'runtime'],
     ['80s', 'release window'],
