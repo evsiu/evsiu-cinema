@@ -193,8 +193,9 @@ if [ "$FLAVOR" = gecko ]; then
   # the engine's page process dies (low memory): the app comes back on the page that was open, not on Home
   # (ps shows other apps' and isolated processes to root only)
   adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
-  procs=$(adb shell ps -A -o PID,ARGS | tr -d '\r' | grep "$PKG:")
-  tab=$(echo "$procs" | grep -iE ':[a-z]*tab' | awk '{print $1}' | head -1)
+  procs=$(adb shell ps -A -o PID,RSS,ARGS | tr -d '\r' | grep "$PKG:")
+  # several "sandboxed_tab" processes run (bridge.js has its own, spares wait empty): the page's is the one with the most memory
+  tab=$(echo "$procs" | grep -E ':[a-z_]*tab' | sort -k2,2nr | awk 'NR==1 {print $1}')
   if [ -n "$tab" ] && adb shell kill -9 "$tab"; then
     sleep 27; shot 7c-after-kill
     back=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE 'restore: .*' | tail -1)
