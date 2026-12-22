@@ -14,10 +14,13 @@ export interface PlanTrack {
   profile?: string | null;
   channels?: number | null;
   sampleRate?: number | null;
+  bitDepth?: number | null;
 }
 
 export interface RenditionPlan {
   codec: AudioCodec;
+  /** FLAC only: every language at the same depth. An older engine (Chromium 85: Samsung's 2022 TVs) stops for good when a switch changes it */
+  bits?: 16 | 24;
   tracks: Map<number, { copy: boolean; channels: number }>;
 }
 
@@ -56,6 +59,7 @@ export function planRenditions(tracks: PlanTrack[], selected: number, caps: Medi
   };
   return {
     codec,
+    ...(codec === 'flac' ? { bits: tracks.some((t) => lossless(t) && (t.bitDepth ?? 24) > 16) ? (24 as const) : (16 as const) } : {}),
     tracks: new Map(tracks.map((t) => {
       const copy = codec === name(t) && copyable(t);
       return [t.index, { copy, channels: copy ? t.channels! : layout(t.channels || 2) }];

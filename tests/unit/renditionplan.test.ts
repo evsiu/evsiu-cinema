@@ -1,6 +1,7 @@
 // server/src/playback/renditionplan.ts: which languages of a film are sent untouched, and what the others are made into.
 import { describe, expect, it } from 'vitest';
 import { capsFromProbe, webOsCaps, type ClientClass } from '../../shared/quality/caps';
+import { audioCodecArgs } from '../../server/src/playback/audiohls';
 import { buildDeviceProfile } from '../../shared/quality/profile';
 import { planRenditions, type PlanTrack } from '../../server/src/playback/renditionplan';
 import { PROBES } from '../fixtures/probes';
@@ -50,5 +51,14 @@ describe('planRenditions', () => {
   it('odd layouts go to one every player knows', () => {
     const p = plan([t(1, 'dts', 5), t(2, 'dts', 3), t(3, 'dts', 1), t(4, 'dts', 8)], 1, caps('chromium'));
     expect([1, 2, 3, 4].map((i) => p.tracks.get(i)!.channels)).toEqual([6, 2, 1, 6]);
+  });
+  it('FLAC: every language at one sample depth, the deepest lossless one (Samsung 2022 TVs stop for good when a switch changes it)', () => {
+    const chrome = caps('chromium', { flac: true });
+    const d = (...tr: PlanTrack[]) => planRenditions(tr, 1, chrome, { maxChannels: 6, carry: ['aac', 'flac'], container: 'mkv' });
+    expect(d({ ...t(1, 'flac', 2), bitDepth: 16 }, t(2, 'opus', 2))).toMatchObject({ codec: 'flac', bits: 16 });
+    expect(d({ ...t(1, 'flac', 2), bitDepth: 16 }, { ...t(2, 'flac', 2), bitDepth: 24 }).bits).toBe(24);
+    expect(d({ ...t(1, 'flac', 2), bitDepth: 24 }, t(2, 'aac', 2)).bits).toBe(24);
+    expect(audioCodecArgs('flac', 2, 16)).toContain('s16');
+    expect(audioCodecArgs('flac', 2, 24).join(' ')).toContain('-bits_per_raw_sample 24'); // else 32-bit FLAC
   });
 });

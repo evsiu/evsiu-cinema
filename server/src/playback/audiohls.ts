@@ -39,6 +39,8 @@ export interface AudioRendition {
   out?: number;
   /** the file's own track, untouched (renditionplan.ts): nothing is encoded, Atmos stays Atmos */
   copy?: boolean;
+  /** FLAC's sample depth, the same for every language (renditionplan.ts) */
+  bits?: 16 | 24;
   /** a companion (server/src/pipeline/companions.ts): the language comes from ANOTHER copy of the title, lined up as tB = k * tA + c */
   file?: string;
   timeMap?: TimeMap;
@@ -179,12 +181,13 @@ export interface SidecarOpts {
 // FLAC for a lossless stereo track in a browser.
 export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3' | 'flac';
 /** bitrates: AAC about 107-128 kbps a channel (256 stereo, 640 for 5.1, the same as Dolby at disc rate) */
-export function audioCodecArgs(c: AudioCodec, channels = 2): string[] {
+export function audioCodecArgs(c: AudioCodec, channels = 2, bits?: 16 | 24): string[] {
   if (c === 'opus') return ['-c:a', 'libopus', '-b:a', '160k'];
   if (c === 'eac3') return ['-c:a', 'eac3', '-b:a', channels > 2 ? '640k' : '256k'];
   if (c === 'ac3') return ['-c:a', 'ac3', '-b:a', channels > 2 ? '640k' : '224k'];
-  // 45 whole frames per piece, so every job cuts at the same places
-  if (c === 'flac') return ['-c:a', 'flac', '-frame_size', '4096', '-strict', '-2'];
+  // 45 whole frames per piece, so every job cuts at the same places. 24 bits said out loud: ffmpeg otherwise writes 32-bit FLAC, which
+  // older engines (Samsung's 2022 TVs) can't decode: the film stopped with an error
+  if (c === 'flac') return ['-c:a', 'flac', '-frame_size', '4096', '-strict', '-2', ...(bits === 16 ? ['-sample_fmt', 's16'] : ['-sample_fmt', 's32', '-bits_per_raw_sample', '24'])];
   return ['-c:a', 'aac', '-b:a', channels > 2 ? '640k' : channels === 2 ? '256k' : '160k'];
 }
 
@@ -229,7 +232,7 @@ export function companionRead(t: number, tm: TimeMap): { seek: number; tempo: nu
   return { seek: Math.max(0, tB), tempo: tm.k, delaySec: tB < 0 ? -tB / tm.k : 0 };
 }
 
-export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number, tm?: TimeMap): string[] {
+export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number, tm?: TimeMap, bits?: 16 | 24): string[] {
   const t = startSeg * SEG_SEC;
   const ch = codec === 'opus' ? 2 : channels;
   const cr = tm ? companionRead(t, tm) : null;
@@ -242,7 +245,7 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
     '-af', [...pre, audioFilter(srcChannels, ch)].join(','),
-    ...audioCodecArgs(codec, ch), '-ac', String(ch), '-ar', '48000',
+    ...audioCodecArgs(codec, ch, bits), '-ac', String(ch), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
     '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
@@ -383,7 +386,7 @@ export class AudioSidecar {
   private copies = new Set<string>();
   private args(key: string, file: string, index: StreamRef, seg: number, dir: string, readRate: number): string[] {
     if (this.copies.has(key)) return copyArgs(file, index, seg, dir, readRate);
-    return ffmpegArgs(file, index, seg, dir, readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key));
+    return ffmpegArgs(file, index, seg, dir, readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key), this.depths.get(key));
   }
 
   private priming = new Map<string, number>();
@@ -391,18 +394,20 @@ export class AudioSidecar {
   private maps = new Map<string, TimeMap>();
   private src = new Map<string, number>();
   private codecs = new Map<string, AudioCodec>();
+  private depths = new Map<string, 16 | 24>();
   private codecOf(key: string): AudioCodec {
     return this.codecs.get(key) ?? this.o.codec ?? 'aac';
   }
   /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup), the
    *  track's own channel count (for the fold-down) and the codec; set before its first read */
-  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap; copy?: boolean } = {}): void {
+  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap; copy?: boolean; bits?: 16 | 24 } = {}): void {
     if (o.timeMap) this.maps.set(key, o.timeMap);
     if (this.chans.has(key)) return;
     if (o.copy) this.copies.add(key);
     this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
     if (o.srcChannels) this.src.set(key, o.srcChannels);
     if (o.codec) this.codecs.set(key, o.codec);
+    if (o.bits) this.depths.set(key, o.bits);
   }
 
   /**
@@ -570,6 +575,7 @@ export class AudioSidecar {
       this.chans.delete(k);
       this.src.delete(k);
       this.codecs.delete(k);
+      this.depths.delete(k);
       this.copies.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }

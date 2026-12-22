@@ -1,5 +1,5 @@
 // A small real film for browser tests of sound and subtitles: a different tone per language, text, styled and Blu-ray (picture) subtitles,
-// answered by the server's own code (rendition plan, sound pieces, subtitle windows) without a server. ffmpeg makes it on the spot.
+// answered by the server's own code (sound pieces, subtitle windows) without a server. ffmpeg makes it on the spot.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -41,12 +41,12 @@ export function realFilm(h264: boolean): RealFilm {
     '-i', join(d, 'por.srt'), '-itsoffset', '1', '-i', join(media, 'reel.en.sup'), '-i', join(media, 'reel.en.ass'), '-i', join(d, 'eng.srt'),
     ...Array.from({ length: 8 }, (_, i) => ['-map', String(i)]).flat(),
     ...(h264 ? ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'] : ['-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '500k']),
-    '-g', '72', '-c:a', codec, '-ac', '2', '-c:s:0', 'srt', '-c:s:1', 'copy', '-c:s:2', 'copy', '-c:s:3', 'srt', '-t', String(DUR), film);
+    '-g', '72', '-c:a', codec, ...(h264 ? [] : ['-sample_fmt:a:1', 's32']), '-ac', '2', '-c:s:0', 'srt', '-c:s:1', 'copy', '-c:s:2', 'copy', '-c:s:3', 'srt', '-t', String(DUR), film);
   const v = join(d, 'v');
   mkdirSync(v);
   ff('-i', film, '-map', '0:v', '-c', 'copy', '-f', 'hls', '-hls_time', '3', '-hls_playlist_type', 'vod', '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', join(v, '%d.mp4'), join(v, 'main.m3u8'));
   const side = new AudioSidecar({ cacheDir: join(d, 'side'), readRate: 0 });
-  for (const a of VOICES) side.layout(`a${a.index}`, 2, { srcChannels: 2, codec, copy: h264 });
+  for (const a of VOICES) side.layout(`a${a.index}`, 2, { srcChannels: 2, codec, copy: h264, bits: 24 });
   const windows = new SubWindows();
   const HLS = 'application/vnd.apple.mpegurl';
   const spec = (index: number) => `s:${SUBS.findIndex((s) => s.index === index)}`;

@@ -4201,7 +4201,7 @@ export class LiveCatalog {
         const streamOf = (index: number) => streams.find((x) => x.Type === 'Audio' && x.Index === index);
         // which languages are copied out of the file as they are, and what the others are made into (playback/renditionplan.ts)
         const plan = process.env.AUDIO_SIDECAR_CODEC === 'aac' ? undefined : planRenditions(
-          inFile.map((a) => { const x = streamOf(a.index); return { index: a.index, codec: x?.Codec ?? '', profile: x?.Profile, channels: x?.Channels, sampleRate: x?.SampleRate }; }),
+          inFile.map((a) => { const x = streamOf(a.index); return { index: a.index, codec: x?.Codec ?? '', profile: x?.Profile, channels: x?.Channels, sampleRate: x?.SampleRate, bitDepth: x?.BitDepth }; }),
           compAsk ? -1 : chosen, caps, { maxChannels: transcodeChannels(src.TranscodingUrl) ?? 2, carry: hlsCarryOf(src.TranscodingUrl)?.codecs ?? [], container: src.Container },
         );
         ptok.multi = {
@@ -4209,7 +4209,7 @@ export class LiveCatalog {
           durationSec: dur,
           // only tracks inside the file (an external audio file can't be read by the sidecar's -map): fileAudioSpec is undefined for those
           renditions: [
-            ...inFile.map((a) => { const how = plan?.tracks.get(a.index); return { index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streamOf(a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index), ...(how ? { out: how.channels, ...(how.copy ? { copy: true } : {}) } : {}) }; }),
+            ...inFile.map((a) => { const how = plan?.tracks.get(a.index); return { index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streamOf(a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index), ...(how ? { out: how.channels, ...(how.copy ? { copy: true } : {}), ...(plan?.bits ? { bits: plan.bits } : {}) } : {}) }; }),
             ...comps.map((c, i) => ({ index: COMPANION_BASE + i, name: companionLabel(c.lang), lang: c.lang, isDefault: compAsk === c, map: c.stream, file: c.path, timeMap: { k: c.k!, c: c.c! } })),
           ],
           selected: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : chosen,

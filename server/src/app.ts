@@ -2105,7 +2105,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   catalog.audioPrestart = (tok, rend, m, startSec) => {
     if (!rend.map) return;
     const key = `${tok}-${rend.index}`;
-    audioSidecar.layout(key, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy });
+    audioSidecar.layout(key, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     audioSidecar.prestart(key, rend.file ?? m.file, rend.map, segmentOf(startSec));
   };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -2156,7 +2156,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
-    audioSidecar.layout(`${tok}-${idx}`, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy });
+    audioSidecar.layout(`${tok}-${idx}`, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     // ?warm=1: start this language at the playhead ahead of a possible switch (the Fire TV's Audio panel); answers at once
     if (seg !== 'init' && (req.query as Record<string, string> | undefined)?.warm === '1') {
       const started = await audioSidecar.warm(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg).catch(() => false);
