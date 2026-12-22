@@ -19,6 +19,10 @@ export const CHANNEL_DOWN_MESSAGE = 'This channel is unavailable right now. Try 
 /** what the player shows for a channel the picture check hid (its source shows no picture, or only a "not available" card) */
 export const offAirMessage = (name: string): string => `${name.trim() || 'This channel'} isn’t on air right now. Try another channel, or try again later.`;
 
+/** a channel's stable identity for favourites: its name, letters, digits and "+" only (Jellyfin's channel ids change whenever a channel's stream
+ *  address does). "+" counts: "News12+ New York" is another channel than "News12 New York" */
+export const favKey = (name: string | null | undefined): string => (name ?? '').toLowerCase().replace(/[^a-z0-9+]+/g, '');
+
 export type ChannelFault = 'play-500' | 'segment-404' | 'all-down';
 
 export interface ChannelHealthOptions {
@@ -34,7 +38,7 @@ export interface ChannelHealthOptions {
   downMs: number;
 }
 
-export const DEFAULT_CHANNEL_HEALTH: ChannelHealthOptions = { windowMs: 10 * 60_000, deadMs: 10 * 60_000, maxDeadMs: 6 * 3600_000, cap: 2000, downMs: 3 * 60_000 };
+export const DEFAULT_CHANNEL_HEALTH: ChannelHealthOptions = { windowMs: 10 * 60_000, deadMs: 10 * 60_000, maxDeadMs: 30 * 60_000, cap: 2000, downMs: 3 * 60_000 };
 
 interface Entry { fails: { at: number; kind: ChannelFault }[]; deaths: number; deadUntil: number; downUntil?: number; last?: ChannelFault }
 

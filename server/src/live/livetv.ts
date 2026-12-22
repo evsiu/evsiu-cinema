@@ -15,6 +15,7 @@
 // Jellyfin talks to, so the antenna lineup is the unencrypted ATSC 1.0 simulcast.
 import type { BaseItemDto, SeriesTimerInfoDto, TimerInfoDto } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import { orderByNumber } from '../../../shared/live/channelOrder';
+import { favKey } from '../../../shared/channel-health';
 import { ItemFields, ItemSortBy, SortOrder } from '@jellyfin/sdk/lib/generated-client/models/index.js';
 import type { LiveChannel, LiveInfo, LiveProgram, Recording, RecordingsData, SeriesTimer, SportsEvent, Timer } from '../../../shared/types';
 import { linkSportsToGuide, tidyPrograms } from '../../../shared/live/guide';
@@ -123,6 +124,9 @@ export const GUIDE_QUERY_TIMEOUT_MS = 90_000;
 /** an earlier guide still answers while it reaches at least this far past the window's start (now - 30 min .. +1 h: what the page opens on) */
 const STALE_MIN_AHEAD_MS = 90 * 60_000;
 
+/** the id of a starred channel that is not in Jellyfin's list: this + its favKey */
+const GONE = 'gone-';
+
 export class LiveTvService {
   /** programme id -> overview, filled as the guide loads (ids are global; bounded) so the lazy endpoint costs no upstream call */
   private overviews = new Map<string, string>();
@@ -169,7 +173,7 @@ export class LiveTvService {
   /** the profile's latest star / unstar presses by favKey: they win over a channel list that was read before them */
   private favIntent = new Map<string, Map<string, { on: boolean; at: number }>>();
   // ("+" counts: "News12+ New York" is another channel than "News12 New York", 13 Dec 2026; they were merged into one row)
-  private favKey = (name: string | null | undefined) => (name ?? '').toLowerCase().replace(/[^a-z0-9+]+/g, '');
+  private favKey = favKey;
   /** the channel's real name from the lineup (IptvOrg.realName): Jellyfin drops a leading number from a name. Set by app.ts. */
   realName?: (listed: string, number?: string | null) => string | undefined;
 
@@ -279,14 +283,37 @@ export class LiveTvService {
       }
     }
     // by channel number and nothing else (shared/live/channelOrder.ts): favourites, channels without a guide and channels that are down stay at their number
-    const out = orderByNumber(mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }) => ({
+    const out = orderByNumber(mergeDuplicateChannels(channels, byChannel, this.favKey).map(({ c, number, alts, programs }): LiveChannel => ({
       id: `jf-${c.Id}`, number, name: c.Name ?? '', logoSeed: c.Id ?? '', logo: jfChannelLogo(c.Id, c.ImageTags?.Primary),
       source: channelSource(c.ChannelNumber), favorite: intent?.get(this.favKey(c.Name))?.on ?? (!!c.UserData?.IsFavorite || (!!mine && mine.has(this.favKey(c.Name)))), hd: !!c.IsHD, programs,
       ...(alts.length ? { altIds: alts.map((a) => `jf-${a}`) } : {}),
-    })));
+    })).concat(this.missingStarred(s, channels, mine, intent)));
     if (this.assembled.size >= 24) this.assembled.delete(this.assembled.keys().next().value as string);
     this.assembled.set(memoKey, { channels: raw, progs, out });
     return out;
+  }
+
+  /**
+   * Starred channels Jellyfin does not list right now (their source left the lineup, or Jellyfin is between two lineups): they keep their place,
+   * marked off air, until they are back or un-starred (Edison, 21 Dec 2026: "shouldnt they always be up there").
+   */
+  private missingStarred(s: LiveSession, channels: BaseItemDto[], mine: Map<string, string> | undefined, intent: Map<string, { on: boolean }> | undefined): LiveChannel[] {
+    if (!mine?.size || !channels.length || s.isKids) return [];
+    const here = new Set(channels.map((c) => this.favKey(c.Name)));
+    const names = this.chNames.get(s.userId);
+    const out: LiveChannel[] = [];
+    for (const [k, name] of mine) {
+      if (here.has(k) || intent?.get(k)?.on === false) continue;
+      const id = `${GONE}${k}`;
+      names?.set(id, name || k);
+      out.push({ id: `jf-${id}`, number: '', name: name || k, logoSeed: k, favorite: true, dead: true, programs: [] });
+    }
+    return out;
+  }
+  /** the name of a starred channel that is not in the lineup right now, from its stand-in id */
+  goneName(user: string, titleId: string): string | undefined {
+    if (!titleId.startsWith(`jf-${GONE}`)) return undefined;
+    return this.chNames.get(user)?.get(jfId(titleId)) ?? this.favs?.get(user).get(titleId.slice(3 + GONE.length)) ?? '';
   }
 
   /** the presses still inside FAV_INTENT_MS (older ones are dropped); undefined when there are none */
@@ -331,6 +358,7 @@ export class LiveTvService {
     if (key && names) for (const [id, n] of names) if (this.favKey(n) === key) ids.add(id);
     try {
       for (const id of ids) {
+        if (id.startsWith(GONE)) continue; // (not on Jellyfin: the stored favourite is the only one)
         if (id === jid && !stored) await this.jf.setFavorite(s.token, s.userId, id, on);
         else await this.jf.setFavorite(s.token, s.userId, id, on).catch(() => undefined);
       }
