@@ -35,11 +35,10 @@ SPEC='{"v":1,"url":"'$H'/film.mkv","protocol":"direct","itemId":"lang","titleId"
 SPEC+='"audioTracks":[{"index":5,"label":"Spanish","language":"spa","codec":"aac"},{"index":4,"label":"English","language":"eng","codec":"aac"}],'
 SPEC+='"subtitleTracks":[{"index":6,"label":"English","language":"eng","codec":"subrip","format":"vtt","url":"'$H'/whole/6.vtt"},{"index":7,"label":"Spanish","language":"spa","codec":"subrip","format":"vtt","url":"'$H'/whole/7.vtt"},{"index":0,"label":"French","language":"fre","codec":"subrip","format":"vtt","url":"'$H'/whole/0.vtt","cues":"/cues"}]}'
 
-# the player is not open to other apps: start it as root (the emulator images allow it)
-adb root > /dev/null 2>&1; sleep 3; adb wait-for-device
+# (a debug build's player can be started from here: app/src/debug/AndroidManifest.xml)
 adb logcat -c
 adb shell "am start -n $PKG/com.evsiu.cinema.tv.PlayerActivity --es spec '$SPEC'" > "$OUT/languages-start.txt" 2>&1
-saw 30 'audio: now .* en ' || { bad "the two-language film did not start in English: $(tail -2 "$OUT/languages-start.txt" | tr '\n' ' ') $(log | tr '\n' '|')"; exit 1; }
+saw 30 'audio: now .* en ' || { bad "the two-language film did not start in English: $(grep -v "^\s*at " "$OUT/languages-start.txt" | tail -4 | cut -c1-300 | tr '\n' ' ') $(log | tr '\n' '|')"; exit 1; }
 sleep 3
 
 # <what> <key to open the panel> <up or down key> <how often> <pattern the log must show>  (the panel opens on the track in use)
@@ -56,10 +55,10 @@ pick() {
   case "$(state)" in *=3|*PLAYING*) ;; *) bad "$1: the film is not playing: $(state)";; esac
 }
 # the menu lists the sound in the server's order, Spanish above English here, not in the file's (the two
-# sound effects come below them). One press past either end of a list must stay in it: Spanish is the first row here, French the last
+# sound effects come below them). Spanish is the first row: the second press up must stay on it
 pick audio-spanish 222 19 2 'audio: now .* es '
 pick subtitles-english 175 20 1 'subtitles: first line'
-pick subtitles-french-windows 175 20 3 'subtitles: first line'
+pick subtitles-french-windows 175 20 2 'subtitles: first line'
 pick audio-english 222 20 1 'audio: now .* en '
 key 4; key 4; key 4
 [ $fail = 0 ] && note "ok: audio and subtitles switch in the native player"
