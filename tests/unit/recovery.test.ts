@@ -1,6 +1,6 @@
 // Round 8 (8C) · player recovery policy (shared/player-recovery.ts)
 import { describe, expect, it } from 'vitest';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy } from '../../shared/player-recovery';
+import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick } from '../../shared/player-recovery';
 
 describe('player recovery policy', () => {
   it('hls network errors: startLoad with backoff 3×, then a new session', () => {
@@ -63,5 +63,16 @@ describe('player recovery policy', () => {
 
   it('backoff is capped at 15 s', () => {
     expect([0, 1, 2, 3, 4, 5, 9].map(backoffMs)).toEqual([500, 1000, 2000, 4000, 8000, 15000, 15000]);
+  });
+
+  it('a film that stands still with everything loaded is unstuck after 4 s, twice, then left to the watchdog', () => {
+    const o = { stillMs: 4_100, aheadSec: 30, seeking: false, tries: 0 };
+    expect(shouldUnstick(o)).toBe(true);
+    expect(shouldUnstick({ ...o, stillMs: 3_900 })).toBe(false);
+    expect(shouldUnstick({ ...o, tries: 1 })).toBe(true);
+    expect(shouldUnstick({ ...o, tries: 2, stillMs: 19_000 })).toBe(false);
+    // waiting for the network, or for a jump that is still on its way: not stuck
+    expect(shouldUnstick({ ...o, aheadSec: 1.2 })).toBe(false);
+    expect(shouldUnstick({ ...o, seeking: true })).toBe(false);
   });
 });

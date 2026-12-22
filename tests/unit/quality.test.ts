@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 /** Jellyfin + jellyfin-web sources the reviewer cloned (ground truth); tests that need them skip when absent. */
 const EXT = process.env.JELLYFIN_SRC ?? '/tmp/claude-0/-home-claude/d0b6c76f-e45b-5bdc-9017-fa9c285a741e/scratchpad/ext';
-import { allowedRanges, buildDeviceProfile } from '../../shared/quality/profile';
+import { allowedRanges, buildDeviceProfile, liveAudio, liveDolby } from '../../shared/quality/profile';
 import { PROBES } from '../fixtures/probes';
 
 const caps = (c: ClientClass, extra: ProbeResults = {}) => capsFromProbe(c, { ...PROBES[c], ...extra });
@@ -44,10 +44,10 @@ describe('DeviceProfile per client class', () => {
     expect(allowedRanges(c)).not.toContain('DOVI'); // profile 5 rejected → would be green/purple
     expect(p.DirectPlayProfiles.map((d) => d.Container)).toEqual(['mkv', 'mp4', 'm4v', 'ts', 'mov']);
     // Samsung's 2025 list: AC-3, E-AC-3, AC-4, Opus, LPCM, AAC — never TrueHD, DTS or FLAC
-    expect(p.DirectPlayProfiles[0].AudioCodec).toBe('aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray');
+    expect(p.DirectPlayProfiles[0].AudioCodec).toBe('aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le');
     expect(p.DirectPlayProfiles[0].AudioCodec).not.toMatch(/truehd|dts|dca/);
     // native HLS on Tizen: keyframe-aligned segments (jellyfin-web: BreakOnNonKeyFrames only for Apple / hls.js)
-    expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'ts', Protocol: 'hls', VideoCodec: 'hevc,h264', AudioCodec: 'eac3,ac3,aac', MaxAudioChannels: '6', SegmentLength: 3, BreakOnNonKeyFrames: false, MinSegments: 1 });
+    expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'ts', Protocol: 'hls', VideoCodec: 'hevc,h264', AudioCodec: 'eac3,ac3,aac', MaxAudioChannels: '8', SegmentLength: 3, BreakOnNonKeyFrames: false, MinSegments: 1 });
     const hevcConds = p.CodecProfiles.find((x) => x.Codec === 'hevc')!.Conditions;
     expect(hevcConds).toContainEqual({ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '10', IsRequired: false });
     expect(hevcConds).toContainEqual({ Condition: 'EqualsAny', Property: 'VideoProfile', Value: 'main|main 10', IsRequired: false });
@@ -82,7 +82,7 @@ describe('DeviceProfile per client class', () => {
     const c = caps('chromium');
     const p = buildDeviceProfile(c);
     expect(p.DirectPlayProfiles[0].AudioCodec).toBe('aac,mp3,opus,flac');
-    expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'aac,opus', MaxAudioChannels: '6', BreakOnNonKeyFrames: true });
+    expect(p.TranscodingProfiles[0]).toMatchObject({ Container: 'mp4', AudioCodec: 'aac,opus,flac', MaxAudioChannels: '6', BreakOnNonKeyFrames: true });
     expect(allowedRanges(c)).toEqual(['SDR', 'HDR10', 'HDR10Plus', 'HLG']); // no DOVI* on HDR10-only browsers (Jellyfin strips the layer)
     expect(buildDeviceProfile(caps('chromium', { eac3: true, dolbyMc: true })).DirectPlayProfiles[0].AudioCodec).toContain('eac3');
     // an MSE / canPlayType guess (no MediaCapabilities proof) never turns Dolby on: desktop Chrome plays that as silence
@@ -213,5 +213,17 @@ describe('playback plan + quality path line', () => {
     expect(audioEffectsAvailable(caps('tizen'), 'eac3', 'direct')).toMatchObject({ ok: false });
     expect(audioEffectsAvailable(caps('tizen'), 'eac3', 'direct').reason).toMatch(/passthrough/);
     expect(audioEffectsAvailable(caps('chromium'), 'aac', 'audio-transcode')).toEqual({ ok: true });
+  });
+});
+
+describe('live channels', () => {
+  it('Dolby Digital goes through where the device plays it; Dolby Digital Plus only where the player reads it in MPEG-TS', () => {
+    const tv = { ...caps('generic', { ac3: true, eac3: true }) };
+    const app = { ...tv, audio: { ...tv.audio, ac3: true, eac3: true }, hdr: { ...tv.hdr, baseLayer: true } };
+    expect(liveAudio(app)).toEqual({ AudioCodec: 'aac,ac3,eac3', MaxAudioChannels: '6' });
+    expect(liveAudio(caps('tizen'))).toEqual({ AudioCodec: 'aac,ac3', MaxAudioChannels: '6' }); // hls.js on a Samsung TV
+    expect(liveAudio(caps('chromium'))).toEqual({ AudioCodec: 'aac', MaxAudioChannels: '6' });
+    expect(liveDolby({ ...app, handheld: true })).toEqual({ ac3: false, eac3: false });
+    expect(liveAudio({ ...app, handheld: true })).toEqual({ AudioCodec: 'aac', MaxAudioChannels: '2' });
   });
 });

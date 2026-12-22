@@ -92,6 +92,7 @@ import com.evsiu.cinema.core.AudioCandidate
 import com.evsiu.cinema.core.AudioFx
 import com.evsiu.cinema.core.AudioHealth
 import com.evsiu.cinema.core.SoundOutput
+import com.evsiu.cinema.core.AudioOrder
 import com.evsiu.cinema.core.AudioPick
 import com.evsiu.cinema.core.AudioSwitch
 import com.evsiu.cinema.core.AudioWarm
@@ -150,6 +151,7 @@ import com.evsiu.cinema.core.PartyEvents
 import com.evsiu.cinema.core.PartyFeed
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
+import com.evsiu.cinema.core.Unplayable
 import com.evsiu.cinema.core.UpNext
 import com.evsiu.cinema.core.UpNextController
 import com.evsiu.cinema.core.UpNextStep
@@ -763,6 +765,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 playReport.audio = PlayReport.audioLine(format.sampleMimeType, format.channelCount)
+                applyFx() // the sound effects are set up per speaker, and only now is the number of speakers known
             }
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 playReport.droppedFrames += droppedFrames
@@ -1208,6 +1211,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
             applyInitialAudio(tracks)
             applySubtitle(subtitleIndex, tracks)
         }
+        if (adRun == null && !isLive) Unplayable.fault(playable(tracks, C.TRACK_TYPE_VIDEO), playable(tracks, C.TRACK_TYPE_AUDIO))?.let {
+            handleFault(it)
+            return
+        }
         if (isLive) applyLiveCaptions(tracks)
         updateSubsButton(tracks)
         noteAudio(tracks)
@@ -1220,6 +1227,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
             matchFrameRate(fps)
         }
     }
+
+    private fun playable(tracks: Tracks, type: Int): List<Boolean> =
+        tracks.groups.filter { it.type == type }.map { g -> (0 until g.length).any { g.isTrackSupported(it, true) } }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
         applyFx()
@@ -2815,6 +2825,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
         }
         views.forEach { panelItems.addView(it) }
+        // past either end of the list (or sideways) the ring stays where it is instead of looking for the bar behind the open panel. Back
+        // closes the panel
+        views.forEach { v ->
+            v.id = View.generateViewId()
+            v.nextFocusLeftId = v.id
+            v.nextFocusRightId = v.id
+        }
+        views.firstOrNull()?.let { it.nextFocusUpId = it.id }
+        views.lastOrNull()?.let { it.nextFocusDownId = it.id }
         // a long list (chapters, info) scrolls instead of running off the screen
         val dp = resources.displayMetrics.density
         panelItems.measure(View.MeasureSpec.makeMeasureSpec((336 * dp).toInt(), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
@@ -2983,7 +3002,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
-        val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        val playable = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        val file = if (spec.isHls) emptyList() else fileTracks(p.currentTracks)
+        val shown = playable.map { g -> TrackMatch.indexOf(spec.audioTracks + spec.subtitleTracks, file.indexOfFirst { it.first == g }, file.map { it.second }) to g.getTrackFormat(0).label }
+        val groups = AudioOrder.menu(spec.audioTracks, shown).map { playable[it] }
         warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
             showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
@@ -3160,7 +3182,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val wanted = AudioFx.plan(prefs.fxDialogue, prefs.fxNight, AudioFx.liveBoostDb(isLive, !touchUi))
         if (wanted == null && fx == null) return
         val plan = if (AudioFx.availability(Build.VERSION.SDK_INT, isPassthrough()).ok) wanted else null
-        (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan)
+        (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan, p.audioFormat?.channelCount?.takeIf { it > 0 } ?: 2)
     }
 
     // ---------------------------------------------------------------- sleep timer (the web's Sleep panel)

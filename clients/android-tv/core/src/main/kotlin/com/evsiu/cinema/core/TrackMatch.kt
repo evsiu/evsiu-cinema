@@ -81,6 +81,7 @@ object TrackMatch {
         return if (tracks.size == file.size) tracks.sortedBy { it.index }.indexOf(want).takeIf { agree(want, file[it]) != false } ?: -1 else -1
     }
 
-    /** the server's index of the track at [position] in the file, or null */
-    fun indexOf(tracks: List<TrackSpec>, position: Int, file: List<FileTrack>): Int? = tracks.firstOrNull { find(tracks, it.index, file) == position }?.index
+    /** the server's index of the track at [position] in the file, or null (a [position] below 0 is "not in the file") */
+    fun indexOf(tracks: List<TrackSpec>, position: Int, file: List<FileTrack>): Int? =
+        if (position < 0) null else tracks.firstOrNull { find(tracks, it.index, file) == position }?.index
 }

@@ -138,9 +138,9 @@ describe('8K', () => {
     expect(capsFromProbe('chromium', { uhd8k: true, hevc: true }).video.maxWidth).toBe(WIDTH_8K);
     expect(capsFromProbe('chromium', { uhd: false }).video.maxWidth).toBe(1920);
   });
-  it('DeviceProfile caps Width/Height at the panel: 4K TV ≤ 3840×2160, 8K TV ≤ 7680×4320', () => {
+  it('DeviceProfile caps Width/Height at the panel: 4K TV ≤ 4096×2160 (cinema width), 8K TV ≤ 7680×4320', () => {
     const cond = (c: MediaCaps, prop: string) => buildDeviceProfile(c).CodecProfiles.find((p) => p.Codec === 'hevc')!.Conditions.find((x) => x.Property === prop)!.Value;
-    expect([cond(tizen, 'Width'), cond(tizen, 'Height')]).toEqual(['3840', '2160']);
+    expect([cond(tizen, 'Width'), cond(tizen, 'Height')]).toEqual(['4096', '2160']);
     expect([cond(tizen8k, 'Width'), cond(tizen8k, 'Height')]).toEqual(['7680', '4320']);
   });
   it('an 8K file on a 4K TV is a (heavy) transcode and the quality path says so; on an 8K TV it direct-plays', () => {
@@ -156,7 +156,7 @@ describe('8K', () => {
     expect(resLabel(7680)).toBe('4320p (8K)');
   });
   it('direct-play audio list per class declares every format the class plays', () => {
-    expect(directAudioCodecs(shield)).toBe('aac,mp3,ac3,eac3,opus,flac,pcm_s16le,pcm_s24le,pcm_bluray,truehd,dts,dca');
+    expect(directAudioCodecs(shield)).toBe('aac,mp3,ac3,eac3,opus,flac,pcm_s16le,pcm_s24le,truehd,dts,dca');
     expect(directAudioCodecs(tizen)).not.toMatch(/truehd|dts|flac/);
     expect(directAudioCodecs(chrome)).toBe('aac,mp3,opus,flac');
   });

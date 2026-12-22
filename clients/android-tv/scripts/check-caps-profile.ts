@@ -60,8 +60,9 @@ for (const name of ['firetv-stick-4k', 'shield', 'cube-1080p-sdr']) {
     assert.equal(pick?.index, 1, 'shield: TrueHD Atmos bitstreamed');
   }
   if (name === 'cube-1080p-sdr') {
-    // HDR is tone-mapped on the server; a DV 8.2 file (SDR base layer) plays as it is (Media3 decodes the base on HEVC)
-    assert.deepEqual(ranges, ['SDR', 'DOVIWithSDR'], 'SDR panel: the NAS tone-maps HDR');
+    // HDR is tone-mapped on the server. SDR has to stand alone: with DOVIWithSDR beside it, Jellyfin copied a Dolby Vision file's HDR10
+    // picture to the SDR TV unconverted (see allowedRanges), so the rare DV 8.2 file is converted too
+    assert.deepEqual(ranges, ['SDR'], 'SDR panel: the NAS tone-maps HDR');
     assert.ok(p.CodecProfiles.some((c) => c.Codec === 'av1'), 'cube: AV1 hardware');
   }
   n++;

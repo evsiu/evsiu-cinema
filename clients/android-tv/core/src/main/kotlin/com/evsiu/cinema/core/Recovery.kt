@@ -7,7 +7,7 @@ package com.evsiu.cinema.core
  * native player reports `error` with `recover = "resession"` and closes; the web app starts a session again and hands
  * it back (or plays it in the web player when the native one keeps failing, see web/src/native/bridge.ts).
  */
-enum class FaultKind { NETWORK, MEDIA, AUTH, GONE, STALL, LONG_PAUSE, DECODE, UNSUPPORTED, OFFLINE }
+enum class FaultKind { NETWORK, MEDIA, AUTH, GONE, STALL, LONG_PAUSE, DECODE, UNSUPPORTED, OFFLINE, NO_SOUND, NO_PICTURE }
 
 data class Fault(val kind: FaultKind, val status: Int? = null)
 
@@ -86,6 +86,11 @@ class RecoveryPolicy(val hls: Boolean, private val opts: RecoveryOptions = Recov
                     if (r.step == RecoveryStep.RESESSION) r.copy(step = RecoveryStep.REMUX) else r
                 } else RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "this device could not decode it (${kind.name.lowercase()}); H.264-only session in the web player")
             }
+            // the box can't play any of the file's sound: the server converts it and the picture stays as it is, in this same player
+            FaultKind.NO_SOUND ->
+                if (hls) RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "no playable sound in the converted stream")
+                else resession("this device plays none of the file's sound; converting it on the server").let { if (it.step == RecoveryStep.RESESSION) it.copy(step = RecoveryStep.REMUX) else it }
+            FaultKind.NO_PICTURE -> RecoveryAction(RecoveryStep.WEB_FALLBACK, 0, "this device can't show the picture; H.264-only session in the web player")
             FaultKind.STALL -> {
                 stalls++
                 if (stalls == 1) RecoveryAction(RecoveryStep.RETRY, 0, "stalled") else resession("stalled again")
@@ -94,6 +99,19 @@ class RecoveryPolicy(val hls: Boolean, private val opts: RecoveryOptions = Recov
     }
 
     fun longPause(pausedMs: Long): Boolean = pausedMs >= (if (hls) opts.longPauseHlsMs else opts.longPauseDirectMs)
+}
+
+/**
+ * ExoPlayer reports no error for a file whose picture or sound it has no decoder for: it plays the rest, over a black screen or in
+ * silence. The player asks this once the tracks are known.
+ */
+object Unplayable {
+    /** @param video one entry per picture track of the file, [audio] one per sound track: can this device play it (true also when it only exceeds what the decoder lists) */
+    fun fault(video: List<Boolean>, audio: List<Boolean>): Fault? = when {
+        video.isNotEmpty() && video.none { it } -> Fault(FaultKind.NO_PICTURE)
+        audio.isNotEmpty() && audio.none { it } -> Fault(FaultKind.NO_SOUND)
+        else -> null
+    }
 }
 
 /** No progress while the viewer wants to play for `stallMs` = a stall (a watchdog on top of ExoPlayer's own error callback). */

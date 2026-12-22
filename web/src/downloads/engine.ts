@@ -3,6 +3,7 @@
 // a re-run skips files that are already stored. Local expiry is enforced here too (the service worker refuses
 // expired copies; sweep() deletes them), so it works with no network.
 import { estimateBytes, isExpired, policyFor, wantsRenew, type DownloadQuality, type DownloadRecord, type DownloadView } from '../../../shared/downloads';
+import { inYourOrder } from '../../../shared/track-order';
 import type { PlaybackSession } from '../../../shared/types';
 import { contentTypeFor, firstVariantOnly, firstVariantUrl, nameAllocator, rewritePlaylist, type Ref } from './hlsrewrite';
 import type { FileStore, LocalDownload, MetaStore } from './store';
@@ -371,7 +372,7 @@ export class DownloadEngine {
       // 4. subtitles → local VTT (best effort; a missing one never fails the download)
       const subs: LocalDownload['subs'] = [];
       let k = 0;
-      for (const t of used.subtitleTracks ?? []) {
+      for (const t of inYourOrder(used.subtitleTracks ?? [], undefined, true)) {
         if (t.dup || !t.url || (t.format && t.format !== 'vtt')) continue;
         try {
           const text = await this.d.fetchText(new URL(t.url, location.href).toString(), ac.signal);
@@ -428,7 +429,7 @@ export class DownloadEngine {
       const fresh = !!l.shape && l.shape !== shape;
       // an older app files the pieces under the stream they came from: what the last one saved is no use to this one, and would never be deleted
       if (!nat.keeps && l.nativeUrl && l.nativeUrl !== url) nat.remove(id);
-      const tracks = (session.subtitleTracks ?? []).filter((t) => !t.dup);
+      const tracks = inYourOrder((session.subtitleTracks ?? []).filter((t) => !t.dup), undefined, true);
       const subs = tracks.filter((t) => t.url && (!t.format || t.format === 'vtt')).map((t) => ({ index: t.index, label: t.label, language: t.language, url: new URL(t.url!, location.href).toString() }));
       // the file itself carries its own tracks: the app needs the whole list to find each one in it
       const whole = session.protocol === 'direct';

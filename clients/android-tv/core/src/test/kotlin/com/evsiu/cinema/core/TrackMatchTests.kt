@@ -15,6 +15,13 @@ class TrackMatchTests {
     }
 
     @Test
+    fun aTrackThatIsNotInTheFileHasNoServerIndex() {
+        val tracks = listOf(t(1, "eng", "dts"), t(2, "eng", "eac3"))
+        assertEquals(null, TrackMatch.indexOf(tracks, -1, emptyList()))
+        assertEquals(null, TrackMatch.indexOf(tracks, -1, odyssey))
+    }
+
+    @Test
     fun aListThatLeavesATwinOutStillFindsTheRightLanguage() {
         val tracks = listOf(t(1, "eng", "dts"), t(3, "por", "eac3"))
         assertEquals(2, TrackMatch.find(tracks, 3, odyssey))

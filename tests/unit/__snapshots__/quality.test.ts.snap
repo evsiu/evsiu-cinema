@@ -10,7 +10,7 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -23,6 +23,12 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
         },
         {
           "Condition": "EqualsAny",
@@ -52,7 +58,7 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -65,6 +71,12 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR|DOVIWithHDR10Plus",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
         },
         {
           "Condition": "EqualsAny",
@@ -120,19 +132,19 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
   ],
   "DirectPlayProfiles": [
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le",
       "Container": "mp4",
       "Type": "Video",
       "VideoCodec": "h264,hevc",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le",
       "Container": "m4v",
       "Type": "Video",
       "VideoCodec": "h264,hevc",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,flac,pcm_s16le,pcm_s24le",
       "Container": "mov",
       "Type": "Video",
       "VideoCodec": "h264,hevc",
@@ -168,7 +180,7 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
       "Context": "Streaming",
       "CopyTimestamps": false,
       "EnableSubtitlesInManifest": false,
-      "MaxAudioChannels": "6",
+      "MaxAudioChannels": "8",
       "MinSegments": 2,
       "Protocol": "hls",
       "SegmentLength": 3,
@@ -182,7 +194,7 @@ exports[`DeviceProfile per client class > apple: snapshot 1`] = `
       "Context": "Streaming",
       "CopyTimestamps": false,
       "EnableSubtitlesInManifest": false,
-      "MaxAudioChannels": "6",
+      "MaxAudioChannels": "8",
       "MinSegments": 2,
       "Protocol": "hls",
       "SegmentLength": 3,
@@ -203,7 +215,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -216,6 +228,12 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
         },
         {
           "Condition": "EqualsAny",
@@ -245,7 +263,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -258,6 +276,12 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
         },
         {
           "Condition": "EqualsAny",
@@ -287,7 +311,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -300,6 +324,18 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoProfile",
+          "Value": "main",
         },
       ],
       "Type": "Video",
@@ -311,7 +347,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -324,6 +360,18 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|HDR10|HDR10Plus|HLG",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoProfile",
+          "Value": "profile 0|profile 2",
         },
       ],
       "Type": "Video",
@@ -385,7 +433,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
   ],
   "TranscodingProfiles": [
     {
-      "AudioCodec": "aac,opus",
+      "AudioCodec": "aac,opus,flac",
       "BreakOnNonKeyFrames": true,
       "Container": "mp4",
       "Context": "Streaming",
@@ -396,7 +444,7 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
       "Protocol": "hls",
       "SegmentLength": 3,
       "Type": "Video",
-      "VideoCodec": "hevc,h264",
+      "VideoCodec": "hevc,h264,av1,vp9",
     },
   ],
 }
@@ -412,7 +460,7 @@ exports[`DeviceProfile per client class > generic: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -425,6 +473,12 @@ exports[`DeviceProfile per client class > generic: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR",
+        },
+        {
+          "Condition": "NotEquals",
+          "IsRequired": false,
+          "Property": "IsInterlaced",
+          "Value": "true",
         },
         {
           "Condition": "EqualsAny",
@@ -525,7 +579,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -567,7 +621,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -609,7 +663,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -622,6 +676,12 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIInvalid|HLG|DOVIWithHLG",
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoProfile",
+          "Value": "main",
         },
       ],
       "Type": "Video",
@@ -633,7 +693,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "Condition": "LessThanEqual",
           "IsRequired": false,
           "Property": "Width",
-          "Value": "3840",
+          "Value": "4096",
         },
         {
           "Condition": "LessThanEqual",
@@ -646,6 +706,12 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
           "IsRequired": false,
           "Property": "VideoRangeType",
           "Value": "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIInvalid|HLG|DOVIWithHLG",
+        },
+        {
+          "Condition": "EqualsAny",
+          "IsRequired": false,
+          "Property": "VideoProfile",
+          "Value": "profile 0|profile 2",
         },
       ],
       "Type": "Video",
@@ -677,31 +743,31 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
   ],
   "DirectPlayProfiles": [
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le",
       "Container": "mkv",
       "Type": "Video",
       "VideoCodec": "h264,hevc,av1,vp9",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le",
       "Container": "mp4",
       "Type": "Video",
       "VideoCodec": "h264,hevc,av1,vp9",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le",
       "Container": "m4v",
       "Type": "Video",
       "VideoCodec": "h264,hevc,av1,vp9",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le",
       "Container": "ts",
       "Type": "Video",
       "VideoCodec": "h264,hevc,av1,vp9",
     },
     {
-      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray",
+      "AudioCodec": "aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le",
       "Container": "mov",
       "Type": "Video",
       "VideoCodec": "h264,hevc,av1,vp9",
@@ -737,7 +803,7 @@ exports[`DeviceProfile per client class > tizen: snapshot 1`] = `
       "Context": "Streaming",
       "CopyTimestamps": false,
       "EnableSubtitlesInManifest": false,
-      "MaxAudioChannels": "6",
+      "MaxAudioChannels": "8",
       "MinSegments": 1,
       "Protocol": "hls",
       "SegmentLength": 3,

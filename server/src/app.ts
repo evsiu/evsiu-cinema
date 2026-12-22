@@ -120,7 +120,7 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
-import { joinedPlaylist, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
+import { joinedPlaylist, masterForSound, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
 import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
@@ -2114,7 +2114,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   catalog.audioPrestart = (tok, rend, m, startSec) => {
     if (!rend.map) return;
     const key = `${tok}-${rend.index}`;
-    audioSidecar.layout(key, m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap });
+    audioSidecar.layout(key, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     audioSidecar.prestart(key, rend.file ?? m.file, rend.map, segmentOf(startSec));
   };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -2165,7 +2165,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
+    audioSidecar.layout(`${tok}-${idx}`, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     // ?warm=1: start this language at the playhead ahead of a possible switch (the Fire TV's Audio panel); answers at once
     if (seg !== 'init' && (req.query as Record<string, string> | undefined)?.warm === '1') {
       const started = await audioSidecar.warm(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg).catch(() => false);
@@ -2192,11 +2192,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     // fast text subtitles (server/src/playback/subwindow.ts): one window of cues read from the file at the playback position
-    const sw = /^evsiu\/s\/(\d+)\/(\d+)\.vtt$/.exec(rest);
+    const sw = /^evsiu\/s\/(\d+)\/(\d+)\.(vtt|sup)$/.exec(rest);
     if (sw) {
       const spec = pt.subs?.map[Number(sw[1])];
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
+      if (sw[3] === 'sup') {
+        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]));
+        if (sup === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+        return reply.header('content-type', 'application/octet-stream').header('cache-control', 'private, max-age=600').send(sup);
+      }
       const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
@@ -2717,13 +2722,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (got.text.includes('#EXT-X-STREAM-INF')) {
         const clean = pruneDominated(got.text, got.url);
         const text = dropIncompleteTail(pt.liveCap ? capMaster(clean, got.url, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
-        const pick = pickMaster(text, got.url, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+        const heard = masterForSound(text, pt.liveSound);
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight, heard.role);
+        const pick = pickMaster(heard.text, got.url, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
         if (!pick) return;
-        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, 'v', pick.video)]]);
-        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, rr('v'), pick.video)]]);
+        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, rr(`a${i}`), a.uri)));
         rewindRoles.set(tok, roles);
       } else {
-        const t = rewind.track(ch, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+        const t = rewind.track(ch, rewindRole('v', pt.liveCap?.maxHeight), got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
         rewindRoles.set(tok, new Map([['v', t]]));
       }
       if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
@@ -2945,9 +2952,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const ch = pt.liveName || pt.liveUrl;
         const tok = req.params.tok;
         // one kept copy per Streaming quality step (live/rewind.ts rewindRole): a 480p viewer never shares the full-quality copy
-        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight);
+        // ...and a device without Dolby gets the channel's AAC version, kept apart from the Dolby one
+        const heard = masterForSound(text, pt.liveSound);
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight, heard.role);
         if (text.includes('#EXT-X-STREAM-INF')) {
-          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
+          const pick = pickMaster(heard.text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
           if (pick) {
             const roles = new Map<string, RewindTrack>();
             const seed = pc.takeVariant(pick.video);

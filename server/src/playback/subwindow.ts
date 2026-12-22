@@ -19,8 +19,11 @@ export function fileSubSpec(streams: { Type?: string | null; Index?: number; IsE
   return n < 0 ? undefined : `s:${n}`;
 }
 
-/** text codecs ffmpeg turns into WebVTT cleanly (ASS keeps its own renderer; image formats can't be text) */
-export const WINDOW_CODECS = new Set(['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'text']);
+/** text codecs ffmpeg turns into WebVTT cleanly. ASS / SSA too: the web player shows its plain lines at once, until its own renderer has
+ *  the styled track, which needs the whole file read; Samsung's player shows the plain lines all along */
+export const WINDOW_CODECS = new Set(['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'text', 'ass', 'ssa']);
+/** Blu-ray bitmaps, cut out of the file window by window as they are (`<window>.sup`). Before, a pick read the whole film first */
+export const SUP_CODECS = new Set(['pgssub', 'pgs', 'hdmv_pgs_subtitle']);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 function stamp(s: number): string {
@@ -55,6 +58,12 @@ export function windowArgs(file: string, spec: string, win: number): string[] {
   return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-copyts', '-ss', String(Math.max(0, a - LEAD_SEC)), '-i', file, '-map', `0:${spec}`, '-to', String(a + WIN_SEC), '-c:s', 'webvtt', '-f', 'webvtt', 'pipe:1'];
 }
 
+/** the same window's Blu-ray bitmaps, untouched. It reads on LEAD_SEC past the end, so a line still up there has its end too */
+export function supArgs(file: string, spec: string, win: number): string[] {
+  const a = win * WIN_SEC;
+  return ['-hide_banner', '-loglevel', 'error', '-nostdin', '-copyts', '-ss', String(Math.max(0, a - LEAD_SEC)), '-i', file, '-map', `0:${spec}`, '-to', String(a + WIN_SEC + LEAD_SEC), '-c:s', 'copy', '-f', 'sup', 'pipe:1'];
+}
+
 export interface SubWindowOptions {
   ffmpeg?: string;
   /** windows read at once (all viewers) */
@@ -63,20 +72,27 @@ export interface SubWindowOptions {
   keep?: number;
   /** a window that takes longer is cut there: its cues so far are kept (a long quiet stretch must not read on and on) */
   timeoutMs?: number;
-  run?: (args: string[], timeoutMs: number) => Promise<{ out: string; complete: boolean }>;
+  run?: (args: string[], timeoutMs: number) => Promise<{ out: string; raw?: Buffer; complete: boolean }>;
 }
 
 /** reads windows with ffmpeg; same window asked twice = one read; the last `keep` windows stay in memory */
 export class SubWindows {
-  private cache = new Map<string, string>();
-  private inflight = new Map<string, Promise<string | null>>();
+  private cache = new Map<string, string | Buffer>();
+  private inflight = new Map<string, Promise<string | Buffer | null>>();
   private running = 0;
   private queue: (() => void)[] = [];
   stats = { reads: 0, hits: 0, failed: 0 };
   constructor(private o: SubWindowOptions = {}) {}
 
   read(file: string, spec: string, win: number): Promise<string | null> {
-    const key = `${file}|${spec}|${win}`;
+    return this.get(`${file}|${spec}|${win}`, windowArgs(file, spec, win), ({ out }) => vttOf(windowCues(parseVtt(out), win))) as Promise<string | null>;
+  }
+
+  readSup(file: string, spec: string, win: number): Promise<Buffer | null> {
+    return this.get(`${file}|${spec}|${win}|sup`, supArgs(file, spec, win), ({ raw }) => raw ?? Buffer.alloc(0)) as Promise<Buffer | null>;
+  }
+
+  private get(key: string, args: string[], make: (r: { out: string; raw?: Buffer }) => string | Buffer): Promise<string | Buffer | null> {
     const hit = this.cache.get(key);
     if (hit !== undefined) {
       this.stats.hits++;
@@ -87,10 +103,10 @@ export class SubWindows {
     const had = this.inflight.get(key);
     if (had) return had;
     const p = this.slot()
-      .then(() => (this.o.run ?? runFfmpeg(this.o.ffmpeg ?? 'ffmpeg'))(windowArgs(file, spec, win), this.o.timeoutMs ?? 20_000))
-      .then(({ out, complete }) => {
+      .then(() => (this.o.run ?? runFfmpeg(this.o.ffmpeg ?? 'ffmpeg'))(args, this.o.timeoutMs ?? 20_000))
+      .then(({ out, raw, complete }) => {
         this.stats.reads++;
-        const vtt = vttOf(windowCues(parseVtt(out), win));
+        const vtt = make({ out, raw });
         // a window cut short is served but not kept: the next ask reads it again (by then the mount has more of it cached)
         if (complete) this.cache.set(key, vtt);
         while (this.cache.size > (this.o.keep ?? 400)) this.cache.delete(this.cache.keys().next().value as string);
@@ -119,7 +135,7 @@ export class SubWindows {
 }
 
 function runFfmpeg(bin: string) {
-  return (args: string[], timeoutMs: number): Promise<{ out: string; complete: boolean }> =>
+  return (args: string[], timeoutMs: number): Promise<{ out: string; raw: Buffer; complete: boolean }> =>
     new Promise((resolve, reject) => {
       const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'] });
       const chunks: Buffer[] = [];
@@ -133,7 +149,10 @@ function runFfmpeg(bin: string) {
       proc.on('close', (code) => {
         clearTimeout(t);
         // cut short: what was read so far still counts (the rest of the window is asked again later)
-        if (code === 0 || cut) resolve({ out: Buffer.concat(chunks).toString('utf8'), complete: !cut });
+        if (code === 0 || cut) {
+          const raw = Buffer.concat(chunks);
+          resolve({ out: args.includes('sup') ? '' : raw.toString('utf8'), raw, complete: !cut });
+        }
         else reject(new Error(`ffmpeg exited ${code}`));
       });
     });

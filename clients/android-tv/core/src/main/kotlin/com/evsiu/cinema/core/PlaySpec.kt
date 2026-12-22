@@ -315,6 +315,25 @@ object Segments {
     fun finished(positionSec: Double, durationSec: Double): Boolean = durationSec > 0 && positionSec >= durationSec * 0.9
 }
 
+/**
+ * The audio menu of a playing file, in the order the web app sent the session's tracks (shared/track-order.ts: your language, then
+ * English, then the file's order) instead of the file's own order.
+ */
+object AudioOrder {
+    /**
+     * @param shown the audio tracks to list, in the player's order: the session's index of each (core/TrackMatch.kt), or null when
+     *   that is not known, and its label (a stream's tracks carry the names the server gave them)
+     * @return the positions in [shown], sorted for the menu; unchanged when a track can't be matched to the session's list
+     */
+    fun menu(session: List<TrackSpec>, shown: List<Pair<Int?, String?>>): List<Int> {
+        val place = shown.map { (index, label) ->
+            if (index != null) session.indexOfFirst { it.index == index }
+            else session.indexOf(session.filter { !label.isNullOrEmpty() && it.label == label }.singleOrNull())
+        }
+        return if (place.any { it < 0 }) shown.indices.toList() else shown.indices.sortedBy { place[it] }
+    }
+}
+
 /** Subtitle choice: the web index → which ExoPlayer text track (by language + order among same-language tracks). */
 object SubtitlePick {
     /**

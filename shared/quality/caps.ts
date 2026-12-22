@@ -35,6 +35,8 @@ export interface MediaCaps {
   /** lossless object audio (TrueHD Atmos / DTS-HD MA) can be bitstreamed */
   losslessBitstream: boolean;
   nativeHls: boolean;
+  /** a TV's own web engine (LG webOS): the TV's video pipeline de-interlaces, which a desktop browser does not */
+  tvEngine?: boolean;
   containers: string[];
   /** link-layer cap, e.g. Samsung TV Fast Ethernet ≈ 94 Mbps of goodput — a smart-start input only, never sent to Jellyfin */
   networkCapMbps?: number;
@@ -119,7 +121,7 @@ export function capsFromProbe(cls: ClientClass, p: ProbeResults): MediaCaps {
     case 'apple':
       return {
         ...base,
-        video: { ...base.video, h264: true, hevc: p.hevc ?? true, hevcMain10: p.hevcMain10 ?? true, h264Level: 51, hevcLevel: p.hevcL183 ? 183 : 153 },
+        video: { ...base.video, h264: true, hevc: p.hevc ?? true, hevcMain10: p.hevcMain10 ?? true, h264Level: p.h264L52 ? 52 : 51, hevcLevel: p.hevcL183 ? 183 : 153 },
         hdr: { hdr10: p.hdr10 ?? true, hdr10plus: false, hlg: p.hlg ?? true, dv: p.dv ?? true, dvRequiresFallback: false },
         audio: { aac: true, opus: !!p.opus, flac: p.flac ?? true, ac3: p.ac3 ?? true, eac3: p.eac3 ?? true, eac3Atmos: p.eac3Atmos ?? !!(p.eac3 ?? true), truehd: false, dts: false, maxChannels: 8, ac4: false, lpcm: p.lpcm ?? true, dtsHd: false },
         // Safari decodes E-AC-3 / AC-3 to PCM itself (Atmos only as spatial audio on AirPods/Apple TV), so Web Audio
@@ -166,7 +168,10 @@ export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: b
   const eac3 = c.audio.eac3 || !!p.eac3;
   return {
     ...c,
-    video: { ...c.video, maxWidth: Math.max(c.video.maxWidth, uhd ? WIDTH_4K : 1920) },
+    tvEngine: true,
+    // every webOS TV decodes H.264 up to level 5.1 (LG AV format spec); a Full HD set that says no to 5.1 re-encoded 1080p files that
+    // only carry a high level flag, which many do
+    video: { ...c.video, maxWidth: Math.max(c.video.maxWidth, uhd ? WIDTH_4K : 1920), h264Level: Math.max(c.video.h264Level, 51) },
     hdr: { ...c.hdr, hdr10: c.hdr.hdr10 || hdrOk, hlg: c.hdr.hlg || hdrOk, dv: false, hdr10plus: false, dvRequiresFallback: true },
     audio: { ...c.audio, ac3, eac3, eac3Atmos: eac3, maxChannels: 6, truehd: false, dts: false, dtsHd: false },
     // Dolby goes to the soundbar untouched: no Web Audio effects on it (audioEffectsAvailable)
