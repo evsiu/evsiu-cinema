@@ -72,9 +72,7 @@ export interface CollectionSource {
    * never a hand-typed company list, so a merger or sale is one dated line in owners.ts.
    */
   owner?: string;
-  /** TMDB network ids (series), for a tile the server added on its own (shared/catalog/tile-scout.ts) */
-  networks?: number[];
-  /** TMDB watch-provider ids in the region, for an added streaming-service tile */
+  /** TMDB watch-provider ids in the region, for a big streaming service the server added on its own (tile-scout.ts) */
   providers?: number[];
   seeds?: Seed[];
   /** a curated list (Best Picture winners …), resolved by exact title + year through search */
@@ -914,7 +912,7 @@ export function validateRegistry(list: readonly CollectionDef[] = COLLECTIONS): 
     if (!GROUPS.some((g) => g.id === c.group)) errs.push(`${c.id}: unknown group ${c.group}`);
     if (!kindsOf(c).length) errs.push(`${c.id}: offered for neither films nor series`);
     const s = c.source;
-    const drivers = [s.owner, s.networks?.length, s.providers?.length, s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
+    const drivers = [s.owner, s.providers?.length, s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
     if (!drivers) errs.push(`${c.id}: no source (it would just be "popular")`);
     if ((c.group === 'seasonal') !== !!c.window) errs.push(`${c.id}: seasonal collections (and only they) have a window`);
     if (c.window && !isEventWindow(c.window) && (!MMDD.test(c.window.from) || !MMDD.test(c.window.to))) errs.push(`${c.id}: window must be MM-DD`);

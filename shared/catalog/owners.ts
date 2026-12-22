@@ -4,7 +4,7 @@
 // owns it on a given day. Everything else is derived, never typed twice:
 //  • "Inside Disney+" (a tile's sub-tiles) = the tiles whose nearest home, walking up the owners on that date, is that tile;
 //  • a studio's title list = its own TMDB companies + every company it owns on that date (films AND series), one query;
-//  • the Home shelf = the tiles that are not inside another tile on that date.
+//  • the Home shelf = the major streaming services (brands.ts `major`) that are not inside another tile on that date.
 // So a merger, sale, split, rename or closure is ONE dated line here, and every page follows on that day.
 //
 // Rules (tests/unit/owners.test.ts checks them):
@@ -48,6 +48,8 @@ export interface Entity {
   /** TMDB production companies (films and series), in the collections' "#id" / "Name|Alias" syntax */
   companies?: readonly string[];
   owners?: readonly Ownership[];
+  /** the tile it is shown inside whatever its owner is (Edison, 21 Dec 2026: all anime sits under Crunchyroll) */
+  shownIn?: string;
   /** a group's own service: where its studios sit ("Inside Disney+"); dated, as a group can change flagship */
   flagship?: readonly { id: string; from?: string; to?: string }[];
   /** the studio stopped making titles (its catalogue stays) */
@@ -101,6 +103,7 @@ export const ENTITIES: readonly Entity[] = [
   { id: 'prime', name: 'Prime Video', kind: 'service', owners: [{ id: 'amazon' }] },
   { id: 'appletv', name: 'Apple TV', kind: 'service', aka: ['Apple TV+'], owners: [{ id: 'apple' }] },
   { id: 'netflix', name: 'Netflix', kind: 'service', owners: [{ id: 'netflix-co' }] },
+  { id: 'crunchyroll', name: 'Crunchyroll', kind: 'service', owners: [{ id: 'sony', from: DATES.sonyCrunchyroll }] },
 
   // ---------- Disney ----------
   { id: 'pixar', name: 'Pixar', kind: 'studio', companies: ['#3', 'Pixar|Pixar Animation Studios'], owners: [{ id: 'disney-co', from: DATES.disneyPixar }] },
@@ -151,7 +154,6 @@ export const ENTITIES: readonly Entity[] = [
   // ---------- Sony ----------
   { id: 'sony', name: 'Sony Pictures', kind: 'studio', aka: ['Columbia Pictures', 'Sony Pictures Entertainment', 'TriStar Pictures', 'Screen Gems', 'Sony Pictures Television Studios', 'Sony Pictures Television'], companies: ['#5', '#559', '#3287', '#11073'], owners: [{ id: 'sony-group' }] },
   { id: 'sonyanimation', name: 'Sony Pictures Animation', kind: 'studio', companies: ['#2251', 'Sony Pictures Animation'], owners: [{ id: 'sony' }] },
-  { id: 'crunchyroll', name: 'Crunchyroll', kind: 'network', owners: [{ id: 'sony', from: DATES.sonyCrunchyroll }] },
 
   // ---------- independents ----------
   { id: 'lionsgate', name: 'Lionsgate', kind: 'studio', aka: ['Lions Gate Films', 'Summit Entertainment', 'Lionsgate Television'], companies: ['#1632', '#491', '#28523'] },
@@ -167,7 +169,7 @@ export const ENTITIES: readonly Entity[] = [
   { id: 'laika', name: 'Laika', kind: 'studio', companies: ['#11537', 'Laika'] },
   { id: 'aardman', name: 'Aardman', kind: 'studio', aka: ['Aardman Animations'], companies: ['#297', 'Aardman Animations', 'Aardman'] },
   { id: 'toho', name: 'Toho', kind: 'studio', aka: ['Toho Co., Ltd.', 'Toho Company'], companies: ['#882', 'Toho', 'Toho Company', 'Toho Co., Ltd.'] },
-  { id: 'ghibli', name: 'Studio Ghibli', kind: 'studio', companies: ['#10342', 'Studio Ghibli'], owners: [{ id: 'nippon-tv', from: DATES.nippontvGhibli }] },
+  { id: 'ghibli', name: 'Studio Ghibli', kind: 'studio', companies: ['#10342', 'Studio Ghibli'], shownIn: 'crunchyroll', owners: [{ id: 'nippon-tv', from: DATES.nippontvGhibli }] },
 ];
 
 const BY_ID = new Map(ENTITIES.map((e) => [e.id, e]));
@@ -225,6 +227,7 @@ export function homeTile(id: string, at: Date | string, isTile: (id: string) => 
     const h = serviceHome(id, at);
     return h !== id && isTile(h) ? h : undefined;
   }
+  if (e.shownIn && isTile(e.shownIn)) return serviceHome(e.shownIn, at);
   const day = isoDay(at);
   for (const o of ownersUp(id, at)) {
     if (isTile(o)) return serviceHome(o, at);
@@ -277,6 +280,7 @@ export function validateOwners(): string[] {
       if (o.from) days.add(o.from);
       if (o.to) days.add(o.to);
     }
+    if (e.shownIn && entityById(e.shownIn)?.kind !== 'service') errs.push(`${e.id}: shown in ${e.shownIn}, not a service`);
     for (const f of e.flagship ?? []) if (entityById(f.id)?.kind !== 'service') errs.push(`${e.id}: flagship ${f.id} is not a service`);
     if (e.flagship && e.kind !== 'group') errs.push(`${e.id}: only a group has a flagship`);
     if (e.kind === 'group' && e.companies?.length) errs.push(`${e.id}: a group lists no companies of its own (its studios do)`);

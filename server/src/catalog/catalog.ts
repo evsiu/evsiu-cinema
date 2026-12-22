@@ -1539,9 +1539,8 @@ export class LiveCatalog {
         services: async () => {
           if (!this.merged) return null;
           const m = await this.merged.providers();
-          return new Set((Object.entries(m) as [ServiceId, number[] | undefined][]).filter(([, v]) => v?.length).map(([k]) => k));
+          return new Map((Object.entries(m) as [ServiceId, number[] | undefined][]).flatMap(([k, v]) => (v?.length ? [[k, v] as const] : [])));
         },
-        companyId: (name) => this.collections?.backend.company?.(name) ?? Promise.resolve(null),
       });
     }
     return this.keeper;
