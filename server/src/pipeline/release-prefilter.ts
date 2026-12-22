@@ -13,7 +13,7 @@
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
-import { dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
+import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -274,6 +274,8 @@ export interface PrefilterRequest {
   resolveKey?: string;
   /** the audio language the viewer wants (profile setting or this title's pick) and the title's original one: release-rank.ts preferLanguage */
   lang?: { want?: string; original?: string };
+  /** Japanese anime: a copy with Japanese + English audio goes first when it is as good as the best one (release-rank.ts preferBoth) */
+  bothAudio?: boolean;
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
@@ -336,7 +338,7 @@ export interface PrefilterDeps {
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
-  ranker?: Pick<ReleaseRanker, 'enabled' | 'rank' | 'preferLanguages'>;
+  ranker?: Pick<ReleaseRanker, 'enabled' | 'rank' | 'preferLanguages'> & Partial<Pick<ReleaseRanker, 'preferBoth'>>;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
   search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }>;
 }
@@ -765,6 +767,8 @@ export class ReleasePrefilter {
         this.audit('release.prefilter.shelf', req.label, true, { app: req.app, added: known.length, titles: known.slice(0, 4).map((k) => k.title.slice(0, 100)) });
       }
     }
+    // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
+    if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
     if (tri) {
       // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
       // its slots on copies the arr can actually fetch, in the same rank order otherwise

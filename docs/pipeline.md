@@ -106,12 +106,20 @@ already require (Radarr profile language "Original", Sonarr "Language: Not Origi
 title has its own audio pick that is not the original (`audioLang` on `POST /api/request`, ISO 639-1/2) do the releases that carry it go
 first, each group still in the arr's quality order; if none carries it, nothing moves. Subtitles in the profile's language come from Bazarr.
 
+Japanese anime, series and films (Edison, 22 Dec, "Both, if quality is equal"): a copy whose name says Japanese + English audio goes before
+the copy it would replace when it is as good: same resolution, same or better source, same profile position, score within 249 points (less
+than one sound format; service, repack and tier labels are smaller) and not a clearly smaller file. Otherwise the best Japanese copy stays
+first. Copies with only a dub go last. It runs in `chooseAndGrab`, so the search, the ladder, resolve-ahead and failover all follow it. A
+language picked for the title still wins, a remembered copy that played before is still handed straight back, and no score is set in Sonarr,
+so files already in the library are not replaced. A bare MULTi is not counted: it is often French + Japanese.
+
 Releases with subtitles burned into the picture (HC, SUBBED, HARDSUB, KORSUB and other `<word>SUBS` tags after the year / episode marker,
 Radarr's rule; not SOFTSUBS / MULTi-SUBS / ESubs) are dropped before triage, for both arrs.
 
 | Variable | Default | Effect |
 |---|---|---|
 | `RELEASE_RANK` | `on` | `off`: Prowlarr hits keep the rough order, no audio-language move |
+| `ANIME_BOTH_AUDIO` | `on` | `off`: anime copies with Japanese + English audio get no preference |
 | `RANK_DEADLINE_MS` | `1500` | wall cap for parsing one list (titles not parsed keep their order after the parsed ones) |
 | `RANK_PARSE_CONCURRENCY` / `RANK_MAX_PARSE` | `12` / `120` | parses at once / titles parsed per list |
 

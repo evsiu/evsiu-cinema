@@ -14,7 +14,7 @@ import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
-import { hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
+import { bothAudioFirst, hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -65,6 +65,10 @@ export interface ResolveRequest {
   label: string;
   /** the viewer's audio language (release-rank.ts preferLanguage) */
   lang?: { want?: string; original?: string };
+  /** the show is anime: ranked by the anime profile, the one its episodes are fetched with */
+  anime?: boolean;
+  /** Japanese anime: Japanese + English audio first at equal quality (release-rank.ts preferBoth) */
+  bothAudio?: boolean;
   /** who pays the indexer queries: 'user' when a person already pressed Play and waits (the search would run anyway), else the resolve share */
   consumer?: 'user' | 'resolve';
 }
@@ -101,7 +105,7 @@ export class ResolveAhead {
       audit?: AuditSink;
       now?: () => number;
       /** the arr's ranking for the hits (release-rank.ts); unset = hedged-search.ts roughRank order */
-      ranker?: Pick<ReleaseRanker, 'enabled' | 'rank'>;
+      ranker?: Pick<ReleaseRanker, 'enabled' | 'rank'> & Partial<Pick<ReleaseRanker, 'preferBoth'>>;
     },
   ) {}
 
@@ -176,11 +180,13 @@ export class ResolveAhead {
       if (req.query.kind === 'movie' && hits.length && bestRes(hits) < top) return this.none(req, `no ${top}p copy in the ID search: Play runs the full search`, t0);
       // ranked like the arr ranks (quality first: 4K before 1080p; HDR / audio / tiers by the profile's scores); a picked audio language first
       if (this.d.ranker?.enabled && hits.length > 1) {
-        const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits, { lang: req.lang }).catch(() => undefined);
+        const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits, { anime: req.anime, lang: req.lang }).catch(() => undefined);
         if (rr) hits = rr.list;
       }
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
-      const cands = hits.slice(0, 12).map((h, rank) => toCand(h, rank));
+      let cands = hits.map((h, rank) => toCand(h, rank));
+      if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.query.kind === 'tv' ? 'sonarr' : 'radarr', cands, req.lang);
+      cands = cands.slice(0, 12);
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);
       const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve', shelfKey: req.key });
       const dead = (c: TriageCandidate) => sel.results.get(c.sig)?.verdict === 'dead';

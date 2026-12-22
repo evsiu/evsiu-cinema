@@ -15,13 +15,20 @@
 //    arr's best release is already in it. When it is another language (an English dub of an anime, a Spanish track of an English film), the
 //    releases that carry it go first, each group still in the arr's quality order; with none that carries it, the order stays as it is.
 //    No extra-languages preference any more: a bigger multi-language file is not preferred.
+//
+// 3. Anime only (Edison, 22 Dec 2026: "Both, if quality is equal"): a copy with Japanese AND English audio goes before the copy it would
+//    replace when it is as good as that one (asGoodAs); otherwise the best Japanese copy stays first. Works inside the groups of 2, so a
+//    language picked for the title still wins. Titles already fetched are left alone: nothing here scores a format in the arr, so no upgrade
+//    of a file in the library starts from it. ANIME_BOTH_AUDIO=off turns only this off.
 // RELEASE_RANK=off disables both (the order is then exactly as before).
 import { variantFit, VARIANTS } from '../../../shared/langvariant';
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { envNumber, envOff } from '../envparse';
 import { pickQualityProfile } from './episodeget';
+import { looksLikePack } from './hedged-search';
 import type { ArrRelease } from './release-prefilter';
+import type { TriageCandidate } from './release-triage';
 
 export interface RankConfig {
   mode: 'on' | 'off';
@@ -32,6 +39,8 @@ export interface RankConfig {
   /** titles parsed per list (NZBgeek answers 100 per query) */
   maxParse: number;
   profileTtlMs: number;
+  /** anime: Japanese + English audio first at equal quality */
+  bothAudio: boolean;
 }
 
 export function rankConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RankConfig {
@@ -42,6 +51,7 @@ export function rankConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RankCon
     deadlineMs: Math.max(100, envNumber(env.RANK_DEADLINE_MS, 1500)),
     maxParse: Math.max(1, Math.floor(envNumber(env.RANK_MAX_PARSE, 120))),
     profileTtlMs: envNumber(env.RANK_PROFILE_TTL_MIN, 10) * 60_000,
+    bothAudio: !envOff((env.ANIME_BOTH_AUDIO ?? 'on').toLowerCase()),
   };
 }
 
@@ -406,6 +416,101 @@ export function preferLanguage<T extends { title?: string | null }>(rows: RankRo
   return { rows: out, promoted: out[0] };
 }
 
+// ---------------------------------------------------------------- anime: Japanese + English audio at equal quality
+
+/**
+ * Japanese anime, by what the arr or Seerr says of the title: Japanese original language (Sonarr's "anime" type or TVDB's Anime genre is
+ * enough when no language is given) and animation. An American or Chinese show filed under anime is not (pure).
+ */
+export function isJapaneseAnime(t: { seriesType?: string; genres?: unknown; originalLanguage?: unknown }): boolean {
+  const genres = (Array.isArray(t.genres) ? t.genres : []).map((g) => String((g as { name?: string } | null)?.name ?? g).toLowerCase());
+  const lang = langCode(typeof t.originalLanguage === 'string' ? t.originalLanguage : (t.originalLanguage as { name?: string } | null | undefined)?.name);
+  const anime = t.seriesType === 'anime' || genres.includes('anime');
+  return lang ? lang === 'ja' && (anime || genres.includes('animation')) : anime;
+}
+
+const JA_EN = /(?<![a-z0-9])(?:(?:ja|jpn?)[ ._]?[+&][ ._]?(?:en|eng)|(?:en|eng)[ ._]?[+&][ ._]?(?:ja|jpn?))(?![a-z0-9])/i;
+
+/**
+ * Does this anime release say it has Japanese AND English audio? "Dual" with another language named (DUAL PT-BR) or a bare MULTi (often
+ * French + Japanese) is no. Only the name counts: the arr's parser also lists subtitle languages ("Eng-Ch-Jap.subtitles") (pure).
+ */
+export function hasBothAudio(title: string | null | undefined): boolean {
+  const a = audioLanguages(title);
+  if (JA_EN.test(title ?? '') || (a.named.has('ja') && a.named.has('en'))) return true;
+  if (!a.dual || releaseVariants(title).size) return false;
+  return [...a.named].every((c) => c === 'ja' || c === 'en');
+}
+
+/** a dub without the Japanese track: "DUBBED", "English Dub", "-GRP.DUB", or only other languages named (pure) */
+export function dubOnly(title: string | null | undefined): boolean {
+  const a = audioLanguages(title);
+  if (hasBothAudio(title) || a.dual || a.multi || a.named.has('ja')) return false;
+  const t = title ?? '';
+  const m = MARKER.exec(t);
+  const tail = m ? t.slice(m.index + m[0].length) : t;
+  return a.named.size > 0 || /(?<![a-z0-9])dub(?:bed)?(?![a-z0-9])/i.test(tail);
+}
+
+/** picture source, best first: disc remux, disc encode, untouched web, re-encoded web, the rest (pure) */
+function sourceRank(name: string): number {
+  if (/remux/i.test(name)) return 4;
+  if (/blu-?ray|\bbd(?:rip)?\b/i.test(name)) return 3;
+  if (/web-?rip/i.test(name)) return 1;
+  return /web/i.test(name) ? 2 : 0;
+}
+
+interface Judged { res: number; source: number; q: number; score: number; size?: number; known: boolean }
+function judge(r: RankRow<{ title?: string | null }>, p: RankProfile): Judged {
+  const f = rowFacts(r, p, { skipItemDependent: true });
+  const name = r.qualityName ?? '';
+  return {
+    res: releaseRes({ title: r.item.title, quality: { quality: { name } } }),
+    source: sourceRank(name || (r.item.title ?? '')),
+    q: f.q,
+    score: f.score,
+    size: r.size,
+    known: f.q > -2,
+  };
+}
+
+/** a second audio track only adds to a file, so a copy with both that is clearly smaller has a more compressed picture */
+const MIN_SIZE_SHARE = 0.9;
+
+/**
+ * Score gaps below the profile's smallest real step (250: one sound format to the next; HDR is 500) are labels, not quality: the streaming
+ * service (75), a repack (5-7), one release-group tier to the next (50-100). Live lists of 22 Dec 2026: Jujutsu Kaisen's DSNP copy leads an
+ * equal CR one by 150 for its service alone.
+ */
+const SAME_SCORE = 249;
+
+/**
+ * Is `a` as good as `b`: the same resolution (a "2160p" anime episode is mostly an upscale of the 1080p one; a real 4K copy leads by its own
+ * score), source, the profile's position and score, and not a smaller file (pure).
+ */
+export function asGoodAs(a: Judged, b: Judged): boolean {
+  return a.known && b.known && a.res === b.res && a.source >= b.source && a.q >= b.q && a.score >= b.score - SAME_SCORE && !(a.size && b.size && a.size < b.size * MIN_SIZE_SHARE);
+}
+
+/**
+ * Walks the list from the best copy down: whenever a later copy with both languages is as good as the one whose turn it is, it goes first.
+ * Copies with only a dub go last (English alone is never "the best Japanese copy"). `group` keeps moves inside a group (the picked language). The rest keeps its order, so a taken-down copy is followed by the next best (pure).
+ */
+export function preferBothAudio<T extends { title?: string | null }>(rows: RankRow<T>[], p: RankProfile, group: (r: RankRow<T>) => number = () => 0, keepDub: (r: RankRow<T>) => boolean = () => false): { rows: RankRow<T>[]; promoted?: RankRow<T> } {
+  const both = new Set(rows.filter((r) => hasBothAudio(r.item.title)));
+  const dub = new Set(rows.filter((r) => dubOnly(r.item.title) && !keepDub(r)));
+  if (!both.size && !dub.size) return { rows };
+  const j = new Map(rows.map((r) => [r, judge(r, p)]));
+  const left = [...rows.filter((r) => !dub.has(r)), ...rows.filter((r) => dub.has(r))];
+  const out: RankRow<T>[] = [];
+  while (left.length) {
+    const head = left[0]!;
+    const at = both.has(head) ? 0 : left.findIndex((r) => both.has(r) && group(r) === group(head) && asGoodAs(j.get(r)!, j.get(head)!));
+    out.push(...left.splice(Math.max(0, at), 1));
+  }
+  return { rows: out, ...(out[0] !== rows[0] ? { promoted: out[0] } : {}) };
+}
+
 // ---------------------------------------------------------------- the ranker
 
 type Kind = 'radarr' | 'sonarr';
@@ -423,7 +528,7 @@ export interface ArrRankable {
 export class ReleaseRanker {
   private profiles = new Map<string, { at: number; p: Promise<RankProfile | undefined> }>();
   private parsed = new Map<string, Parsed | null>();
-  readonly counters = { ranked: 0, reordered: 0, parsed: 0, parseErrors: 0, promoted: 0, failOpen: 0 };
+  readonly counters = { ranked: 0, reordered: 0, parsed: 0, parseErrors: 0, promoted: 0, bothFirst: 0, failOpen: 0 };
   private now: () => number;
 
   constructor(readonly cfg: RankConfig, private d: { fetchImpl?: typeof fetch; arrs: () => { radarr?: ArrEndpoint; sonarr?: ArrEndpoint }; now?: () => number; log?: (msg: string, detail?: Record<string, unknown>) => void }) {
@@ -494,11 +599,24 @@ export class ReleaseRanker {
    */
   async rank<T extends { title?: string | null; size?: number }>(kind: Kind, items: T[], o: { anime?: boolean; lang?: LangWish } = {}): Promise<{ list: T[]; reordered: boolean; promoted?: string }> {
     if (!this.enabled || items.length < 2) return { list: items, reordered: false };
+    const read = await this.parseRows(kind, items, o.anime);
+    if (!read) { this.counters.failOpen++; return { list: items, reordered: false }; }
+    this.counters.ranked++;
+    let sorted = arrOrder(read.rows, read.p);
+    const pref = preferLanguage(sorted, o.lang);
+    sorted = pref.rows;
+    if (pref.promoted) this.counters.promoted++;
+    const reordered = sorted.some((r, i) => r.idx !== i);
+    if (reordered) this.counters.reordered++;
+    return { list: sorted.map((r) => r.item), reordered, ...(pref.promoted ? { promoted: String(pref.promoted.item.title ?? '').slice(0, 140) } : {}) };
+  }
+
+  /** the profile + what the arr's parser says of each title, within deadlineMs; undefined without an arr or a profile */
+  private async parseRows<T extends { title?: string | null; size?: number }>(kind: Kind, items: T[], anime?: boolean): Promise<{ rows: RankRow<T>[]; p: RankProfile } | undefined> {
     const e = this.d.arrs()[kind];
     const t0 = this.now();
-    const p = e ? await Promise.race([this.profile(kind, o.anime), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), this.cfg.deadlineMs); t.unref?.(); })]) : undefined;
-    if (!e || !p) { this.counters.failOpen++; return { list: items, reordered: false }; }
-    this.counters.ranked++;
+    const p = e ? await Promise.race([this.profile(kind, anime), new Promise<undefined>((r) => { const t = setTimeout(() => r(undefined), this.cfg.deadlineMs); t.unref?.(); })]) : undefined;
+    if (!e || !p) return undefined;
     const rows: RankRow<T>[] = items.map((item, idx) => ({ item, idx, formatIds: [], size: item.size }));
     const todo = rows.slice(0, this.cfg.maxParse);
     let next = 0;
@@ -518,13 +636,26 @@ export class ReleaseRanker {
       }
     };
     await Promise.all(Array.from({ length: Math.min(this.cfg.concurrency, todo.length) }, worker));
-    let sorted = arrOrder(rows, p);
-    const pref = preferLanguage(sorted, o.lang);
-    sorted = pref.rows;
-    if (pref.promoted) this.counters.promoted++;
-    const reordered = sorted.some((r, i) => r.idx !== i);
-    if (reordered) this.counters.reordered++;
-    return { list: sorted.map((r) => r.item), reordered, ...(pref.promoted ? { promoted: String(pref.promoted.item.title ?? '').slice(0, 140) } : {}) };
+    return { rows, p };
+  }
+
+  /**
+   * Anime (header, 3): an already ordered list with the Japanese + English copies moved ahead of the copies they equal. The order given
+   * stands for everything else. Only the titles are read (parses are cached from rank()); no arr, no profile or no such copy = no change.
+   */
+  async preferBoth<T extends { title?: string | null; size?: number }>(kind: Kind, items: T[], o: { lang?: LangWish } = {}): Promise<{ list: T[]; promoted?: string }> {
+    if (!this.enabled || !this.cfg.bothAudio || items.length < 2 || !items.some((x) => hasBothAudio(x.title) || dubOnly(x.title))) return { list: items };
+    const read = await this.parseRows(kind, items, true);
+    if (!read) return { list: items };
+    const want = langCode(o.lang?.want);
+    const original = langCode(o.lang?.original) ?? 'ja';
+    // a picked language keeps its lead; a pack never overtakes single episodes
+    const picked = (r: RankRow<T>): boolean => !!want && want !== original && carriesLanguage(r.item.title, r.langNames ?? [], want, original) === true;
+    const group = (r: RankRow<T>): number => (picked(r) ? 2 : 0) + (kind === 'sonarr' && looksLikePack(r.item.title ?? '') ? 1 : 0);
+    const out = preferBothAudio(read.rows, read.p, group, picked);
+    const list = out.rows.map((r) => r.item);
+    if (out.promoted) this.counters.bothFirst++;
+    return { list, ...(out.promoted ? { promoted: String(out.promoted.item.title ?? '').slice(0, 140) } : {}) };
   }
 
   /**
@@ -549,6 +680,14 @@ export class ReleaseRanker {
   summary(): Record<string, unknown> {
     return { mode: this.cfg.mode, counters: this.counters, cachedTitles: this.parsed.size };
   }
+}
+
+/** anime candidates with the Japanese + English copies ahead of those they equal, ranks renumbered to the new order (a deep scan picks by rank) */
+export async function bothAudioFirst(ranker: Partial<Pick<ReleaseRanker, 'preferBoth'>> | undefined, kind: 'sonarr' | 'radarr', cands: TriageCandidate[], lang?: { want?: string; original?: string }): Promise<TriageCandidate[]> {
+  const r = await ranker?.preferBoth?.(kind, cands, { lang }).catch(() => undefined);
+  if (!r) return cands;
+  const moved = r.list.some((c, i) => c !== cands[i]);
+  return r.list.map((c, i) => ({ ...c, ...(moved ? { rank: i } : {}), ...(hasBothAudio(c.title) ? { bothAudio: true } : {}) }));
 }
 
 // ---------------------------------------------------------------- takedown fallback: Dolby Vision without HDR fallback
