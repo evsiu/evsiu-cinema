@@ -28,7 +28,7 @@ export function requestWidth(cssPx: number, dpr = 1, scale = 1, maxDpr = MAX_DPR
  * pictures were asked for at half the size they are shown at, so every poster was soft there (22 Dec 2026).
  */
 export function tvDpr(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent, dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio): number {
-  return /evsiuCinemaTV/.test(ua) && / Gecko\/[\d.]+ /.test(ua) ? Math.min(2, Math.max(1, dpr || 1)) : 1;
+  return / Gecko\/.*evsiuCinemaTV/.test(ua) ? Math.min(2, dpr || 1) : 1;
 }
 /** the width a TV asks for: no allowance for the lift, never more than the screen has */
 export const tvWidth = (css: number, dpr = tvDpr()): number => Math.min(1920 * dpr, requestWidth(css, dpr, 1));

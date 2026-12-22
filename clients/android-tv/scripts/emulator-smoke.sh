@@ -157,11 +157,13 @@ shot 5-home-dpad
 # Menu on a tile opens its list. GeckoView never hands that key to the page, so the Zidoo's build passes it on itself (MainActivity)
 if [ "$FLAVOR" = gecko ]; then
   menu=""
-  for i in 1 2 3 4; do
+  for i in 1 2 3 4 5 6; do
     adb shell input keyevent 82; sleep 2
-    menu=$(screen_text)
-    if echo "$menu" | grep -qE "Go to (movie|show)|Remove from|My List\|.*Trailer"; then break; fi
-    menu=""; adb shell input keyevent 20; sleep 1
+    # words only the list has (the page behind it says "Remove from My List" too)
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
+    menu=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching)[^"]*"' | sort -u | tr '\n' ' ')
+    [ -n "$menu" ] && break
+    adb shell input keyevent 20; sleep 1
   done
   shot 5b-menu
   if [ -n "$menu" ]; then note "ok: Menu opens a tile's list: $menu"; adb shell input keyevent 4; sleep 1; else note "FAIL: Menu opened nothing on a tile: $(screen_text)"; fail=1; fi
@@ -189,13 +191,16 @@ if [ "$FLAVOR" = gecko ]; then
   esac
   note "screen after the player: $(screen_text)"
   # the engine's page process dies (low memory): the app comes back on the page that was open, not on Home
-  tab=$(adb shell ps -A -o PID,NAME | tr -d '\r' | grep "$PKG:tab" | awk '{print $1}' | head -1)
-  if [ -n "$tab" ] && { adb shell run-as $PKG kill -9 "$tab" 2>/dev/null || { adb root > /dev/null 2>&1; sleep 3; adb shell kill -9 "$tab" 2>/dev/null; }; }; then
+  # (ps shows other apps' and isolated processes to root only)
+  adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
+  procs=$(adb shell ps -A -o PID,ARGS | tr -d '\r' | grep "$PKG:")
+  tab=$(echo "$procs" | grep -iE ':[a-z]*tab' | awk '{print $1}' | head -1)
+  if [ -n "$tab" ] && adb shell kill -9 "$tab"; then
     sleep 27; shot 7c-after-kill
     back=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE 'restore: .*' | tail -1)
     if [ -n "$back" ] && [ -n "$(top_activity | grep MainActivity)" ]; then note "ok: the page came back after its process was killed ($back): $(screen_text)"; else note "FAIL: nothing came back after the page's process was killed: $(top_activity) | $(screen_text)"; fail=1; fi
   else
-    note "warn: could not kill the page's process on this image (pid '$tab')"
+    note "warn: could not kill the page's process on this image: $(echo "$procs" | tr '\n' '|')"
   fi
 fi
 
