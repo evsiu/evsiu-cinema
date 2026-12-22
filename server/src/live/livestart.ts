@@ -78,12 +78,24 @@ export interface Resolved {
   full: boolean;
   ms: { playlist: number; variant: number; segment: number; total: number };
 }
-export interface ResolveOpts { deep: boolean; /** how many start segments to fetch (default 2: the first gates the picture, the second rides along); an ahead-of-time warm takes 1 */ take?: number; /** the highest bandwidth the start rendition may have (default 19 Mbit/s) */ maxBw?: number; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void }
+export interface ResolveOpts { deep: boolean; /** how many start segments to fetch (default 2: the first gates the picture, the second rides along); an ahead-of-time warm takes 1 */ take?: number; /** the highest bandwidth the start rendition may have (default 19 Mbit/s) */ maxBw?: number; playlistMs: number; variantMs?: number; segmentMs?: number; syncCount?: number; signal: AbortSignal; onPlaylist?: (r: Resolved) => void; /** the start rendition's address as it was last time (LiveHistory.hint): asked for beside the main playlist instead of after it */ hint?: string }
 
 export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: ResolveOpts): Promise<Resolved | null> {
   const t0 = deps.now();
+  // A channel nobody opened for a minute costs a new connection per step (VPN tunnel, TLS), one step after the other. Most channels keep
+  // their rendition's address, so it is asked for at the same moment, and its start segment as soon as it answers. The main playlist still
+  // decides: when it names another rendition, the early answer is dropped and the steps run as before.
+  const off = new AbortController();
+  const early = o.deep && o.hint && o.hint !== candidate
+    ? deps.fetchText(o.hint, o.variantMs ?? 6000, AbortSignal.any([o.signal, off.signal])).then((r) => {
+      if (!r || off.signal.aborted || r.text.includes('#EXT-X-STREAM-INF') || !r.text.includes('#EXTINF')) return null;
+      const s = startSegmentUrls(r.text, r.url, o.syncCount ?? 5, 1)[0];
+      if (s) void deps.fetchSegment(s, o.segmentMs ?? 8000, o.signal).catch(() => false);
+      return r;
+    }).catch(() => null)
+    : undefined;
   const p = await deps.fetchText(candidate, o.playlistMs, o.signal);
-  if (!p || !looksLikePlaylist(null, p.text)) return null;
+  if (!p || !looksLikePlaylist(null, p.text)) { off.abort(); return null; }
   const t1 = deps.now();
   const out: Resolved = { candidate, raw: p.text, finalUrl: p.url, full: !o.deep, ms: { playlist: t1 - t0, variant: 0, segment: 0, total: t1 - t0 } };
   if (!o.deep) return out;
@@ -92,14 +104,15 @@ export async function resolveCandidate(candidate: string, deps: ResolveDeps, o: 
   let mediaUrl = p.url;
   if (p.text.includes('#EXT-X-STREAM-INF')) {
     const v = pickStartVariant(p.text, p.url, o.maxBw);
+    if (!v || v.url !== o.hint) off.abort();
     if (!v) return out;
-    const vr = await deps.fetchText(v.url, o.variantMs ?? 6000, o.signal);
+    const vr = (v.url === o.hint ? await early : null) ?? await deps.fetchText(v.url, o.variantMs ?? 6000, o.signal);
     out.ms.variant = deps.now() - t1;
     if (!vr || vr.text.includes('#EXT-X-STREAM-INF') || !vr.text.includes('#EXTINF')) return out;
     out.variant = { url: v.url, raw: vr.text, finalUrl: vr.url };
     mediaText = vr.text;
     mediaUrl = vr.url;
-  } else if (!p.text.includes('#EXTINF')) return out;
+  } else { off.abort(); if (!p.text.includes('#EXTINF')) return out; }
   const segs = startSegmentUrls(mediaText, mediaUrl, o.syncCount ?? 5, o.take ?? 2);
   const t2 = deps.now();
   if (!segs.length) return out;
@@ -285,16 +298,22 @@ export const SLOW_START_MS = 2500;
 export interface HistoryIo { read(): string | undefined; write(s: string): void }
 interface Won { url: string; ms: number; at: number; /** time to the first segment of the start rendition */ seg?: number }
 
+interface Hint { url: string; at: number; /** false: the address was another one the time before (a session token in it), so guessing it is a wasted request */ same: boolean }
+/** how long a stream's rendition address is worth guessing */
+const HINT_TTL_MS = 14 * 24 * 3600_000;
+
 /** which stream last delivered for each channel (persisted), and which streams failed lately */
 export class LiveHistory {
   private wins = new Map<string, Won>();
+  private hints = new Map<string, Hint>();
   private fails = new Map<string, number>();
   private dirty = false;
   constructor(private io?: HistoryIo, private now: () => number = Date.now, private ttlMs = 12 * 3600_000, private failMs = 10 * 60_000) {
     try {
-      const j = JSON.parse(io?.read() ?? 'null') as { wins?: [string, Won][]; fails?: [string, number][] } | null;
+      const j = JSON.parse(io?.read() ?? 'null') as { wins?: [string, Won][]; fails?: [string, number][]; hints?: [string, Hint][] } | null;
       for (const [k, v] of j?.wins ?? []) if (v && typeof v.url === 'string') this.wins.set(k, v);
       for (const [k, v] of j?.fails ?? []) if (typeof v === 'number') this.fails.set(k, v);
+      for (const [k, v] of j?.hints ?? []) if (v && typeof v.url === 'string') this.hints.set(k, v);
     } catch { /* first run / unreadable: start empty */ }
   }
   private key = (name: string) => name.trim().toLowerCase();
@@ -309,6 +328,19 @@ export class LiveHistory {
     this.wins.set(k, { url, ms: Math.round(ms), at: this.now(), ...(segMs !== undefined ? { seg: Math.round(segMs) } : {}) });
     if (this.wins.size > 4000) this.wins.delete(this.wins.keys().next().value as string);
     this.fails.delete(url);
+    this.dirty = true;
+  }
+  /** the address of the rendition this stream started on last time (per bandwidth cap: a tile starts on another one), when it is one that stays */
+  hint(candidate: string, maxBw?: number): string | undefined {
+    const h = this.hints.get(`${maxBw ?? ''}|${candidate}`);
+    return h?.same && this.now() - h.at < HINT_TTL_MS ? h.url : undefined;
+  }
+  noteVariant(candidate: string, url: string, maxBw?: number): void {
+    const k = `${maxBw ?? ''}|${candidate}`;
+    const prev = this.hints.get(k);
+    this.hints.delete(k);
+    this.hints.set(k, { url, at: this.now(), same: !prev || prev.url === url });
+    if (this.hints.size > 4000) this.hints.delete(this.hints.keys().next().value as string);
     this.dirty = true;
   }
   /** the best rendition's first segment was slow to arrive last time: start the player low and let it step up, instead of on a segment that takes seconds */
@@ -329,7 +361,7 @@ export class LiveHistory {
     this.dirty = false;
     const t = this.now();
     try {
-      this.io.write(JSON.stringify({ wins: [...this.wins].filter(([, v]) => t - v.at < this.ttlMs), fails: [...this.fails].filter(([, v]) => v > t) }));
+      this.io.write(JSON.stringify({ wins: [...this.wins].filter(([, v]) => t - v.at < this.ttlMs), fails: [...this.fails].filter(([, v]) => v > t), hints: [...this.hints].filter(([, v]) => t - v.at < HINT_TTL_MS) }));
     } catch { /* best effort */ }
   }
 }
