@@ -2,7 +2,7 @@
 // anywhere else goes through hls.js (its own lazy chunk). Shared by the player and Multiview, so a transcoded /
 // remuxed live channel plays in a Multiview tile on Chrome too (it used to get <video src=*.m3u8> and stay black).
 import type Hls from 'hls.js';
-import type { ErrorData, HlsConfig } from 'hls.js';
+import type { ErrorData, FetchLoader, FragmentLoaderContext, HlsConfig } from 'hls.js';
 
 type HlsCtor = typeof Hls;
 
@@ -81,8 +81,14 @@ export function watchSeekLoads(h: SeekWatchHls, events: { FRAG_LOADING: string }
 }
 
 /** VOD only: a cold Usenet article fetch + an ffmpeg start can take well over hls.js's default 10 s to first byte, which aborted
- *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings. */
+ *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings.
+ *  `progressive`: a piece is appended as it arrives, so the picture after a jump shows from the piece's first ~1 s fragment
+ *  (the BFF sends a new job's first piece fragment by fragment, server/src/playback/firstpiece.ts), not after all 20-75 MB.
+ *  Needs hls.js >= 1.7.5: 1.7.3 checked every later ~1 s slice of a piece against the piece's START time and, once a slice was more
+ *  than ~0.1 % of the play position past it (4 s at 57 min), re-anchored its clock to that slice: the rest of the piece landed on top
+ *  of the first 4 s, the buffer stopped growing (bufferAppendNoProgress) and the sound moved with it (14 Dec, Edge, Odyssey piece 855). */
 const VOD_LOAD_POLICIES = {
+  progressive: true,
   fragLoadPolicy: {
     default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
   },
@@ -90,6 +96,24 @@ const VOD_LOAD_POLICIES = {
     default: { maxTimeToFirstByteMs: 20000, maxLoadTimeMs: 20000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
   },
 } as unknown as Partial<HlsConfig>;
+
+/** hls.js keeps a piece back until 128 KB of it are in. That is under 50 ms of a 4K picture but MORE than a whole 3.84 s piece of stereo
+ *  sound (92 KB), so sound sent in 0.64 s parts (server/src/playback/audiohls.ts SEG_PARTS) still waited for its last one, and so did
+ *  the picture beside it. Sound is passed on from 4 KB; everything else as hls.js does it. */
+export const SOUND_CHUNK = 4096;
+export function chunkFor(type: string | undefined, highWaterMark: number | undefined): number | undefined {
+  return type === 'audio' && highWaterMark !== undefined && Number.isFinite(highWaterMark) ? Math.min(SOUND_CHUNK, highWaterMark) : highWaterMark;
+}
+function soundFirstLoader(Base: typeof FetchLoader): HlsConfig['fLoader'] {
+  if (typeof fetch !== 'function' || typeof ReadableStream !== 'function') return undefined;
+  return class extends Base {
+    load(...[context, config, callbacks]: Parameters<FetchLoader['load']>): void {
+      const type = (context as Partial<FragmentLoaderContext>).frag?.type;
+      config.highWaterMark = chunkFor(type, config.highWaterMark) ?? 0; // (made for this one load; hls.js reads its timeout back from it)
+      super.load(context, config, callbacks);
+    }
+  } as unknown as HlsConfig['fLoader'];
+}
 
 /** live callers (the player's live branch, live preview tiles) tune the live edge / start rendition; they keep hls.js's own load policies */
 function isLiveConfig(c: Partial<HlsConfig> | undefined): boolean {
@@ -138,13 +162,13 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
   }
   // the single-file demo never streams HLS; the constant check lets the bundler drop hls.js from it
   (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : import('hls.js')).then(
-    ({ default: Ctor }) => {
+    ({ default: Ctor, FetchLoader: Fetcher }) => {
       if (destroyed) return;
       if (!Ctor.isSupported()) {
         v.src = url;
         return;
       }
-      h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : VOD_LOAD_POLICIES), ...o.config });
+      h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : { ...VOD_LOAD_POLICIES, fLoader: soundFirstLoader(Fetcher) }), ...o.config });
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
         if (destroyed || !data.fatal) return;

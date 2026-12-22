@@ -365,7 +365,10 @@ services:
       CACHE_DIR: /cache
       ANDROID_APK_DIR: /apk
       EVSIU_SELF_RESTART: "on"
+      # a jump's first picture piece straight from Jellyfin's transcode folder as ffmpeg writes it (server/src/playback/firstpiece.ts)
+      JF_TRANSCODES: /jf-transcodes
     volumes:
+      - ${EVSIU_DATA}/cache/jellyfin/transcodes:/jf-transcodes:ro
       - ${EVSIU_DATA}/config/evsiu:/config
       - ${EVSIU_DATA}/cache/evsiu:/cache
       - ${EVSIU_DATA}/cache/heads:/heads

@@ -17,6 +17,14 @@
 #      later piece came one place off: the picture skipped and later jumps landed up to 9 s wrong (22 Dec, The Odyssey in Chrome). Once
 #      the jump is at least one piece length past "start number x piece length", every keyframe ends a piece in the list, so ffmpeg is
 #      told the same with a short -hls_time. Copied video only. EVSIU_FF_CUTS=0 turns this part off.
+#   4. writes the first seconds of the picture a second time, as a file that grows in slices of about half a second:
+#      "<transcodes>/evsiu-first/<job>.evsiu-first-<piece>-<md5 of the input path, 12 hex>-h<piece length>-l<seconds>-t<start, epoch ms>.mp4".
+#      Jellyfin's hls output keeps a whole piece in memory and writes it at once (20-75 MB for 4K), and Jellyfin sends it only once the
+#      NEXT piece exists too, so a jump into a part that is not stored yet waited for both. The app sends this file to the player slice by
+#      slice instead (server/src/playback/firstpiece.ts). It is a second OUTPUT of the same ffmpeg: the film is read once, nothing extra
+#      comes from Usenet (the first try, 14 Dec, ran a second ffmpeg that read the film again and slowed cold jumps down). Copied
+#      picture into fMP4 only. The folder is separate because Jellyfin takes every "<job>*.mp4" beside its pieces for a piece; files older than
+#      10 minutes go at the next start. Off: EVSIU_FF_FIRST=0 or the file /config/evsiu-ffmpeg/first-off (from the next jump on).
 # Everything else (live TV, transcodes without -readrate, trickplay, subtitle extraction, -version checks) is passed through untouched.
 # EVSIU_FF_OFF=1 (or the file /config/evsiu-ffmpeg/off) turns it into a plain pass-through.
 REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
@@ -26,6 +34,7 @@ BURST=${EVSIU_FF_BURST:-30}
 ANALYZE=${EVSIU_FF_ANALYZE:-5M}
 
 hls=0; filein=0; burst=0; nosubs=0; fmt=""; prev=""; copy=0; ss=""; num=""; len=""
+fmp4=0; seg=""; path=""; vmap=""; vtag=""; vbsf=""
 for a in "$@"; do
   case "$a" in
     -readrate_initial_burst) burst=1 ;;
@@ -37,6 +46,12 @@ for a in "$@"; do
     -ss) ss=$a ;;
     -start_number) num=$a ;;
     -hls_time) len=$a ;;
+    -hls_segment_type) [ "$a" = fmp4 ] && fmp4=1 ;;
+    -hls_segment_filename) seg=$a ;;
+    -i) case "$a" in file:*) path=${a#file:} ;; esac ;;
+    -map) [ -z "$vmap" ] && vmap=$a ;;
+    -tag:v:0) vtag=$a ;;
+    -bsf:v|-bsf:v:0) vbsf=$a ;;
   esac
   [ "$prev" = "-f" ] && [ "$a" = hls ] && hls=1
   [ "$prev" = "-f" ] && [ -z "$fmt" ] && fmt=$a
@@ -62,4 +77,26 @@ while [ "$n" -gt 0 ]; do
   if [ "$prev" = "-readrate" ] && [ "$burst" = 0 ] && [ "$BURST" != 0 ]; then set -- "$@" -readrate_initial_burst "$BURST"; burst=1; fi
   prev=$a
 done
+
+# the growing copy of the first seconds (4): one more output at the end of the line
+FIRST=${EVSIU_FF_FIRST:-1}
+[ -e "${EVSIU_FF_FIRSTOFF:-/config/evsiu-ffmpeg/first-off}" ] && FIRST=0
+case "$vmap" in 0:[0-9]*) ;; *) FIRST=0 ;; esac
+case "$seg" in *%d.mp4) ;; *) FIRST=0 ;; esac
+if [ "$FIRST" != 0 ] && [ "$copy" = 1 ] && [ "$fmp4" = 1 ] && [ -n "$path" ] && [ -n "$num" ] && [ -n "$len" ]; then
+  # longer than any piece seen (10.4 s); it ends there so that the disk is not written twice for the whole film
+  sec=${EVSIU_FF_FIRST_SEC:-14}
+  dir="$(dirname "$seg")/evsiu-first"
+  key=$(printf %s "$path" | md5sum | cut -c1-12)
+  to=$(awk -v s="${ss:-0}" -v l="$sec" 'BEGIN { k = split(s, p, ":"); t = 0; for (i = 1; i <= k; i++) t = t * 60 + p[i]; printf "%.3f", t + l }' 2>/dev/null)
+  if [ -n "$key" ] && [ -n "$to" ] && mkdir -p "$dir" 2>/dev/null && [ -w "$dir" ]; then
+    find "$dir" -maxdepth 1 -type f -mmin +10 -delete 2>/dev/null
+    set -- "$@" -map "$vmap" -codec:v:0 copy
+    [ -n "$vtag" ] && set -- "$@" -tag:v:0 "$vtag"
+    [ -n "$vbsf" ] && set -- "$@" -bsf:v "$vbsf"
+    set -- "$@" -an -sn -dn -map_metadata -1 -map_chapters -1 -avoid_negative_ts disabled -max_muxing_queue_size 2048 -to "$to" \
+      -f mp4 -movflags +frag_keyframe+empty_moov+default_base_moof+frag_discont+skip_sidx -frag_duration 500000 -flush_packets 1 \
+      -y "$dir/$(basename "${seg%\%d.mp4}").evsiu-first-$num-$key-h${cut:-$len}-l$sec-t$(date +%s%3N).mp4"
+  fi
+fi
 exec "$REAL" "$@"
