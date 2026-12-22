@@ -13,7 +13,7 @@ reaches each one, what to touch, and which checks stop a change that leaves one 
 | **Zidoo's home screen** | evsiu Home (repo `evsiu/evsiu-home`) | (no web pages) | Control Center › Software update; its newest build rides in every release of this repo |
 | LG | launcher that frames the server's web app | with the server | rarely needed (`.ipk`) |
 | Samsung | package that starts the server's own copy (`tizen/boot.js`), its packaged copy if there is none | with the server | rarely needed (`.wgt`) |
-| Apple TV | a separate SwiftUI app (`clients/apple-tv`) | **no: see below** | from Xcode |
+| Apple TV (**on hold**, 22 Dec 2026) | a separate SwiftUI app (`clients/apple-tv`) | no: see below | from Xcode |
 
 Releases carry every app ([RELEASING.md](RELEASING.md)); friends' servers fetch them by themselves (`apk-fetch`).
 
@@ -28,8 +28,8 @@ Releases carry every app ([RELEASING.md](RELEASING.md)); friends' servers fetch 
    and keep the page working without it.
 3. **The player's look or controls**: the web player is the reference; the Android player (`PlayerActivity.kt`) gets the same change.
 4. **The Zidoo's home screen**: the evsiu-home repo. `HomeLink.kt` is a contract with a copy in both repos: change both.
-5. **Apple TV** draws its own screens in Swift, so a new page or control has to be built there too. Say so in the pull request:
-   either done, or listed as not on Apple TV yet.
+5. **Apple TV** is on hold (Edison, 22 Dec 2026), so nothing needs to be built for it now. When it is picked up again: it draws its own
+   screens in Swift, so features have to be built there separately.
 
 If a device really can't do something (a decoder, an Android version), say which one and why in the pull request, and show the
 viewer something that works instead.

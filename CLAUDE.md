@@ -22,7 +22,7 @@ evsiu Media (this repo is named evsiu-cinema): Edison's private Apple-TV-style s
 - The Fire TV app is personal use only (sideloaded), never published.
 
 ## Every request covers every device (Edison, 21 Dec 2026)
-Edison and his friends ask in general terms ("we need a new feature"). That always means every device: browsers, phones, Fire TV, Google TV, **Zidoo**, Samsung, LG (and Apple TV, a separate app). Never ask which device; never leave one out without saying so. `docs/every-device.md` says where to build it and which checks prove it.
+Edison and his friends ask in general terms ("we need a new feature"). That always means every device: browsers, phones, Fire TV, Google TV, **Zidoo**, Samsung, LG. Apple TV is on hold (Edison, 22 Dec 2026: the developer account costs $99): don't build for it until he picks it up again. Never ask which device; never leave one out without saying so. `docs/every-device.md` says where to build it and which checks prove it.
 - Build it in `web/` or `server/` when possible: it reaches every device with the server's update. Never gate a feature on one device's name; detect the ability.
 - Device abilities go in the Android app's shared code (`clients/android-tv/app/src/main`, `core`), never in one flavor. A bridge method goes in `bridge.ts` (optional), `NativeBridge.kt` + its `call()`, and the Zidoo's `bridge.js`.
 - A new page gets a line in `e2e-engines/pages.ts`. `tests/unit/every-device.test.ts` fails when a device was missed: fix the gap, never the test.
