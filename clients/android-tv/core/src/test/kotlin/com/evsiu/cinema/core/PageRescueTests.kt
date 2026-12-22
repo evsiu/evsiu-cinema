@@ -25,6 +25,14 @@ class PageRescueTests {
     }
 
     @Test
+    fun freshAnswersGoAheadOfTheEventsThatEndAPlay() {
+        val spec = "s"
+        for (t in listOf(PlayerEvents.ERROR, PlayerEvents.STOP, PlayerEvents.ENDED, PlayerEvents.CLOSED)) assertEquals(true, PageRescue.changesAnswers(PlayerEvents.json(t, spec, 5.0)))
+        for (t in listOf(PlayerEvents.START, PlayerEvents.PROGRESS, PlayerEvents.PAUSE, PlayerEvents.ZAP)) assertEquals(false, PageRescue.changesAnswers(PlayerEvents.json(t, spec, 5.0)))
+        assertEquals(false, PageRescue.changesAnswers("not json"))
+    }
+
+    @Test
     fun neverAPlayPageOrAnotherSite() {
         assertNull(PageRescue.path(base, "$base/play/tmdb-movie-1?restart=1"))
         assertNull(PageRescue.path(base, "http://example.com/title"))

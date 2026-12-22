@@ -23,11 +23,20 @@ interface Page {
     /** run [js] in the page; [done] gets its result as JSON text (or "null") */
     fun eval(js: String, done: ((String) -> Unit)? = null)
 
+    /**
+     * [eval] for the player's events, in order. [refresh]: the event can change what the bridge answers (a refused bitstream, a new
+     * sound choice), so an engine that keeps a copy of the answers sends the new ones first: the page may start the next try at once.
+     */
+    fun event(js: String, refresh: Boolean) = eval(js)
+
     /** see-through while a native preview plays behind the page; the app's base colour otherwise */
     fun setSeeThrough(on: Boolean)
 
     /** one Back for the web app's own back stack */
     fun back()
+
+    /** true = the page took the remote's Menu here as a DOM event (an engine that never hands that key to the page) */
+    fun menu(repeat: Boolean): Boolean = false
 
     /** the bridge's answers changed on their own (HDMI plug): an engine that keeps a copy of them sends it again */
     fun refreshBridge() {}

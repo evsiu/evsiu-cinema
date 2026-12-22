@@ -148,6 +148,10 @@ object PageScripts {
     const val PAGE_BACK_JS = "(function(){var t=document.activeElement||document.body;var o={key:'Escape',code:'Escape',bubbles:true,cancelable:true};" +
         "t.dispatchEvent(new KeyboardEvent('keydown',o));t.dispatchEvent(new KeyboardEvent('keyup',o));})()"
 
+    /** the remote's Menu, for GeckoView, which keeps that key from the page (GeckoSession's key filter): the tile lists and the player's tabs open on it */
+    fun menuJs(repeat: Boolean) = "(function(){var t=document.activeElement||document.body;var o={key:'ContextMenu',code:'ContextMenu',bubbles:true,cancelable:true,repeat:$repeat};" +
+        "t.dispatchEvent(new KeyboardEvent('keydown',o));" + (if (repeat) "" else "t.dispatchEvent(new KeyboardEvent('keyup',o));") + "})()"
+
     /** the in-page player: pause the <video> before the page is frozen, so the saved position and the picture agree */
     const val PAUSE_VIDEO_JS = "(function(){var v=document.querySelector('video');if(v&&!v.paused){try{window.dispatchEvent(new Event('evsiu:app-pause'));}catch(e){}v.pause();}})()"
 }

@@ -20,6 +20,16 @@ object PageRescue {
         else -> UNKNOWN
     }
 
+    /**
+     * Can this player event leave the bridge's answers different (what the box plays, the sound choice)? The player steps the sound down
+     * when the soundbar refuses it, and its Info panel changes it. GeckoView's page answers from a copy: without fresh answers the
+     * page asked for the same refused sound again.
+     */
+    fun changesAnswers(eventJson: String): Boolean {
+        val type = try { Json.parse(eventJson).obj()?.str("type") } catch (_: IllegalArgumentException) { null }
+        return type == PlayerEvents.ERROR || type == PlayerEvents.STOP || type == PlayerEvents.ENDED || type == PlayerEvents.CLOSED
+    }
+
     /** the path to open again: the page that was open; null (Home) for a play page, which would start the film again, or another site */
     fun path(base: String, url: String?): String? {
         if (url == null || !ServerCheck.sameOrigin(base, url)) return null

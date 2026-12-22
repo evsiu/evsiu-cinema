@@ -197,6 +197,10 @@ html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.gla
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
   text-shadow: var(--lg-text-shadow);
 }
+/* the lit button stays white with dark words: the glass fill above is the stronger rule and left dark words on dark glass wherever a button is not
+   inside .page (the trailer's play bar, the watch party screens: "Close" and "Cancel" could not be read on any TV, 22 Dec 2026) */
+html.glass-lite .btn-pill:not(.btn-primary) { color: var(--ink); }
+html.kbd .btn.btn.is-focused { background: var(--ink); color: var(--on-ink); text-shadow: none; }
 /* glass-lite overlays: a PRE-BAKED backdrop instead of a live blur. PageBackdrop publishes the tiny, already blurred and scrimmed art of the page behind (--pb-soft, ~48 px wide);
    the panel paints it viewport-aligned (fixed, 100vw x 100vh: upscaling a tiny image IS the blur) under a tint, the sheen and the rim. One static image per sheet: no filter, no
    backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
