@@ -172,6 +172,8 @@ class GeckoPage(
         }
     }
 
+    override fun refreshBridge() = pushSnapshot()
+
     private fun pushSnapshot() = io.execute {
         val snap = JSONObject()
         for ((k, v) in bridge.snapshot()) snap.put(k, v ?: JSONObject.NULL)

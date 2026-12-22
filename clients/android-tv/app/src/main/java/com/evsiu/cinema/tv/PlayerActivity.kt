@@ -187,6 +187,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         /** Audio sync choices in the info panel, in the order OK walks them (ms; positive = the picture waits for the sound) */
         val SYNC_STEPS = intArrayOf(0, 40, 80, 120, 160, 200, 250, 300, 400, -40, -80, -120, -160, -200)
         const val EXTRA_SPEC = "spec"
+        /** the reduced-sound notice was shown in this app start (tellBareSink) */
+        private var bareSinkTold = false
         private const val HIDE_AFTER_MS = 5000L
         private const val SCRUB_COMMIT_MS = 700L
         private const val TUNE_TIMEOUT_MS = 20_000L
@@ -2963,7 +2965,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
             // stricter check in core/PassthroughEvidence.kt adds any, the sink takes the same list the server was told.
             // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
             val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
-            if (r.added.isEmpty()) return object : DefaultRenderersFactory(this) {
+            playReport.bareSink = r.bare
+            tellBareSink(r.bare)
+            if (r.added.isEmpty() && !r.bare) return object : DefaultRenderersFactory(this) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
                     super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { SyncedSink(it) }
             }
@@ -2977,6 +2981,17 @@ class PlayerActivity : TvActivity(), Player.Listener {
             else -> AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
         }
         return fixedSink(fixed)
+    }
+
+    /** The soundbar's list shrank to plain Dolby Digital on a box that has seen a better one: say how to get it back (once per app start) */
+    private fun tellBareSink(bare: Boolean) {
+        if (!bare) {
+            if (PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, emptySet())).formats.size > 1) prefs.richSinkSeen = true
+            return
+        }
+        if (!prefs.richSinkSeen || bareSinkTold) return
+        bareSinkTold = true
+        Toast.makeText(this, R.string.bare_sink, Toast.LENGTH_LONG).show()
     }
 
     @Suppress("DEPRECATION")

@@ -13,7 +13,10 @@ package com.evsiu.cinema.core
  *  - a format is ADDED only when the AudioTrack opens it at a real film layout (48 kHz, at least 5.1: [direct]) AND the
  *    HDMI sink lists it ([hdmi]: AudioDeviceInfo.getEncodings / the HDMI plug broadcast, i.e. the soundbar's EDID);
  *  - a format whose AudioTrack failed to open on this box before ([refused], remembered by the player) is never claimed
- *    again, Media3's own or added. The server then converts it, as before.
+ *    again, Media3's own or added. The server then converts it, as before;
+ *  - a sink that lists plain Dolby Digital and nothing else ([bare]) is believed over the box's own claims. The Zidoo started
+ *    while its soundbar was on another input (22 Dec 2026): it had only that stand-in list, still opened every format, and
+ *    the film's lossless track played in silence. The server converts to Dolby Digital until the full list is back.
  */
 data class PassthroughEvidence(
     /** Media3 AudioCapabilities.supportsEncoding */
@@ -27,7 +30,7 @@ data class PassthroughEvidence(
     val refused: Set<Passthrough> = emptySet(),
 )
 
-data class PassthroughResult(val formats: Set<Passthrough>, val maxChannels: Int, val added: Set<Passthrough>)
+data class PassthroughResult(val formats: Set<Passthrough>, val maxChannels: Int, val added: Set<Passthrough>, val bare: Boolean = false)
 
 object PassthroughResolver {
     /** the fewest channels a film track of this format has: what the direct check must open */
@@ -37,10 +40,14 @@ object PassthroughResolver {
         val added = e.direct
             .filter { (f, ch) -> ch >= FILM_CHANNELS && f in e.hdmi && f !in e.media3 }
             .keys - e.refused
-        val formats = (e.media3 + added) - e.refused
+        val bare = bare(e.hdmi) && e.media3.any { it !in e.hdmi }
+        val formats = (if (bare) e.media3 intersect e.hdmi else e.media3 + added) - e.refused
         val maxCh = maxOf(e.media3MaxChannels, added.maxOfOrNull { e.direct[it] ?: 0 } ?: 0)
-        return PassthroughResult(formats, maxCh, added)
+        return PassthroughResult(formats, maxCh, added, bare)
     }
+
+    /** an HDMI list with Dolby Digital alone (an empty list = this Android says nothing about its sink: never a reason to doubt it) */
+    fun bare(hdmi: Set<Passthrough>): Boolean = hdmi == setOf(Passthrough.AC3)
 
     /** prefs storage of [PassthroughEvidence.refused]: "TRUEHD,DTS_HD" */
     fun parseRefused(s: String?): Set<Passthrough> =

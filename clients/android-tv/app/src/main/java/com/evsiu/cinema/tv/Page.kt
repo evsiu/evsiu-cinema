@@ -29,6 +29,8 @@ interface Page {
     /** one Back for the web app's own back stack */
     fun back()
 
+    /** the bridge's answers changed on their own (HDMI plug): an engine that keeps a copy of them sends it again */
+    fun refreshBridge() {}
     fun resume()
     fun pause()
     fun destroy()
