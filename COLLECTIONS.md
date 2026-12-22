@@ -60,7 +60,14 @@ Each entry is a TMDB discover recipe through Seerr. It can use any of these inpu
 - runtime, vote average, and a vote-count floor and ceiling;
 - a release window and original languages;
 - a seed title, whose TMDB collection (for sagas) or network (for TV) is read at runtime;
-- a curated title list (Best Picture and Palme d'Or winners), matched by exact title and year.
+- release months (summer blockbusters opened from May to August, of any year);
+- an award (Best Picture, Palme d'Or): every winner, read weekly from Wikidata (`server/src/catalog/awards.ts`), with a
+  saved copy for when Wikidata can't answer;
+- a curated title list, matched by exact title and year. With keywords beside it, the list comes first and everything
+  TMDB tags follows.
+
+Every keyword of a recipe that TMDB has counts. If one can't be asked, the row is "unknown" and the last good one
+stays; it is never shown shorter. Season shelves (summer, winter) leave Christmas titles to the Christmas shelves.
 
 **No keyword, company, collection or network id is hard-coded.** They are resolved **by name** through
 `/search/keyword`, `/search/company` and seed-title details, then cached for 30 days. If a recipe's names don't

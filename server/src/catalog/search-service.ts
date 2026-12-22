@@ -18,7 +18,7 @@ import { parseQuery } from '../../../shared/search/parse';
 import { placesMatching } from '../../../shared/search/places';
 import { SERVICES } from '../../../shared/catalog/services';
 import { THEMES, themeById, type ThemeDef } from '../../../shared/search/themes';
-import { matchEntity, nearEntity, type SearchEntity } from '../../../shared/search/entities';
+import { matchEntity, namesEntity, nearEntity, type SearchEntity } from '../../../shared/search/entities';
 import type { Person, SearchPage, SearchQuery, ThemeList, TitleSummary } from '../../../shared/types';
 import type { JellyfinAdapter } from '../upstream/jellyfin';
 import type { SeerrClient, SeerrMovieResult, SeerrPage, SeerrResult, SeerrTvResult } from '../upstream/seerr';
@@ -30,6 +30,7 @@ import type { Spelling } from './spelling';
 import { allowedTypos, editDistance, fuzzyScore } from '../../../shared/search/fuzzy';
 import { countryCode, describeIntent, parseIntent, satisfies, type Checkable, type Intent } from '../../../shared/search/intent';
 import { matchThemes } from '../../../shared/search/themes';
+import { isUnreleased } from '../../../shared/release-gate';
 import type { TmdbClient } from '../upstream/tmdb';
 import type { Wikidata } from '../upstream/wikidata';
 
@@ -55,9 +56,10 @@ export interface SearchPorts {
   /** service id → TMDB watch-provider ids, and the household region: a search for a service's name lists what is ON that service */
   providers?: () => Promise<Record<string, number[]>>;
   region?: string;
-  /** a studio / franchise the person named: the titles of its collections (the same lists as its brand page), in page order */
-  /** `limit`: how deep each list is read (a network's page interleaves its channels: Sherlock is BBC's 166th) */
-  collectionTitles?: (s: SearchSession, ids: string[], limit?: number) => Promise<TitleSummary[]>;
+  /** a studio / franchise the person named, or a theme's shelves: the titles of its collections (the same lists as its brand page), in page order */
+  /** `limit`: how deep each list is read (a network's page interleaves its channels: Sherlock is BBC's 166th); `anySeason`: a holiday's shelf
+   *  outside its window too; `failed`: told when a list could not be read whole */
+  collectionTitles?: (s: SearchSession, ids: string[], limit: number, o?: { anySeason?: boolean; failed?: () => void }) => Promise<TitleSummary[]>;
   /** a person the person named exactly: their films and series (TMDB combined credits), best known first */
   personTitles?: (s: SearchSession, tmdbPersonId: number) => Promise<TitleSummary[]>;
   /** "did you mean": popular title / people words (spelling.ts) */
@@ -295,6 +297,11 @@ export function themeCovers(t: { label: string; aliases?: string[] }, text: stri
     return qs.some(near) && qs.every((w) => near(w) || THEME_FILL.has(w));
   });
 }
+
+/** how deep a theme's shelf is read */
+const THEME_SHELF_LIMIT = 200;
+/** what a theme's own tag or shelf is worth in its ranking, as powers of ten of votes */
+const OWN_TAG_VOTES = 1.8;
 
 // ---------- the obtainable side ----------
 interface Source {
@@ -624,13 +631,25 @@ export class SearchService {
         const more = await Promise.all(names.map((n) => withTimeout(this.keywords.occasions(n, (x) => this.lookupKeyword(x, s, shared), failed), lookupMs, [] as number[], failed)));
         for (const m of more) for (const id of m) ids.add(id);
       }
+      // a theme that is a TMDB genre ("horror", "westerns"): the genre's own list; its tags stand in for a kind TMDB has no such genre for
+      const byTag = (['movie', 'tv'] as const).filter((m) => !th.tmdbGenres?.[m]);
+      for (const media of ['movie', 'tv'] as const) {
+        const gid = th.tmdbGenres?.[media];
+        if (!gid) continue;
+        for (const sortBy of ['popularity.desc', 'vote_count.desc'] as const) {
+          sources.push({
+            key: `genre:${th.id}:${media}:${sortBy}`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, sizes: sortBy === 'popularity.desc', next: 1, total: 0, done: false,
+            fetch: (page) => (media === 'movie' ? cs.discoverMovies({ genre: gid, sortBy, page }) : cs.discoverTv({ genre: gid, sortBy, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
+          });
+        }
+      }
       if (ids.size) {
         const kw = [...ids].join('|');
         // what is popular now, and (for the one theme asked for) its best-known titles: Train to Busan and Frieren are not this week's
         // most popular zombie film or anime, but are what a person means by the word
         const sorts = themes.length === 1 ? (['popularity.desc', 'vote_count.desc'] as const) : (['popularity.desc'] as const);
         for (const sortBy of sorts) {
-          for (const media of ['movie', 'tv'] as const) {
+          for (const media of byTag) {
             const q: Record<string, string | number> = { keywords: kw, sortBy };
             const voted = sortBy === 'vote_count.desc';
             sources.push({
@@ -658,7 +677,7 @@ export class SearchService {
           }
         }
         if (themes.length === 1 && core.length && core.length < ids.size) {
-          for (const media of ['movie', 'tv'] as const) {
+          for (const media of byTag) {
             const q: Record<string, string | number> = { keywords: core.join('|'), sortBy: 'vote_count.desc' };
             sources.push({
               key: `kw:${th.id}:${media}:core`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, boost: true, perStep: 2, firstStep: 5, next: 1, total: 0, done: false,
@@ -674,7 +693,7 @@ export class SearchService {
         for (const media of ['movie', 'tv'] as const) {
           const q: Record<string, string | number> = { language: lang, sortBy: 'popularity.desc' };
           sources.push({
-            key: `lang:${th.id}:${lang}:${media}`, kind: 'discover', media, themeId: th.id, qualifies: true, perStep: 1, next: 1, total: 0, done: false,
+            key: `lang:${th.id}:${lang}:${media}`, kind: 'discover', media, themeId: th.id, lead: true, qualifies: true, perStep: 1, next: 1, total: 0, done: false,
             fetch: (page) => (media === 'movie' ? cs.discoverMovies({ ...q, page }) : cs.discoverTv({ ...q, page })).catch(() => null) as Promise<SeerrPage<SeerrResult> | null>,
           });
         }
@@ -955,9 +974,9 @@ export class SearchService {
         // a list whose first page failed is asked once more now: its best titles lead, so the page must not be built without them
         const lost = () => p.sources.filter((x) => !x.done && x.next === 1 && x.fails);
         if (lost().length) await span('pool.retry', () => this.readPages(p, 1, new Set(lost())));
-        // still missing: answer with what there is, kept one minute only (the next ask reads that list again)
-        if (lost().length) p.at = this.now() - 9 * 60_000;
         if (lost().length) p.incomplete = true;
+        // still missing (a list, a tag or a shelf): answer with what there is, kept one minute only (the next ask reads it again)
+        if (p.incomplete) p.at = this.now() - 9 * 60_000;
         // a shared pool that is not whole is answered (marked incomplete) but never kept
         if (shared && p.incomplete) return p;
         // every upstream read timed out or failed: a slow moment, not an empty theme. Answer with what there is but never keep it for ten minutes (the next ask reads again).
@@ -982,14 +1001,16 @@ export class SearchService {
   }
 
   /** titles that belong to the query by data (an entity's collections, a person's credits) go to the front of the pool, in their own order */
-  private static lead(pool: Pool, ts: TitleSummary[]): void {
+  private static lead(pool: Pool, ts: TitleSummary[], boost = false): void {
     const rest = [...pool.titles.values()];
     pool.titles = new Map();
-    for (const t of ts) addTitle(pool, t, { lead: true, qualifies: true });
+    for (const t of ts) addTitle(pool, t, { lead: true, qualifies: true, boost });
     for (const e of rest) {
       const cur = pool.titles.get(e.t.id);
       if (cur) {
         for (const th of e.themes) cur.themes.add(th);
+        if (e.b) cur.b = true;
+        if (e.c) cur.c = true;
       } else pool.titles.set(e.t.id, { ...e, order: pool.titles.size });
     }
   }
@@ -1000,6 +1021,7 @@ export class SearchService {
    * against TMDB's own data (a franchise / service we know, a person, a studio, a TMDB keyword, a theme). null: search titles as before.
    */
   async facetSpec(s: SearchSession, text: string): Promise<FacetSpec | null> {
+    if (namesEntity(text)) return null;
     const intent = parseIntent(text);
     if (!intent.strong && !intent.weak) return null;
     const words = fold(text).split(' ').filter(Boolean);
@@ -1566,6 +1588,11 @@ export class SearchService {
         const ts = await withTimeout(this.p.collectionTitles(s, entity.collections, entity.ordered ? 100 : 400), 8000, [] as TitleSummary[]);
         SearchService.lead(p, ts);
       }
+      const shelves = themes.length === 1 ? themes[0]!.collections : undefined;
+      if (shelves?.length && this.p.collectionTitles) {
+        const failed = () => void (p.incomplete = true);
+        SearchService.lead(p, await withTimeout(this.p.collectionTitles(s, shelves, THEME_SHELF_LIMIT, { anySeason: true, failed }), 8000, [] as TitleSummary[], failed), true);
+      }
     };
     // "On the NAS" lists library titles only, but a library title that belongs by TMDB's data (a keyword-only Christmas film) still counts:
     // the lists already read for this query are used (never fetched just for this filter, so it stays instant)
@@ -1692,6 +1719,15 @@ export class SearchService {
     // only carries the word (not in the theme's TMDB lists) comes after the theme's own
     const kindWord = /\b(movies?|films?)\b/.test(ft) ? 'movie' : /\b(shows?|series|tv)\b/.test(ft) ? 'show' : undefined;
     if (wholeTheme) {
+      // a library title belongs for the reasons any title does: TMDB's lists for the theme, its genre, its own tag, or the words typed in its
+      // name. Never a stray word of the theme's vocabulary ("Lanterns" led Kids, Cozy and Slashers; The Odyssey led Musicals)
+      const th = themes[0]!;
+      const genres = new Set(th.genreOnly ? th.genres : []);
+      const inName = (h: Hit) => !!ft && (h.fields.includes('title') || h.fields.includes('orig'));
+      libHits = libHits.filter((h) => pool?.titles.get(h.doc.id)?.q || h.doc.genres.some((g) => genres.has(g)) || th.keywords?.some((k) => hasTag(h.doc, k)) || inName(h));
+      // what a list holds that isn't out yet is not something to watch tonight
+      remoteHits = remoteHits.filter((h) => !lead.has(h.doc.id) || !isUnreleased(h.doc.ref));
+      for (let k = rest.length - 1; k >= 0; k--) if (isUnreleased(rest[k]!.doc.ref)) rest.splice(k, 1);
       // a widely seen title named with the word typed counts as the theme's own name too ("monster": Monsters, Inc., 20,000 votes, untagged)
       const typed = queryTerms(ft.replace(/\b(movies?|films?|shows?|series|tv)\b/g, ' ')).filter((w) => w.length >= 3);
       const namedWell = (h: Hit) => typed.length > 0 && (h.doc.ref.votes ?? 0) >= 5000 && (() => { const w = new Set(words(h.doc.title)); return typed.every((x) => w.has(x)); })();
@@ -1701,8 +1737,10 @@ export class SearchService {
         const t = pool?.titles.get(h.doc.id)?.t;
         const pop = h.doc.popularity ?? t?.popularity ?? 0;
         const known = t?.votes !== undefined ? 3 + Math.log10(1 + t.votes) + 0.6 * Math.log10(1 + pop) : Math.log10(1 + pop);
-        // tagged with the theme's own name first (Hocus Pocus before Harry Potter's witches), and "movies" / "shows" puts that kind first
-        h.score = 100 + Math.min(0.99, known / 12) + (pool?.titles.get(h.doc.id)?.b || nw ? 1 : 0) + (pool?.titles.get(h.doc.id)?.c ? 1 : 0) + (kindWord && h.doc.kind === kindWord ? 2 : 0);
+        // on the theme's own shelf or tagged with its name: ahead of a title with about 60 times the votes (Hocus Pocus before Harry Potter's
+        // witches), never of everything (a home video tagged "feel good" led the page); and "movies" / "shows" puts that kind first
+        const e = pool?.titles.get(h.doc.id);
+        h.score = 100 + (known + (e?.b || nw ? OWN_TAG_VOTES : 0) + (e?.c ? OWN_TAG_VOTES : 0)) / 20 + (kindWord && h.doc.kind === kindWord ? 2 : 0);
       }
     }
     // a title named exactly what was typed ("severance", "breaking bad", "batman") comes first, most popular first: TMDB also files the word as a

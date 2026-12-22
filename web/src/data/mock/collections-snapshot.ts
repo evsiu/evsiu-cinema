@@ -934,6 +934,7 @@ easter-family: Hop | Peter Rabbit | Rise of the Guardians | Zootopia | Babe
 earth-month: Our Planet | Planet Earth | Planet Earth II | Blue Planet II | Earth | My Octopus Teacher | Chimpanzee | March of the Penguins
 cinco-de-mayo: Coco | Roma | Y tu mamá también | The Book of Life | Frida
 may-the-fourth: Star Wars | The Empire Strikes Back | Return of the Jedi | Star Wars: Episode I - The Phantom Menace | Star Wars: The Force Awakens | Rogue One: A Star Wars Story
+may-the-fourth-series: Star Wars: The Clone Wars | Star Wars Rebels | The Mandalorian | Andor | Ahsoka
 aapi-heritage: Crazy Rich Asians | Everything Everywhere All at Once | Beef | Past Lives | Minari | Never Have I Ever
 mothers-day: Lady Bird | Mamma Mia! | Gilmore Girls | Little Women | Terms of Endearment | Brave | The Joy Luck Club
 memorial-day: Saving Private Ryan | 1917 | Dunkirk | Hacksaw Ridge | Band of Brothers | All Quiet on the Western Front | Apocalypse Now | The Hurt Locker

@@ -46,8 +46,6 @@ export interface SpellResult {
 }
 
 const words = (s: string): string[] => normalize(s).split(/[\s-]+/).filter(Boolean);
-/** a title with its spaces and punctuation gone: "WALL·E", "Wall-E" and "walle" are one key, so are "La La Land" and "lalaland" */
-export const squash = (s: string): string => normalize(s).replace(/[\s'-]+/g, '');
 
 export class SpellDict {
   private w = new Map<string, number>();

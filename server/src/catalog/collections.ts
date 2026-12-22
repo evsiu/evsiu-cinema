@@ -14,6 +14,7 @@ import { looseTitle, normTitle, sameTitle, titleQueries } from '../../../shared/
 import type { AddedTile } from '../../../shared/catalog/tile-scout';
 import { collectionById, dayKey, localDay, parseDateOverride, type Seed, type TitleRef } from '../../../shared/catalog/collections';
 import { planCollection, type CollectionBackend, type SeedResult } from '../../../shared/catalog/collections-plan';
+import type { Awards } from './awards';
 import { BRANDS } from '../../../shared/catalog/brands';
 import type { ImageRef, Row } from '../../../shared/types';
 import { tmdbImg } from './map';
@@ -92,7 +93,7 @@ export interface RowStore {
 }
 
 /** bump when the row shape or the planner changes: the old snapshot then lives in another namespace and is never read */
-export const ROW_SNAPSHOT_NS = 'colrows:v1';
+export const ROW_SNAPSHOT_NS = 'colrows:v2';
 const ROW_SNAPSHOT_MAX_ROWS = 300;
 const ROW_SNAPSHOT_MAX_BYTES = 6_000_000;
 const ROW_SNAPSHOT_MAX_AGE = 2 * 86_400_000;
@@ -111,7 +112,7 @@ export class CollectionsService {
     this.tmdb = t;
   }
 
-  constructor(private seerr: SeerrClient, private merged: MergedCatalog | null, private region = 'US', private now: () => Date = () => new Date()) {
+  constructor(private seerr: SeerrClient, private merged: MergedCatalog | null, private region = 'US', private now: () => Date = () => new Date(), private awards: Awards | null = null) {
     this.cache = new SwrCache(() => this.now().getTime(), 6000);
     this.rows = new SwrCache(() => this.now().getTime(), 1500);
   }
@@ -258,6 +259,7 @@ export class CollectionsService {
         const col = await this.seerr.call<{ id: number; name?: string; parts?: SeerrMovieResult[] }>({ method: 'GET', path: `/collection/${d.collection.id}` });
         return { parts: (col.parts ?? []).map((p) => candidateFromSeerr({ ...p, mediaType: 'movie' })) };
       }),
+    award: async (id) => this.awards?.winners(id) ?? [],
     titles: async (list: readonly TitleRef[]) => {
       const out = await Promise.all(
         list.map(([k, title, year, tmdbId]) =>
@@ -275,17 +277,17 @@ export class CollectionsService {
    * One collection's row, cached per (collection, kind, kids ceiling, Phoenix day) for 30 min (stale-while-revalidate):
    * the first visit pays the upstream calls, every later one — any profile — is a cache hit.
    */
-  row(id: string, o: { kids?: boolean; kidsMaxCert?: string; kind?: MediaKind; date?: Date; limit?: number } & PlanBounds = {}): Promise<PageRow<SeerrMedia> | null> {
+  row(id: string, o: { kids?: boolean; kidsMaxCert?: string; kind?: MediaKind; date?: Date; limit?: number; anySeason?: boolean } & PlanBounds = {}): Promise<PageRow<SeerrMedia> | null> {
     const def = collectionById(id);
     if (!def) return Promise.resolve(null);
     const at = o.date ?? this.now();
     // a collection page lists everything that fits: it asks for more ("Show more") until the list runs out, up to 1000 titles
     const limit = Math.min(COLLECTION_PAGE_MAX, Math.max(4, o.limit ?? 20));
-    const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}`;
+    const key = `row:${id}|${o.kind ?? 'all'}|${o.kids ? `kids:${o.kidsMaxCert ?? 'PG'}` : 'all'}|${dayKey(localDay(at))}|${limit}${o.anySeason ? '|any' : ''}`;
     // clock-aligned (30-minute windows): a row built in an earlier window is rebuilt before it is served, so every install lists the
     // collection from the same window's lists
     return this.rows
-      .getAligned(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, pages: Math.min(251, Math.ceil(limit / 20) + 1), concurrency: o.concurrency ?? 4 }))
+      .getAligned(key, COLLECTION_TTL.row, () => planCollection(this.backend, def, { now: at, region: this.region, kind: o.kind, kids: o.kids, kidsMaxCert: o.kidsMaxCert, limit, anySeason: o.anySeason, pages: Math.min(251, Math.ceil(limit / 20) + 1), concurrency: o.concurrency ?? 4 }))
       .then((r) => {
         // an empty answer isn't kept (Seerr may have been down); the lookups behind it are cached, so asking again is cheap
         if (!r) this.rows.invalidate(key);
