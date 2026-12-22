@@ -53,11 +53,20 @@ test('every page opens, without a script error, inside the screen', async ({ pag
 });
 
 test('pages opened from scratch, one after another, never take the browser down', async ({ page }) => {
+  // a page that reloads by itself fails this test (Mac Safari, once, 22 Dec 2026): the error then says what came before it
+  const said: string[] = [];
+  const t0 = Date.now();
+  const note = (x: string) => void said.push(`${Date.now() - t0} ${x}`);
+  page.on('console', (m) => { if (m.text().startsWith('[evsiu]')) note(m.text()); });
+  page.on('requestfailed', (r) => { if (/\.(js|css)(\?|$)/.test(r.url())) note(`failed ${new URL(r.url()).pathname} ${r.failure()?.errorText ?? ''}`); });
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) note(`at ${new URL(f.url()).pathname}`); });
   await signIn(page);
   // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
   for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
+    note(`open ${url}`);
     await page.goto(url);
-    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
+    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20)
+      .catch((e: Error) => { throw new Error(`${e.message}\n${said.slice(-25).join('\n')}`); });
   }
 });
 
