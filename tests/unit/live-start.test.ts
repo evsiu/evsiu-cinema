@@ -242,6 +242,83 @@ describe('LiveHistory', () => {
   });
 });
 
+describe('LiveHistory: the rendition address asked for beside the main playlist', () => {
+  it('is known after one start, kept per bandwidth cap and across a restart, and forgotten after two weeks', () => {
+    let disk = '';
+    let t = 1_000;
+    const io = { read: () => disk || undefined, write: (s: string) => void (disk = s) };
+    const h = new LiveHistory(io, () => t);
+    expect(h.hint('m')).toBeUndefined();
+    h.noteVariant('m', 'hi');
+    h.noteVariant('m', 'lo', 2_000_000);
+    h.flush();
+    const h2 = new LiveHistory(io, () => t);
+    expect([h2.hint('m'), h2.hint('m', 2_000_000)]).toEqual(['hi', 'lo']);
+    t += 15 * 24 * 3600_000;
+    expect(h2.hint('m')).toBeUndefined();
+  });
+  it('an address that changes every time (a session token) is not guessed, until it stays the same', () => {
+    const h = new LiveHistory();
+    h.noteVariant('m', 'v?sid=1');
+    h.noteVariant('m', 'v?sid=2');
+    expect(h.hint('m')).toBeUndefined();
+    h.noteVariant('m', 'v?sid=2');
+    expect(h.hint('m')).toBe('v?sid=2');
+  });
+});
+
+describe('resolveCandidate with a remembered rendition', () => {
+  const M = 'https://o.example/m/master.m3u8';
+  const HI = 'https://o.example/m/hi/index.m3u8';
+  const run = (hint: string | undefined, slow: Record<string, number>, answers: Record<string, string | null> = {}) => {
+    const log: string[] = [];
+    const d: ResolveDeps = {
+      now: () => Date.now(),
+      fetchText: (url, _ms, signal) => new Promise((res) => {
+        log.push(url);
+        const t = setTimeout(() => { const a = url in answers ? answers[url]! : url === M ? MASTER : media(6); res(a === null ? null : { text: a, url }); }, slow[url] ?? 0);
+        signal.addEventListener('abort', () => { clearTimeout(t); log.push(`abort ${url}`); res(null); }, { once: true });
+      }),
+      fetchSegment: async (url) => { log.push(url); await new Promise((r) => setTimeout(r, 100)); return true; },
+    };
+    return resolveCandidate(M, d, { deep: true, take: 1, playlistMs: 5000, signal: new AbortController().signal, hint }).then((r) => ({ r, log }));
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const go = async <T>(p: Promise<T>): Promise<T> => { await vi.advanceTimersByTimeAsync(10_000); return p; };
+
+  it('asks for both lists at once: the wait is the longer one, not the sum', async () => {
+    const slow = { [M]: 500, [HI]: 300 };
+    const plain = await go(run(undefined, slow));
+    const hinted = await go(run(HI, slow));
+    expect(plain.r!.ms.total).toBe(900);
+    expect(hinted.r!.ms.total).toBeLessThanOrEqual(600);
+    expect(hinted.r!.full).toBe(true);
+    expect(hinted.r!.variant).toEqual(plain.r!.variant);
+    expect(hinted.r!.segUrl).toBe(plain.r!.segUrl);
+    expect(hinted.log.filter((x) => x === HI)).toHaveLength(1);
+  });
+  it('the main playlist decides: another rendition now, and the early request is dropped', async () => {
+    const old = 'https://o.example/m/old/index.m3u8';
+    const x = await go(run(old, { [M]: 100, [old]: 3000 }));
+    expect(x.r!.variant!.url).toBe(HI);
+    expect(x.log).toContain(`abort ${old}`);
+    expect(x.r!.ms.total).toBeLessThanOrEqual(210);
+  });
+  it('a remembered address that no longer answers is asked for again after the main playlist', async () => {
+    let n = 0;
+    const answers = new Proxy({} as Record<string, string | null>, { has: (_t, k) => k === HI, get: (_t, k) => (k === HI ? (n++ ? media(6) : null) : undefined) });
+    const x = await go(run(HI, { [M]: 100 }, answers));
+    expect(x.r!.full).toBe(true);
+    expect(x.log.filter((u) => u === HI)).toHaveLength(2);
+  });
+  it('a dead main playlist drops the early request too', async () => {
+    const x = await go(run(HI, { [HI]: 3000 }, { [M]: null }));
+    expect(x.r).toBeNull();
+    expect(x.log).toContain(`abort ${HI}`);
+  });
+});
+
 describe('PrimeCache', () => {
   const r = (full = true): Resolved => ({ candidate: 'https://o/m.m3u8', raw: MASTER, finalUrl: 'https://o/m.m3u8', variant: { url: 'https://o/hi/index.m3u8', raw: media(6), finalUrl: 'https://o/hi/index.m3u8' }, full, ms: { playlist: 1, variant: 1, segment: 1, total: 3 } });
   it('hands a primed channel out once and only while fresh; keeps the variant for the player\'s next request', () => {
