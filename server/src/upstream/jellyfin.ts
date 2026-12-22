@@ -22,7 +22,7 @@ import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { envNum, Inflight } from '../speed';
 import { capsFromProbe, type ClientClass, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
-import { buildDeviceProfile as buildSharedProfile } from '../../../shared/quality/profile';
+import { buildDeviceProfile as buildSharedProfile, liveAudio } from '../../../shared/quality/profile';
 import type { Config } from '../config';
 import type { IndexedItem } from '../catalog/tmdbindex';
 
@@ -319,7 +319,7 @@ export class JellyfinAdapter {
     // fMP4 one (Apple, Chrome) it fell back to a progressive /stream URL that Safari/hls.js never play ("Reconnecting…").
     if (o.live) {
       profile.TranscodingProfiles = [
-        { Container: 'ts', Type: 'Video', VideoCodec: 'h264', AudioCodec: 'aac', Protocol: 'hls', Context: 'Streaming', MaxAudioChannels: '2', MinSegments: 1, SegmentLength: 3, BreakOnNonKeyFrames: true, CopyTimestamps: false, EnableSubtitlesInManifest: false },
+        { Container: 'ts', Type: 'Video', VideoCodec: 'h264', ...liveAudio(o.caps), Protocol: 'hls', Context: 'Streaming', MinSegments: 1, SegmentLength: 3, BreakOnNonKeyFrames: true, CopyTimestamps: false, EnableSubtitlesInManifest: false },
         ...(profile.TranscodingProfiles ?? []),
       ];
     }

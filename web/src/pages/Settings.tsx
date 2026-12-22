@@ -1,4 +1,5 @@
 // Settings (code-split: not needed for first paint).
+import { onTestMode, testModeUntil, toggleTestMode } from '../app/testMode';
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
@@ -17,7 +18,7 @@ import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } fro
 import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
-import { forgetServer, savedServer } from '../app/ServerSetup';
+import { forgetServer, savedServer } from '../app/savedServer';
 import { setupLine } from './setupLine';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
@@ -37,7 +38,7 @@ import { perfLine, perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
-import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeSound, nativeVersion, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
+import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeDebugProbe, nativeSound, nativeVersion, setNativeDebugProbe, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
 import { adsPerBreak } from '../player/ads';
 import { inWebOsShell, webOsChangeServer } from '../native/webos';
 import { TV_SOUND_CHOICES, setTvSound, tvSound, tvWebSoundAvailable } from '../quality/tvSound';
@@ -218,6 +219,46 @@ function UpdateRow({ st, focusKey, testId }: { st: AppUpdateStatus; focusKey: st
 }
 
 /** This TV (the Android TV / Fire TV app only): Soundbar audio and app updates, the same choices as the player's Info panel and Menu on Who's watching */
+/** the Zidoo's debugging check (Edison's box only): does the box's own debugging service answer the app? Read-only, switchable */
+function DebugProbeRow() {
+  const [state, setState] = useState(nativeDebugProbe);
+  const on = state !== 'off';
+  const label = !on ? 'Off' : state === 'pending' || !state ? 'On' : `On · ${state === 'silent' ? 'no answer' : state === 'closed' ? 'not running' : state}`;
+  return (
+    <Focusable
+      className="setting"
+      testId="debug-probe"
+      focusKey="SET-debug-probe"
+      onEnter={() => {
+        setNativeDebugProbe(!on);
+        setState(on ? 'off' : 'pending'); // (what was asked for: the Zidoo's app answers from a copy that is one call old)
+      }}
+    >
+      <span>Debugging check</span>
+      <span className="setting-val">{label}</span>
+    </Focusable>
+  );
+}
+
+/** Test mode (app/testMode.ts): for an hour, an admin can open a screen or start a title on this device to check it from afar */
+function TestModeRow() {
+  const { source, toast } = useApp();
+  const [until, setUntil] = useState(testModeUntil);
+  useEffect(() => onTestMode(setUntil), []);
+  const label = until ? `On until ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Off';
+  return (
+    <Focusable
+      className="setting"
+      testId="test-mode"
+      focusKey="SET-test-mode"
+      onEnter={() => void toggleTestMode(source).catch(() => toast("Couldn't change test mode. Try again.", 'err'))}
+    >
+      <span>Test mode</span>
+      <span className="setting-val">{label}</span>
+    </Focusable>
+  );
+}
+
 function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | null; heading?: boolean }) {
   const [sound, setSound] = useState(nativeSound);
   // LG / Samsung (the TV's own engine): the manual choice, kept on this TV (quality/tvSound.ts)
@@ -237,7 +278,7 @@ function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | n
             onEnter={() => {
               const next = SOUND_CHOICES[(SOUND_CHOICES.indexOf(sound.choice) + 1) % SOUND_CHOICES.length]!;
               setNativeSound(next);
-              setSound(nativeSound() ?? { choice: next, fallback: false });
+              setSound({ choice: next, fallback: false }); // never read back: the Zidoo's app would answer with the choice before this one, so it could not be changed there
             }}
           >
             <span className="setting-label">
@@ -714,6 +755,8 @@ export default function SettingsPage() {
             <span>Browse categories</span>
             <Icon name="chevronRight" size={16} />
           </Focusable>
+          {source.testModeArm && <TestModeRow />}
+          {nativeDebugProbe() !== null && <DebugProbeRow />}
         </FocusSection>
         <p className="small muted" data-testid="avatar-credits">
           Pictures and details from{' '}

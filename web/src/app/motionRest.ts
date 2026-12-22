@@ -9,6 +9,14 @@ export const REST_MS = 20_000;
 
 let timer = 0;
 let resting = false;
+let lastInputAt = typeof performance !== 'undefined' ? performance.now() : 0;
+
+/** Nobody has touched the app for this long: the Home banner stops moving on and starting trailers (as a TV box falls to its screen
+ *  saver), so a tab left open on a desktop doesn't fetch preview after preview all night. Any input brings it back. */
+export const UNATTENDED_MS = 10 * 60_000;
+export function unattended(now = performance.now()): boolean {
+  return now - lastInputAt > UNATTENDED_MS;
+}
 
 function set(on: boolean) {
   if (on === resting) return;
@@ -17,6 +25,7 @@ function set(on: boolean) {
 }
 
 function wake() {
+  lastInputAt = performance.now();
   set(false);
   window.clearTimeout(timer);
   timer = window.setTimeout(() => set(true), REST_MS);

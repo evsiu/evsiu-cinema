@@ -15,7 +15,6 @@ import { App, prefetchChunks } from './App';
 import { warmTypeahead } from './data/typeahead';
 import { linkSampler } from './data/link';
 import { AppProvider, createSource } from './app/context';
-import { ServerSetup } from './app/ServerSetup';
 import { Reconnecting } from './app/Reconnecting';
 import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
@@ -30,6 +29,7 @@ import { registerCssProps } from './app/cssProps';
 import { applyFx, loadFxPref } from './app/fx';
 import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
+import { maybeStartFlexGapFallback } from './app/flexGapDetect';
 import './styles/apple.css';
 import './styles/round8.css';
 import './styles/round9.css';
@@ -64,6 +64,7 @@ import './styles/art-fit.css'; // focal points + letterboxing of art that does n
 import './styles/tv-perf.css';
 import './styles/zl-black-glass.css'; // black pages, one glass material, metal Play ring, tidy Info, no hero seam
 import './styles/hue.css'; // hints of colour: content hue as light over the unchanged Liquid Glass (fx/titleHue.ts)
+import './styles/glass-baked.css'; // the Zidoo's 4K menus: the same glass, drawn once instead of every frame
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
@@ -72,6 +73,7 @@ registerCssProps();
 initSpatialNav();
 initHold();
 applyLayout();
+maybeStartFlexGapFallback(); // Chromium < 84 (Zidoo WebView 83): flex gap as margins
 applyFx(loadFxPref());
 startMotionRest();
 
@@ -103,6 +105,14 @@ function start(source: CinemaSource) {
   setTimeout(flush, 2500);
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+  // downloads that stopped half-way carry on, ended ones are deleted (only on a device that has saved something)
+  setTimeout(() => {
+    try {
+      if (localStorage.getItem('evsiu.dl') === '1' && import.meta.env.VITE_DEMO !== '1') void import('./downloads/keeper').then((m) => m.keepDownloads(source)).catch(() => undefined);
+    } catch {
+      /* storage blocked */
+    }
+  }, 4000);
   // a new server build reloads at the next route change (never mid-playback)
   startUpdateCheck({ isBusy: () => location.pathname.startsWith('/play') || location.hash.startsWith('#/play') });
   // passive client-link sampling from real traffic starts right away (no speed test on app start)
@@ -142,15 +152,17 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
   if (source) return start(source);
   // packaged TV app, first run: ask for the home-network server address
   const root = createRoot(document.getElementById('root')!);
-  root.render(
+  void import('./app/ServerSetupPage').then(({ ServerSetup }) => root.render(
     <ServerSetup
       suggested={import.meta.env.VITE_API_BASE ?? 'http://'}
       onDone={(base) => {
+        // Samsung: from now on the server's own version of the app (tizen/boot.js)
+        if (import.meta.env.VITE_TIZEN === '1') return location.reload();
         root.unmount();
         start(new LiveSource(base));
       }}
     />,
-  );
+  ));
 });
 
 // offline downloads: once used, the service worker is registered at every start (it serves /_dl/ files and the app shell)

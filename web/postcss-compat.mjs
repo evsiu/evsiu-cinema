@@ -2,7 +2,7 @@
 // - selector lists that mix :focus-visible (Chromium 86) with other selectors are split, because one unknown
 //   pseudo-class drops the whole rule (and with it the D-pad focus styles)
 // - `inset` (Chromium 87) is rewritten to top/right/bottom/left
-// - `padding-inline`, `margin-block`, … (Chromium 87) are rewritten to their -start / -end halves (known since 69)
+// - `padding-inline`, `margin-block`, … (Chromium 87) are rewritten to their physical sides
 // - an outline follows rounded corners only from Chromium 94: before that the focus ring is drawn as a shadow, which always did
 // - `aspect-ratio` (Chromium 88): explicit heights in an @supports-not block in app.css (checked by the audit test)
 // - `:is()` / `:where()` (Chromium 88) and `:not(:focus-visible)`: a spelled-out copy of the rule that only an engine without
@@ -25,9 +25,9 @@ export function gateHover(sel) {
   return `html:not(.kbd) ${sel}`;
 }
 
-// Every other current engine knows these, so only what a Samsung TV can match is copied: it always has the TV layout, the plain glass
-// and the night look.
-const NOT_ON_TV = /:not\(\.(layout-tv|glass-lite)\)|(?<!:not\()\[data-theme=['"]?day|:hover/;
+// Every other current engine knows these, so only what a Samsung TV can match is copied: it always has the TV layout
+// and the night look (not always the plain glass: the Zidoo's own web view, Chromium 83, gets the clear one).
+const NOT_ON_TV = /:not\(\.layout-tv\)|(?<!:not\()\[data-theme=['"]?day|:hover/;
 const TYPE = /^(?:[a-z][\w-]*|\*)/i;
 function splitTop(list) {
   const out = [];
@@ -68,12 +68,21 @@ export function spellOut(sel) {
   }
   return out;
 }
-const bothSides = (decl) => {
-  const [start, end = start] = postcss.list.space(decl.value);
-  decl.cloneBefore({ prop: `${decl.prop}-start`, value: start });
-  decl.cloneBefore({ prop: `${decl.prop}-end`, value: end });
+// physical sides (the app is left-to-right only, so start = left and end = right): inset-inline-start is itself Chromium 87
+const SIDES = { inline: ['left', 'right'], block: ['top', 'bottom'] };
+const physical = (decl) => {
+  const [box, axis, edge] = decl.prop.split('-');
+  const name = (side) => (box === 'inset' ? side : `${box}-${side}`);
+  const [a, z] = SIDES[axis];
+  if (edge) decl.cloneBefore({ prop: name(edge === 'start' ? a : z) });
+  else {
+    const [start, end = start] = postcss.list.space(decl.value);
+    decl.cloneBefore({ prop: name(a), value: start });
+    decl.cloneBefore({ prop: name(z), value: end });
+  }
   decl.remove();
 };
+const LOGICAL = Object.fromEntries(['margin', 'padding', 'inset'].flatMap((box) => ['inline', 'block'].flatMap((axis) => ['', '-start', '-end'].map((edge) => [`${box}-${axis}${edge}`, physical]))));
 const FOCUSED = /\[data-focused|\.is-focused/;
 const RINGED = Symbol('ringed');
 const SPELLED = Symbol('spelled out');
@@ -138,12 +147,7 @@ export default function compat() {
         decl.cloneBefore({ prop: 'left', value: l });
         decl.remove();
       },
-      'padding-inline': bothSides,
-      'padding-block': bothSides,
-      'margin-inline': bothSides,
-      'margin-block': bothSides,
-      'inset-inline': bothSides,
-      'inset-block': bothSides,
+      ...LOGICAL,
     },
   };
 }

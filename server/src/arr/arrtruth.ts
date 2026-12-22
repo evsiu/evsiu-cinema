@@ -13,6 +13,7 @@
 import type { Availability } from '../../../shared/types';
 import type { ArrEndpoint } from './arrstatus';
 import { movieGate, type RadarrMovieDates, type ReleaseGate } from '../../../shared/release-gate';
+import { badgesFromArr, showBadgesFromArr, type ArrMediaInfo } from '../catalog/map';
 
 export type Verdict = 'active' | 'stopped' | 'unknown';
 
@@ -21,6 +22,7 @@ interface MovieRow extends RadarrMovieDates {
   tmdbId?: number;
   monitored?: boolean;
   hasFile?: boolean;
+  movieFile?: { mediaInfo?: ArrMediaInfo };
 }
 interface SeriesRow {
   id: number;
@@ -43,6 +45,10 @@ export interface TruthIndex {
   showFiles?: Map<number, number> | null;
   /** tmdbId → Radarr's own release verdict (movieGate over the same /movie list: no extra call); only movies Radarr knows */
   movieGates?: Map<number, ReleaseGate> | null;
+  /** tmdbId → labels from Radarr's read of the file (4K, Dolby Vision, Atmos ...), same /movie list: no extra call */
+  movieBadges?: Map<number, string[]> | null;
+  /** tmdbId → Sonarr series id (to read a show's episode files when its page opens) */
+  seriesIds?: Map<number, number> | null;
 }
 
 export class ArrTruth {
@@ -79,6 +85,8 @@ export class ArrTruth {
     const movieFiles = new Map<number, boolean>();
     const showFiles = new Map<number, number>();
     const movieGates = new Map<number, ReleaseGate>();
+    const movieBadges = new Map<number, string[]>();
+    const seriesIds = new Map<number, number>();
     const movies = this.cfg.radarr
       ? (async () => {
           const e = this.cfg.radarr!;
@@ -87,6 +95,7 @@ export class ArrTruth {
           for (const x of list) if (x.tmdbId) m.set(x.tmdbId, x.hasFile || queued.has(x.id) || x.monitored ? 'active' : 'stopped');
           for (const x of list) if (x.tmdbId) movieFiles.set(x.tmdbId, !!x.hasFile);
           for (const x of list) if (x.tmdbId) movieGates.set(x.tmdbId, movieGate(x, this.now()));
+          for (const x of list) if (x.tmdbId && x.hasFile && x.movieFile?.mediaInfo) movieBadges.set(x.tmdbId, badgesFromArr(x.movieFile.mediaInfo));
           return m;
         })().catch(() => null)
       : Promise.resolve(null);
@@ -97,6 +106,7 @@ export class ArrTruth {
           const m = new Map<number, Verdict>();
           for (const x of list) {
             if (!x.tmdbId) continue;
+            seriesIds.set(x.tmdbId, x.id);
             // statistics.episodeCount = monitored episodes (aired); minus those with files = still wanted
             const wanted = (x.statistics?.episodeCount ?? 0) - (x.statistics?.episodeFileCount ?? 0);
             showFiles.set(x.tmdbId, x.statistics?.episodeFileCount ?? 0);
@@ -106,7 +116,7 @@ export class ArrTruth {
         })().catch(() => null)
       : Promise.resolve(null);
     const [mv, sh] = await Promise.all([movies, shows]);
-    return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, movieGates: mv ? movieGates : null, showFiles: sh ? showFiles : null };
+    return { at: this.now(), movies: mv, shows: sh, movieFiles: mv ? movieFiles : null, movieGates: mv ? movieGates : null, movieBadges: mv ? movieBadges : null, showFiles: sh ? showFiles : null, seriesIds: sh ? seriesIds : null };
   }
 
   /** the last rebuild had a failed read (the verdicts are the previous good ones); since when */
@@ -125,8 +135,8 @@ export class ArrTruth {
         // a failed read keeps the previous answer for that app (and its files / gates), and the next attempt comes sooner than the full TTL, with a
         // backoff (2 s, 4 s, 8 s ... up to the TTL), instead of waiting 30 s with a stale answer or retrying on every poll
         const failed = (this.cfg.radarr && !next.movies) || (this.cfg.sonarr && !next.shows);
-        if (!next.movies && prev?.movies) { next.movies = prev.movies; next.movieFiles = prev.movieFiles ?? null; next.movieGates = prev.movieGates ?? null; }
-        if (!next.shows && prev?.shows) { next.shows = prev.shows; next.showFiles = prev.showFiles ?? null; }
+        if (!next.movies && prev?.movies) { next.movies = prev.movies; next.movieFiles = prev.movieFiles ?? null; next.movieGates = prev.movieGates ?? null; next.movieBadges = prev.movieBadges ?? null; }
+        if (!next.shows && prev?.shows) { next.shows = prev.shows; next.showFiles = prev.showFiles ?? null; next.seriesIds = prev.seriesIds ?? null; }
         if (failed) {
           this.failedReads++;
           this.failRun++;
@@ -163,6 +173,30 @@ export class ArrTruth {
   /** Radarr's verdict on a movie's release (undefined: Radarr does not know it / is not configured → fall back to TMDB's date) */
   releaseGate(idx: TruthIndex | null, tmdbId: number): ReleaseGate | undefined {
     return idx?.movieGates?.get(tmdbId);
+  }
+
+  private showBadgeCache = new Map<number, { at: number; badges: string[] }>();
+
+  /**
+   * A title's quality labels from Radarr / Sonarr's read of its file(s) (the page's fallback when Jellyfin never probed the
+   * copy). Movies come from the index; a show reads its episode files once (GET /api/v3/episodefile?seriesId=, cached 10 min).
+   */
+  async badges(kind: 'movie' | 'tv', tmdbId: number): Promise<string[] | undefined> {
+    const idx = await this.index().catch(() => null);
+    if (kind === 'movie') return idx?.movieBadges?.get(tmdbId);
+    const sid = idx?.seriesIds?.get(tmdbId);
+    if (!sid || !this.cfg.sonarr || !idx?.showFiles?.get(tmdbId)) return undefined;
+    const hit = this.showBadgeCache.get(sid);
+    if (hit && this.now() - hit.at < 600_000) return hit.badges;
+    try {
+      const files = await this.get<{ mediaInfo?: ArrMediaInfo }[]>(this.cfg.sonarr, '/api/v3/episodefile', { seriesId: sid });
+      const badges = showBadgesFromArr(files.map((f) => f.mediaInfo));
+      if (this.showBadgeCache.size > 500) this.showBadgeCache.clear();
+      this.showBadgeCache.set(sid, { at: this.now(), badges });
+      return badges;
+    } catch {
+      return hit?.badges;
+    }
   }
 
   /** the last index without waiting (null before the first rebuild) */

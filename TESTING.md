@@ -507,3 +507,6 @@ Do the tiles on every tile page actually show a picture, and do the live preview
 | `npm run audit:tiles:browser` (rendered tiles, **run it against the NAS**) | `EVSIU_URL=http://nas:8080 EVSIU_PROFILE_TESTID=profile-<id> npm run audit:tiles:browser` runs the same Playwright spec against the running server through `playwright.audit.config.ts` (starts and builds nothing; needs a PIN-less profile; `CHROME_PATH` for a browser outside Playwright's cache). `TILE_AUDIT_STRICT=1` also fails generated placeholder art |
 
 Neither NAS command has been run against the real NAS from this build environment.
+
+## Before and after numbers for a playback change
+`scripts/measure-play/run.sh` runs the live version and a new one side by side on the real server, in throwaway containers: start, jump, language switch and the loudness of every speaker against the film's own sound. The live app is not touched, no resume point moves, `guard.mjs` refuses everything but reads and the test's own conversions, and nothing starts while somebody is watching. Build both versions with `npm run build:server` and copy `server/dist` and `scripts/measure-play` to the server.

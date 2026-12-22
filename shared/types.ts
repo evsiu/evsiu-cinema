@@ -372,6 +372,9 @@ export interface Profile {
   image?: ImageRef;
   /** round 11: bumped on every picture change; signed-in devices refresh the picture when it moves */
   avatarVersion?: number;
+  /** the profile's picture exactly as Jellyfin keeps it (the rendered avatar tile, or the uploaded photo): for apps that
+   *  can't draw the avatar themselves, e.g. evsiu Home's Who's watching on the TV box */
+  tile?: ImageRef;
   isAdmin: boolean;
   isKids: boolean;
   /** highest allowed certification, e.g. 'PG' */
@@ -1061,7 +1064,7 @@ export interface Track {
   isDefault?: boolean;
   url?: string; // external subtitle url (vtt / ass / sup)
   /** subtitles only: the cues around a position, window by window (`${cues}/<window>.vtt`, WIN_SEC each, file timestamps), read
-   *  straight from the file: shows at once where `url` (the whole track) first waits for the whole film to be read */
+   *  straight from the file (a PGS track: `<window>.sup`, its bitmaps; an ASS track: its plain text): shows at once where `url` (the whole track) first waits for the whole film to be read */
   cues?: string;
   /** how the player renders it: WebVTT track, libass (ASS/SSA), canvas (PGS); 'burn-in' = only by re-encoding video */
   format?: 'vtt' | 'ass' | 'pgs' | 'burn-in';
@@ -1129,6 +1132,8 @@ export interface PlaybackSession {
   subtitle?: string;
   segments: MediaSegment[];
   chapters: { name: string; startSec: number }[];
+  /** the video's frames per second (the TV app switches the display to it before the first frame) */
+  frameRate?: number;
   audioTracks: Track[];
   subtitleTracks: Track[];
   trickplay?: Omit<Trickplay, 'url'>;
@@ -1160,6 +1165,8 @@ export interface PlaybackSession {
   live?: LiveInfo;
   /** the start of the file was served from the NAS's RAM head store */
   headCached?: boolean;
+  /** a download: the size of the file it is cut from */
+  fileBytes?: number;
 }
 
 /** Status of a server-side warm-up (GET /api/warm/:id). */
@@ -1563,6 +1570,9 @@ export interface CinemaSource {
   /** a curated collection's row (shared/catalog/collections.ts) — Home / Movies / Shows load these lazily; `date` = ?date= override */
   /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
   getBrandArt?(): Promise<BrandArt>;
+  /** test mode (shared/testmode.ts): switch this device on/off (minutes 0), and ask for its next command; live only */
+  testModeArm?(device: string, name: string, minutes: number): Promise<{ until: number | null }>;
+  testModeNext?(device: string): Promise<{ cmd?: import('./testmode').TestCommand; until: number | null }>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
   getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;

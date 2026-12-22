@@ -24,6 +24,8 @@ button {
   border: 0;
   cursor: pointer;
   padding: 0;
+  /* Chromium < 85 (the Zidoo's WebView 83) gave buttons align-items: flex-start in its own stylesheet; today's engines use normal */
+  align-items: normal;
 }
 img {
   display: block;

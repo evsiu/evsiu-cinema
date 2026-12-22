@@ -69,7 +69,21 @@ export function decodeRle(data: Uint8Array, width: number, height: number): Uint
   return out;
 }
 
-export function parsePgs(buf: ArrayBuffer | Uint8Array): PgsCue[] {
+function unpack(ob: { width: number; height: number; parts: Uint8Array[] }, pal: Uint8ClampedArray): Uint8ClampedArray {
+  const rle = new Uint8Array(ob.parts.reduce((a, b) => a + b.length, 0));
+  let off = 0;
+  for (const part of ob.parts) {
+    rle.set(part, off);
+    off += part.length;
+  }
+  const idx = decodeRle(rle, ob.width, ob.height);
+  const rgba = new Uint8ClampedArray(ob.width * ob.height * 4);
+  for (let k = 0; k < idx.length; k++) rgba.set(pal.subarray(idx[k] * 4, idx[k] * 4 + 4), k * 4);
+  return rgba;
+}
+
+/** `onClear`: told when the screen is wiped, which a part of a track needs: the line it ends may be in another part */
+export function parsePgs(buf: ArrayBuffer | Uint8Array, onClear?: (t: number) => void): PgsCue[] {
   const u = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
   const dv = new DataView(u.buffer, u.byteOffset, u.byteLength);
   const cues: PgsCue[] = [];
@@ -97,7 +111,10 @@ export function parsePgs(buf: ArrayBuffer | Uint8Array): PgsCue[] {
       pcs = { pts, w: dd.getUint16(0), h: dd.getUint16(2), paletteId: d[9], refs };
     } else if (type === SEG.PDS) {
       const id = d[0];
-      const pal = palettes.get(id) ?? new Uint8ClampedArray(256 * 4);
+      // (a copy: a line already listed keeps the colours it was listed with)
+      const pal = new Uint8ClampedArray(256 * 4);
+      const was = palettes.get(id);
+      if (was) pal.set(was);
       for (let o = 2; o + 5 <= d.length; o += 5) {
         const [r, g, b] = ycbcrToRgb(d[o + 1], d[o + 3], d[o + 2]);
         pal.set([r, g, b, d[o + 4]], d[o] * 4);
@@ -111,23 +128,15 @@ export function parsePgs(buf: ArrayBuffer | Uint8Array): PgsCue[] {
     } else if (type === SEG.END && pcs) {
       const prev = cues[cues.length - 1];
       if (prev && prev.end === Infinity) prev.end = pcs.pts;
-      if (pcs.refs.length) {
+      if (!pcs.refs.length) onClear?.(pcs.pts);
+      else {
         const pal = palettes.get(pcs.paletteId) ?? new Uint8ClampedArray(256 * 4);
         const objs: PgsObject[] = [];
         for (const r of pcs.refs) {
           const ob = objects.get(r.id);
           if (!ob) continue;
-          const total = ob.parts.reduce((a, b) => a + b.length, 0);
-          const rle = new Uint8Array(total);
-          let off = 0;
-          for (const part of ob.parts) {
-            rle.set(part, off);
-            off += part.length;
-          }
-          const idx = decodeRle(rle, ob.width, ob.height);
-          const rgba = new Uint8ClampedArray(ob.width * ob.height * 4);
-          for (let k = 0; k < idx.length; k++) rgba.set(pal.subarray(idx[k] * 4, idx[k] * 4 + 4), k * 4);
-          objs.push({ x: r.x, y: r.y, width: ob.width, height: ob.height, rgba });
+          // unpacked when it is drawn, not here: a whole film's bitmaps are gigabytes of pixels
+          objs.push({ x: r.x, y: r.y, width: ob.width, height: ob.height, get rgba() { return unpack(ob, pal); } });
         }
         cues.push({ start: pcs.pts, end: Infinity, screenWidth: pcs.w, screenHeight: pcs.h, objects: objs });
       }

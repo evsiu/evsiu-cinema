@@ -39,7 +39,9 @@ test('every page opens, without a script error, inside the screen', async ({ pag
   test.setTimeout(5 * 60_000);
   const bad: string[] = [];
   let at = '';
-  page.on('pageerror', (e) => bad.push(`${at}: ${e.message}`));
+  // "ResizeObserver loop…" is the browser's own note that a size change found while it was laying out is told one frame later (the ResizeObserver
+  // standard); nothing in the app threw, and nothing is lost. WebKit reports it as a page error now and then, on a busy machine only.
+  page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) bad.push(`${at}: ${e.message}`); });
   await signIn(page);
   for (at of PAGES) {
     await go(page, at);
@@ -72,9 +74,8 @@ test('Home scrolls to its end and back, rows fill in on the way', async ({ page 
     last = y;
   }
   expect(last).toBeGreaterThan(500);
-  await page.waitForTimeout(500);
-  // at the bottom there are titles, not a blank screen
-  expect(await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid^="card-"], [data-row-id] a, [data-row-id] button')).filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight; }).length)).toBeGreaterThan(0);
+  // at the bottom there are titles, not a blank screen (rows are built in small slices, so a busy machine needs a moment)
+  await expect.poll(() => page.evaluate(() => Array.from(document.querySelectorAll('[data-testid^="card-"], [data-row-id] a, [data-row-id] button')).filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight; }).length), { timeout: 5000 }).toBeGreaterThan(0);
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
 });

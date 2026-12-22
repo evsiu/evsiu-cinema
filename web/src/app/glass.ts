@@ -27,6 +27,8 @@ export function lowEndDevice(): boolean {
   return liteReason() !== null;
 }
 
+/** Zidoo players by model name in the user agent (the system web view names the model; the Gecko build adds evsiuModel/<model>) (Z9X 8K, Z9X Pro, Z10 Pro, Z2000 Pro, UHD3000/5000/8000) */
+const ZIDOO = /(^|[^A-Za-z0-9])(Z9X|Z10|Z2000|UHD[358]000)(?![0-9])/;
 const SOFTWARE = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver|WARP/i;
 let rendererName: string | undefined;
 /** The WebGL renderer string, asked once per load ('' when WebGL is off or hidden: that says nothing certain either way). */
@@ -56,8 +58,18 @@ export function softwareRendering(): boolean {
   return SOFTWARE.test(renderer());
 }
 
+/**
+ * A 4K TV box (the Zidoo Z9X 8K, 3840 x 2160 menus): the clear Liquid Glass look, drawn once instead of every frame. A live
+ * backdrop-filter re-blurs what is behind it on every frame that anything moves; at 4K that took 183-233 ms a frame on this box
+ * (its own report, 21 Dec 2026). `glass-baked` (styles/glass-baked.css) keeps the tint, sheen, chromatic edge and the measured rim of
+ * the desktop glass, and sheets show the page's artwork already blurred, all at full resolution.
+ */
+export const bakedGlass = (ua = navigator.userAgent): boolean => ZIDOO.test(ua);
+
 export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   const html = document.documentElement;
+  const baked = mode !== 'lite' && bakedGlass();
+  html.classList.toggle('glass-baked', baked);
   const set = (lite: boolean) => {
     html.classList.toggle('glass-lite', lite);
     html.dataset.glass = lite ? 'lite' : 'full';
@@ -69,7 +81,7 @@ export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
   };
   if (mode !== 'auto') {
     delete html.dataset.glassWhy;
-    return set(mode === 'lite');
+    return set(mode === 'lite' || baked);
   }
   // decided once from the device, never from a frame-time sample: the old "frames slower than 20 ms 2.5 s after load -> lite" check flipped
   // capable desktops to the matte lite look on a busy first second or a browser capping a tab at 30 fps (Edge efficiency mode), and back to

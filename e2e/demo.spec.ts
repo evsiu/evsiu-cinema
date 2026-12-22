@@ -8,7 +8,8 @@ const FILE = new URL('../dist-demo/index.html', import.meta.url);
 test('single-file demo runs MockSource from file:// (hash router, inlined media)', async ({ page }) => {
   expect(existsSync(FILE)).toBe(true);
   // round 20: avatars are fetched from the BFF (nothing inlined). 0.17.26: 8.3 MB (7.4 MB of it the app script, ~1.9 MB inlined demo media)
-  expect(statSync(FILE).size).toBeLessThan(9 * 1024 * 1024);
+  // 20 Dec 2026: 9.0 MB (Chromium 83 layout fallbacks for the Zidoo's web view + test mode, both lazy chunks the single file inlines)
+  expect(statSync(FILE).size).toBeLessThan(9.5 * 1024 * 1024);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const requests: string[] = [];

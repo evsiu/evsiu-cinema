@@ -156,11 +156,13 @@ export function simulatePipeline(o: { trace: number[]; wait: number; rIngest: nu
   const playEnd = o.wait + o.trace.length;
   for (let t = 0; t < playEnd; t += dt) {
     ingested = Math.min(total, ingested + ingestAt(t) * dt);
-    const room = cap - (pulled - consumed);
+    const x = t - o.wait;
+    const use = x >= 0 ? o.trace[Math.min(o.trace.length - 1, Math.floor(x))] * dt : 0;
+    // playing makes room while the next bytes come in: without `use` a full buffer took nothing for a whole step, and lost rClient · dt of what it holds
+    const room = cap - (pulled - consumed) + use;
     pulled += Math.max(0, Math.min(rc * dt, ingested - pulled, room));
-    if (t >= o.wait) {
-      const x = t - o.wait;
-      consumed += o.trace[Math.min(o.trace.length - 1, Math.floor(x))] * dt;
+    if (x >= 0) {
+      consumed += use;
       minBuf = Math.min(minBuf, pulled - consumed);
     }
     maxAhead = Math.max(maxAhead, ingested - consumed);

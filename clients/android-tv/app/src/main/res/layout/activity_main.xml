@@ -11,14 +11,13 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- no android:background here: WebView.setBackgroundColor (MainActivity) sets the page's base colour but never clears a
-         View background drawable, which stayed opaque under a native preview (the Fire TV banner went dark, 11 Dec 2026) -->
-    <WebView
-        android:id="@+id/web"
+    <!-- the page (Page.kt): Engines.create adds the system WebView or, in the gecko build on an old-web-view box, a GeckoView.
+         No android:background on it: setSeeThrough sets the page's base colour, a View background drawable stayed opaque under
+         a native preview (the Fire TV banner went dark, 11 Dec 2026) -->
+    <FrameLayout
+        android:id="@+id/page_host"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:focusable="true"
-        android:focusableInTouchMode="true" />
+        android:layout_height="match_parent" />
 
     <!-- self-update offer (Updater): small, top-right, tap or press Menu -->
     <Button

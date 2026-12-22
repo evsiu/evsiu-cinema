@@ -15,7 +15,7 @@ import { variantFit, VARIANTS } from '../langvariant';
 import { trackVariant } from '../langdetect';
 
 export type AudioFormat =
-  | 'truehd-atmos' | 'dtsx' | 'eac3-atmos' | 'truehd' | 'dts-hd-ma' | 'flac' | 'lpcm' | 'dts-hd-hra' | 'dts' | 'eac3' | 'ac4' | 'ac3' | 'opus' | 'aac' | 'mp3' | 'other';
+  | 'truehd-atmos' | 'dtsx' | 'eac3-atmos' | 'truehd' | 'dts-hd-ma' | 'flac' | 'lpcm' | 'dts-hd-hra' | 'dts' | 'eac3' | 'ac4' | 'ac3' | 'opus' | 'aac' | 'mp3' | 'mp2' | 'alac' | 'other';
 
 export interface AudioTrackInfo {
   /** Jellyfin MediaStream.Index (what AudioStreamIndex refers to) */
@@ -44,16 +44,22 @@ export function classifyAudio(t: Pick<AudioTrackInfo, 'codec' | 'profile' | 'tit
     if (/dts:x|dts-x|dtsx/.test(p)) return 'dtsx';
     if (/hd ma|hd-ma|master audio|dts-hd ma/.test(p)) return 'dts-hd-ma';
     if (/hra|high res/.test(p)) return 'dts-hd-hra';
+    // DTS Express (a disc's low-rate second sound track) has no DTS core inside: a DTS decoder or receiver plays nothing
+    if (/express|lbr/.test(p)) return 'other';
     return 'dts';
   }
   if (c === 'eac3' || c === 'ec-3' || c === 'ec3') return atmos || /joc/.test(p) ? 'eac3-atmos' : 'eac3';
   if (c === 'ac4' || c === 'ac-4') return 'ac4';
   if (c === 'ac3' || c === 'ac-3') return 'ac3';
-  if (c === 'flac' || c === 'alac') return 'flac';
+  if (c === 'alac') return 'alac';
+  if (c === 'flac') return 'flac';
+  // a Blu-ray / DVD LPCM track is packed in its own way, which no player here unpacks: converted (losslessly read by the server)
+  if (c === 'pcm_bluray' || c === 'pcm_dvd') return 'other';
   if (c.startsWith('pcm') || c === 'lpcm') return 'lpcm';
   if (c === 'opus') return 'opus';
   if (c === 'aac') return 'aac';
-  if (c === 'mp3' || c === 'mp2') return 'mp3';
+  if (c === 'mp3') return 'mp3';
+  if (c === 'mp2') return 'mp2';
   return 'other';
 }
 
@@ -73,13 +79,15 @@ export const AUDIO_RANK: Record<AudioFormat, number> = {
   ac3: 46,
   opus: 40,
   aac: 36,
+  alac: 80,
   mp3: 20,
+  mp2: 20,
   other: 10,
 };
 
 const AUDIO_LABEL: Record<AudioFormat, string> = {
   'truehd-atmos': 'TrueHD Atmos', dtsx: 'DTS:X', 'eac3-atmos': 'Dolby Digital Plus Atmos', truehd: 'TrueHD', 'dts-hd-ma': 'DTS-HD MA', flac: 'FLAC', lpcm: 'LPCM',
-  'dts-hd-hra': 'DTS-HD HRA', dts: 'DTS', eac3: 'Dolby Digital Plus', ac4: 'AC-4', ac3: 'Dolby Digital', opus: 'Opus', aac: 'AAC', mp3: 'MP3', other: 'Audio',
+  'dts-hd-hra': 'DTS-HD HRA', dts: 'DTS', eac3: 'Dolby Digital Plus', ac4: 'AC-4', ac3: 'Dolby Digital', opus: 'Opus', aac: 'AAC', mp3: 'MP3', mp2: 'MP2', alac: 'Apple Lossless', other: 'Audio',
 };
 
 /**
@@ -123,6 +131,7 @@ export function deviceHandles(caps: MediaCaps, f: AudioFormat, channels = 6): { 
       return a.aac ? { mode: 'decode', as: 'aac' } : null;
     case 'mp3':
       return { mode: 'decode', as: 'mp3' };
+    // mp2 and alac: no decoder on Android TV boxes, Samsung or in browsers (silence): the server converts them
     default:
       return null;
   }

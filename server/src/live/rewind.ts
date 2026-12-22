@@ -179,6 +179,38 @@ export function saveCap(q: unknown): number | undefined {
   return q === '1080' || q === '720' || q === '540' || q === '360' ? Number(q) : undefined;
 }
 
+/** the Dolby sound a live viewer's device plays; unset = all of it */
+export interface LiveSound { ac3: boolean; eac3: boolean }
+
+/**
+ * The master without the versions whose sound this device can't play, where another version has the same channel in sound it can (some
+ * channels list every picture size three times: AAC, Dolby Digital, Dolby Digital Plus, and the Dolby ones claim the most bandwidth).
+ * A version that lists AAC beside Dolby stays: the player picks between them. `role` keeps this viewer's kept copy apart from the
+ * Dolby viewers' ('' when nothing was left out: everybody shares one copy).
+ */
+export function masterForSound(text: string, sound: LiveSound | undefined): { text: string; role: string } {
+  const lines = text.split(/\r?\n/);
+  const silent = (l: string): boolean => {
+    const codecs = attr(l.slice(18), 'CODECS') ?? '';
+    if (/mp4a|opus|flac/i.test(codecs)) return false;
+    const ac3 = /\bac-3\b/i.test(codecs), eac3 = /\bec-3\b/i.test(codecs), ac4 = /\bac-4\b/i.test(codecs);
+    return (ac3 || eac3 || ac4) && !(ac3 && sound?.ac3) && !(eac3 && sound?.eac3);
+  };
+  if (!sound) return { text, role: '' };
+  const tags = lines.filter((l) => l.startsWith('#EXT-X-STREAM-INF:'));
+  const heard = tags.filter((l) => !silent(l));
+  // nothing to leave out, or nothing (with a picture every device shows) would be left: the player's own checks take over
+  if (heard.length === tags.length || !heard.some((l) => !HEVC.test(l))) return { text, role: '' };
+  const out: string[] = [];
+  let skip = false;
+  for (const l of lines) {
+    if (l.startsWith('#EXT-X-STREAM-INF:')) skip = silent(l);
+    if (!skip) out.push(l);
+    else if (l.trim() && !l.startsWith('#')) skip = false;
+  }
+  return { text: out.join('\n'), role: sound.eac3 ? 'e' : sound.ac3 ? 'd' : 'p' };
+}
+
 /**
  * `maxHeight`: the video picked is the best one no taller than this (the smallest one when every rung is taller); the audio stays the
  * group of the uncapped best, so a saved copy and a full-quality watch share one set of audio tracks.
@@ -240,7 +272,8 @@ export function pickMaster(text: string, base: string, link: (role: string) => s
  * own copy per step ('v480', 'q480a0'...), so a 480p viewer and a full-quality viewer of one channel never share a kept rendition (15 Dec
  * 2026: a 480p play opened seconds after an Auto viewer was served the Auto viewer's 1080p copy, and the other way round).
  */
-export function rewindRole(role: string, maxHeight?: number): string {
+export function rewindRole(role: string, maxHeight?: number, sound = ''): string {
+  if (sound) return `${sound}-${rewindRole(role, maxHeight)}`;
   if (!maxHeight) return role;
   return role === 'v' ? `v${maxHeight}` : `q${maxHeight}${role}`;
 }

@@ -3,7 +3,7 @@
 # inside reactivecircus/android-emulator-runner. The live-fake BFF (tests/live-fake/run.ts) listens on the host's 127.0.0.1:4319,
 # which the emulator reaches as 10.0.2.2:4319; the debug APK was built with EVSIU_DEFAULT_SERVER pointing there.
 #
-#   emulator-smoke.sh <debug.apk> <out-dir>
+#   emulator-smoke.sh <debug.apk> <out-dir> [standard|gecko]     (gecko = the Zidoo's build: the page runs in GeckoView)
 #
 # Fails on: install refused, the app not on the TV launcher (LEANBACK_LAUNCHER), any crash of the app, the server screen not
 # leaving after Connect, the web app not reaching the profile picker. Everything else (screenshots, the Install-unknown-apps
@@ -11,6 +11,7 @@
 set -u
 APK="$1"
 OUT="$2"
+FLAVOR="${3:-standard}"
 PKG=com.evsiu.cinema.tv.debug
 mkdir -p "$OUT"
 fail=0
@@ -45,11 +46,12 @@ quiet_google_tv_launcher() {
   adb shell input keyevent 3; sleep 4
   return 0
 }
+# (with the launcher off, Android puts its empty stand-in home, FallbackHome, on top at a moment of its own choosing)
 covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
   while [ $n -lt 4 ] && covered; do
-    [ $n -eq 0 ] && note "note: Google TV's account screen was in front (emulator, not the app): dismissing it"
+    [ $n -eq 0 ] && note "note: the emulator's own home or account screen was in front (emulator, not the app): dismissing it"
     adb shell input keyevent 4; sleep 1
     adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
     adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3
@@ -80,12 +82,26 @@ sleep 6
 alive
 dismiss_account_screen
 shot 1-setup
-adb shell input keyevent 66   # Enter in the address field = Connect
-sleep 12
+# Enter in the address field = Connect. With Android's on-screen keyboard open, Enter presses that keyboard's first key instead ("q"
+# lands in the address, 22 Dec). The letter is the only sure sign: "mInputShown" is true on the phone image with no keyboard on
+# screen, and Back then leaves the app. So: one Back only after a letter came in, take it out, press again.
+adb shell input keyevent 66; sleep 2
+for i in 1 2; do
+  screen_text | grep -qE ':4319[a-z]' || break
+  note "note: the on-screen keyboard took the Enter key; closing it and pressing again"
+  adb shell input keyevent 4; sleep 1
+  adb shell input keyevent 123; adb shell input keyevent 67
+  adb shell input keyevent 66; sleep 2
+done
+sleep 10
 alive
 dismiss_account_screen
 shot 2-after-connect
-top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
+# (the stand-in home can come up between the line above and this look: bring the app back and look again, a few times)
+for i in 1 2 3; do
+  top=$(adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | tr -d '\r')
+  case "$top" in *FallbackHome*|*"$LAUNCHERX"*) dismiss_account_screen;; *) break;; esac
+done
 note "top after connect: $top"
 case "$top" in *MainActivity*) note "ok: connected, the web app is showing";; *) note "FAIL: still not in the web app"; fail=1;; esac
 
@@ -98,7 +114,7 @@ for i in $(seq 1 20); do
   sleep 2
 done
 shot 3-profiles
-if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the WebView"; fail=1; fi
+if grep -qiE "who.s watching|profile" "$OUT/ui.xml"; then note "ok: profile picker on screen"; else note "FAIL: no profile picker in the page"; fail=1; fi
 
 # D-pad: pick the first profile, move around Home
 dismiss_account_screen
@@ -107,6 +123,7 @@ adb shell input keyevent 23; sleep 4
 if screen_text | grep -q "Sign in"; then adb shell input text 1234; adb shell input keyevent 66; sleep 6; fi
 shot 4-home
 note "home screen text: $(screen_text)"
+if [ "$FLAVOR" = standard ]; then # the Zidoo's build plays banner trailers in the page itself
 # the Home banner's native trailer preview (PreviewLayer, "pv:1"): a SurfaceView behind the see-through page. Edison's Fire TV
 # (11 Dec 2026) reported the banner going dark while the app's own report said frames were rendered: the picture must SHOW.
 # Raw frames of the banner's right side while it plays: dark + still = the picture is hidden behind the page.
@@ -144,8 +161,30 @@ probe surface --es pv_view surface
 adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity --es pv_view surface > /dev/null
 sleep 6
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
+fi
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
+# Menu on a tile opens its list. GeckoView never hands that key to the page, so the Zidoo's build passes it on itself (MainActivity)
+if [ "$FLAVOR" = gecko ]; then
+  # words a tile's list has, whichever kind is lit: a film's, a brand's, a season's. The page behind has some of them too, so only
+  # words that were not on screen before the press count
+  list_words() {
+    local t
+    for t in 1 2 3; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" 2>&1 | grep -q dumped && break; done
+    adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching|All collections|Open )[^"]*"' | sort -u
+  }
+  menu=""
+  for i in 1 2 3 4 5 6; do
+    list_words > "$OUT/menu-before.txt"
+    adb shell input keyevent 82; sleep 2
+    list_words > "$OUT/menu-after.txt"
+    menu=$(comm -13 "$OUT/menu-before.txt" "$OUT/menu-after.txt" | tr '\n' ' ')
+    [ -n "$menu" ] && break
+    adb shell input keyevent 20; sleep 1
+  done
+  shot 5b-menu
+  if [ -n "$menu" ]; then note "ok: Menu opens a tile's list: $menu"; adb shell input keyevent 4; sleep 1; else note "FAIL: Menu opened nothing on a tile: $(screen_text)"; fail=1; fi
+fi
 
 # a native play through the app's own deep link (core/VoiceLink.kt): the fake library's 60 s reel
 adb shell am start -a android.intent.action.VIEW -d "evsiu://play?q=Quiet%20Harbor" $PKG > /dev/null
@@ -156,6 +195,35 @@ note "after the play link: $(top_activity) | $(screen_text)"
 adb shell input keyevent 20; sleep 1; shot 7-play-bar
 adb shell input keyevent 4; sleep 3
 adb shell input keyevent 4; sleep 3
+# leaving the player: the app looks at its page 6 s after the player closes and 20 s after a load. The answer must arrive (the page's
+# Content-Security-Policy refused it on the Zidoo's build until 22 Dec 2026) and a page that works must never be reloaded
+if [ "$FLAVOR" = gecko ]; then
+  sleep 24
+  shot 7b-after-play
+  seen=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(check|rescue): .*' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+  case "$seen" in
+    *rescue:*|*"check: unknown"*) note "FAIL: the app misread its page: $seen"; fail=1;;
+    *"check: fine"*) note "ok: the app and its page hear each other: $seen";;
+    *) note "FAIL: the page check never ran: $seen"; fail=1;;
+  esac
+  note "screen after the player: $(screen_text)"
+  # the engine's page process dies (low memory): the app comes back on the page that was open, not on Home
+  # (ps shows other apps' and isolated processes to root only)
+  adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
+  procs=$(adb shell ps -A -o PID,RSS,ARGS | tr -d '\r' | grep "$PKG:")
+  # several "sandboxed_tab" processes run (bridge.js has its own, spares wait empty): the page's is the one with the most memory
+  tab=$(echo "$procs" | grep -E ':[a-z_]*tab' | sort -k2,2nr | awk 'NR==1 {print $1}')
+  if [ -n "$tab" ] && adb shell kill -9 "$tab"; then
+    sleep 27; shot 7c-after-kill
+    back=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE 'restore: .*' | tail -1)
+    if [ -n "$back" ] && [ -n "$(top_activity | grep MainActivity)" ]; then note "ok: the page came back after its process was killed ($back): $(screen_text)"; else note "FAIL: nothing came back after the page's process was killed: $(top_activity) | $(screen_text)"; fail=1; fi
+  else
+    note "warn: could not kill the page's process on this image: $(echo "$procs" | tr '\n' '|')"
+  fi
+fi
+
+# audio and subtitle switching in the native player, with a two-language film
+bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
 if adb shell am start -W -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d "package:$PKG" 2>&1 | grep -q "Error"; then

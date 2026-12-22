@@ -116,6 +116,14 @@ describe('property: no underrun, bounded over-buffering', () => {
       { numRuns: 200 },
     );
   });
+  it('a full buffer keeps filling while it plays: a worst stretch that just fits does not stall (found by the test above, 22 Dec 2026)', () => {
+    const trace = syntheticTrace(54.44286828004685, 724, 265954, 1.1999999999999147);
+    const rc = 111.84866019642527;
+    const d = planStart({ rClient: rc, ...per(trace), clientBufferBytes: 120e6, maxWaitSec: Infinity });
+    expect(d.mode).toBe('now');
+    expect(maxDeficitMb(rc, trace, 1)).toBeCloseTo(960 / 1.03, 6); // right at the most this buffer may be asked to hold
+    expect(simulatePipeline({ trace, wait: 0, rIngest: 10_000, rClient: rc, clientBufferMb: 960 }).minBufferMb).toBeGreaterThan(0);
+  });
   it('control: the old shorthand (D−t)(1−R/B)+10 stalls on a constant-bitrate film', () => {
     const R = 22, B = 50, D = 3600;
     const trace = Array(D).fill(B);

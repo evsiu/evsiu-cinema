@@ -422,3 +422,43 @@ class RemuxRecoveryTest {
         assertEquals(RecoveryStep.GIVE_UP, p.decide(Fault(FaultKind.MEDIA)).step)
     }
 }
+
+class UnplayableTest {
+    @Test
+    fun silentOrBlackPlaysAreFaultsAndAFileWithOnePlayableTrackIsNot() {
+        assertEquals(null, Unplayable.fault(listOf(true), listOf(false, true)))
+        assertEquals(null, Unplayable.fault(emptyList(), emptyList())) // tracks not known yet
+        assertEquals(FaultKind.NO_SOUND, Unplayable.fault(listOf(true), listOf(false, false))?.kind)
+        assertEquals(FaultKind.NO_PICTURE, Unplayable.fault(listOf(false), listOf(true))?.kind)
+        assertEquals(FaultKind.NO_PICTURE, Unplayable.fault(listOf(false), listOf(false))?.kind)
+    }
+
+    @Test
+    fun noSoundIsConvertedByTheServerFirstThenTheWebPlayerTakesOver() {
+        assertEquals(RecoveryStep.REMUX, RecoveryPolicy(hls = false).decide(Fault(FaultKind.NO_SOUND)).step)
+        assertEquals(RecoveryStep.WEB_FALLBACK, RecoveryPolicy(hls = true).decide(Fault(FaultKind.NO_SOUND)).step)
+        assertEquals(RecoveryStep.WEB_FALLBACK, RecoveryPolicy(hls = false).decide(Fault(FaultKind.NO_PICTURE)).step)
+    }
+}
+
+class AudioOrderTest {
+    private fun t(index: Int, label: String, language: String) = TrackSpec(index, label, language, null, false, null, null)
+
+    // the session's list as the web app sends it: English first, though the file has Japanese first
+    private val session = listOf(t(2, "English", "eng"), t(1, "Japanese", "jpn"), t(3, "French", "fre"))
+
+    @Test
+    fun theMenuFollowsTheSessionsOrderNotTheFiles() {
+        assertEquals(listOf(1, 0, 2), AudioOrder.menu(session, listOf(1 to null, 2 to null, 3 to null)))
+        // the first track can't be played here and is left out: the others keep their own names
+        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(2 to null, 3 to null)))
+        // renditions named by the server
+        assertEquals(listOf(1, 0), AudioOrder.menu(session, listOf(null to "French", null to "English")))
+    }
+
+    @Test
+    fun aTrackItCannotPlaceLeavesTheFilesOrder() {
+        assertEquals(listOf(0, 1), AudioOrder.menu(session, listOf(null to "x", null to "y")))
+        assertEquals(listOf(0, 1), AudioOrder.menu(emptyList(), listOf(1 to null, null to null)))
+    }
+}

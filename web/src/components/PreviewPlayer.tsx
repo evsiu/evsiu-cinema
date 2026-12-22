@@ -435,6 +435,8 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     if (video.current) video.current.muted = true;
   };
   const blocked = () => {
+    // the engine refused sound: say what it was told, so a silent preview on a TV can be explained from the log
+    sendClientLog('preview-sound', { why: 'refused', muted: video.current?.muted, paused: video.current?.paused, vol: video.current?.volume, kind: src?.kind });
     stopRamp.current?.();
     muteNow();
     unmutedAt.current = 0;

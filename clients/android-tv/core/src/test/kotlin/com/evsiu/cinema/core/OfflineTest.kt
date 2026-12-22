@@ -56,6 +56,42 @@ class OfflineTest {
         assertTrue(Offline.fits(1_000_000_000, 2_000_000_000, 8_000_000_000))
         assertFalse(Offline.fits(1_600_000_000, 2_000_000_000, 8_000_000_000))
     }
+
+    @Test
+    fun aFreshStreamFindsThePiecesOfTheOldOne() {
+        val a = "http://nas:8473/api/stream/tokA/videos/abc/hls1/main/12.mp4?PlaySessionId=1&runtimeTicks=5"
+        val b = "http://nas:8473/api/stream/tokB/Videos/abc/hls1/main/12.mp4?PlaySessionId=2&runtimeTicks=5"
+        assertEquals(Offline.pieceKey("d1", a), Offline.pieceKey("d1", b))
+        assertFalse(Offline.pieceKey("d1", a) == Offline.pieceKey("d2", a))
+        assertFalse(Offline.pieceKey("d1", a) == Offline.pieceKey("d1", a.replace("12.mp4", "13.mp4")))
+        // a playlist names its own stream's token: each stream keeps its own
+        assertFalse(Offline.pieceKey("d1", "http://n/api/stream/tokA/main.m3u8?x=1") == Offline.pieceKey("d1", "http://n/api/stream/tokB/main.m3u8?x=1"))
+        assertEquals(
+            Offline.pieceKey("d1", "http://n/api/stream/tokA/Videos/abc/stream?static=true&playSessionId=1"),
+            Offline.pieceKey("d1", "http://n/api/stream/tokB/Videos/abc/stream?static=true&playSessionId=2"),
+        )
+        assertTrue(Offline.pieceKey("d1", a).startsWith(Offline.prefix("d1")))
+    }
+
+    @Test
+    fun bytesNoCopyOwnsAreFound() {
+        val keyed = copy().copy(id = "k", keyed = true)
+        val keys = listOf("dl/k/a", "dl/gone/a", "http://nas/old.ts")
+        assertEquals(listOf("dl/gone/a", "http://nas/old.ts"), Offline.orphanKeys(keys, listOf(keyed)))
+        // a copy from before keys files its bytes by address: they stay while there is one
+        assertEquals(listOf("dl/gone/a"), Offline.orphanKeys(keys, listOf(keyed, copy())))
+    }
+
+    @Test
+    fun theNewerSpotWins() {
+        val local = copy().copy(positionSec = 900.0, positionAt = 50L)
+        assertEquals(900.0, Offline.merge(local, copy().copy(positionSec = 100.0, positionAt = 40L)).positionSec)
+        assertEquals(100.0, Offline.merge(local, copy().copy(positionSec = 100.0, positionAt = 60L)).positionSec)
+        assertEquals(0.0, Offline.merge(local, copy().copy(positionSec = 0.0, positionAt = 60L)).positionSec)
+        // an older web app sends no time: as before
+        assertEquals(100.0, Offline.merge(local, copy().copy(positionSec = 100.0)).positionSec)
+        assertEquals(900.0, Offline.merge(local, copy()).positionSec)
+    }
 }
 
 class OfflineSpecTest {
@@ -68,5 +104,26 @@ class OfflineSpecTest {
         assertEquals("offline-d1", s.playSessionId)
         assertTrue(s.isHls)
         assertNull(PlaySpec.parse(c.playSpecJson().replace("\"offline\":\"d1\"", "\"offline\":\"../d1\"")).offlineId)
+    }
+
+    @Test
+    fun savedSubtitlesAndTracksCanBePicked() {
+        val hls = OfflineCopy("d1", "t1", null, "Film", null, "http://nas/main.m3u8", 3000.0, 10L, 48, subs = listOf(OfflineSub("English", "eng", "sub0.vtt", 4), OfflineSub("Old", "fre", "sub1.vtt")))
+        val s = PlaySpec.parse(OfflineCopy.fromJson(Json.parse(Json.stringify(hls.toJson())).obj())!!.playSpecJson())
+        assertEquals(listOf(4, 1), s.subtitleTracks.map { it.index })
+        assertTrue(s.subtitleTracks.all { SubtitlePick.sideLoaded(it) })
+        assertEquals(-1, s.subtitleIndex)
+        assertNull(s.audioIndex)
+        // the file itself: every track it has, and the sound it was asked for in
+        val m = Json.parse("""{"id":"d2","url":"http://nas/api/stream/t/Videos/a/stream?static=true","expiresAt":10,"audioIndex":2,
+            "audioTracks":[{"index":1,"label":"Italiano","language":"ita","isDefault":true},{"index":2,"label":"English","language":"eng"}],
+            "subtitleTracks":[{"index":3,"label":"English","language":"eng","format":"vtt"},{"index":4,"label":"English (Blu-ray)","language":"eng","format":"pgs"}]}""").obj()
+        val f = OfflineCopy.fromJson(m)!!
+        val p = PlaySpec.parse(OfflineCopy.fromJson(Json.parse(Json.stringify(f.toJson())).obj())!!.playSpecJson())
+        assertFalse(p.isHls)
+        assertEquals(2, p.audioIndex)
+        assertEquals(listOf(1, 2), p.audioTracks.map { it.index })
+        assertFalse(SubtitlePick.sideLoaded(p.subtitleTracks[1]))
+        assertEquals("eng" to 1, SubtitlePick.ordinalInLanguage(p.subtitleTracks, 4) ?: SubtitlePick.embeddedOrdinal(p.subtitleTracks, 4))
     }
 }

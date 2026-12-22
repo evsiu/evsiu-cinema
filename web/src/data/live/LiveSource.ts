@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
@@ -31,8 +32,8 @@ import type {
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
-import { hasNativePlayer } from '../../native/bridge';
-import { CAST_CAPS } from '../../player/cast';
+import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
+import { CAST_CAPS } from '../../player/castCaps';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
@@ -70,6 +71,8 @@ export class LiveSource implements CinemaSource {
 
   constructor(private base = '') {
     if (this.session) queueMicrotask(() => this.startNotificationSync());
+    // an app updated from a build without the home screen: it learns the session that was already signed in
+    if (this.session) queueMicrotask(() => shareNativeSession(this.session));
   }
 
   get streamOrigin(): string | undefined {
@@ -274,6 +277,7 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }), noResume: true });
     this.session = r.session;
     this.profile = r.profile;
+    shareNativeSession(r.session);
     save('live.session', r.session);
     save('live.profile', r.profile);
     this.startNotificationSync();
@@ -319,6 +323,7 @@ export class LiveSource implements CinemaSource {
     if (this.session) void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: this.session } }).catch(() => {});
     this.session = null;
     this.profile = null;
+    shareNativeSession(null);
     remove('live.session');
     remove('live.profile');
     clearPersistedPages(); // batch 9: the last-good page cache (data/pages.ts) is this person's, not the next one's
@@ -342,6 +347,12 @@ export class LiveSource implements CinemaSource {
       if (it) this.prewarm(it.title, x.episodeId && newIds.has(x.episodeId) ? 'next-episode' : 'continue-watching', { episodeId: x.episodeId, season: x.season });
     }
     return h;
+  }
+  testModeArm(device: string, name: string, minutes: number): Promise<{ until: number | null }> {
+    return this.call('/api/testmode/arm', { method: 'POST', body: JSON.stringify({ device, name, minutes }) });
+  }
+  testModeNext(device: string): Promise<{ cmd?: TestCommand; until: number | null }> {
+    return this.call('/api/testmode/next', { query: { device }, background: true });
   }
   getBrandArt(): Promise<BrandArt> {
     return this.call<BrandArt>('/api/brands');
@@ -1028,9 +1039,18 @@ export class LiveSource implements CinemaSource {
   /** Downloads & offline (server licences; the files themselves are stored by web/src/downloads) */
   downloadApi(): import('../../downloads/engine').DownloadApi {
     const J = (m: string, body?: unknown) => ({ method: m, ...(body ? { body: JSON.stringify(body) } : {}) });
+    // what this device plays, as for a normal play: a video it can decode is saved as it is instead of being re-encoded. In the TV app that is
+    // what its own player and the TV / soundbar take; its saver may also store the file itself (`wholeFile`)
+    const device = () => ({ caps: currentCaps(), ...(nativeFeatures().has('dlk:1') ? { wholeFile: true } : {}) });
     return {
-      create: (b) => this.call(API.downloads, { ...J('POST', b), interactive: true }),
-      session: async (id) => (await this.call<{ session: import('../../../../shared/types').PlaybackSession }>(`${API.download(id)}/session`, { ...J('POST', {}), interactive: true })).session,
+      profileId: () => this.profile?.id,
+      create: async (b) => {
+        const audioLang = effectivePrefs(this.getSettings(), b.titleId).audioLang;
+        return { ...(await this.call<Omit<Awaited<ReturnType<import('../../downloads/engine').DownloadApi['create']>>, 'audioLang'>>(API.downloads, { ...J('POST', { ...b, ...device(), audioLang }), interactive: true })), audioLang };
+      },
+      stop: async (id) => void (await this.call(`${API.download(id)}/stop`, J('POST', {}))),
+      position: async (id, p) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/position`, { ...J('POST', { ...p, sentAt: Date.now() }), background: true })).download,
+      session: async (id, o) => (await this.call<{ session: import('../../../../shared/types').PlaybackSession }>(`${API.download(id)}/session`, { ...J('POST', { ...device(), audioLang: o?.audioLang }), interactive: true })).session,
       complete: async (id, bytes) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/complete`, J('POST', { bytes }))).download,
       failed: async (id) => void (await this.call(`${API.download(id)}/failed`, J('POST', {}))),
       played: async (id) => (await this.call<{ download: DownloadView }>(`${API.download(id)}/played`, J('POST', {}))).download,

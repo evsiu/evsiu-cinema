@@ -49,21 +49,22 @@ class NativeBridge(private val activity: MainActivity) {
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,party:1,pv:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,dlk:1,party:1,pv:1,shell:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
     /** the measured caps and the Soundbar audio output they were measured for (the player can change it, or step down by itself) */
     @Volatile
-    private var capsJson: Pair<SoundOutput, String>? = null
+    private var capsJson: Pair<String, String>? = null
 
     @JavascriptInterface
     fun capabilities(): String {
         val prefs = Prefs(activity)
-        val out = prefs.effectiveSoundOutput
-        capsJson?.let { (o, json) -> if (o == out) return json }
+        // a bitstream the player found refused (Prefs.refusedPassthrough) changes the caps too
+        val key = "${prefs.effectiveSoundOutput}|${prefs.refusedPassthrough}"
+        capsJson?.let { (k, json) -> if (k == key) return json }
         val json = DeviceProbe.caps(activity, prefs).toJson()
-        capsJson = out to json
+        capsJson = key to json
         return json
     }
 
@@ -93,7 +94,8 @@ class NativeBridge(private val activity: MainActivity) {
     fun version(): String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     @JavascriptInterface
-    fun features(): String = FEATURES
+    fun features(): String = if (activity.engine == "gecko") FEATURES.replace(",pv:1", "") else FEATURES
+    // (GeckoView: no native previews behind the page; the page plays its trailers itself, Gecko decodes VP9 / H.264 in hardware)
 
     @JavascriptInterface
     fun closePlayer() {
@@ -131,6 +133,7 @@ class NativeBridge(private val activity: MainActivity) {
         val prefs = Prefs(activity)
         prefs.soundOutput = choice
         prefs.audioFallback = false
+        prefs.refusedPassthrough = emptySet()
     }
 
     @JavascriptInterface
@@ -191,5 +194,75 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun exitApp() {
         activity.runOnUiThread { activity.finish() }
+    }
+
+    /** Settings > About > Debugging check (the Zidoo only): on/off; the caps are measured again so diagnostics show it */
+    @JavascriptInterface
+    fun setDebugProbe(on: Boolean) {
+        Prefs(activity).debugProbe = on
+        invalidate()
+    }
+
+    /**
+     * The signed-in profile's session (or "" after sign-out), so the box's own home screen (evsiu Home, github.com/evsiu/evsiu-home) can show that
+     * profile's Continue watching without a second sign-in. Kept in the app's private storage only; never put in a URL.
+     */
+    @JavascriptInterface
+    fun setSession(id: String) {
+        val ok = id.isEmpty() || (id.length in 8..256 && id.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' })
+        if (ok) Prefs(activity).homeSession = id.ifEmpty { null }
+    }
+
+    /**
+     * Test mode (the web app passes these on only while the viewer has it on, shared/testmode.ts): run a command on the box as this
+     * app, its output reported to the server (RemoteShellRunner.kt), or press one of the remote's keys inside this app.
+     */
+    @JavascriptInterface
+    fun shell(id: String, cmd: String) = RemoteShellRunner.run(id, cmd)
+
+    @JavascriptInterface
+    fun key(name: String) = RemoteShellRunner.key(name)
+
+    /** the methods whose answer the GeckoView page keeps a copy of (they never take an argument): pushed again after every call */
+    val snapshotNames = listOf("capabilities", "version", "features", "soundOutput", "dlStorage", "pvMax")
+
+    fun snapshot(): Map<String, Any?> = snapshotNames.associateWith { call(it, emptyList()) }
+
+    /**
+     * The same methods for a page that can't hold a JavaScript interface (GeckoView: messages through a built-in extension,
+     * GeckoPage.kt). Unknown names answer null. Arguments arrive as JSON values (strings, numbers).
+     */
+    fun call(m: String, a: List<Any?>): Any? {
+        fun s(i: Int) = a.getOrNull(i) as? String ?: ""
+        return when (m) {
+            "capabilities" -> capabilities()
+            "play" -> play(s(0))
+            "version" -> version()
+            "features" -> features()
+            "closePlayer" -> closePlayer()
+            "party" -> party(s(0))
+            "liveUpdate" -> liveUpdate(s(0))
+            "changeServer" -> changeServer()
+            "soundOutput" -> soundOutput()
+            "setSoundOutput" -> setSoundOutput(s(0))
+            "checkForUpdates" -> checkForUpdates()
+            "dlStart" -> dlStart(s(0))
+            "dlState" -> dlState(s(0))
+            "dlPause" -> dlPause(s(0))
+            "dlRemove" -> dlRemove(s(0))
+            "dlUpdate" -> dlUpdate(s(0))
+            "dlStorage" -> dlStorage()
+            "dlPlay" -> dlPlay(s(0))
+            "pvMax" -> pvMax()
+            "pvPlay" -> pvPlay(s(0))
+            "pvVolume" -> pvVolume((a.getOrNull(0) as? Number)?.toDouble() ?: 0.0)
+            "pvStop" -> pvStop()
+            "exitApp" -> exitApp()
+            "setDebugProbe" -> setDebugProbe(a.getOrNull(0) == true)
+            "setSession" -> setSession(s(0))
+            "shell" -> shell(s(0), s(1))
+            "key" -> key(s(0))
+            else -> null
+        }.let { if (it is Unit) null else it }
     }
 }

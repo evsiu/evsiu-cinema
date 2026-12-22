@@ -530,9 +530,8 @@ html.kbd .fx.is-focused .fx-logo,
 }
 /* a placeholder poster names itself on the art, so the caption under it must not print the title a second time (year / genre stay) */
 .fx-lift.ph + .card-meta .card-title { display: none; }
-/* a part-watched poster carries the progress wheel + bar in its bottom-left corner: its title layer sits above them, not under them */
-.poster-resuming .poster-type { padding-bottom: 3.6rem; }
-html.layout-tv .poster-resuming .poster-type { padding-bottom: 4.4rem; }
+/* a part-watched poster carries a progress bar along its bottom edge: the title layer sits above it */
+.poster-resuming .poster-type { padding-bottom: 1.9rem; }
 /* placeholder posters: the title in Jost, as a floating layer */
 .poster-type {
   padding: 0 1.1rem 1.25rem;
@@ -764,18 +763,6 @@ html:not(.kbd) .poster-card .card-meta {
 }
 .land-card .progress.on-art {
   z-index: 3;
-}
-/* a part-watched tile carries the progress wheel in its bottom-left corner: the title / logo start after it instead of running underneath */
-.land-card.is-resuming .land-title,
-.land-card.is-resuming .land-logo {
-  left: 3.5rem;
-}
-.land-card.is-resuming .land-logo {
-  width: 40%;
-}
-html.layout-tv .land-card.is-resuming .land-title,
-html.layout-tv .land-card.is-resuming .land-logo {
-  left: 4.1rem;
 }
 .land-card .land-play {
   display: none;

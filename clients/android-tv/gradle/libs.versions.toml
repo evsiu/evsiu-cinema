@@ -6,11 +6,14 @@ agp = "9.4.0"
 kotlin = "2.4.10"
 media3 = "1.11.1"
 junit = "5.13.4"
+# GeckoView release channel (maven.mozilla.org org/mozilla/geckoview/geckoview, <release> on 18 Dec 2026)
+geckoview = "162.0.20261214154921"
 
 [libraries]
 media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
 media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
 media3-ui = { module = "androidx.media3:media3-ui", version.ref = "media3" }
+geckoview = { module = "org.mozilla.geckoview:geckoview", version.ref = "geckoview" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
