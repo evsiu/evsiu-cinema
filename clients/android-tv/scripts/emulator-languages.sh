@@ -55,10 +55,11 @@ pick() {
   sleep 3
   case "$(state)" in *=3|*PLAYING*) ;; *) bad "$1: the film is not playing: $(state)";; esac
 }
-pick audio-spanish 222 20 1 'audio: now .* es '
+# the menu lists the sound in the server's order, Spanish above English here, not in the file's; one press past each end must stay in the list
+pick audio-spanish 222 19 2 'audio: now .* es '
 pick subtitles-english 175 20 1 'subtitles: first line'
 pick subtitles-french-windows 175 20 2 'subtitles: first line'
-pick audio-english 222 19 1 'audio: now .* en '
+pick audio-english 222 20 2 'audio: now .* en '
 key 4; key 4; key 4
 [ $fail = 0 ] && note "ok: audio and subtitles switch in the native player"
 exit $fail

@@ -2825,6 +2825,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
         }
         views.forEach { panelItems.addView(it) }
+        // past either end of the list (or sideways) the ring stays where it is: it used to land on the bar behind the open panel, and OK
+        // then pressed something there. Back closes the panel
+        views.forEach { v ->
+            v.id = View.generateViewId()
+            v.nextFocusLeftId = v.id
+            v.nextFocusRightId = v.id
+        }
+        views.firstOrNull()?.let { it.nextFocusUpId = it.id }
+        views.lastOrNull()?.let { it.nextFocusDownId = it.id }
         // a long list (chapters, info) scrolls instead of running off the screen
         val dp = resources.displayMetrics.density
         panelItems.measure(View.MeasureSpec.makeMeasureSpec((336 * dp).toInt(), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
