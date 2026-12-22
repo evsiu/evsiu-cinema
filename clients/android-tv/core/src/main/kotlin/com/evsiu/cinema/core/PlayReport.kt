@@ -17,6 +17,8 @@ class PlayReport(private val openedAtMs: Long) {
     var passthrough: String? = null
     /** the HDMI sink listed plain Dolby Digital only (PassthroughEvidence.kt) */
     var bareSink = false
+    /** the plug the box sends sound to, when it says (BoxSoundPlug.kt) */
+    var soundPlug: String? = null
     var dvDecoderBlocked = false
     var firstFrameMs: Long? = null
     var rebuffers = 0
@@ -44,6 +46,7 @@ class PlayReport(private val openedAtMs: Long) {
         "audio" to audio,
         "passthrough" to passthrough,
         "bareSink" to bareSink,
+        "soundPlug" to soundPlug,
         "dvDecoderBlocked" to dvDecoderBlocked,
         "firstFrameMs" to firstFrameMs,
         "watchedSec" to (positionMs / 1000).coerceAtLeast(0),

@@ -32,6 +32,7 @@
     <string name="audio_sync_off">in step</string>
     <string name="audio_sync_later">picture waits %1$d ms for the sound</string>
     <string name="audio_sync_earlier">sound waits %1$d ms for the picture</string>
+    <string name="sound_plug">No sound: this box is sending it to another output. In the box\'s Settings > Audio, set the output to HDMI.</string>
     <string name="bare_sink">Playing in Dolby Digital: your sound system isn\'t reporting its full quality. Switch it to another input and back, then play again.</string>
     <string name="sound_output_body">Applies from the next play.</string>
     <string name="sound_auto">Auto (best the soundbar takes)</string>

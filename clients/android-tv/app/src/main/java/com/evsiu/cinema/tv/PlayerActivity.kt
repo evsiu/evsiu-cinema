@@ -57,6 +57,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.evsiu.cinema.core.BoxSoundPlug
 import com.evsiu.cinema.core.PlayReport
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -2966,7 +2967,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
             val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
             playReport.bareSink = r.bare
-            tellBareSink(r.bare)
+            checkSoundPlug(r.bare)
             if (r.added.isEmpty() && !r.bare) return object : DefaultRenderersFactory(this) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
                     super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { SyncedSink(it) }
@@ -2981,6 +2982,22 @@ class PlayerActivity : TvActivity(), Player.Listener {
             else -> AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
         }
         return fixedSink(fixed)
+    }
+
+    /** A box that sends its sound to another plug than HDMI plays in silence: say which setting (core/BoxSoundPlug.kt). Boxes without that service answer nothing. */
+    private fun checkSoundPlug(bare: Boolean) {
+        Thread {
+            val plug = try {
+                val c = java.net.URL(BoxSoundPlug.URL).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 1500; c.readTimeout = 3000
+                try { if (c.responseCode == 200) BoxSoundPlug.selected(c.inputStream.bufferedReader().use { it.readText() }) else null } finally { c.disconnect() }
+            } catch (_: Exception) { null }
+            runOnUiThread {
+                playReport.soundPlug = plug
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (BoxSoundPlug.silentOverHdmi(plug)) Toast.makeText(this, R.string.sound_plug, Toast.LENGTH_LONG).show() else tellBareSink(bare)
+            }
+        }.start()
     }
 
     /** The soundbar's list shrank to plain Dolby Digital on a box that has seen a better one: say how to get it back (once per app start) */
