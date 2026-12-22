@@ -113,6 +113,8 @@ export interface TriageCandidate {
   publishDate?: string;
   group?: string;
   indexer?: string;
+  /** anime with Japanese + English audio, ahead only of copies it equals: its check is waited for (perCandidateMs bounds it), not just graceMs */
+  bothAudio?: boolean;
   /** the NZB document itself, when it is stored here (local-nzb.ts): no indexer fetch, no indexer budget */
   xml?: string;
 }
@@ -783,7 +785,7 @@ export class ReleaseTriage {
           // never trade picture for speed: a better-ranked copy of a higher resolution than the healthy one is waited for until it answers
           // (its own perCandidateMs cap still bounds it); grace only applies between copies of the same resolution
           const res = titleRes(best.c.title);
-          if (ahead.some((x) => titleRes(x.c.title) > res)) return;
+          if (ahead.some((x) => titleRes(x.c.title) > res || (x.c.bothAudio && !best.c.bothAudio))) return;
           if (!graceTimer) { graceTimer = setTimeout(finish, this.cfg.graceMs); graceTimer.unref?.(); }
           return; // a healthy one is in hand: start nothing new
         }

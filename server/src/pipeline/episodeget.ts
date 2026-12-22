@@ -16,6 +16,7 @@ import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { episodeGate } from '../../../shared/release-gate';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
+import { isJapaneseAnime } from './release-rank';
 
 export interface SonarrEpisode {
   id: number;
@@ -227,7 +228,7 @@ export class EpisodeGetter {
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
       const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
-      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, bothAudio: isJapaneseAnime(s), ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return pre;

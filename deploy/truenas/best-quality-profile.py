@@ -45,7 +45,8 @@ APPDATA = os.environ.get("APPDATA_DIR", "/mnt/apps/appdata")
 BACKUP = os.path.join(APPDATA, "evsiu-cinema", "best-quality-backup.json")
 NAME = "Best available (4K first)"
 ANIME_NAME = "Best available (anime)"
-# Edison 9 Dec (card "Drop it"): anime plays in Japanese, so a dub earns nothing (was +1000 since 8 Dec)
+# stays 0 (it was +1000 on 8-9 Dec): the app itself puts Japanese + English copies first at equal quality (22 Dec, release-rank.ts
+# preferBoth); a score here would trade quality for the dub and make Sonarr replace files already in the library
 DUAL_SLUG, DUAL_SCORE = "dual-audio", 0
 APPS = {
     "radarr": {"port": 7878, "uhd": "UHD Bluray + WEB", "hd": "HD Bluray + WEB"},
