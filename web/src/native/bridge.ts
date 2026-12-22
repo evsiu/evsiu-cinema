@@ -248,7 +248,8 @@ export async function fetchAppUpdate(signal?: AbortSignal): Promise<AppUpdateSta
   const installed = v?.replace(/\s*\(\d+\)$/, '') || null;
   const code = Number(/\((\d+)\)\s*$/.exec(v ?? '')?.[1] ?? NaN);
   try {
-    const r = await fetch('/api/app/android/latest', { signal, cache: 'no-store' });
+    // the gecko build (the only one with ready()) has its own line of builds: the standard one's number says nothing about it
+    const r = await fetch(`/api/app/android/latest${native()?.ready ? '?engine=gecko' : ''}`, { signal, cache: 'no-store' });
     if (!r.ok) return { installed, available: null };
     const j = (await r.json()) as { versionCode?: number; versionName?: string; package?: string };
     const newer = Number.isFinite(code) && typeof j.versionCode === 'number' && j.versionCode > code && (!j.package || j.package === 'com.evsiu.cinema.tv');

@@ -4,13 +4,16 @@
 // with a fine-grained read-only token, verifies every file against the release's SHA256SUMS, and drops it into APK_DIR
 // atomically (".part" then rename, so the app never sees half a file and never serves an unverified one).
 //   fetch-apk            one pass (exit 1 on any problem)
-//   fetch-apk --loop     a pass every APK_FETCH_INTERVAL (compose service "apk-fetch")
+//   fetch-apk --loop     a pass every APK_FETCH_INTERVAL (compose service "apk-fetch"); after a pass with a problem (a
+//                        release whose TV apps are still being built, GitHub unreachable) the next one comes within 30 min
 //   fetch-apk --check    healthcheck: 0 when disabled (no token) or the last good pass is recent enough
 // Env: GITHUB_RELEASE_TOKEN, GITHUB_RELEASE_REPO (owner/name), APK_RELEASE_TAGS (comma list), APK_DIR,
 //      APK_FETCH_INTERVAL (6h, 30m, 3600), APK_INCLUDE_DEBUG (true → also *-debug.apk), GITHUB_API_URL (tests).
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { out, registerSecret } from './log.js';
 
 export interface FetchOptions {
@@ -31,6 +34,8 @@ export interface FetchReport {
   downloaded: string[];
   unchanged: string[];
   removed: string[];
+  /** packages the release doesn't have (yet): the version we have stays until a newer one of the same kind arrives */
+  kept: string[];
   problems: string[];
 }
 
@@ -57,6 +62,17 @@ const MANIFEST = '.evsiu-releases.json';
 const STATUS = '.fetch-status.json';
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const PACKAGE = /\.(apk|ipk|wgt)$/i;
+/** which device's package a file is. A kind is only ever replaced by the same kind, never dropped (see `kept`). */
+export function kindOf(name: string): string {
+  if (/\.wgt$/i.test(name)) return 'samsung';
+  if (/\.ipk$/i.test(name)) return 'lg';
+  const debug = /-debug\.apk$/i.test(name) ? '-debug' : '';
+  // the same rule the server uses to tell them apart (clients/server/apk-routes.ts engineOf)
+  if (/(^|[-_.])home([-_.]|$)/i.test(name)) return `home${debug}`;
+  if (/(^|[-_.])gecko([-_.]|$)/i.test(name)) return `gecko${debug}`;
+  return `standard${debug}`;
+}
+const RETRY_MS = 30 * 60_000;
 const SUMS_NAME = /^SHA256SUMS(-[a-z0-9]+)?$/;
 
 export function optionsFromEnv(env: NodeJS.ProcessEnv = process.env): FetchOptions & { intervalMs: number } {
@@ -89,7 +105,11 @@ export function parseSums(text: string): Map<string, string> {
   return sums;
 }
 
-const sha256 = (b: Buffer | Uint8Array) => createHash('sha256').update(b).digest('hex');
+async function sha256File(path: string): Promise<string> {
+  const h = createHash('sha256');
+  for await (const chunk of createReadStream(path)) h.update(chunk as Buffer);
+  return h.digest('hex');
+}
 
 function readJson<T>(path: string, fallback: T): T {
   try {
@@ -106,7 +126,7 @@ function writeAtomic(path: string, data: string | Uint8Array, mode = 0o644): voi
 }
 
 export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
-  const rep: FetchReport = { ok: true, disabled: false, downloaded: [], unchanged: [], removed: [], problems: [] };
+  const rep: FetchReport = { ok: true, disabled: false, downloaded: [], unchanged: [], removed: [], kept: [], problems: [] };
   mkdirSync(o.dir, { recursive: true });
   if (!o.token && !o.anonymous) {
     rep.disabled = true;
@@ -117,7 +137,7 @@ export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
   const f = o.fetchImpl ?? fetch;
   const auth: Record<string, string> = { 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'evsiu-apk-fetch', ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) };
 
-  const download = async (asset: Asset): Promise<Buffer> => {
+  const open = async (asset: Asset): Promise<Response> => {
     // the asset API answers 302 to a short-lived storage URL: follow it WITHOUT the token
     let res = await f(asset.url, { headers: { ...auth, Accept: 'application/octet-stream' }, redirect: 'manual', signal: AbortSignal.timeout(10 * 60_000) });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
@@ -126,7 +146,23 @@ export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
       res = await f(loc, { headers: { 'User-Agent': 'evsiu-apk-fetch' }, signal: AbortSignal.timeout(10 * 60_000) });
     }
     if (!res.ok) throw new Error(`${asset.name}: HTTP ${res.status}`);
-    return Buffer.from(await res.arrayBuffer());
+    return res;
+  };
+  /** straight to disk, hashed on the way: the Zidoo's build is about 180 MB and this container has 256 MB */
+  const downloadTo = async (asset: Asset, path: string): Promise<{ sha256: string; size: number }> => {
+    const res = await open(asset);
+    if (!res.body) throw new Error(`${asset.name}: empty answer`);
+    const h = createHash('sha256');
+    let size = 0;
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        h.update(chunk);
+        size += chunk.length;
+        cb(null, chunk);
+      },
+    });
+    await pipeline(Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]), count, createWriteStream(path, { mode: 0o644 }));
+    return { sha256: h.digest('hex'), size };
   };
 
   const manifestPath = join(o.dir, MANIFEST);
@@ -154,7 +190,7 @@ export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
     let sumsOk = true;
     for (const sa of sumsAssets) {
       try {
-        for (const [k, v] of parseSums((await download(sa)).toString('utf8'))) sums.set(k, v);
+        for (const [k, v] of parseSums(await (await open(sa)).text())) sums.set(k, v);
       } catch (e) {
         rep.problems.push(`release "${tag}": ${sa.name}: ${(e as Error).message}`);
         sumsOk = false;
@@ -178,36 +214,47 @@ export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
         continue;
       }
       const dest = join(o.dir, a.name);
-      if (existsSync(dest) && sha256(readFileSync(dest)) === want) {
+      if (existsSync(dest) && (await sha256File(dest)) === want) {
         rep.unchanged.push(a.name);
         files.push({ name: a.name, sha256: want, size: a.size ?? 0 });
         continue;
       }
+      const part = `${dest}.part`;
       try {
-        const body = await download(a);
-        const got = sha256(body);
+        const { sha256: got, size } = await downloadTo(a, part);
         if (got !== want) {
           rep.problems.push(`release "${tag}": ${a.name} checksum mismatch (got ${got.slice(0, 12)}…, SHA256SUMS says ${want.slice(0, 12)}…) — not installed`);
           tagOk = false;
           continue;
         }
-        writeAtomic(dest, body);
+        renameSync(part, dest);
         rep.downloaded.push(a.name);
-        files.push({ name: a.name, sha256: want, size: body.length });
+        files.push({ name: a.name, sha256: want, size });
       } catch (e) {
         rep.problems.push(`release "${tag}": ${(e as Error).message}`);
         tagOk = false;
+      } finally {
+        rmSync(part, { force: true });
       }
     }
     if (!files.length) {
       rep.problems.push(`release "${tag}" has no installable package (.apk/.ipk/.wgt) listed in SHA256SUMS`);
       continue;
     }
-    // files this tag delivered last time but not any more (e.g. a renamed asset) are removed — never other files
-    if (tagOk) {
+    // files this tag delivered last time but not any more (a new version's name, a renamed asset) are removed — never other
+    // files, and never the last package of a kind: a release appears minutes before its TV apps are built, and one whose
+    // Android build failed has none, so the apps we have are served until their successors are here
+    {
       const keep = new Set([...files.map((x) => x.name), ...Object.entries(manifest).filter(([t]) => t !== tag).flatMap(([, m]) => m.files.map((x) => x.name))]);
       for (const old of manifest[tag]?.files ?? []) {
-        if (!keep.has(old.name) && SAFE_NAME.test(old.name) && existsSync(join(o.dir, old.name))) {
+        if (keep.has(old.name) || !SAFE_NAME.test(old.name) || !existsSync(join(o.dir, old.name))) continue;
+        const kind = kindOf(old.name);
+        const replaced = kind.endsWith('-debug') || files.some((x) => kindOf(x.name) === kind);
+        if (!tagOk || !replaced) {
+          rep.kept.push(old.name);
+          files.push(old);
+          if (!replaced) rep.problems.push(`release "${tag}" (${release.tag_name}) has no ${kind} package (yet): keeping ${old.name}`);
+        } else {
           unlinkSync(join(o.dir, old.name));
           rep.removed.push(old.name);
         }
@@ -244,6 +291,7 @@ export function printReport(rep: FetchReport): void {
   }
   for (const n of rep.downloaded) out(`  + ${n} (SHA256 verified)`);
   for (const n of rep.removed) out(`  - ${n} (no longer in its release)`);
+  for (const n of rep.kept) out(`  = ${n} (kept)`);
   if (rep.unchanged.length) out(`  = ${rep.unchanged.length} unchanged: ${rep.unchanged.join(', ')}`);
   for (const p of rep.problems) out(`  ! ${p}`);
 }
@@ -256,14 +304,14 @@ export async function fetchApkMain(argv: string[], env: NodeJS.ProcessEnv = proc
     return r.healthy ? 0 : 1;
   }
   const once = async () => {
-    const rep = await fetchReleases(o).catch((e: Error) => ({ ok: false, disabled: false, downloaded: [], unchanged: [], removed: [], problems: [e.message] }) as FetchReport);
+    const rep = await fetchReleases(o).catch((e: Error) => ({ ok: false, disabled: false, downloaded: [], unchanged: [], removed: [], kept: [], problems: [e.message] }) as FetchReport);
     out(`fetch-apk ${new Date().toISOString()} — ${o.repo} [${o.tags.join(', ')}] → ${o.dir}`);
     printReport(rep);
     return rep;
   };
   if (!argv.includes('--loop')) return (await once()).ok ? 0 : 1;
   for (;;) {
-    await once();
-    await new Promise((r) => setTimeout(r, o.intervalMs));
+    const rep = await once();
+    await new Promise((r) => setTimeout(r, rep.ok || rep.disabled ? o.intervalMs : Math.min(o.intervalMs, RETRY_MS)));
   }
 }

@@ -59,12 +59,12 @@ export const engineOf = (name: string): ApkEngine =>
   /(^|[-_.])home([-_.]|$)/i.test(name) ? 'home' : /(^|[-_.])gecko([-_.]|$)/i.test(name) ? 'gecko' : 'standard';
 
 /**
- * The APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up). With a
- * folder, the newest of the asked engine; a folder without a gecko build answers gecko requests with the standard one.
+ * The APK to serve right now (re-read on every request so a new CI build dropped into the folder is picked up): the newest
+ * of the asked engine, and only that engine. The standard build is never the answer to a gecko request: a Zidoo would
+ * "update" itself back onto its own web view 83 as soon as the standard build had the higher number (21 Dec 2026).
  */
 export function currentApk(o: ApkRoutesOptions, engine: ApkEngine = 'standard'): Apk | null {
-  if (engine === 'gecko' && o.apkDir) return newestIn(o.apkDir, 'gecko') ?? newestIn(o.apkDir, 'standard');
-  if (engine === 'home') return o.apkDir ? newestIn(o.apkDir, 'home') : null;
+  if (engine !== 'standard') return o.apkDir ? newestIn(o.apkDir, engine) : null;
   try {
     if (o.apkPath) {
       const st = statSync(o.apkPath);
@@ -117,7 +117,8 @@ export function registerApkRoutes(app: FastifyInstance, opts: ApkRoutesOptions =
   };
   const latestOf = (engine: ApkEngine) => async (req: FastifyRequest, reply: FastifyReply) => {
     if (!guard(req, reply)) return reply;
-    if (opts.apkUrl) return reply.code(302).header('cache-control', 'no-store').redirect(opts.apkUrl);
+    // (the redirect target is one APK, the standard one)
+    if (opts.apkUrl && engine === 'standard') return reply.code(302).header('cache-control', 'no-store').redirect(opts.apkUrl);
     const apk = currentApk(opts, engine);
     if (!apk) return reply.code(404).type('text/plain; charset=utf-8').send(NOT_CONFIGURED);
     return reply.code(302).header('cache-control', 'no-store').redirect(`/get/${encodeURIComponent(apk.name)}`);

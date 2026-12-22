@@ -27,6 +27,15 @@ permissions:
 concurrency: { group: release-weekly, cancel-in-progress: false }
 
 jobs:
+  # the newest release must hold every device's app: a TV build that failed (or never started) at the tag is started again
+  # here, and this job stays red until the app is there. Installs keep the app they have meanwhile (deploy/setup fetch-apk).
+  every-device:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: integration }
+      - env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
+        run: node scripts/release-complete.mjs
   cut:
     runs-on: ubuntu-24.04
     steps:
