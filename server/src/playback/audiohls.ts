@@ -190,28 +190,27 @@ export const AAC_PRIMING_SEC = 1024 / 48000;
 export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0 };
 
 /**
- * The fold-down. ffmpeg's own 7.1 → 5.1 adds each back channel at 0.707 on top of a full-level side channel, so the
- * surround channels peak 4.6 dB over full scale, and the float encoders keep that until the decoder clips it: crackle
- * from the rear speakers only. A 7.1 source folds back + side at half level each instead (fronts untouched); every other
- * fold-down (5.1 / 7.1 → stereo) is normalized so no output channel can pass full scale.
+ * The fold-down: more channels than the device takes, every one of them still heard (22 Dec: Edison heard "only dialogue, no background";
+ * tests/unit/speakers.test.ts: a tone per speaker). ffmpeg's own mixes were not usable: normalised they play 5 to 10 dB low, unnormalised they pass full scale
+ * and crackle. Ours until then halved both surrounds of a 7.1 track (-6 dB against the dialogue) and named channels by position, which put
+ * a 6.1 track's right surround nowhere and its left one on the right.
+ *
+ * Channels go by NAME: ffmpeg leaves out the ones a track doesn't have, so one line fits every layout (5.0, 5.1, 6.1, 7.1, quad...).
+ *  - to 5.1: backs join their own side at full level, a single back channel goes to both sides at -3 dB; the fronts and the bass untouched
+ *  - to stereo: the standard Lo/Ro weights (fronts 1, centre and surrounds -3 dB), plus the bass channel at -6 dB in each speaker, which
+ *    the two speakers add up to its own level (the standard leaves it out, and explosions went thin)
+ * A look-ahead limiter at -1 dBFS catches the loud moments that add up past full scale. It turns all channels down together, so the
+ * balance stays.
  */
-/** surround folded to stereo: the standard Lo/Ro weights (front 1, centre and surrounds -3 dB, LFE left out) WITHOUT ffmpeg's
- *  normalisation, which divides the mix by 2.4 and with rematrix_maxval=1 played Spider-Man at -25.5 LUFS, ~10 dB under normal
- *  ("the volume is very low" on the iPad, 8 Dec). Now ~7.7 dB louder (about -18 LUFS there). A look-ahead limiter at -1 dBFS
- *  catches the loud-scene peaks that sum past full scale, so nothing clips (the crackle fix stays). */
-const STEREO_LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
-function stereoFold(src: number): string {
-  const s = '0.707';
-  // 5.1: FL FR FC LFE SL SR; 7.1: FL FR FC LFE BL BR SL SR (backs and sides both go to their own side)
-  const l = src >= 8 ? `${s}*c4+${s}*c6` : `${s}*c4`;
-  const r = src >= 8 ? `${s}*c5+${s}*c7` : `${s}*c5`;
-  return `pan=stereo|c0=c0+${s}*c2+${l}|c1=c1+${s}*c2+${r},${STEREO_LIMIT}`;
-}
+const LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
+export const FOLD_51 = 'pan=5.1(side)|FL=FL+FLC|FR=FR+FRC|FC=FC|LFE=LFE|SL=SL+BL+0.707*BC|SR=SR+BR+0.707*BC';
+export const FOLD_STEREO = 'pan=stereo|FL=FL+FLC+0.707*FC+0.707*SL+0.707*BL+0.5*BC+0.5*LFE|FR=FR+FRC+0.707*FC+0.707*SR+0.707*BR+0.5*BC+0.5*LFE';
 
 export function audioFilter(srcChannels: number | undefined, channels: number): string {
   const base = 'aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1';
-  if (srcChannels === 8 && channels === 6) return `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}`;
-  if ((srcChannels ?? 0) >= 6 && channels === 2) return `${stereoFold(srcChannels!)},${base}`;
+  const src = srcChannels ?? 0;
+  if (src > 6 && channels === 6) return `${FOLD_51},${LIMIT},${base}`;
+  if (src > 2 && channels === 2) return `${FOLD_STEREO},${LIMIT},${base}`;
   return base;
 }
 
