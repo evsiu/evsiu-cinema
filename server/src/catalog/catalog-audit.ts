@@ -54,7 +54,8 @@ async function pool<T, R>(items: readonly T[], n: number, fn: (x: T, i: number) 
   return out;
 }
 
-export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<AuditReport> {
+/** `pace` scales the pauses before a second look (1 on a real server, whose caches need the time; near 0 in tests, whose fakes answer at once) */
+export function runCatalogAudit(catalog: LiveCatalog, s: Session, pace = 1): Promise<AuditReport> {
   if (running) return running;
   const t0 = Date.now();
   progress = { phase: 'pages', done: 0, total: 0, startedAt: t0 };
@@ -86,7 +87,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
         // is read again after a pause: what matters is what the page settles to, not what a cold cache gave in the first second
         let out: AuditReport['pages'][number] | undefined;
         for (let attempt = 0; attempt < 3; attempt++) {
-          if (attempt) await new Promise((res) => setTimeout(res, attempt === 1 ? 4_000 : 12_000));
+          if (attempt) await new Promise((res) => setTimeout(res, pace * (attempt === 1 ? 4_000 : 12_000)));
           const meta = await catalog.pageWithMeta(t.who, t.key);
           const r = meta.value as HomeData | ServicePage;
           for (const x of r.rows) if (x.seeAll && /^\/(browse\?|theme\/|collections\/)/.test(x.seeAll) && !seeAllLinks.has(x.seeAll)) seeAllLinks.set(x.seeAll, `${t.key}|${t.name}/${x.id}`);
@@ -150,7 +151,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
       const again = jobs.filter((j) => !j.settled);
       if (!again.length) break;
       progress!.phase = `re-reading ${again.length} thin or partial`;
-      await new Promise((res) => setTimeout(res, wait));
+      await new Promise((res) => setTimeout(res, pace * wait));
       await readAll(again, false);
     }
     const collections: AuditReport['collections'] = jobs.slice(0, defs.length).map((j) => ({ id: j.id, titles: j.n }));
@@ -202,7 +203,7 @@ export function runCatalogAudit(catalog: LiveCatalog, s: Session): Promise<Audit
     if (catalog.searchSvc) await pool(probes, 4, async (p) => {
       let n = -1;
       for (let attempt = 0; attempt < 2 && n < p.floor; attempt++) {
-        if (attempt) await new Promise((res) => setTimeout(res, 3_000));
+        if (attempt) await new Promise((res) => setTimeout(res, pace * 3_000));
         const r = await Promise.resolve().then(() => catalog.searchSvc.search(s, { ...p.q, pageSize: 60 })).catch(() => null);
         n = r ? r.total : -1;
       }

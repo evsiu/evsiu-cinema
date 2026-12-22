@@ -144,7 +144,9 @@ test('two homes, one party: join by link, everyone controls, chat, and the relay
   await showBar(b);
   await openMore(b);
   await b.getByTestId('vp-party-chat').click();
-  await b.getByTestId('party-input').fill('popcorn ready?');
+  await b.getByTestId('party-input').click();
+  // typed key by key (fill() sends no key presses): the player's own key handler used to take the spaces for play / pause
+  await b.getByTestId('party-input').pressSequentially('popcorn ready?');
   await b.getByTestId('party-input').press('Enter');
   await expect(a.getByTestId('party-chat')).toContainText('popcorn ready?', { timeout: 10_000 });
   // markup in chat is shown as text, never run

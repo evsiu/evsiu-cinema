@@ -54,7 +54,7 @@ html .tb.tb-fallback { display: inline-flex; align-items: center; justify-conten
 .st-head { font-size: .75rem; opacity: .6; text-transform: uppercase; letter-spacing: .06em; }
 .st-row { border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 4px; color: inherit; text-align: left; }
 .st-row[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 1px; background: rgba(255,255,255,.1); }
-.st-row.fav { background: color-mix(in srgb, var(--accent, #4aa3ff) 22%, transparent); }
+.st-row.fav { background: rgba(74, 163, 255, 0.22); background: color-mix(in srgb, var(--accent, #4aa3ff) 22%, transparent); }
 .st-team { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
 .st-rank { opacity: .55; } .strong { font-weight: 500; }
 .st-hint { font-size: .8rem; }
@@ -100,6 +100,7 @@ html .tb.tb-fallback { display: inline-flex; align-items: center; justify-conten
 .mylist-page .page-sub { margin-bottom: 1.4rem; }
 .browse-page .page-title { margin-bottom: 0.4rem; }
 .browse-page .genre-tile .card-art { width: calc(var(--land-w) * 0.52); aspect-ratio: 16 / 9; height: auto; }
+@supports not (aspect-ratio: 1 / 1) { .browse-page .genre-tile .card-art { height: calc(var(--land-w) * 0.2925); } }
 .mylist-page .page-sub { margin-bottom: 2rem; }
 
 /* ---- team page ---- */

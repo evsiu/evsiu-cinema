@@ -403,6 +403,7 @@ html.kbd .btn-circle.is-focused {
   line-height: 1.2;
 }
 .row-title-link {
+  position: relative; /* above the row's own top padding, which reaches over it: older TV browsers gave the click to the row */
   display: inline-flex;
   align-items: baseline;
   gap: 0.45rem;
@@ -673,8 +674,9 @@ html.kbd .top10-card.is-focused .card-meta,
 html:not(.kbd) .poster-card .card-meta {
   opacity: 1;
 }
+/* touch screens; a TV without a pointer says "hover: none" too, and there the title belongs to the focused poster only */
 @media (hover: none) {
-  .poster-card .card-meta {
+  html:not(.layout-tv) .poster-card .card-meta {
     opacity: 1;
   }
 }

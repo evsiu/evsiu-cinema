@@ -113,7 +113,8 @@ html.glass-lite:not([data-theme='day']) .metal-pill .btn:not(.is-focused) {
 
 /* ---------- 4. liquid-metal ring around the Play glass. Always the same wrapper (it used to appear only after a lazy library loaded,
    which re-mounted the button and is why Play sometimes was not there); the ring is pure CSS ---------- */
-@property --mp-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+/* --mp-a is declared as an angle in app/cssProps.ts (never with an at-rule here: it crashes Samsung TVs) */
+:root { --mp-a: 0deg; }
 .metal-pill { position: relative; display: inline-flex; border-radius: 999px; isolation: isolate; max-width: 100%; }
 .metal-pill > .btn { position: relative; z-index: 1; margin: 0; }
 /* the focus lift used to scale the pill past its ring (a grey crescent showed outside the metal on both ends): the ring and pill stay one size */

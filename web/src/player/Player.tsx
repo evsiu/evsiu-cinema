@@ -32,10 +32,11 @@ import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
 import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
-import { readKeyEnv } from './playerFocus';
+import { isTypingKey, readKeyEnv } from './playerFocus';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { takeFocusWhenQuiet } from '../nav/okPress';
-import { applyAudioFx } from './audioFx';
+import { applyAudioFx, releaseAudioFx } from './audioFx';
+import { sitting, SkipJoiner, SKIP_JOIN_MS, type Sleep } from './sitting';
 import { PrepareView } from './PrepareView';
 import { BASE_FX, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
@@ -181,6 +182,11 @@ export default function PlayerPage() {
   /** a play the server started (its transcode may be running) that is still waiting on the smart-start card: ended if the
    *  person leaves before it reaches the player, so its ffmpeg doesn't keep reading the file */
   const unclaimed = useRef<PlaybackSession | null>(null);
+  /** burned-in subtitles the person asked for stay in the picture through a reconnect */
+  const burned = (): { subtitleIndex?: number; burnInSubtitles?: boolean } => {
+    const i = sessionRef.current ? sitting.burnFor(sessionRef.current.itemId) : null;
+    return i === null ? {} : { subtitleIndex: i, burnInSubtitles: true };
+  };
   const afterStart = useCallback((s: PlaybackSession) => {
     unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
@@ -191,7 +197,7 @@ export default function PlayerPage() {
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
       yourLang: yourLanguage(settings),
       subtitleIndex: (x) => {
-        const heard = x.audioTracks.find((a) => a.index === x.audioChoice?.index) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
+        const heard = x.audioTracks.find((a) => a.index === (x.audioIndex ?? x.audioChoice?.index)) ?? x.audioTracks.find((a) => a.isDefault) ?? x.audioTracks[0];
         const spoken = heard?.variant ?? heard?.language;
         const st = source.getSettings();
         return startSubtitleTrack(x.subtitleTracks, subtitleLangFor(effectivePrefs(st, x.titleId), st, spoken, x.originalLanguage), spoken);
@@ -274,7 +280,7 @@ export default function PlayerPage() {
             // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
             // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
             const webEngine = !toNative && hasNativePlayer();
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined, audioIndex });
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined, audioIndex, ...burned() });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -806,7 +812,6 @@ const STRIP: { id: string; label: string; panel: Panel }[] = [
   { id: 'subs', label: 'Subtitles', panel: 'subs' },
   { id: 'audio', label: 'Audio', panel: 'audio' },
 ];
-type Sleep = null | { kind: 'episode' } | { kind: 'timer'; endsAt: number; minutes: number };
 
 interface VPProps {
   /** what the ads already did for this item; lives in the page, because every new playback session makes a new VideoPlayer */
@@ -937,13 +942,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // this title's own choices (set on its page), else the profile's defaults: audio English, subtitles Off, quality Auto
   const prefs = effectivePrefs(settings, session.titleId);
   // the track the BFF chose (best this device plays, in the profile's language) — Jellyfin's default track otherwise
-  const [audio, setAudio] = useState<number>(session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
+  const [audio, setAudio] = useState<number>(session.audioIndex ?? session.audioChoice?.index ?? session.audioTracks.find((a) => lang3(a.language) === lang3(prefs.audioLang))?.index ?? session.audioTracks.find((a) => a.isDefault)?.index ?? session.audioTracks[0]?.index ?? 0);
   // subtitles follow the audio that actually plays: in your language only when that audio isn't (a release without the original track: none)
   const [sub, setSub] = useState<number>(() => {
+    const burned = sitting.burnFor(session.itemId);
+    if (burned !== null) return burned; // painted into the picture: the list shows it, and no second track goes over it
     const heard = session.audioTracks.find((a) => a.index === audio);
     return startSubtitleTrack(session.subtitleTracks, subtitleLangFor(prefs, settings, heard?.variant ?? heard?.language, session.originalLanguage), heard?.variant ?? heard?.language);
   });
-  const [rate, setRate] = useState(1);
+  // the speed, the sound effects and the sleep timer outlive this player (an audio / quality switch, a reconnect, the next episode): sitting.ts
+  const [rate, setRateState] = useState(() => sitting.rateFor(session));
+  const setRate = (r: number) => (sitting.setRate(session, r), setRateState(r));
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
   /** the picked subtitles' first cues are still on their way (a cold stretch of the file): a small "Subtitles loading" note */
@@ -959,8 +968,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     return () => void (on = false);
   }, [finale]); // eslint-disable-line react-hooks/exhaustive-deps
   const [why, setWhy] = useState(false);
-  const [fx, setFx] = useState({ dialogue: false, night: false });
-  const [sleep, setSleep] = useState<Sleep>(null);
+  const [fx, setFxState] = useState(() => sitting.fxNow());
+  const setFx = (f: { dialogue: boolean; night: boolean }) => (sitting.setFx(f), setFxState(f));
+  const [sleep, setSleepState] = useState<Sleep>(() => sitting.sleepFor(session));
+  const setSleep = useCallback((z: Sleep) => (sitting.setSleep(z), setSleepState(z)), []);
   const [devices, setDevices] = useState<RemoteDevice[] | null>(null);
   const [groups, setGroups] = useState<WatchGroup[] | null>(null);
   // the shared Watch Together session keeps its group across players (the next episode stays in the party)
@@ -1786,7 +1797,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   useEffect(() => {
     // a live channel is always at 1×: there is nothing ahead of the live edge to catch up to. A watch party too: everyone
     // watches at the same speed (the party nudges this player a few % itself to stay in step)
-    if (video.current) video.current.playbackRate = session.live || partyOn ? 1 : rate;
+    const v = video.current;
+    if (!v) return;
+    const r = session.live || partyOn ? 1 : rate;
+    // (a source that loads after this puts playbackRate back to defaultPlaybackRate: both are set)
+    v.defaultPlaybackRate = r;
+    v.playbackRate = r;
   }, [rate, session.live, partyOn]);
   useEffect(() => {
     const v = video.current;
@@ -1803,6 +1819,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const boost = session.live && document.documentElement.classList.contains('layout-tv') ? 1.7 : 1;
     if (!applyAudioFx(video.current, { ...fx, boost }) && (fx.dialogue || fx.night)) toast('Audio effects aren’t available in this browser');
   }, [fx, fxAvail.ok]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const v = video.current;
+    return () => void (v && releaseAudioFx(v));
+  }, []);
 
   // ---- progress reporting: start, every 10 s, pause, stop ----
   // The last playhead this player saw. React detaches the <video> ref BEFORE it runs an unmounting effect's cleanup, so the final
@@ -1923,12 +1943,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ONE capture-phase listener owns every remote key the player cares about (playerKeys.ts documents the state machine). It runs before the
   // app-wide D-pad engine and stops the key there when the player acts on it, so one press is never handled twice. Every key (also a held
   // one) resets the auto-hide timer.
-  const keyApi = useRef<{ stepScrub: (dir: 'left' | 'right') => void; openStrip: () => void }>({ stepScrub: () => undefined, openStrip: () => undefined });
+  const keyApi = useRef<{ stepScrub: (dir: 'left' | 'right') => void; openStrip: () => void; skipBy: (sec: number, held?: boolean) => void }>({ stepScrub: () => undefined, openStrip: () => undefined, skipBy: () => undefined });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (miniRef.current) return;   // docked in the corner: the keyboard belongs to the page being browsed
       if (adBreakRef.current) return; // an ad is up: the keys wait (Back still leaves)
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingKey(e)) return; // the party chat's box: a space is a space, not play / pause
       const root = rootEl.current;
       const shown = !!root?.classList.contains('show');
       const kind = classifyKey(e);
@@ -1950,8 +1971,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (act.skip && session.live) {
         // live: inside what is kept, never past the live edge
         if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0), Math.min(v.seekable.end(v.seekable.length - 1) - 1, v.currentTime + act.skip));
-      } else if (act.skip && dur > 0) v.currentTime = Math.max(0, Math.min(dur, v.currentTime + act.skip));
-      else if (act.skip) v.currentTime = Math.max(0, v.currentTime + act.skip);
+      } else if (act.skip) keyApi.current.skipBy(act.skip, e.repeat);
       if (act.toggle === 'play') playNow();
       else if (act.toggle === 'pause') pauseNow();
       else if (act.toggle) togglePlay();
@@ -1962,7 +1982,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('pointermove', showControls);
     };
-  }, [showControls, dur, session.live, zap]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [showControls, session.live, zap]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Back: menus first (More row, a panel, the tab strip), then a visible bar, then the player
   useBackHandler(() => {
@@ -2099,7 +2119,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       toast('Sleep timer: paused');
     }, Math.max(0, ms));
     return () => clearTimeout(id);
-  }, [sleep, toast]);
+  }, [sleep, setSleep, toast]);
 
   // ---- next episode card / autoplay countdown ----
   // countdown: null = card closed; n >= 0 = counting down to autoplay; -1 = autoplay is off: the card stays up with "Play now" and no clock
@@ -2474,7 +2494,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     {
       play: () => { if (adBreakRef.current) return; playNow(); },
       pause: () => { if (adBreakRef.current) return; pauseNow(); },
-      seekBy: (d) => { if (!adBreakRef.current) seekTo((video.current?.currentTime ?? 0) + d); },
+      seekBy: (d) => { if (!adBreakRef.current) keyApi.current.skipBy(d); },
       next: session.next ? () => playNext(false) : undefined,
       pip: () => void floatOut(),
     },
@@ -2544,6 +2564,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     setSub(index);
     const t = session.subtitleTracks.find((x) => x.index === index);
     rememberLang({ subtitleLang: index === -1 || !t ? 'off' : lang2(t.language) });
+    clearTimeout(wdtsTimer.current); // "What did they say?" must not put its earlier track back over this pick
+    setWdts(false);
+    // the ones painted into the picture only go away with a new stream
+    if (sitting.burnFor(session.itemId) !== null) void swapSession({ audioIndex: audio, burn: null }, (e) => toast(`Couldn’t turn off those subtitles — ${e.message || 'try again'}`, 'err'));
   };
   /** Make-before-break: the last picture stays on screen (a still of the current frame) until the new stream is playing, so
    *  an audio or quality switch never flashes black. Tainted/blank frames just skip the still. */
@@ -2589,23 +2613,40 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [freeze, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const loaderPalette = usePlayerLoaderPalette(title, freeze?.behind ?? null);
-  /** after a restart at the same position (audio / quality switch): keep playing by itself once the new stream can, like it was before the switch */
-  const resumeWhenReady = (wasPlaying: boolean) => {
-    if (!wasPlaying) return;
-    const t0 = Date.now();
-    const tick = () => {
-      const v = video.current;
-      if (!v || !mounted.current || adBreakRef.current) return;
-      if (v.readyState >= 3 || Date.now() - t0 > 12_000) {
-        if (v.paused) void resumeMain();
-        return;
-      }
-      setTimeout(tick, 100);
-    };
-    setTimeout(tick, 150);
-  };
-  const audioSeq = useRef(0);
+  const swapSeq = useRef(0);
   const switchFrom = useRef<number | null>(null);
+  /**
+   * A switch that needs a new stream (audio, quality, burned-in subtitles): a new session at this spot, with the picture kept on screen.
+   * One path for all three: with several picks in a row only the last one's session is used (an earlier one answering late must not
+   * win), a paused film stays paused, and what the other pickers chose (the audio track, burned-in subtitles) carries over.
+   */
+  const swapSession = async (o: { audioIndex?: number; burn?: number | null }, failed: (e: Error) => void): Promise<boolean> => {
+    const seq = ++swapSeq.current;
+    // the playhead the switch started from: a later pick keeps it (the picture is frozen there meanwhile)
+    const pos = switchFrom.current ?? video.current?.currentTime ?? 0;
+    switchFrom.current = pos;
+    const still = freeze ?? grabFrame();
+    const burn = o.burn !== undefined ? o.burn : sitting.burnFor(session.itemId);
+    try {
+      const s = await source.startPlayback(session.titleId, {
+        episodeId: session.itemId !== session.titleId ? session.itemId : undefined,
+        startSec: pos,
+        audioIndex: o.audioIndex,
+        ...(burn !== null ? { subtitleIndex: burn, burnInSubtitles: true } : {}),
+      });
+      if (seq !== swapSeq.current || !mounted.current) return false;
+      switchFrom.current = null;
+      sitting.setBurn(session.itemId, burn);
+      onSession({ ...s, startSec: pos }, still, !wantPlay.current);
+      return true;
+    } catch (e) {
+      if (seq !== swapSeq.current || !mounted.current) return false;
+      switchFrom.current = null;
+      setFreeze(null); // the current stream keeps playing as it was
+      failed(e as Error);
+      return false;
+    }
+  };
   /** an in-place switch: subtitles follow the language now heard, as a new session would start them (original-language rule) */
   const followSubs = (language: string | undefined) => {
     const eff = effectivePrefs(settingsRef.current, session.titleId);
@@ -2625,7 +2666,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // the track that is already playing: nothing to reload
     if (index === audio) return;
     const was = audio;
-    const wasPlaying = wantPlay.current;
     setAudio(index);
     const picked = session.audioTracks.find((a) => a.index === index);
     if (picked?.language && lang3(picked.language) !== 'und') rememberLang({ audioLang: lang2(picked.language) });
@@ -2669,48 +2709,24 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
     }
     // Jellyfin: different audio stream = new PlaybackInfo/stream URL at the current position
-    if (source.mode === 'live') {
-      // several picks in a row: only the last one's session is used (an earlier one answering late must not win)
-      const seq = ++audioSeq.current;
-      // the playhead the switch started from: a later pick keeps it (the picture is frozen there meanwhile)
-      const pos = switchFrom.current ?? video.current?.currentTime ?? 0;
-      switchFrom.current = pos;
-      const still = freeze ?? grabFrame();
-      try {
-        const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: index });
-        if (seq !== audioSeq.current || !mounted.current) return;
-        switchFrom.current = null;
-        onSession({ ...s, startSec: pos }, still, !wasPlaying);
-      } catch (e) {
-        if (seq !== audioSeq.current || !mounted.current) return;
-        switchFrom.current = null;
-        // the current stream (and its audio) keeps playing: the picker shows that track again
-        setAudio(was);
-        setFreeze(null);
-        toast(`Couldn’t switch the audio track — ${(e as Error).message || 'try again'}`, 'err');
-      }
-    }
+    if (source.mode === 'live')
+      await swapSession({ audioIndex: index }, (e) => {
+        setAudio(was); // the picker shows the track that is still playing
+        toast(`Couldn’t switch the audio track — ${e.message || 'try again'}`, 'err');
+      });
   };
 
   /** Streaming quality from the player: saved for this title (its page shows the same choice), then it restarts at the current position */
   const switchQuality = async (q: Settings['quality']) => {
     setPanel(null);
     if (q === prefs.quality) return;
-    const pos = video.current?.currentTime ?? 0;
     const before = settingsRef.current;
     setSettings(withTitlePref(before, session.titleId, { quality: q }));
-    const wasPlaying = wantPlay.current;
-    const still = grabFrame();
-    try {
-      const s = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, audioIndex: audio });
-      onSession({ ...s, startSec: pos }, still);
-      resumeWhenReady(wasPlaying);
-      toast(`Quality: ${qualityLabel(q)}`);
-    } catch (e) {
+    const ok = await swapSession({ audioIndex: audio }, (e) => {
       setSettings(before);
-      setFreeze(null);
-      toast(`Couldn’t change the quality — ${(e as Error).message || 'try again'}`, 'err');
-    }
+      toast(`Couldn’t change the quality — ${e.message || 'try again'}`, 'err');
+    });
+    if (ok) toast(`Quality: ${qualityLabel(q)}`);
   };
 
   const openPanel = (p: Panel, force = false) => {
@@ -2855,6 +2871,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the bar spans the film, or (live) the window the relay can still rewind into
   const lo = session.live ? win?.a ?? 0 : 0;
   const span = session.live ? (win ? Math.max(1, win.b - win.a) : 0) : dur;
+  const skips = useRef(new SkipJoiner());
+  /** where the quick skips in a row are heading (the seek lands when they stop) */
+  const skipTo = useRef<number | null>(null);
   // remote: every quick press in a row steps further (10 s, 10, 20, 30, 60 …) and ONE seek lands when the presses stop
   const stepScrub = (dir: 'left' | 'right') => {
     const base = scrub ?? video.current?.currentTime ?? 0;
@@ -2873,6 +2892,27 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }, 600);
   };
   keyApi.current.stepScrub = stepScrub;
+  /** the fast-forward / rewind keys, the corner player's and the lock screen's ±10 s: like every other seek (it plays on from there and the
+   *  watch party hears it); quick presses add up and land as one jump (sitting.ts SkipJoiner) */
+  const skipBy = (sec: number, held = false) => {
+    const v = video.current;
+    if (!v) return;
+    const how = session.live ? 'now' : skips.current.press(Date.now(), held);
+    if (how === 'drop') return;
+    if (how === 'now' && skipTo.current === null && scrub === null) return seekTo(v.currentTime + sec);
+    const end = dur || session.durationSec || 0;
+    const next = Math.max(0, end > 0 ? Math.min(end - 0.5, (skipTo.current ?? scrub ?? v.currentTime) + sec) : (skipTo.current ?? v.currentTime) + sec);
+    skipTo.current = next;
+    setScrub(next);
+    clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
+    w.__scrubT = setTimeout(() => {
+      skipTo.current = null;
+      setScrub(null);
+      (w as unknown as { __scrubN?: number }).__scrubN = 0;
+      seekTo(next);
+    }, SKIP_JOIN_MS);
+  };
+  keyApi.current.skipBy = skipBy;
   keyApi.current.openStrip = () => {
     setStrip(true);
     setTimeout(() => setFocus('STRIP-info'), 30);
@@ -3011,7 +3051,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     },
   };
 
-  if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => seekTo((video.current?.currentTime ?? 0) + d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
+  if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => skipBy(d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
     <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
@@ -3603,7 +3643,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name={!sleep ? 'check' : 'ring'} size={16} /> Off
             </Focusable>
             {session.next !== undefined || !session.ephemeral ? (
-              <Focusable className={`vp-opt${sleep?.kind === 'episode' ? ' on' : ''}`} selected={sleep?.kind === 'episode'} onEnter={() => (setSleep({ kind: 'episode' }), setPanel(null))} testId="sleep-episode">
+              <Focusable className={`vp-opt${sleep?.kind === 'episode' ? ' on' : ''}`} selected={sleep?.kind === 'episode'} onEnter={() => (setSleep({ kind: 'episode', itemId: session.itemId }), setPanel(null))} testId="sleep-episode">
                 <Icon name={sleep?.kind === 'episode' ? 'check' : 'ring'} size={16} /> {session.next ? 'End of episode' : 'End of movie'}
               </Focusable>
             ) : null}
@@ -3763,16 +3803,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               onEnter={async () => {
                 const idx = burnAsk!;
                 setBurnAsk(null);
-                const pos = video.current?.currentTime ?? 0;
-                const still = grabFrame();
-                try {
-                  const s2 = await source.startPlayback(session.titleId, { episodeId: session.itemId !== session.titleId ? session.itemId : undefined, startSec: pos, subtitleIndex: idx, burnInSubtitles: true });
-                  onSession({ ...s2, startSec: pos }, still);
-                } catch (e) {
-                  setFreeze(null);
-                  // the current stream keeps playing without those subtitles
-                  toast(`Couldn’t switch to burned-in subtitles — ${(e as Error).message || 'try again'}`, 'err');
-                }
+                await swapSession({ audioIndex: audio, burn: idx }, (e) => toast(`Couldn’t switch to burned-in subtitles — ${e.message || 'try again'}`, 'err'));
               }}
             >
               Burn in and re-encode

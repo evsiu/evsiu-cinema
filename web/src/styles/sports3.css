@@ -27,7 +27,7 @@
 .sx-ticker { display: flex; gap: .9rem; overflow-x: auto; padding: .35rem .35rem .6rem; margin: -.35rem -.35rem -.6rem; scrollbar-width: none; scroll-snap-type: x proximity; }
 .sx-ticker::-webkit-scrollbar { display: none; }
 .sx-t { position: relative; flex: none; scroll-snap-align: start; width: 13.5rem; display: grid; gap: .55rem; padding: .85rem 1rem .9rem; border-radius: 20px; text-align: left; color: inherit; overflow: hidden;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--ta) 22%, #12141b), #12141b 62%); border: 1px solid rgba(255,255,255,.08); }
+  background: linear-gradient(160deg, rgba(18, 20, 27, 0.78), #12141b 62%) var(--ta); background: linear-gradient(160deg, color-mix(in srgb, var(--ta) 22%, #12141b), #12141b 62%); border: 1px solid rgba(255,255,255,.08); }
 .sx-t::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--ta), var(--tb)); opacity: .9; }
 .sx-t.mine { border-color: rgba(255,255,255,.28); }
 .sx-t[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; transform: translateY(-2px); }

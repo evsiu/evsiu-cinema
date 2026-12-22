@@ -15,6 +15,7 @@ export interface AudioFxState {
 
 interface Graph {
   ctx: AudioContext;
+  src: MediaElementAudioSourceNode;
   hp: BiquadFilterNode;
   peak: BiquadFilterNode;
   comp: DynamicsCompressorNode;
@@ -22,6 +23,12 @@ interface Graph {
 }
 
 const graphs = new WeakMap<HTMLMediaElement, Graph>();
+/** an element can only ever have one source node: kept, so a released element can be wired up again */
+const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>();
+/** one context for every player: each session, zap and episode has its own <video>, and a context per <video> was never closed (each keeps
+ *  an audio thread running). Safari also only lets a context start from a tap, so the one that is already running is the one to keep */
+let shared: AudioContext | null = null;
+let live = 0;
 
 function build(el: HTMLMediaElement): Graph | null {
   const existing = graphs.get(el);
@@ -29,8 +36,9 @@ function build(el: HTMLMediaElement): Graph | null {
   const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   try {
-    const ctx = new Ctx();
-    const src = ctx.createMediaElementSource(el);
+    const ctx = shared && shared.state !== 'closed' ? shared : (shared = new Ctx());
+    const src = sources.get(el) ?? ctx.createMediaElementSource(el);
+    sources.set(el, src);
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
     const peak = ctx.createBiquadFilter();
@@ -40,12 +48,22 @@ function build(el: HTMLMediaElement): Graph | null {
     const comp = ctx.createDynamicsCompressor();
     const gain = ctx.createGain();
     src.connect(hp).connect(peak).connect(comp).connect(gain).connect(ctx.destination);
-    const g = { ctx, hp, peak, comp, gain };
+    const g = { ctx, src, hp, peak, comp, gain };
     graphs.set(el, g);
+    live++;
     return g;
   } catch {
     return null;
   }
+}
+
+/** the player is gone: its nodes go, and the audio thread rests until the next player wants an effect */
+export function releaseAudioFx(el: HTMLMediaElement): void {
+  const g = graphs.get(el);
+  if (!g) return;
+  graphs.delete(el);
+  for (const n of [g.src, g.hp, g.peak, g.comp, g.gain]) n.disconnect();
+  if (--live === 0) setTimeout(() => live === 0 && void g.ctx.suspend().catch(() => {}), 1000);
 }
 
 export function applyAudioFx(el: HTMLMediaElement, s: AudioFxState): boolean {

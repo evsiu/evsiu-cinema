@@ -12,3 +12,4 @@
 /* Search's Live channel hits (same story: the tile was a bare block until Live had been opened) */
 .channel-hit { display: grid; gap: 4px; width: 9.5rem; }
 .channel-hit-logo { display: block; aspect-ratio: 16 / 10; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.06); }
+@supports not (aspect-ratio: 1 / 1) { .channel-hit-logo { height: 5.94rem; } }

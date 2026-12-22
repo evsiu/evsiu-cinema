@@ -13,6 +13,13 @@ export default [
       // feature-detected at runtime (each use is guarded): not a hard requirement on old engines
       polyfills: ['requestIdleCallback', 'PerformanceObserver', 'BroadcastChannel', 'MediaSource', 'navigator.mediaCapabilities', 'document.pictureInPictureEnabled', 'HTMLVideoElement.prototype.requestPictureInPicture', 'document.exitPictureInPicture', 'navigator.sendBeacon', 'SpeechRecognition', 'AbortController'],
     },
-    rules: { 'compat/compat': 'error' },
+    rules: {
+      'compat/compat': 'error',
+      // methods on a value: compat can't see those (it knows `Array.from`, not `list.at()`). Each came after Chromium 85.
+      'no-restricted-syntax': ['error', {
+        selector: "CallExpression > MemberExpression.callee[property.name=/^(throwIfAborted|at|findLast|findLastIndex|toSorted|toReversed|toSpliced|replaceChildren|checkVisibility|setHTMLUnsafe|isWellFormed)$/]",
+        message: 'Newer than Chromium 85 (Samsung TVs): write it out.',
+      }],
+    },
   },
 ];

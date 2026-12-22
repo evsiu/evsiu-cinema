@@ -13,6 +13,7 @@
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
   animation: pd-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
+@supports not (aspect-ratio: 1 / 1) { .play-host.mini { height: calc(min(300px, 56vw) * 0.5625); } }
 @media (min-width: 900px) { .play-host.mini { bottom: max(20px, env(safe-area-inset-bottom, 0px)); right: 20px; width: 340px; } }
 @keyframes pd-in { from { opacity: 0; transform: translateY(14px) scale(0.94); } }
 /* the picture only: none of the player's own chrome while docked */
