@@ -3,11 +3,17 @@
 # debug key (still installs; see INSTALL-FIRETV.md).
 # Publishing (consumed by the NAS's apk-fetch service, deploy/setup/src/fetch-apk.ts, which verifies SHA256SUMS*):
 #   - every push to main or integration (and a manual run on either) → the rolling prerelease "android-latest" (tag moved to the commit; stable asset names
-#     evsiu-cinema-androidtv.apk, evsiu-cinema-androidtv-debug.apk, evsiu-cinema-androidtv-gecko.apk, SHA256SUMS-android — uploaded last);
-#   - tags v* / android-v* → a versioned release with evsiu-cinema-androidtv-<version>[-debug].apk + SHA256SUMS-android.
+#     evsiu-cinema-androidtv.apk, evsiu-cinema-androidtv-debug.apk, evsiu-cinema-androidtv-gecko.apk, evsiu-home.apk,
+#     SHA256SUMS-android — uploaded last);
+#   - tags v* / android-v* → a versioned release with evsiu-cinema-androidtv-<version>[-debug].apk, -gecko-<version>.apk,
+#     evsiu-home-<version>.apk + SHA256SUMS-android.
+# evsiu Home (the Zidoo's home screen, repo evsiu/evsiu-home) rides along: its newest build is taken from that repo's
+# home-latest release, so one release holds every device's app and a server needs access to one repository only.
+# Nothing is published that installed apps could not take as an update: scripts/apk-gate.ts.
 #
 # Secrets (optional): ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
-# ANDROID_KEY_PASSWORD.
+# ANDROID_KEY_PASSWORD. A build that publishes fails without them (installed apps refuse any other key).
+# HOME_RELEASE_TOKEN (only if evsiu/evsiu-home is private): a fine-grained key with Contents: read on it.
 name: Android TV app
 
 on:
@@ -18,10 +24,13 @@ on:
       - clients/android-tv/**
       - web/src/native/**
       - .github/workflows/android.yml
+      - scripts/apk-gate.ts
   pull_request:
     paths:
       - clients/android-tv/**
       - web/src/native/**
+      - scripts/apk-gate.ts
+      - clients/server/apk-meta.ts
       - .github/workflows/android.yml
   workflow_dispatch:
 
@@ -73,6 +82,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
+            if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+              echo "::error::No ANDROID_KEYSTORE_BASE64 secret: no installed app would accept this build as its update."
+              exit 1
+            fi
+            echo "APK_GATE_KEY=--test-key" >> "$GITHUB_ENV"
             echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: the release APK is signed with the debug key."
             exit 0
           fi
@@ -101,6 +115,49 @@ jobs:
             msg=$(sed -e 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
             echo "::error title=gradle::${msg}"
           done
+      - name: evsiu Home (its newest build) and what is published now
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ secrets.HOME_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          PUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/published"
+          for i in 1 2 3; do
+            gh release download home-latest -R evsiu/evsiu-home -D "$RUNNER_TEMP/home" --clobber && (cd "$RUNNER_TEMP/home" && sha256sum -c SHA256SUMS-home) && break
+            rm -f "$RUNNER_TEMP"/home/*; sleep 20
+          done
+          if [ ! -f "$RUNNER_TEMP/home/evsiu-home.apk" ]; then
+            # a version without it would leave the Zidoo's home screen behind
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::evsiu Home's build could not be fetched from evsiu/evsiu-home"; exit 1; fi
+            echo "::warning::evsiu Home's build could not be fetched from evsiu/evsiu-home: this build goes without it"
+          fi
+          # the contract between the two apps (HomeLink.kt) is a copy in both repositories: only package and the note about the copy differ
+          contract() { grep -vE '^package |Contract copied in ' "$1"; }
+          if gh api repos/evsiu/evsiu-home/contents/core/src/main/kotlin/com/evsiu/home/core/home/HomeLink.kt -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/HomeLink.kt"; then
+            if ! diff <(contract clients/android-tv/core/src/main/kotlin/com/evsiu/cinema/core/home/HomeLink.kt) <(contract "$RUNNER_TEMP/HomeLink.kt"); then
+              [[ "$GITHUB_REF" == refs/tags/* ]] && { echo "::error::HomeLink.kt differs between evsiu-cinema and evsiu-home: the Zidoo's two apps would not understand each other"; exit 1; }
+              echo "::warning::HomeLink.kt differs from evsiu-home's copy: change both before the next release"
+            fi
+          else
+            echo "::warning::could not read evsiu-home's HomeLink.kt"
+          fi
+          GH_TOKEN="$PUB_TOKEN" gh release download android-latest -D "$RUNNER_TEMP/published" -p evsiu-cinema-androidtv.apk -p evsiu-home.apk || echo "::warning::nothing published to compare version codes with"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: The repository's own tsx version (no full npm install here)
+        working-directory: ${{ github.workspace }}
+        run: echo "TSX=$(node -p "require('./package-lock.json').packages['node_modules/tsx'].version")" >> "$GITHUB_ENV"
+      - name: Would every installed app take these as its update? (key, version, Android level, processor)
+        working-directory: ${{ github.workspace }}
+        run: |
+          rel=clients/android-tv/app/build/outputs/apk
+          home=
+          [ -f "$RUNNER_TEMP/home/evsiu-home.apk" ] && home="home=$RUNNER_TEMP/home/evsiu-home.apk"
+          npx --yes "tsx@$TSX" scripts/apk-gate.ts ${APK_GATE_KEY:-} --newer-than "$RUNNER_TEMP/published" \
+            "standard=$rel/standard/release/app-standard-release.apk" "gecko=$rel/gecko/release/app-gecko-release.apk"
+          # (evsiu Home is always signed with the real key, on pull requests too)
+          [ -z "$home" ] || npx --yes "tsx@$TSX" scripts/apk-gate.ts --newer-than "$RUNNER_TEMP/published" "$home"
       - name: Collect APKs
         env:
           VERSION: ${{ steps.version.outputs.name }}
@@ -112,6 +169,12 @@ jobs:
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$out/evsiu-cinema-androidtv-$VERSION-debug.apk"
           # the build with its own page engine (GeckoView): boxes whose web view is too old, e.g. the Zidoo Z9X 8K (/get/zidoo)
           cp app/build/outputs/apk/gecko/release/app-gecko-release.apk "$out/evsiu-cinema-androidtv-gecko-$VERSION.apk"
+          if [ -f "$RUNNER_TEMP/home/evsiu-home.apk" ]; then
+            hv=$(cd "$GITHUB_WORKSPACE" && npx --yes "tsx@$TSX" scripts/apk-gate.ts --version "$RUNNER_TEMP/home/evsiu-home.apk")
+            [[ "$hv" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "::error::evsiu Home's version reads '$hv'"; exit 1; }
+            cp "$RUNNER_TEMP/home/evsiu-home.apk" "$out/evsiu-home-$hv.apk"
+            cp "$RUNNER_TEMP/home/evsiu-home.apk" "$rolling/evsiu-home.apk"
+          fi
           (cd "$out" && sha256sum -- *.apk | tee SHA256SUMS-android)
           cp app/build/outputs/apk/standard/release/app-standard-release.apk "$rolling/evsiu-cinema-androidtv.apk"
           cp app/build/outputs/apk/standard/debug/app-standard-debug.apk "$rolling/evsiu-cinema-androidtv-debug.apk"
@@ -151,7 +214,7 @@ jobs:
             gh release create "$tag" --prerelease --title "Android TV · latest main" --notes "$notes" --verify-tag
           fi
           # packages first, the checksum file last: a reader in between sees old sums → mismatch → keeps its old copy
-          gh release upload "$tag" rolling/evsiu-cinema-androidtv.apk rolling/evsiu-cinema-androidtv-debug.apk rolling/evsiu-cinema-androidtv-gecko.apk --clobber
+          gh release upload "$tag" rolling/*.apk --clobber
           gh release upload "$tag" rolling/SHA256SUMS-android --clobber
       - name: Publish the rolling APK to the dist-apk branch (reachable with plain git)
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/integration')
@@ -159,6 +222,9 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.name }}
         run: |
+          # GitHub refuses files over 100 MB in git: the Zidoo's build (about 180 MB, its own page engine) is on the release only
+          rm -f evsiu-cinema-androidtv-gecko.apk
+          sha256sum -- *.apk > SHA256SUMS-android
           git init -q -b dist-apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

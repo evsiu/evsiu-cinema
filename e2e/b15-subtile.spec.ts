@@ -167,6 +167,23 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await expect(page.locator('.toast').filter({ hasText: 'Removed' }).first()).toBeVisible();
   });
 
+  test('Menu on a tile that is still being wired: the layer opens beside the tile, not on top of it', async ({ page }) => {
+    await signIn(page);
+    await focusTile(page, 'ROW-trending-1');
+    // a slow box: the key comes before the tile has its hold handler, the browser's own menu event right after it
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-fk="ROW-trending-1"]')!;
+      const was = el.getAttribute('data-hold')!;
+      el.removeAttribute('data-hold');
+      window.addEventListener('contextmenu', () => el.setAttribute('data-hold', was), { capture: true, once: true });
+      window.addEventListener('keydown', () => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: el.getBoundingClientRect().left + 40, clientY: el.getBoundingClientRect().top + 40 })), { once: true });
+    });
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    await geometry(page);
+  });
+
   test('every wired tile type opens a layer that fits the TV screen (brand, season, genre, collection group, collection)', async ({ page }) => {
     await signIn(page);
     const opened: string[] = [];
@@ -200,6 +217,23 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await tryTile('group', '/browse', '[data-testid^="collections-group-"]');
     await tryTile('collection', '/collections', '[data-testid^="collection-tile-"]');
     expect(opened).toEqual(['brand', 'season', 'genre', 'group', 'collection']);
+  });
+
+  test('menu pressed while the tile is still gliding into place: the hole and the list follow it and never cover it', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/movies?mockSpeed=6&layout=tv');
+    const k = 'ROW-trending-1';
+    await focusTile(page, k);
+    const tile = page.locator(`[data-fk="${k}"]`);
+    // the row's glide, made slow enough to be caught halfway on any machine
+    await tile.evaluate((e) => { (e as HTMLElement).animate([{ translate: '-420px 0' }, { translate: '0 0' }], { duration: 500, easing: 'linear' }); });
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toBeVisible();
+    await page.waitForTimeout(900);
+    const { lift } = await geometry(page);
+    const at = (await tile.boundingBox())!;
+    expect(lift!.l, 'the hole is where the tile came to rest').toBeLessThanOrEqual(at.x);
+    expect(lift!.r).toBeGreaterThanOrEqual(at.x + at.width);
   });
 
   test('TV: none of the libraries.dev pieces exist, even with ?fx=full (the Stick pays nothing)', async ({ page }) => {

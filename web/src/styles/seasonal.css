@@ -174,6 +174,7 @@ html.layout-tv .curated-head { padding-top: calc(var(--tab-h) + 3rem); }
 .cp-sub { margin: 0; color: var(--ink2); font-size: 1.05rem; max-width: 40rem; }
 .cp-fan { position: relative; width: 15rem; height: 11rem; flex: none; }
 .cp-fan-card { position: absolute; bottom: 0; width: 6.6rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); }
+@supports not (aspect-ratio: 1 / 1) { .cp-fan-card { height: 9.9rem; } }
 .cp-fan-card.f0 { left: 0; transform: rotate(-9deg) translateY(6px); }
 .cp-fan-card.f1 { left: 2.7rem; transform: rotate(-3deg); z-index: 1; }
 .cp-fan-card.f2 { left: 5.4rem; transform: rotate(4deg); z-index: 2; }
@@ -197,6 +198,7 @@ html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .ccover-art { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2; }
 .ccover-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, transparent 38%, rgba(0, 0, 0, 0.78) 100%); }
 .collection-tile { padding: 0; border: 0; background: none; display: block; flex: none; width: 11.5rem; aspect-ratio: 2 / 3; min-height: 0; border-radius: 14px; overflow: visible; }
+@supports not (aspect-ratio: 1 / 1) { .collection-tile { height: 17.25rem; } }
 .collection-tile.feature { width: 24rem; aspect-ratio: auto; height: auto; grid-column: auto; padding: 0; min-height: 0; }
 .collection-tile.feature .ccover { aspect-ratio: auto; }
 .collection-tile .ccover { display: flex; flex-direction: column; justify-content: space-between; padding: 0.8rem; }

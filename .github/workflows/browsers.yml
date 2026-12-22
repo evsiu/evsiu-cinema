@@ -1,0 +1,59 @@
+# The player and every page on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge, Android Chrome and Samsung's TV browser (playwright.xbrowser.config.ts).
+# Only when something these browsers draw or run has changed: a server- or TV-app-only change skips it.
+name: Browsers
+
+on:
+  push:
+    branches: [integration]
+    paths: &paths
+      - 'web/**'
+      - 'shared/**'
+      - 'e2e/*xbrowser*'
+      - 'playwright.xbrowser.config.ts'
+      - 'package-lock.json'
+      - '.github/workflows/browsers.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browsers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    # (WebKit's system packages alone took 28 minutes once, from a slow Ubuntu mirror)
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Safari on Mac, iPhone, iPad", install: webkit, projects: "--project=safari --project=iphone --project=ipad" }
+          - { name: "Firefox", install: firefox, projects: "--project=firefox" }
+          # Chrome and Edge themselves are already on GitHub's machines
+          - { name: "Chrome, Edge, Android phone", install: "", projects: "--project=chrome --project=edge --project=android" }
+          - { name: "Samsung TV (Chromium 85)", install: "", projects: "--project=samsung" }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: matrix.install != ''
+        run: npx playwright install --with-deps ${{ matrix.install }}
+      - if: contains(matrix.projects, 'samsung')
+        run: |
+          mkdir -p "$RUNNER_TEMP/c85"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/c85.zip" https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/782797/chrome-linux.zip
+          unzip -q "$RUNNER_TEMP/c85.zip" -d "$RUNNER_TEMP/c85"
+          "$RUNNER_TEMP/c85/chrome-linux/chrome" --version
+          echo "CHROMIUM_85=$RUNNER_TEMP/c85/chrome-linux/chrome" >> "$GITHUB_ENV"
+      - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
+        env:
+          CI: "true"

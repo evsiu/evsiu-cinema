@@ -393,9 +393,7 @@ html.kbd .setting.is-focused,
 .tp-video{transform-origin:50% 50%}
 
 /* ---------- ambient glow: three slow colour fields from the focused title, over the dark scrim, under the content ---------- */
-@property --amb1 { syntax: '<color>'; inherits: true; initial-value: #5a1a14; }
-@property --amb2 { syntax: '<color>'; inherits: true; initial-value: #16204a; }
-@property --amb3 { syntax: '<color>'; inherits: true; initial-value: #0f4a50; }
+/* --amb1..3 are declared as colours in app/cssProps.ts (never with an at-rule here: it crashes Samsung TVs) */
 .page-backdrop { transition: --amb1 1.4s ease, --amb2 1.4s ease, --amb3 1.4s ease; }
 .amb { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: 0.72; }
 .amb i { position: absolute; width: 85vmax; height: 85vmax; border-radius: 50%; will-change: transform; }

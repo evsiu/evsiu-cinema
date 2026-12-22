@@ -26,6 +26,7 @@ import { startUpdateCheck } from './app/updateCheck';
 import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
+import { registerCssProps } from './app/cssProps';
 import { applyFx, loadFxPref } from './app/fx';
 import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
@@ -69,6 +70,7 @@ import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost
 
 startDiagnostics();
 import('./nav/railWatch').then((m) => m.installRailWatch()).catch(() => undefined);
+registerCssProps();
 initSpatialNav();
 initHold();
 applyLayout();
@@ -155,6 +157,8 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
     <ServerSetup
       suggested={import.meta.env.VITE_API_BASE ?? 'http://'}
       onDone={(base) => {
+        // Samsung: from now on the server's own version of the app (tizen/boot.js)
+        if (import.meta.env.VITE_TIZEN === '1') return location.reload();
         root.unmount();
         start(new LiveSource(base));
       }}

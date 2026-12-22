@@ -76,7 +76,9 @@ object AppUpdate {
     fun isOfferable(info: UpdateInfo, installedVersionCode: Long, installedPackage: String, deviceSdk: Int, installedEngine: String = ENGINE_STANDARD): Boolean =
         // a build of the other engine at the same version is the switch itself (a Zidoo with web view 83 moves to the build
         // that brings its own engine, once); never an older one
-        (isNewer(info.versionCode, installedVersionCode) || (info.engine != null && info.engine != installedEngine && info.versionCode >= installedVersionCode)) &&
+        !(installedEngine == ENGINE_GECKO && info.engine == ENGINE_STANDARD) &&
+            // (above: a box that needs its own engine never goes back to the build without one, however new: older servers offered it)
+            (isNewer(info.versionCode, installedVersionCode) || (info.engine != null && info.engine != installedEngine && info.versionCode >= installedVersionCode)) &&
             (info.minSdk == null || info.minSdk <= deviceSdk) &&
             (info.packageName == null || info.packageName == installedPackage)
 

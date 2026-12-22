@@ -5,6 +5,7 @@
 .dl-list { display: grid; gap: .8rem; padding: 0 var(--gutter); }
 .dl-item { display: grid; grid-template-columns: 4.2rem 1fr auto; gap: 1rem; align-items: center; padding: .7rem; border-radius: 16px; background: rgba(255, 255, 255, .05); }
 .dl-poster { width: 4.2rem; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .06); }
+@supports not (aspect-ratio: 1 / 1) { .dl-poster { height: 6.3rem; } }
 .dl-poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .dl-info { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
 .dl-title { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

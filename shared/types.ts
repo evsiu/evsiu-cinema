@@ -1147,7 +1147,7 @@ export interface PlaybackSession {
   preview?: boolean;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
-  /** the audio track this session plays (the viewer's own pick has no audioChoice) */
+  /** the audio track this session plays, chosen by the BFF or asked for by the person: what the audio menu shows as on */
   audioIndex?: number;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
   audioChoice?: { index: number; reason: string; mode: 'bitstream' | 'decode' | 'convert' };

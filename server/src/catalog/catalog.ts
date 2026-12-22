@@ -4283,7 +4283,6 @@ export class LiveCatalog {
       subtitle,
       segments: segmentsFrom(segs),
       chapters: (item.Chapters ?? []).map((c) => ({ name: c.Name ?? '', startSec: (c.StartPositionTicks ?? 0) / 10_000_000 })),
-      audioIndex: compAsk || isLive ? undefined : audioIndex ?? audioChoice?.index,
       frameRate: isLive ? undefined : video?.RealFrameRate || video?.AverageFrameRate || undefined,
       audioTracks: tracks.audio,
       subtitleTracks: tracks.subs,
@@ -4304,6 +4303,8 @@ export class LiveCatalog {
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
       ...(o.download && src.Size ? { fileBytes: src.Size } : {}),
+      // an asked-for track has no `audioChoice`: without this the player would guess, and show (then ask for) another language
+      audioIndex: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : isLive ? undefined : audioIndex ?? audioChoice?.index,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveInfoSoon(liveP, { channelId: `jf-${item.Id}`, number: item.ChannelNumber ?? '', name: chName || item.Name || '' }), ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),

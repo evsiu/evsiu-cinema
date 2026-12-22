@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchReleases, checkStatus, parseSums, parseInterval, fetchApkMain, type FetchOptions } from '../src/fetch-apk.js';
+import { fetchReleases, kindOf, checkStatus, parseSums, parseInterval, fetchApkMain, type FetchOptions } from '../src/fetch-apk.js';
 import { setSink } from '../src/log.js';
 
 const TOKEN = 'github_pat_11AAAAtesttoken0000000000000000';
@@ -145,6 +145,37 @@ describe('fetch-apk', () => {
     expect(r.removed).toEqual(['com.evsiu.cinema_1.0.0_all.ipk']);
     expect(existsSync(join(dir, 'com.evsiu.cinema_1.1.0_all.ipk'))).toBe(true);
     expect(existsSync(join(dir, 'hand-copied.apk'))).toBe(true);
+  });
+
+  it('a release whose TV apps are not there yet (or whose Android build failed) never takes the working apps away', async () => {
+    const pack = (v: string) => [
+      { name: `evsiu-cinema-androidtv-${v}.apk`, body: Buffer.from(`PK standard ${v}`) },
+      { name: `evsiu-cinema-androidtv-gecko-${v}.apk`, body: Buffer.from(`PK gecko ${v}`) },
+      { name: `evsiu-home-${v}.apk`, body: Buffer.from(`PK home ${v}`) },
+    ];
+    const lg = (v: string) => [{ name: `com.evsiu.cinema_${v}_all.ipk`, body: Buffer.from(`ipk ${v}`) }];
+    const o = { ...opts, tags: ['latest'] };
+    const apks = () => readdirSync(dir).filter((f) => /\.(apk|ipk)$/.test(f)).sort();
+    releases['v1.2.3'] = [...pack('1.2.3'), sums(pack('1.2.3')), ...lg('1.2.3'), sums(lg('1.2.3'), 'SHA256SUMS-tv')];
+    expect((await fetchReleases(o)).ok).toBe(true);
+    // the next release: LG is built first, no Android package yet
+    releases['v1.2.3'] = [...lg('1.2.4'), sums(lg('1.2.4'), 'SHA256SUMS-tv')];
+    for (let pass = 0; pass < 2; pass++) {
+      const r = await fetchReleases(o);
+      expect(r.ok).toBe(false); // the loop looks again within 30 min
+      expect(r.problems.join('\n')).toMatch(/no gecko package \(yet\): keeping evsiu-cinema-androidtv-gecko-1\.2\.3\.apk/);
+      expect(apks()).toEqual(['com.evsiu.cinema_1.2.4_all.ipk', 'evsiu-cinema-androidtv-1.2.3.apk', 'evsiu-cinema-androidtv-gecko-1.2.3.apk', 'evsiu-home-1.2.3.apk']);
+    }
+    // then the Android build arrives: the old ones go, each replaced by its own kind
+    releases['v1.2.3'] = [...lg('1.2.4'), sums(lg('1.2.4'), 'SHA256SUMS-tv'), ...pack('1.2.4'), sums(pack('1.2.4'))];
+    const done = await fetchReleases(o);
+    expect(done.ok).toBe(true);
+    expect(apks()).toEqual(['com.evsiu.cinema_1.2.4_all.ipk', 'evsiu-cinema-androidtv-1.2.4.apk', 'evsiu-cinema-androidtv-gecko-1.2.4.apk', 'evsiu-home-1.2.4.apk']);
+  });
+
+  it('tells every device package apart', () => {
+    expect(['evsiu-cinema-androidtv.apk', 'evsiu-cinema-androidtv-gecko-0.1.0-main.287.apk', 'evsiu-home-1.0.9.apk', 'evsiu-home.apk', 'a.wgt', 'b.ipk', 'evsiu-cinema-androidtv-1.2.3-debug.apk'].map(kindOf))
+      .toEqual(['standard', 'gecko', 'home', 'home', 'samsung', 'lg', 'standard-debug']);
   });
 
   it('"latest" follows the newest versioned release; APK_INCLUDE_DEBUG adds the debug build', async () => {

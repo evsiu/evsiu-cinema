@@ -2,6 +2,7 @@
 #   - android: the Android TV app's debug APK on the Google TV and Android TV emulator images (KVM on the GitHub runner), against
 #     the live-fake BFF: install, TV launcher entry, first-run server screen, profile picker in the WebView, D-pad, a native play,
 #     the Install-unknown-apps screen the self-updater opens. clients/android-tv/scripts/emulator-smoke.sh; screenshots uploaded.
+#     Once more with the Zidoo's build (gecko flavor), so a change that breaks only the Zidoo shows here.
 #   - webos: the LG launcher (clients/webos) from file:// in Chromium with the LG TV user agent and LG remote key codes, framing the
 #     live-fake BFF's web app (e2e/webos.spec.ts).
 name: TV emulators
@@ -36,8 +37,11 @@ jobs:
       matrix:
         include:
           # the Google TV image's emulator process died with swiftshader_indirect as soon as the WebView drew (10 Dec): guest-side rendering
-          - { name: "Google TV, Android 14", api: 34, tag: google-tv, gpu: guest }
-          - { name: "Android TV 11 (Fire OS 8 level)", api: 30, tag: android-tv, gpu: swiftshader_indirect }
+          - { name: "Google TV, Android 14", api: 34, tag: google-tv, gpu: guest, flavor: standard }
+          - { name: "Android TV 11 (Fire OS 8 level)", api: 30, tag: android-tv, gpu: swiftshader_indirect, flavor: standard }
+          # the Zidoo's app: its own page engine (GeckoView) on the Zidoo's Android version. The TV images for Android 11 are 32-bit
+          # x86 only, so this one uses the plain 64-bit image; the app is the same
+          - { name: "Zidoo app, Android 11", api: 30, tag: google_apis, gpu: swiftshader_indirect, flavor: gecko }
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -58,12 +62,14 @@ jobs:
         env:
           EVSIU_DEFAULT_SERVER: http://10.0.2.2:4319
           EVSIU_VERSION_NAME: 0.0.0-emulator
+          EVSIU_GECKO_ABIS: x86_64
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.2" "build-tools;36.0.0" > /dev/null
-          ./gradlew --no-daemon :app:assembleStandardDebug
+          if [ "${{ matrix.flavor }}" = gecko ]; then ./gradlew --no-daemon :app:assembleGeckoDebug; else ./gradlew --no-daemon :app:assembleStandardDebug; fi
       - name: Which TV system image
         id: img
         run: |
+          if [ "${{ matrix.flavor }}" = gecko ]; then { echo "target=${{ matrix.tag }}"; echo "arch=x86_64"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --list 2>/dev/null | grep -oE "system-images;android-${{ matrix.api }};[a-z_-]*tv[a-z_-]*;x86(_64)?" | sort -u | tee images.txt
           pkg=$(grep -m1 ";${{ matrix.tag }};" images.txt || true)
           [ -n "$pkg" ] || pkg=$(head -1 images.txt)
@@ -88,7 +94,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -memory 4096 -noaudio -no-boot-anim -camera-back none
-          script: timeout 900 bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/standard/debug/app-standard-debug.apk "$RUNNER_TEMP/smoke"
+          script: timeout 900 bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk "$RUNNER_TEMP/smoke" ${{ matrix.flavor }}
       - name: Summary
         if: always()
         run: |

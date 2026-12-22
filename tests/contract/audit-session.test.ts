@@ -37,7 +37,7 @@ describe('audit session', () => {
   });
   it('runs a whole audit with no one signed in', async () => {
     const s = (await catalog().auditSession())!;
-    const r = await runCatalogAudit(catalog(), s);
+    const r = await runCatalogAudit(catalog(), s, 0.02);
     expect(r.pages.length).toBeGreaterThan(3);
     expect(r.pages.some((p) => p.error)).toBe(false);
     expect(r.serviceTotals.length).toBeGreaterThan(0); // TMDB's own count per service is measured beside the page
