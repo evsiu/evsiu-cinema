@@ -594,6 +594,7 @@ export class AudioSidecar {
       this.chans.delete(k);
       this.src.delete(k);
       this.codecs.delete(k);
+      this.maps.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }
     for (const j of this.jobs.values()) if (n - j.lastUse > this.idleMs) void this.kill(j.key);
