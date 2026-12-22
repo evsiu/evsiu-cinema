@@ -29,6 +29,7 @@ import { artRaw, measureWidth, sizedUrl } from './art';
 import { logoWidth, warmPicture } from '../art/reveal';
 import { useArtShade } from './useArtShade';
 import { unattended } from '../app/motionRest';
+import { bakedGlass } from '../app/glass';
 
 /** the title's own focal point (when its picture has one) as CSS variables, so the still, the Ken Burns layer and the trailer all crop around it */
 const focalVars = (img: TitleSummary['backdrop'] | undefined) => {
@@ -269,7 +270,9 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // where the engine has scroll-driven animations (Chromium 115+: the Fire TV / Android TV WebView, desktop Chrome / Edge) the parallax is
     // pure CSS (apple.css, html.sd-parallax): the compositor moves the backdrop in the same frame as the scroll, with no scroll listener, no
     // rAF and no style write on the main thread (the JS path below lagged the page by a frame and restyled the hero on every scrolled frame)
-    if (scrollDrivenParallax()) return () => io?.disconnect();
+    // a 4K TV box (glass-baked): no parallax. A picture that slides against its own page makes the engine redraw the whole 4K banner on every
+    // scrolled frame, twice to five times the cost of the scroll itself (22 Dec 2026: the lag moving around Home on the Zidoo)
+    if (bakedGlass() || scrollDrivenParallax()) return () => io?.disconnect();
     // round 6: once the hero is out of view (and its backdrop parked at the last position) scrolling the rows no longer
     // costs a rAF callback + style write per frame (≈ 1.4 per D-pad press in the key-latency trace)
     const onScroll = () => {

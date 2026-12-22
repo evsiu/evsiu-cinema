@@ -79,4 +79,13 @@ describe('auto glass: every TV skips live filters; the Zidoo keeps the clear loo
     expect(await why('Mali-G52', { ua: FIRE, tv: true })).toBe('tv');
     expect(await why('Mali-G52', { ua: PHONE, tv: true })).toBe('tv');
   });
+  it('baked: nothing invisible is drawn again on every frame of a 4K page (measured 22 Dec 2026: a scrolled frame cost 2.5 to 5 times as much)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const read = (f: string) => readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+    const css = read('styles/glass-baked.css').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.page-backdrop \{ display: none; \}/); // a black sheet on a black page
+    expect(css).toMatch(/--atv-shadow-card: 0 0 transparent;/); // black shadows on black
+    expect(css).toMatch(/:not\(\.npv\) \{ background: #000; \}/); // see-through while a native preview plays under the page
+    expect(read('components/Hero.tsx')).toMatch(/if \(bakedGlass\(\) \|\| scrollDrivenParallax\(\)\) return/); // no parallax, neither the CSS nor the JS one
+  });
 });

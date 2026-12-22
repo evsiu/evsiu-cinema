@@ -58,3 +58,13 @@ html.glass-baked:not([data-theme='day']) .lv2 .channel-tile:not(.is-focused) { b
 html.glass-baked:not([data-theme='day']) .sm-tile:not(.is-focused) { background: var(--atv-plate); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 /* no blur under the top bar here, so what scrolls under it is dimmed a little more: the banner's text read through the logo and the tabs */
 html.glass-baked:not([data-theme='day']) .tabbar-wrap::before { background: linear-gradient(rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.62) 40%, rgba(0, 0, 0, 0.32) 68%, rgba(0, 0, 0, 0.1) 88%, rgba(0, 0, 0, 0) 100%); }
+
+/* moving around: what costs a redraw of the 4K page on every frame and shows nothing. The banner stays with its page (components/Hero.tsx: no
+   parallax here), and the tiles' resting shadow is black on a black page: some 200 of them were painted again on every scrolled frame. The
+   focused tile keeps its glow, the glass keeps its edges. */
+html.glass-baked .hero-pan { will-change: auto; }
+/* the page is black (zl-black-glass.css), so the fixed backdrop is a black sheet on black: a second full 4K layer under everything. Sheets carry
+   their own copy of its picture (above). */
+html.glass-baked:not([data-theme='day']) .page-backdrop { display: none; }
+html.glass-baked:not([data-theme='day']):not(.npv) { background: #000; }
+html.glass-baked:not([data-theme='day']) { --atv-shadow-card: 0 0 transparent; }
