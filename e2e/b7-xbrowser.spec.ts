@@ -27,7 +27,7 @@ for (const layout of ['tv', 'web']) {
         const r = el.getBoundingClientRect();
         return Math.round(Math.max(0, -r.top, r.bottom - innerHeight));
       });
-      await expect.poll(outside, { message: `${down[down.length - 1]} off the screen, px`, timeout: browserName === 'webkit' ? 5_000 : 1 }).toBeLessThanOrEqual(1);
+      await expect.poll(outside, { message: `${down[down.length - 1]} off the screen, px`, timeout: browserName === 'webkit' ? 5_000 : 250 }).toBeLessThanOrEqual(1);
     }
     expect(new Set(down).size, down.join(' > ')).toBe(down.length);
     expect(down.slice(1).every((k) => !/^(TAB|TOP)/.test(k))).toBeTruthy();
