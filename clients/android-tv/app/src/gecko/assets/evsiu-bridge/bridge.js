@@ -35,6 +35,12 @@
   exportFunction(() => ready, api, { defineAs: 'ready' });
   window.wrappedJSObject.evsiuNative = api;
 
+  // The app's scripts run HERE, in the extension's own scope, never through the page's eval(): the server's Content-Security-Policy
+  // refuses eval in the page, so every one of them was dropped without a word (Back, "the player closed", the watched position) and
+  // the app took each page for an empty one and reloaded it (22 Dec 2026). `window` is the page's own, so window.__evsiu... is found;
+  // `document` and the event classes are this scope's, which act on the same page.
+  const run = (js) => new Function('window', 'return eval(arguments[1])')(window.wrappedJSObject, js);
+
   const onMessage = (msg) => {
     tries = 0;
     if (!msg || typeof msg !== 'object') return;
@@ -49,7 +55,7 @@
     } else if (msg.t === 'eval') {
       let v = null;
       try {
-        v = window.wrappedJSObject.eval(msg.js);
+        v = run(msg.js);
         v = v === undefined ? null : JSON.parse(JSON.stringify(v));
       } catch (e) {
         v = null;

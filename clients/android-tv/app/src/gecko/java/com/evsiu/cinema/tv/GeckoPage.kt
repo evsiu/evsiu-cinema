@@ -51,10 +51,23 @@ class GeckoPage(
     override var loading = false
         private set
     private val io = Executors.newSingleThreadExecutor()
+    /** this page has been put away: the engine can still hand over a message that was on its way */
+    @Volatile
+    private var closed = false
+
+    /** run on the bridge's thread; a page that is put away does nothing (a late message crashed the app, 22 Dec 2026) */
+    private fun work(block: () -> Unit) {
+        if (closed) return
+        try {
+            io.execute(block)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // put away between the check and here
+        }
+    }
 
     private val delegate = object : WebExtension.MessageDelegate {
         override fun onConnect(p: WebExtension.Port) {
-            if (!ServerCheck.sameOrigin(host.base, p.sender.url)) {
+            if (closed || !ServerCheck.sameOrigin(host.base, p.sender.url)) {
                 p.disconnect()
                 return
             }
@@ -145,12 +158,13 @@ class GeckoPage(
     }
 
     private fun onMessage(o: JSONObject) {
+        if (closed) return
         when (o.optString("t")) {
             "call" -> {
                 val m = o.optString("m")
                 val args = o.optJSONArray("a") ?: JSONArray()
                 val a = (0 until args.length()).map { args.opt(it) }
-                io.execute {
+                work {
                     val v = try {
                         bridge.call(m, a)
                     } catch (e: RuntimeException) {
@@ -174,7 +188,7 @@ class GeckoPage(
 
     override fun refreshBridge() = pushSnapshot()
 
-    private fun pushSnapshot() = io.execute {
+    private fun pushSnapshot() = work {
         val snap = JSONObject()
         for ((k, v) in bridge.snapshot()) snap.put(k, v ?: JSONObject.NULL)
         send(JSONObject().put("t", "snap").put("v", snap))
@@ -182,6 +196,7 @@ class GeckoPage(
 
     private fun send(o: JSONObject) {
         activity.runOnUiThread {
+            if (closed) return@runOnUiThread
             val p = port
             if (p != null) p.postMessage(o) else synchronized(queued) { if (o.optString("t") == "eval") queued += o }
         }
@@ -231,6 +246,7 @@ class GeckoPage(
     override fun pause() = session.setActive(false)
 
     override fun destroy() {
+        closed = true
         io.shutdownNow()
         port = null
         gv.releaseSession()
