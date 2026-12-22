@@ -73,6 +73,24 @@ class CapabilityMapperTest {
     }
 
     @Test
+    fun zidooIsNamedAndItsDetailTravelsWithTheCaps() {
+        val r = Fixtures.shield.copy(
+            manufacturer = "Droidlogic", model = "Z9X 8K",
+            detail = linkedMapOf("firmware" to "v1.3.80_G", "modes" to listOf("3840x2160@23.976", "3840x2160@60.000")),
+        )
+        val c = CapabilityMapper.map(r)
+        assertEquals("zidoo", c.native?.deviceClass)
+        assertEquals("generic", c.cls)
+        // other Amlogic boxes that also report Droidlogic are not called Zidoo
+        assertEquals("android-tv", CapabilityMapper.map(r.copy(model = "S905X4 box")).native?.deviceClass)
+        assertEquals("zidoo", CapabilityMapper.map(r.copy(model = "Z2000 PRO")).native?.deviceClass)
+        val json = c.toJson()
+        assertTrue(json.contains("\"detail\":{\"firmware\":\"v1.3.80_G\",\"modes\":[\"3840x2160@23.976\",\"3840x2160@60.000\"]}"), json)
+        // no detail measured: the block is left out (the golden reports stay byte for byte the same)
+        assertFalse(CapabilityMapper.map(Fixtures.shield).toJson().contains("\"detail\""))
+    }
+
+    @Test
     fun cubeOnSdr1080pTv() {
         val c = CapabilityMapper.map(Fixtures.cubeOn1080pSdr)
         // decodes 4K and downscales rather than asking the NAS to transcode
@@ -102,7 +120,7 @@ class CapabilityMapperTest {
         val m = Json.parse(CapabilityMapper.map(Fixtures.fireTvStick4k).toJson()).obj()!!
         assertEquals(setOf("cls", "video", "hdr", "audio", "passthrough", "losslessBitstream", "nativeHls", "containers", "native"), m.keys)
         assertEquals(setOf("h264", "hevc", "hevcMain10", "av1", "vp9", "maxWidth", "h264Level", "hevcLevel"), m["video"].obj()!!.keys)
-        assertEquals(setOf("hdr10", "hdr10plus", "hlg", "dv", "dvRequiresFallback"), m["hdr"].obj()!!.keys)
+        assertEquals(setOf("hdr10", "hdr10plus", "hlg", "dv", "dvRequiresFallback", "baseLayer"), m["hdr"].obj()!!.keys)
         assertEquals(setOf("aac", "opus", "flac", "ac3", "eac3", "eac3Atmos", "truehd", "dts", "maxChannels", "ac4", "lpcm", "dtsHd"), m["audio"].obj()!!.keys)
     }
 
@@ -355,5 +373,17 @@ class SelfFocusTest {
         assertFalse(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = 10_000L))
         assertTrue(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = 9_300L))
         assertTrue(SelfFocus.allowed(nowMs = 10_000L, lastKeyMs = Long.MIN_VALUE / 2))
+    }
+}
+
+class WebViewFloorTest {
+    @Test
+    fun belowEightyFiveIsTooOldUnknownNeverBlocks() {
+        assertTrue(WebViewFloor.tooOld("83.0.4103.120"))
+        assertFalse(WebViewFloor.tooOld("85.0.4183.0"))
+        assertFalse(WebViewFloor.tooOld("131.0.6778.135"))
+        assertFalse(WebViewFloor.tooOld(null))
+        assertFalse(WebViewFloor.tooOld("unknown"))
+        assertEquals(83, WebViewFloor.majorOf(" 83.0"))
     }
 }

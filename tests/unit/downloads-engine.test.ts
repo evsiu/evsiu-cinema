@@ -259,6 +259,19 @@ describe('download engine: the TV app saves the copy itself (dl:1)', () => {
     expect((n.started[1] as { url: string }).url).toBe('https://nas/m/v.m3u8');
   });
 
+  it('the Zidoo’s app answers one question late: an old "failed" is not taken for how the new try goes', async () => {
+    // what it really knows: failed (the old try) until the new start is noted, then saving, then done. `state` alone gives the previous answer
+    const truth: St[] = [{ state: 'downloading', progress: 0.5, bytes: 50 }, { state: 'done', progress: 1, bytes: 100 }];
+    const n = nat([{ state: 'failed', progress: 0.1, bytes: 10 }]) as ReturnType<typeof nat> & { read(id: string): Promise<St> };
+    let i = 0;
+    n.read = async () => truth[Math.min(i++, truth.length - 1)]!;
+    const { e, api } = makeNative(n);
+    const l = await e.start(opts);
+    expect(l).toMatchObject({ status: 'done', bytesDone: 100 });
+    expect(n.started.length).toBe(1);
+    expect(api.failed).not.toHaveBeenCalled();
+  });
+
   /** a TV app as it behaves: a start is noted a moment later, `runs` = how each start ends */
   function tv(runs: ('done' | 'failed')[], o: { keeps?: boolean; lag?: number } = {}) {
     let cur: St = { state: 'missing', progress: 0, bytes: 0 };

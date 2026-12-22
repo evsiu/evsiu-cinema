@@ -1,5 +1,8 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
+import { TestModes } from './testmode';
+import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
+import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
 import { PartyGifs, registerGifs } from './party/gifs';
 import { CHANNEL_DOWN_MESSAGE } from '../../shared/channel-health';
@@ -1286,6 +1289,51 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       : undefined;
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
+  });
+  // Device diagnostics (diag.ts): the TV apps' own logs, crash / freeze reports and what each play really used; admins read them back
+  const diag = new DiagStore(join(cfg.cacheDir, 'diag'));
+  app.post<{ Body: Record<string, unknown> }>('/api/diag', { bodyLimit: DIAG_MAX_BODY + 4096 }, async (req) => {
+    const s = session(req);
+    const r = parseDiag(req.body, s.profile.id, Date.now());
+    if (!r) throw new HttpError(400, 'bad report');
+    const kept = await diag.add(r);
+    req.log.info({ diag: r.kind, device: r.device, app: r.app, version: r.version, bytes: JSON.stringify(r.body ?? null).length, kept }, 'device diagnostics');
+    return { ok: true };
+  });
+  app.get<{ Querystring: { device?: string; kind?: string; app?: string; since?: string; limit?: string } }>('/api/diag', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const q = req.query;
+    return {
+      devices: diag.devices(),
+      reports: diag.list({ device: q.device, kind: q.kind, app: q.app, since: q.since ? Number(q.since) : undefined, limit: q.limit ? Number(q.limit) : undefined }),
+    };
+  });
+  // Test mode (shared/testmode.ts): a device the viewer switched on (max 1 h) takes "open this screen" / "play this title"
+  // from an admin, nothing else. The device polls; commands for a device not in test mode are refused.
+  const testModes = new TestModes();
+  const deviceId = (v: unknown) => { const d = String(v ?? ''); if (!/^[A-Za-z0-9_-]{8,64}$/.test(d)) throw new HttpError(400, 'bad device'); return d; };
+  app.post<{ Body: { device?: string; name?: string; minutes?: number } }>('/api/testmode/arm', { bodyLimit: 1024 }, async (req) => {
+    const s = session(req);
+    const d = testModes.arm(deviceId(req.body?.device), String(req.body?.name ?? 'device'), s.profile.id, Number(req.body?.minutes ?? 0) || 0);
+    req.log.info({ device: req.body?.device, name: req.body?.name, until: d?.until ?? null }, d ? 'test mode on' : 'test mode off');
+    return { until: d?.until ?? null };
+  });
+  app.get<{ Querystring: { device?: string } }>('/api/testmode/next', async (req) => {
+    session(req);
+    return testModes.next(deviceId(req.query.device)) ?? { until: null };
+  });
+  app.get('/api/testmode/devices', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    return { devices: testModes.list() };
+  });
+  app.post<{ Body: { device?: string; cmd?: unknown } }>('/api/testmode/send', { bodyLimit: 4096 }, async (req) => {
+    const s = session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const cmd = parseTestCommand(req.body?.cmd);
+    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app), "play" (a title), "key" (a remote key) or "shell" (a command on the TV app)');
+    if (!testModes.send(deviceId(req.body?.device), cmd)) throw new HttpError(409, 'That device is not in test mode');
+    req.log.info({ device: req.body?.device, cmd, by: s.profile.id }, 'test mode command');
+    return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };
   });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
   const audioLang = (l: unknown) => {

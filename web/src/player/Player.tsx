@@ -53,7 +53,7 @@ import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../pa
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
-import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
+import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -76,6 +76,7 @@ import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
 import { MetalPill } from '../fx/Libs';
+import { engineOf, watchPlay } from './playReport';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -150,7 +151,10 @@ export default function PlayerPage() {
   const finishRef = useRef<(() => void) | null>(null);
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   // the dock keeps the ads already shown across its players (one per target, PlayDock playTargetKey); standalone, this player's own
   const adMem = useRef(dock?.adMem ?? new AdMemory());
   // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
@@ -174,6 +178,13 @@ export default function PlayerPage() {
 
   /** the native player gave up on a session (past its own retries): resession() below carries on from `pos` */
   const nativeFault = useRef<NativeHandoffOpts['onFault']>(undefined);
+  /** leaves the player the right way (set below, once the title is known) */
+  const backRef = useRef<() => void>(() => leavePlay(navRef.current));
+  /** a language picked in the native player: remembered for this title like a pick in the web player */
+  const rememberAudio = useRef((s: PlaybackSession, index: number) => {
+    const t = s.audioTracks.find((a) => a.index === index);
+    if (t?.language && lang3(t.language) !== 'und') setSettings(withTitlePref(outerSettings.current, s.titleId, { audioLang: lang2(t.language) }));
+  });
   /** what the last native hand-off was told, so a recovered session is handed over the same way */
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
@@ -182,6 +193,9 @@ export default function PlayerPage() {
    *  person leaves before it reaches the player, so its ffmpeg doesn't keep reading the file */
   const unclaimed = useRef<PlaybackSession | null>(null);
   const afterStart = useCallback((s: PlaybackSession) => {
+    // left (Back) while the server was still answering: the play ends here. It used to open the native player anyway, over whatever
+    // page was on screen by then, and closing that player went back once too often
+    if (!alive.current) return void source.reportPlayback(s, s.startSec, 'stop').catch(() => {});
     unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     const opts: NativeHandoffOpts = {
@@ -198,6 +212,8 @@ export default function PlayerPage() {
       },
       onFault: (f) => nativeFault.current?.(f),
       onLiveChange: () => bumpRef.current(),
+      onExit: () => (alive.current ? backRef.current() : location.pathname.startsWith('/play') ? leavePlay(navRef.current) : undefined),
+      onAudio: (i) => rememberAudio.current(s, i),
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
@@ -520,6 +536,7 @@ export default function PlayerPage() {
     if (typeof idx === 'number' && idx > 0) return nav(-1);
     nav(title && !session?.live ? `/title/${title.kind}/${encodeURIComponent(title.id)}` : '/', { replace: true });
   };
+  backRef.current = back;
   useBackHandler(() => back(), phase !== 'playing' && !dock?.mini);
   // while the NAS measures how fast the file arrives, the <video> element already opens the stream (header, first
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
@@ -1321,6 +1338,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (useAvPlay) (v as unknown as AvPlayElement).destroy();
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // one "play-report" line in the server log per play (player/playReport.ts): decision, first frame, stalls, dropped frames
+  useEffect(() => {
+    const v = video.current;
+    if (!v || session.ephemeral) return;
+    const ua = navigator.userAgent;
+    const watch = watchPlay(v, { decision, protocol: session.protocol, live: !!session.live, audioOut: session.audioOut, engine: useAvPlay ? 'avplay' : engineOf(ua) });
+    return () => watch.end();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const v = video.current;

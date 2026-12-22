@@ -58,10 +58,10 @@ import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
-import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
+import { allowedRanges, nativeDirectOk, transcodeAudioTarget } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
-  tmdbTitleId, tracksFrom, sourceInfoFrom,
+  tmdbTitleId, tracksFrom, sourceInfoFrom, noQualityBadges,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
@@ -116,6 +116,7 @@ import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
+import { logDeviceCaps } from '../playback/devicecaps';
 
 export interface Session {
   id: string;
@@ -1195,7 +1196,20 @@ export class LiveCatalog {
       return tr ? { ...t, trailer: tr } : t;
     };
     value = { ...value, hero: value.hero.map(withTrailer), rows: value.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: withTrailer(i.title) })) })) };
+    // the personal rows (Ready to play, Up Next, My List, Because you watched ...) show the same picture as each title's page, like the shared rows
+    value = { ...value, rows: await this.matchBackdrops(value.rows, new Set(merged.rows.map((r) => r.id)), Math.min(1200, Math.max(150, deadline - Date.now()))) };
     return { value, partial: partial || merged.partial };
+  }
+
+  /**
+   * Rows built outside the shared page (ids not in `done`): the first tiles wait up to `ms` for their backdrop verdict (a known one answers at
+   * once), then every tile takes the title page's picture when it is known (lookups queued only for the first six of a row).
+   */
+  private async matchBackdrops(rows: Row[], done: Set<string>, ms: number): Promise<Row[]> {
+    const own = rows.filter((r) => !done.has(r.id));
+    const keys = [...new Set(own.flatMap((r) => r.items.slice(0, 6).map((i) => this.logoKey(i.title))).filter((x): x is string => !!x))];
+    if (keys.length) await Promise.all(keys.map((k) => this.logos.warmBackdrop(k, ms)));
+    return rows.map((r) => (done.has(r.id) ? r : { ...r, items: r.items.map((i, n) => ({ ...i, title: this.withBackdrop(i.title, n < 6) })) }));
   }
 
   private headTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1264,7 +1278,8 @@ export class LiveCatalog {
       ]);
       // this page's titles in the library, right under Trending (as on Home)
       const at = merged.rows.findIndex((r) => r.id === 'trending');
-      const rows = ready ? [...merged.rows.slice(0, at + 1), ready, ...merged.rows.slice(at + 1)] : merged.rows;
+      const [readyM] = ready ? await this.matchBackdrops([ready], new Set(), Math.min(1200, Math.max(150, deadline - Date.now()))) : [null];
+      const rows = readyM ? [...merged.rows.slice(0, at + 1), readyM, ...merged.rows.slice(at + 1)] : merged.rows;
       return { value: { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
     }
     const svc = serviceById(page.slice(4))!;
@@ -1375,11 +1390,15 @@ export class LiveCatalog {
     const keyOf = (t: TitleSummary) => this.logoKey(t);
     const heroKeys = heroPick.map(keyOf).filter((x): x is string => !!x);
     const rowKeys = rows.slice(0, 8).flatMap((r) => r.items.slice(0, 5).map((i) => keyOf(i.title))).filter((x): x is string => !!x && !heroKeys.includes(x));
-    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200)]);
+    // the hero's and the first row tiles' pictures must be the ones their title pages will show (the page waits for the same backdrop
+    // verdict): read them in the same waits as the logos (a known verdict answers at once, so a warm Home waits for nothing)
+    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200), ...heroKeys.map((k) => this.logos.warmBackdrop(k, 2500)), ...[...new Set(rowKeys)].map((k) => this.logos.warmBackdrop(k, 1200))]);
     const hero = heroPick.map((t) => this.withLogo(t));
     for (const r of rows) {
       const wide = r.layout === 'landscape' || r.layout === 'episode';
-      r.items = r.items.map((i, n) => (wide || n < 6 ? { ...i, title: this.withLogo(i.title) } : i));
+      // past the first six of a poster row: no logo lookup, but a backdrop verdict already known still applies (the peek / title page
+      // shows that picture), without queueing new lookups for every tile
+      r.items = r.items.map((i, n) => ({ ...i, title: wide || n < 6 ? this.withLogo(i.title) : this.withBackdrop(i.title, false) }));
     }
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
@@ -1833,6 +1852,12 @@ export class LiveCatalog {
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    // a copy Jellyfin never probed (on-demand files on the streaming mount; every series item): Radarr / Sonarr's read of the
+    // file(s) gives the 4K / Dolby Vision / Atmos labels. A real Jellyfin read wins; a page without a copy gets none.
+    if (base.tmdbId && (base.availability.state === 'ready' || base.availability.state === 'partial') && noQualityBadges(base.badges)) {
+      const arr = await this.truth.badges(base.kind === 'show' ? 'tv' : 'movie', base.tmdbId).catch(() => undefined);
+      if (arr?.length) base = { ...base, badges: [...new Set([...(base.badges ?? []), ...arr])] };
+    }
     {
       const k = this.logoKey(base);
       if (k) await this.logos.warm([k], 2500);
@@ -3852,6 +3877,8 @@ export class LiveCatalog {
     const jfStart = item.UserData?.PlaybackPositionTicks ? resumeStart(item.UserData.PlaybackPositionTicks / 10_000_000) : 0;
     let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
+    // a TV app's measured device (once per distinct report): how a new box (Zidoo Z9X 8K) is read without a debugging connection
+    if (!o.preview) logDeviceCaps(o.caps);
     // an item that merges several versions: never an 8K version for a device that can't decode 8K when a 4K one exists
     const chosenSourceId = this.sourceFor(item, caps);
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
@@ -3896,12 +3923,14 @@ export class LiveCatalog {
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || (o.download && !o.wholeFile) || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
+    // (the TV app's own player reads the file itself and selects the track there, so any track direct plays: a remux would lose TrueHD / DTS-HD)
+    const nativePlayer = !!o.nativeTv && !!caps.hdr.baseLayer;
     const needNoDirect = (() => {
       // a download is always cut into segments (the video itself is copied where the device plays it): one multi-GB file can't be held in a
       // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
       if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
       if (o.download) return false;
-      if (isLive || audioIndex === undefined) return false;
+      if (isLive || audioIndex === undefined || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
       return !!def && def.Index !== audioIndex;
@@ -3970,7 +3999,7 @@ export class LiveCatalog {
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
     // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
-    if (!isLive && !liveUp && audioIndex !== undefined && !o.download) {
+    if (!isLive && !liveUp && audioIndex !== undefined && !nativePlayer && !o.download) {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
@@ -3981,6 +4010,21 @@ export class LiveCatalog {
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Jellyfin refused a direct play the TV app can do (nativeDirectOk: every fact measured on the device): the file is served as it is.
+    // Never against a person's lower quality, a remote cap, burned-in subtitles or a session asked for as a remux.
+    const refused = src.TranscodingUrl && !src.SupportsDirectPlay ? /[?&]TranscodeReasons=([^&]*)/i.exec(src.TranscodingUrl)?.[1] : undefined;
+    let forcedDirect = false;
+    if (nativePlayer && src.TranscodingUrl && !src.SupportsDirectPlay && !needNoDirect && !isLive && !liveUp && !o.burnInSubtitles && !(maxBitrateMbps && Number.isFinite(maxBitrateMbps))) {
+      const ms = src.MediaStreams ?? chosenSource?.MediaStreams ?? [];
+      const v = ms.find((x) => x.Type === 'Video');
+      const auds = audioTracksFromStreams(ms);
+      const audio = auds.find((x) => x.index === audioIndex) ?? auds.find((x) => x.isDefault) ?? auds[0];
+      if (nativeDirectOk(caps, { container: src.Container, video: v ? { codec: v.Codec, width: v.Width, bitDepth: v.BitDepth, range: v.VideoRangeType ? String(v.VideoRangeType) : undefined } : null, audio })) {
+        src.SupportsDirectPlay = true;
+        src.TranscodingUrl = undefined;
+        forcedDirect = true;
+      }
+    }
     // Dolby Vision 8.1 on an HDR10 TV: copy the HDR10 base layer instead of a full tone-map (see allowBaseLayerCopy)
     if (src.TranscodingUrl) {
       const v = (src.MediaStreams ?? []).find((x) => x.Type === 'Video');
@@ -4156,7 +4200,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, native: nativePlayer, forcedDirect, refused: refused ?? null, remote: !!s.remote, capMbps: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? maxBitrateMbps : null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -4225,6 +4269,8 @@ export class LiveCatalog {
       subtitle,
       segments: segmentsFrom(segs),
       chapters: (item.Chapters ?? []).map((c) => ({ name: c.Name ?? '', startSec: (c.StartPositionTicks ?? 0) / 10_000_000 })),
+      audioIndex: compAsk || isLive ? undefined : audioIndex ?? audioChoice?.index,
+      frameRate: isLive ? undefined : video?.RealFrameRate || video?.AverageFrameRate || undefined,
       audioTracks: tracks.audio,
       subtitleTracks: tracks.subs,
       trickplay: tp
@@ -4910,13 +4956,23 @@ export class LiveCatalog {
       const logo = this.logos.peek(k);
       if (logo) out = { ...out, logo };
     }
-    // the same backdrop rule on the carousel, the rows and the page (see pickBackdrop): known once the title's art list has been read
-    if (t.backdrop.kind === 'url') {
-      const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent(t.backdrop.url))?.[1];
-      const bd = cur ? this.logos.peekBackdrop(k, cur, 'w1280') : undefined;
-      if (bd) out = { ...out, backdrop: bd };
-    }
-    return out;
+    return this.withBackdrop(out, true);
+  }
+  /**
+   * The same backdrop rule on the carousel, the rows and the page (see pickBackdrop), known once the title's art list has been read.
+   * Whatever the summary came with (TMDB's default, the library's own Jellyfin backdrop, a drawn placeholder): the title page
+   * replaces any of them with the pick, so the rows must too, or Home and the page show two different pictures of one film.
+   */
+  private withBackdrop<T extends TitleSummary>(t: T, queue: boolean): T {
+    const k = this.logoKey(t);
+    if (!k) return t;
+    const raw = t.backdrop.kind === 'url' ? decodeURIComponent(t.backdrop.url) : '';
+    const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(raw)?.[1];
+    // only a title-level picture is swapped: an episode still or a thumb (Continue Watching's episode tiles) stays what it is
+    const titleArt = t.backdrop.kind === 'proc' || !!cur || /(^|[?&]src=)jf:[^:]+:Backdrop:/.test(raw);
+    if (!titleArt) return t;
+    const bd = this.logos.peekBackdrop(k, cur, 'w1280', queue);
+    return bd ? { ...t, backdrop: bd } : t;
   }
 
   // ---------- round 9: availability from the truth ----------

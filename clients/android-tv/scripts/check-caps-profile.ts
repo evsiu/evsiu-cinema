@@ -60,7 +60,8 @@ for (const name of ['firetv-stick-4k', 'shield', 'cube-1080p-sdr']) {
     assert.equal(pick?.index, 1, 'shield: TrueHD Atmos bitstreamed');
   }
   if (name === 'cube-1080p-sdr') {
-    assert.deepEqual(ranges, ['SDR'], 'SDR panel: the NAS tone-maps');
+    // HDR is tone-mapped on the server; a DV 8.2 file (SDR base layer) plays as it is (Media3 decodes the base on HEVC)
+    assert.deepEqual(ranges, ['SDR', 'DOVIWithSDR'], 'SDR panel: the NAS tone-maps HDR');
     assert.ok(p.CodecProfiles.some((c) => c.Codec === 'av1'), 'cube: AV1 hardware');
   }
   n++;

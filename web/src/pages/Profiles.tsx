@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Profile } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
@@ -38,8 +38,12 @@ export function ProfilesPage() {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   // a watch-party link opened before signing in comes back here afterwards (only that page: never an outside address)
-  const after = new URLSearchParams(useLocation().search).get('next');
-  const backTo = after && (/^\/party\/[A-Za-z0-9._%-]+$/.test(after) || /^\/together\/join(\?remote=1)?$/.test(after) || after === '/together/tv' || /^\/together\/pair(\?c=[A-Za-z]{6})?$/.test(after)) ? after : null;
+  const query = new URLSearchParams(useLocation().search);
+  const after = query.get('next');
+  // evsiu Home's own Who's watching on the box (evsiu://profiles?pick=…&next=…): that profile, then a title, the player or Home
+  const pick = query.get('pick');
+  const homeNext = after && /^\/(play\/[A-Za-z0-9_-]{1,64}|title\/(movie|show)\/[A-Za-z0-9_-]{1,64})?$/.test(after) ? after : null;
+  const backTo = after && (/^\/party\/[A-Za-z0-9._%-]+$/.test(after) || /^\/together\/join(\?remote=1)?$/.test(after) || after === '/together/tv' || /^\/together\/pair(\?c=[A-Za-z]{6})?$/.test(after)) ? after : pick ? homeNext : null;
   // the profile last used, while it is still on the list (one removed since has no tile): else the first
   useInitialFocus(data ? `PROFILE-${data.find((p) => p.id === current?.id)?.id ?? data[0]?.id ?? 'add'}` : null, [data]);
 
@@ -79,6 +83,16 @@ export function ProfilesPage() {
       setBusy(null);
     }
   };
+
+  // a pick from evsiu Home signs that profile in at once (only one without a PIN or password; that one shows its prompt)
+  const picked = useRef(false);
+  useEffect(() => {
+    if (!pick || !data || picked.current) return;
+    const p = data.find((x) => x.id === pick);
+    if (!p) return;
+    picked.current = true;
+    void enter(p, undefined, null);
+  }, [pick, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Add profile / Manage: the admin profile's PIN unlocks it */
   const asAdmin = (path: string) => {

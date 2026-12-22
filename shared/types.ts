@@ -372,6 +372,9 @@ export interface Profile {
   image?: ImageRef;
   /** round 11: bumped on every picture change; signed-in devices refresh the picture when it moves */
   avatarVersion?: number;
+  /** the profile's picture exactly as Jellyfin keeps it (the rendered avatar tile, or the uploaded photo): for apps that
+   *  can't draw the avatar themselves, e.g. evsiu Home's Who's watching on the TV box */
+  tile?: ImageRef;
   isAdmin: boolean;
   isKids: boolean;
   /** highest allowed certification, e.g. 'PG' */
@@ -1129,6 +1132,8 @@ export interface PlaybackSession {
   subtitle?: string;
   segments: MediaSegment[];
   chapters: { name: string; startSec: number }[];
+  /** the video's frames per second (the TV app switches the display to it before the first frame) */
+  frameRate?: number;
   audioTracks: Track[];
   subtitleTracks: Track[];
   trickplay?: Omit<Trickplay, 'url'>;
@@ -1142,6 +1147,8 @@ export interface PlaybackSession {
   preview?: boolean;
   /** what reaches the screen and speakers, in words, plus why */
   qualityPath?: QualityPath;
+  /** the audio track this session plays (the viewer's own pick has no audioChoice) */
+  audioIndex?: number;
   /** the audio track the BFF chose (sent to Jellyfin as AudioStreamIndex) and why */
   audioChoice?: { index: number; reason: string; mode: 'bitstream' | 'decode' | 'convert' };
   source?: SourceInfo;
@@ -1561,6 +1568,9 @@ export interface CinemaSource {
   /** a curated collection's row (shared/catalog/collections.ts) — Home / Movies / Shows load these lazily; `date` = ?date= override */
   /** the brand shelf's artwork (logos, season film frames); absent in sources that have none → wordmarks / procedural art */
   getBrandArt?(): Promise<BrandArt>;
+  /** test mode (shared/testmode.ts): switch this device on/off (minutes 0), and ask for its next command; live only */
+  testModeArm?(device: string, name: string, minutes: number): Promise<{ until: number | null }>;
+  testModeNext?(device: string): Promise<{ cmd?: import('./testmode').TestCommand; until: number | null }>;
   /** the in-season collections that actually have titles for this profile right now (absent: the client cannot tell and shows them all) */
   /** `pending`: in-season collections the server could not read yet (kept in ids; ask again shortly) */
   getSeasonalFilled?(o?: { date?: string }): Promise<{ ids: string[]; pending: string[] }>;

@@ -12,8 +12,10 @@ import type { HomeData, PlaybackSession, Profile, SearchPage, SearchResults, Tit
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { loadSecret, Signer } from '../../server/src/security/security';
-import { IDS } from '../fixtures/jellyfin';
+import * as JF from '../fixtures/jellyfin';
+import { shieldCaps } from '../../shared/quality/caps';
 import { startFakes, type Call } from './fakes';
+const { IDS } = JF;
 import { matchOperation, validateQuery, validateRequestBody } from './seerr-spec';
 import { fileURLToPath } from 'node:url';
 import { isUnreleased } from '../../shared/release-gate';
@@ -286,6 +288,26 @@ describe('play', () => {
     const [pi] = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
     expect(pi, 'PlaybackInfo asked again, not answered from the direct-play cache').toBeDefined();
     expect(pi.body).toMatchObject({ EnableDirectPlay: false });
+  });
+  it('the TV app plays the file itself when Jellyfin refuses it for no reason the app has: TrueHD stays whole (the Zidoo, 21 Dec 2026)', async () => {
+    const src = JF.playbackInfoTranscode.MediaSources![0];
+    const was = src.MediaStreams;
+    src.MediaStreams = [
+      { Type: 'Video', Index: 0, Codec: 'hevc', Profile: 'Main 10', BitDepth: 10, Width: 3840, Height: 2160, VideoRangeType: 'DOVIWithHDR10', RealFrameRate: 23.976 },
+      { Type: 'Audio', Index: 1, Codec: 'eac3', Language: 'spa', IsDefault: true, Channels: 6 },
+      { Type: 'Audio', Index: 2, Codec: 'truehd', Profile: 'Dolby TrueHD + Dolby Atmos', Language: 'eng', Channels: 8 },
+    ] as never;
+    const caps = { ...shieldCaps(), hdr: { ...shieldCaps().hdr, dv: false, dvRequiresFallback: true, baseLayer: true } };
+    const play = (ua: string) => app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900002', headers: { ...H(), 'user-agent': ua }, payload: { caps, audioIndex: 2, startSec: 0 } }).then((r) => r.json() as PlaybackSession);
+    try {
+      const box = await play('Mozilla/5.0 (Android 11; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0 evsiuCinemaTV/0.1.0 evsiuModel/Z9X_8K');
+      expect(box.protocol).toBe('direct');
+      expect(box.audioIndex).toBe(2);
+      expect(box.frameRate).toBe(23.976);
+      expect((await play('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36')).protocol).toBe('hls');
+    } finally {
+      src.MediaStreams = was;
+    }
   });
   it('stream proxy forwards Range with the user token in a header (never in the URL)', async () => {
     const n = fakes.calls.length;

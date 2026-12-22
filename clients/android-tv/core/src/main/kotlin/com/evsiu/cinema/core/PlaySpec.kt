@@ -136,6 +136,8 @@ data class PlaySpec(
     /** trickplay thumbnails for the scrub bar (Jellyfin sprite sheets behind the BFF's stream proxy) */
     val trickplay: TrickplaySpec? = null,
     val chapters: List<ChapterSpec> = emptyList(),
+    /** the film's frames per second as the server read it from the file; 0 = unknown */
+    val frameRate: Double = 0.0,
     val prefs: PlayPrefs = PlayPrefs(),
     /** a live channel (timeshift window instead of a duration, channel up/down, no resume/up-next) */
     val live: LiveSpec? = null,
@@ -210,6 +212,7 @@ data class PlaySpec(
                     val at = m.num("startSec") ?: return@mapNotNull null
                     ChapterSpec(m.str("name") ?: "", at)
                 }.sortedBy { it.startSec },
+                frameRate = o.num("frameRate") ?: 0.0,
                 live = LiveSpec.parse(o["live"].obj()),
                 ads = AdsSpec.parse(o["ads"].obj()),
                 party = o.bool("party") ?: false,
@@ -236,6 +239,9 @@ object PlayerEvents {
     const val ENDED = "ended"
     const val ERROR = "error"
     const val CLOSED = "closed"
+
+    /** another audio track of the same file was picked (`audioIndex`) */
+    const val AUDIO = "audio"
 
     /** live: the viewer zapped; `channelId` says where. The activity stays open (tuning) until the web app hands over the new session, or `closePlayer()` */
     const val ZAP = "zap"

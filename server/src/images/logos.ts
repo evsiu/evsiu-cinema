@@ -200,11 +200,11 @@ export class TmdbLogos {
   }
   private bdLoaded = false;
   /** the chosen page backdrop of a title ("tmdb-movie-9479") when known, at full size; undefined = keep the default */
-  peekBackdrop(titleId: string, current?: string, size: 'w1280' | 'original' = 'original'): ImageRef | undefined {
+  peekBackdrop(titleId: string, current?: string, size: 'w1280' | 'original' = 'original', queue = true): ImageRef | undefined {
     this.loadBd();
     const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);
     const hit = m ? this.bd.get(`${m[1]}:${m[2]}`) : undefined;
-    if (m && !hit && this.token) this.want(m[1] as 'movie' | 'tv', Number(m[2]));
+    if (queue && m && !hit && this.token) this.want(m[1] as 'movie' | 'tv', Number(m[2]));
     const path = hit ? pickBackdrop(hit.list, current) : undefined;
     return path ? tmdbImg(size, path) : undefined;
   }

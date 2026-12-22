@@ -13,7 +13,11 @@ val keystorePath: String? = System.getenv("EVSIU_KEYSTORE")?.takeIf { file(it).e
 
 android {
     namespace = "com.evsiu.cinema.tv"
-    compileSdk = 36
+    // 37.2: GeckoView 162 (gecko flavor) and the androidx.core it brings compile against API 37.2. Compiling against a newer
+    // API changes nothing at run time (targetSdk stays 36, minSdk 25).
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.evsiu.cinema.tv"
@@ -37,6 +41,26 @@ android {
                 enableV1Signing = true
                 enableV2Signing = true
             }
+        }
+    }
+
+    // Two builds of the same app (same id, same signature, one replaces the other):
+    //  standard: the page in the system web view (every box with a current one)
+    //  gecko:    brings its own engine, GeckoView, for boxes whose web view is too old and can't be updated (the Zidoo Z9X 8K: 83).
+    //            Chosen per box: the updater asks the server for the gecko build where the web view is below the floor.
+    flavorDimensions += "engine"
+    productFlavors {
+        create("standard") {
+            dimension = "engine"
+            buildConfigField("String", "ENGINE", "\"standard\"")
+        }
+        create("gecko") {
+            dimension = "engine"
+            buildConfigField("String", "ENGINE", "\"gecko\"")
+            // GeckoView needs Android 8 (the Zidoo runs 11). Both ARM engines: the Zidoo Z9X has a 64-bit CPU but very likely a
+            // 32-bit Android (an arm64-only build was refused with "App not installed", 19 Dec 2026); Android picks the right one.
+            minSdk = 26
+            ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         }
     }
 
@@ -81,4 +105,5 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
+    "geckoImplementation"(libs.geckoview)
 }

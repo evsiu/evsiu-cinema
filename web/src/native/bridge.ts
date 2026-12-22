@@ -35,6 +35,10 @@ interface EvsiuNative {
   /** Soundbar audio ("sound:1"): JSON {"choice":"auto"|"best"|"dd"|"pcm","fallback":boolean} */
   soundOutput?(): string;
   setSoundOutput?(choice: string): void;
+  /** the Zidoo's debugging check on/off (clients/android-tv core/AdbProbe.kt) */
+  setDebugProbe?(on: boolean): void;
+  /** the signed-in session for the box's own home screen (its Continue watching); "" after sign-out */
+  setSession?(id: string): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
   /** watch party ("party:1"): a command for the open native player (party/native.ts) */
@@ -47,10 +51,15 @@ interface EvsiuNative {
   dlUpdate?(json: string): void;
   dlStorage?(): string;
   dlPlay?(json: string): boolean;
+  /** test mode ("shell:1"): a command run on the box as the app, output reported to the server; a remote key inside the app */
+  shell?(id: string, cmd: string): void;
+  key?(name: string): void;
+  /** the gecko build (GeckoView, clients/android-tv bridge.js): false until the app has pushed its answers; absent in the web view */
+  ready?(): boolean;
 }
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party' | 'audio';
   /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
   act?: NativePartyEvent['act'];
   playing?: boolean;
@@ -64,6 +73,8 @@ interface NativeEvent {
   auto?: boolean;
   /** "Still watching?" answered Yes: the autoplay streak starts again */
   reset?: boolean;
+  /** on `closed`: this play summed up by the TV app (core/PlayReport.kt): decoders, formats, passthrough, stalls, mode switches */
+  report?: Record<string, unknown>;
   message?: string;
   code?: string;
   /** on `zap` (live): the channel the viewer tuned with the native channel keys */
@@ -106,6 +117,18 @@ export interface NativeHandoffOpts {
   onFault?: (f: { pos: number; reason: string; recover: 'resession' | 'remux' | 'web'; audioIndex?: number }) => void;
   /** live: the native bar changed something the pages show (a favourite): they must not keep the cached state */
   onLiveChange?: () => void;
+  /** Back out of the native player: the player page's own way back (it knows when there is no page of this app behind it) */
+  onExit?: () => void;
+  /** an audio track picked in the native player while it played the file itself (nothing restarts): remembered for this title */
+  onAudio?: (index: number) => void;
+}
+
+/** Back out of a player with no page of this app behind it (opened by a link or the box's home screen): never a raw history step,
+ *  which reloaded an old document or did nothing and left the loading screen up (The Odyssey on the Zidoo, 21 Dec 2026) */
+export function leavePlay(nav: NavigateFunction): void {
+  const idx = (window.history?.state as { idx?: number } | null | undefined)?.idx;
+  if (typeof idx === 'number' && idx > 0) nav(-1);
+  else nav('/', { replace: true });
 }
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
@@ -117,7 +140,7 @@ const MAX_NATIVE_FAULTS = 2;
 /** a native zap / Start over asked the web app for another session: if that session is not handed back, the native player (waiting) is closed */
 let zapPending = false;
 
-const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent };
+const w = window as unknown as { evsiuNative?: EvsiuNative; __evsiuNativeEvent?: (json: string) => void; __evsiuNativeLast?: NativeEvent; __evsiuNativeGone?: (why?: string) => boolean };
 
 /** a watch party is on in this tab (party/session.ts sets the global; it isn't loaded at all without a party) */
 function partyOn(): boolean {
@@ -249,7 +272,51 @@ export function hasNativePlayer(): boolean {
   return native() !== null;
 }
 
+/**
+ * Resolves once the shell can answer: at once in the web view (its interface answers synchronously); in the gecko build when the
+ * app has pushed its answers to the page (a few ms after the page starts), at most [maxMs] later.
+ */
+export function nativeReady(maxMs = 3000): Promise<void> {
+  const n = native();
+  if (!n || typeof n.ready !== 'function') return Promise.resolve();
+  try {
+    if (n.ready()) return Promise.resolve();
+  } catch {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('evsiu-native-ready', done);
+      clearTimeout(t);
+      resolve();
+    };
+    const t = setTimeout(done, maxMs);
+    window.addEventListener('evsiu-native-ready', done);
+  });
+}
+
 /** The shell's measured capabilities, or null (then detect.ts probes the browser engine as usual). */
+/** the Zidoo's debugging check: null = not this box (or an older app); else its last answer ("off", "pending", "silent", "AUTH"...) */
+export function nativeDebugProbe(): string | null {
+  const n = native();
+  if (!n?.setDebugProbe) return null;
+  try {
+    const c = JSON.parse(n.capabilities()) as { native?: { deviceClass?: string; detail?: { adbLocal?: unknown } } };
+    if (c.native?.deviceClass !== 'zidoo') return null;
+    return typeof c.native.detail?.adbLocal === 'string' ? c.native.detail.adbLocal : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setNativeDebugProbe(on: boolean): void {
+  try {
+    native()?.setDebugProbe?.(on);
+  } catch {
+    /* an older app */
+  }
+}
+
 export function nativeCaps(): MediaCaps | null {
   const n = native();
   if (!n) return null;
@@ -350,7 +417,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     qualityPath: s.qualityPath,
     audioTracks: s.audioTracks,
     subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
-    audioIndex: s.audioChoice?.index,
+    audioIndex: s.audioChoice?.index ?? s.audioIndex,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
     subtitleIndex: subIdx,
     segments: s.segments,
@@ -361,6 +428,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     audioOut: s.audioOut,
     prev: s.prev ? { titleId: s.prev.titleId, episodeId: s.prev.episodeId, label: s.prev.label } : undefined,
     chapters: s.chapters,
+    frameRate: s.frameRate,
     trickplay: s.trickplay ? { ...s.trickplay, urlTemplate: absTemplate(s.trickplay.urlTemplate) } : undefined,
     live: s.live
       ? {
@@ -447,6 +515,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       } else early = { pos: e.positionSec, playing };
     }
     switch (e.type) {
+      case 'audio':
+        if (typeof e.audioIndex === 'number') opts?.onAudio?.(e.audioIndex);
+        break;
       case 'party':
         if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });
         break;
@@ -529,6 +600,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         }
         break;
       case 'closed':
+        // one line per play in the server log ("play-report"): what really decoded and reached the TV and soundbar
+        if (e.report) sendClientLog('play-report', { ...e.report, live: !!s.live, protocol: s.protocol, quality: s.quality });
         if (e.next) {
           next = e.next;
           auto = e.auto ?? auto;
@@ -550,12 +623,24 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1`, { replace: true });
         } else {
           nativeStreak = 0;
-          nav(-1);
+          if (opts?.onExit) opts.onExit();
+          else leavePlay(nav);
         }
         break;
     }
   };
   w.__evsiuNativeEvent = onEvent;
+  // the app's safety net: it is back on screen with no player open, yet this page still waits for one (the player died, its last event
+  // was lost, or it refused the play). The page then leaves the loading screen as if the player had closed
+  w.__evsiuNativeGone = (why) => {
+    if (w.__evsiuNativeEvent !== onEvent) return false;
+    const positionSec = w.__evsiuNativeLast?.playSessionId === s.playSessionId ? w.__evsiuNativeLast.positionSec : s.startSec;
+    sendClientLog('native-gone', { why: why ?? '', pos: Math.round(positionSec), live: !!s.live });
+    const say = (o: object) => onEvent(JSON.stringify({ playSessionId: s.playSessionId, positionSec, ...o }));
+    if (why === 'refused') say({ type: 'error', code: 'REFUSED', message: 'the native player refused the play', recover: 'web' });
+    say({ type: 'closed' });
+    return true;
+  };
   return true;
 }
 
@@ -566,6 +651,9 @@ export interface NativeDl {
   start(copy: object): '' | 'space' | 'bad';
   /** (`positionSec` / `positionAt` / `firstPlayedAt`: what happened to the copy while the web app was not there; newer apps only) */
   state(id: string): { state: 'queued' | 'downloading' | 'done' | 'failed' | 'space' | 'missing'; progress: number; bytes: number; positionSec?: number; positionAt?: number; firstPlayedAt?: number };
+  /** the state as it is now. The Zidoo's app (GeckoView) answers every question one call late: `state` there is what the question before it
+   *  found, or a plain "queued" for the first one. Absent = `state` is always the truth */
+  read?(id: string): Promise<ReturnType<NativeDl['state']>>;
   /** "dlk:1": pieces are kept by what they are, not by the stream they came from, so a fresh stream carries on where the old one stopped; a whole
    *  file can be saved as it is, and the copy's sound and subtitle tracks can be picked offline */
   keeps?: boolean;
@@ -587,14 +675,49 @@ export function nativeDownloads(): NativeDl | null {
       return d;
     }
   };
+  const state: NativeDl['state'] = (id) => parse(n.dlState!(id), { state: 'missing' as const, progress: 0, bytes: 0 });
+  // (`ready` is only there in the GeckoView app: its answers come back over a port)
+  const late = typeof n.ready === 'function';
   return {
     keeps: nativeFeatures().has('dlk:1'),
     start: (c) => (n.dlStart!(JSON.stringify(c)) || '') as '' | 'space' | 'bad',
-    state: (id) => parse(n.dlState!(id), { state: 'missing' as const, progress: 0, bytes: 0 }),
+    state,
+    ...(late
+      ? {
+          read: async (id: string) => {
+            state(id);
+            await new Promise((res) => setTimeout(res, 300));
+            return state(id);
+          },
+        }
+      : {}),
     pause: (id) => n.dlPause?.(id),
     remove: (id) => n.dlRemove?.(id),
     update: (c) => n.dlUpdate?.(JSON.stringify(c)),
     storage: () => parse(n.dlStorage?.(), null),
     play: (id) => !!n.dlPlay?.(JSON.stringify({ id })),
   };
+}
+
+/** hand the signed-in session to the app's own home screen (Zidoo), so it shows this profile's Continue watching; "" = signed out */
+export function shareNativeSession(id: string | null): void {
+  try {
+    native()?.setSession?.(id ?? '');
+  } catch {
+    /* an older app */
+  }
+}
+
+/** test mode only (app/testMode.ts): run a command on the box as the TV app; false outside the TV app */
+export function nativeShell(id: string, cmd: string): boolean {
+  const n = native();
+  if (!n || typeof n.shell !== 'function') return false;
+  try { n.shell(id, cmd); return true; } catch { return false; }
+}
+
+/** test mode only: press one of the remote's keys inside the TV app */
+export function nativeKey(name: string): boolean {
+  const n = native();
+  if (!n || typeof n.key !== 'function') return false;
+  try { n.key(name); return true; } catch { return false; }
 }

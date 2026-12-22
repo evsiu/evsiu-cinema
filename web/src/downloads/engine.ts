@@ -400,12 +400,18 @@ export class DownloadEngine {
     }
   }
 
+  /** how the TV app's copy is doing right now */
+  private async nativeState(id: string): Promise<ReturnType<NativeDl['state']>> {
+    const nat = this.d.native!;
+    return nat.read ? nat.read(id) : nat.state(id);
+  }
+
   /** the TV app's copy: it saves the bytes itself, this follows it until the copy is whole */
   private async runNative(l: LocalDownload, session: PlaybackSession | null, signal: AbortSignal, set: (p: Partial<LocalDownload>) => Promise<void>): Promise<void> {
     const nat = this.d.native!;
     const id = l.rec.id;
     await this.passes(l, session, signal, set);
-    await set({ entry: 'native', bytesDone: nat.state(id).bytes || l.bytesDone, subs: [], progress: 1, status: 'done', error: undefined, reason: undefined });
+    await set({ entry: 'native', bytesDone: (await this.nativeState(id)).bytes || l.bytesDone, subs: [], progress: 1, status: 'done', error: undefined, reason: undefined });
     await this.d.api.complete(id, l.bytesDone).then((v) => set({ rec: { ...l.rec, ...v } })).catch(() => undefined);
     nat.update(this.nativeCopy(l));
   }
@@ -437,7 +443,7 @@ export class DownloadEngine {
       if (r === 'space') throw noRoom();
       if (r === 'bad') throw new Error('This TV app couldn’t start the download');
       await set({ nativeUrl: url, entry: 'native', shape, ...(fresh ? { bytesDone: 0, progress: 0 } : {}) });
-    } else if (['downloading', 'done'].includes(nat.state(id).state)) asked = false; // ('queued' is also how a paused one reads: starting it again is harmless)
+    } else if (['downloading', 'done'].includes((await this.nativeState(id)).state)) asked = false; // ('queued' is also how a paused one reads: starting it again is harmless)
     else if (nat.start({ ...this.nativeCopy(l), bytes: size(null) }) === 'space') throw noRoom();
     const wait = this.d.pollMs ?? 1000;
     // the app takes a moment to note a start: until then it still tells how the last try ended (or that it knows no such copy)
@@ -447,7 +453,7 @@ export class DownloadEngine {
         nat.pause(id);
         throw aborted();
       }
-      const st = nat.state(id);
+      const st = await this.nativeState(id);
       if (st.state === 'done') return;
       const live = st.state === 'queued' || st.state === 'downloading';
       if (live) settle = 0;
@@ -553,7 +559,7 @@ export class DownloadEngine {
     for (const l of await this.d.meta.all()) {
       if ((l.status === 'downloading' || l.status === 'queued') && !this.running.has(l.rec.id)) {
         // the TV app keeps saving while the page reloads: follow it again instead of calling it paused
-        if (this.d.native && l.nativeUrl && ['queued', 'downloading', 'done'].includes(this.d.native.state(l.rec.id).state)) {
+        if (this.d.native && l.nativeUrl && ['queued', 'downloading', 'done'].includes((await this.nativeState(l.rec.id)).state)) {
           void this.run(l, null);
           continue;
         }
@@ -610,7 +616,7 @@ export class DownloadEngine {
    *  the spot are taken over, and a copy it deleted (its time was up) goes here too. True when it is gone. */
   private async nativeNews(l: LocalDownload): Promise<boolean> {
     if (!this.d.native?.keeps || l.entry !== 'native' || l.status !== 'done' || this.running.has(l.rec.id)) return false;
-    const st = this.d.native.state(l.rec.id);
+    const st = await this.nativeState(l.rec.id);
     if (st.state === 'missing') {
       await this.remove(l.rec.id);
       return true;

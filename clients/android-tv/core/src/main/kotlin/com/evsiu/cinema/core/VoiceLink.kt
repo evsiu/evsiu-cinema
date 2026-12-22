@@ -13,6 +13,8 @@ import java.net.URLDecoder
  *   evsiu://resume , evsiu://next                   Continue Watching / its next episode
  *   evsiu://search?q=dune                           Search with the words typed in
  *   evsiu://title/<movie|show>/<id>                 a title page, evsiu://play/<id> the player (ids are the app's own: tmdb-…, jf-…)
+ *   evsiu://profiles?pick=<profile id>&next=<one of the links above, as a path>   Who's watching, picking that profile and going on
+ *                                                   (evsiu Home's own picker on wake, github.com/evsiu/evsiu-home)
  *   android.intent.action.SEARCH / android.media.action.MEDIA_PLAY_FROM_SEARCH with the query extra (Android TV / Google TV
  *   voice search; Fire OS does not send these to a sideloaded app, see docs/alexa.md)
  */
@@ -64,8 +66,18 @@ object VoiceLink {
             "next" -> if (seg.size == 1) "/voice?q=" + encode("next episode") else null
             "search" -> if (seg.size == 1) clean(params["q"] ?: params["query"])?.let { "/search?q=" + encode(it) } else null
             "title" -> if (seg.size == 3 && (seg[1] == "movie" || seg[1] == "show") && ID.matches(seg[2])) "/title/" + seg[1] + "/" + seg[2] else null
+            "profiles" -> if (seg.size == 1) profiles(params) else null
             else -> null
         }
+    }
+
+    private val NEXT = Regex("^/(play/[A-Za-z0-9_-]{1,64}|title/(movie|show)/[A-Za-z0-9_-]{1,64})?$")
+
+    /** Who's watching; with a pick, that profile is signed in and the app goes on to `next` (only a title page, the player, or Home) */
+    private fun profiles(p: Map<String, String>): String {
+        val pick = p["pick"]?.takeIf { ID.matches(it) } ?: return "/profiles"
+        val next = p["next"]?.takeIf { NEXT.matches(it) } ?: "/"
+        return "/profiles?pick=" + encode(pick) + "&next=" + encode(next)
     }
 
     /** the words the server's parser understands, from the parts of a deep link */

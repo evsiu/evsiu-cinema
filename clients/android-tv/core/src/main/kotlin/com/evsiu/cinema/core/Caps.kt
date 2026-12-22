@@ -26,7 +26,9 @@ data class VideoCaps(
     val hevcLevel: Int,
 )
 
-data class HdrCaps(val hdr10: Boolean, val hdr10plus: Boolean, val hlg: Boolean, val dv: Boolean, val dvRequiresFallback: Boolean)
+/** @param baseLayer the player shows a Dolby Vision stream's HDR10 / HDR10+ / HLG / SDR base layer when it can't show Dolby
+ *  Vision (Media3 decodes DV profile 8.x on the HEVC decoder), so the server may send DV 8.x files as they are */
+data class HdrCaps(val hdr10: Boolean, val hdr10plus: Boolean, val hlg: Boolean, val dv: Boolean, val dvRequiresFallback: Boolean, val baseLayer: Boolean = true)
 
 data class AudioCaps(
     val aac: Boolean,
@@ -54,6 +56,9 @@ data class NativeInfo(
     val tunneling: Boolean,
     val frameRateMatching: String,
     val soundOutput: String = "best",
+    /** the raw measurements behind the caps (firmware, decoders, HDMI formats, display modes, web view): diagnostics only, the
+     *  server logs it once per distinct report ("[device-caps]") so a new box can be read without a debugging connection */
+    val detail: Map<String, Any?>? = null,
 )
 
 data class MediaCaps(
@@ -75,7 +80,7 @@ data class MediaCaps(
             "h264" to video.h264, "hevc" to video.hevc, "hevcMain10" to video.hevcMain10, "av1" to video.av1, "vp9" to video.vp9,
             "maxWidth" to video.maxWidth, "h264Level" to video.h264Level, "hevcLevel" to video.hevcLevel,
         )
-        m["hdr"] = linkedMapOf("hdr10" to hdr.hdr10, "hdr10plus" to hdr.hdr10plus, "hlg" to hdr.hlg, "dv" to hdr.dv, "dvRequiresFallback" to hdr.dvRequiresFallback)
+        m["hdr"] = linkedMapOf("hdr10" to hdr.hdr10, "hdr10plus" to hdr.hdr10plus, "hlg" to hdr.hlg, "dv" to hdr.dv, "dvRequiresFallback" to hdr.dvRequiresFallback, "baseLayer" to hdr.baseLayer)
         m["audio"] = linkedMapOf(
             "aac" to audio.aac, "opus" to audio.opus, "flac" to audio.flac, "ac3" to audio.ac3, "eac3" to audio.eac3, "eac3Atmos" to audio.eac3Atmos,
             "truehd" to audio.truehd, "dts" to audio.dts, "maxChannels" to audio.maxChannels, "ac4" to audio.ac4, "lpcm" to audio.lpcm, "dtsHd" to audio.dtsHd,
@@ -86,11 +91,11 @@ data class MediaCaps(
         m["containers"] = containers
         if (networkCapMbps != null) m["networkCapMbps"] = networkCapMbps
         if (native != null) {
-            m["native"] = linkedMapOf(
+            m["native"] = linkedMapOf<String, Any?>(
                 "platform" to native.platform, "appVersion" to native.appVersion, "manufacturer" to native.manufacturer, "model" to native.model,
                 "sdkInt" to native.sdkInt, "fireTv" to native.fireTv, "deviceClass" to native.deviceClass, "tunneling" to native.tunneling,
                 "frameRateMatching" to native.frameRateMatching, "soundOutput" to native.soundOutput,
-            )
+            ).also { n -> if (native.detail != null) n["detail"] = native.detail }
         }
         return m
     }
@@ -162,6 +167,8 @@ data class DeviceReport(
     val frameRateMatching: String = "off",
     /** the Soundbar audio choice (or the automatic fallback); filters [passthrough] and [audioDecoders] in the mapper */
     val soundOutput: SoundOutput = SoundOutput.BEST,
+    /** raw measurements for diagnostics (see [NativeInfo.detail]); empty = not sent */
+    val detail: Map<String, Any?> = emptyMap(),
 )
 
 object CapabilityMapper {
@@ -174,12 +181,23 @@ object CapabilityMapper {
     /** everything Media3's extractors read (Matroska, MP4/MOV, MPEG-TS, WebM) */
     val CONTAINERS = listOf("mkv", "mp4", "m4v", "ts", "mov", "webm")
 
+    /** Zidoo model names: Z9X 8K, Z9X Pro, Z10 Pro, Z2000 Pro, UHD3000/5000/8000 (lower-cased). */
+    private val ZIDOO_MODEL = Regex("^(z\\d+x?|uhd\\d{4})( |$)")
+
+    fun isZidoo(manufacturer: String, model: String): Boolean {
+        val m = model.lowercase()
+        return manufacturer.lowercase().contains("zidoo") || m.startsWith("zidoo") || ZIDOO_MODEL.containsMatchIn(m)
+    }
+
     /** Device class name used in docs, logs and the `native` block (not the profile class). */
     fun deviceClass(r: DeviceReport): String {
         val m = r.model.lowercase()
         val mf = r.manufacturer.lowercase()
         return when {
             mf.contains("nvidia") || m.startsWith("shield") -> "shield"
+            // Zidoo players (Z9X 8K: Amlogic S928X, Android 11): named for diagnostics; every decision still comes from what was measured.
+            // The Z9X 8K reports manufacturer/brand "Droidlogic" (Amlogic's reference name), so the model name is what identifies it.
+            isZidoo(r.manufacturer, r.model) -> "zidoo"
             // Cube: AFTA (1st gen), AFTR (2nd), AFTGAZL (3rd); sticks are AFTMM, AFTKA, AFTKM, AFTKRT, ...
             r.fireTv && (m == "afta" || m.startsWith("aftr") || m.startsWith("aftga")) -> "firetv-cube"
             r.fireTv -> "firetv-stick"
@@ -281,7 +299,7 @@ object CapabilityMapper {
             native = NativeInfo(
                 platform = "android-tv", appVersion = r.appVersion, manufacturer = r.manufacturer, model = r.model, sdkInt = r.sdkInt,
                 fireTv = r.fireTv, deviceClass = cls, tunneling = r.tunneling, frameRateMatching = r.frameRateMatching,
-                soundOutput = r.soundOutput.pref,
+                soundOutput = r.soundOutput.pref, detail = r.detail.ifEmpty { null },
             ),
         )
     }

@@ -75,9 +75,34 @@ html.layout-tv .lv2 .lv-ctl { margin: 0 0 0.6rem; }
 html.layout-tv .lv2 .lv-ctl .page-find { flex-basis: 12rem; }
 html.layout-tv .lv2 .lps { margin: 0 0 0.5rem; }
 html.layout-tv .lv2 .lps-title { display: none; }
-html.layout-tv .lv2 .lps-row > .lps-tile { flex-basis: 13rem; }
-html.layout-tv .lv2 .lps-meta { display: none; }
-html.layout-tv .lv2 .guide2-ch .g-logo { width: 4rem; }
+/* favourites on now: four across the screen with the channel and what is on under each (Edison, 21 Dec 2026: "too small still" at 13rem,
+   where seven or eight fitted and the names were hidden) */
+html.layout-tv .lv2 .lps-row { gap: 1.25rem; }
+html.layout-tv .lv2 .lps-row > .lps-tile { flex: 0 0 calc((100% - 3.75rem) / 4); }
+html.layout-tv .lv2 .lps-name { font-size: max(24px, 1.1rem); }
+html.layout-tv .lv2 .lps-now { font-size: max(var(--tv-lab, 20px), 0.95rem); }
+/* the guide on a TV (20 Dec 2026, Edison: "live is still super cramped, and not spaced properly"): an 88 px row (live.tsx geo) with a
+   16:9 logo, the number in a column of its own that fits four digits, a 24 px title over a 22 px time line, and cells that keep
+   0.5rem of air from each other and from the row lines */
+html.layout-tv .lv2 .guide2-ch { gap: 1rem; padding: 0 1.1rem 0 0; }
+html.layout-tv .lv2 .guide2-ch .g-logo { width: calc((var(--row-h) - 1.5rem) * 16 / 9); height: calc(var(--row-h) - 1.5rem); }
+html.layout-tv .lv2 .guide2-ch .ch-num { min-width: 3.2em; font-size: max(var(--tv-dat), 1rem) !important; text-align: left; }
+html.layout-tv .page.lv2 .gp { top: 0.45rem; bottom: 0.45rem; padding: 0 1.1rem; display: flex; flex-direction: column; justify-content: center; gap: 0.3rem; }
+html.layout-tv .page.lv2 .gp-title { font-size: max(24px, 1.15rem) !important; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.layout-tv .page.lv2 .gp-sub { line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.layout-tv .page.lv2 .gp { border-right: 0.45rem solid transparent; background-clip: padding-box; } /* air between neighbours; widths stay the times' */
+
+/* Channels on a TV: the tiles sit on the page's own edges (sports.css gave them a second gutter), four across, the programme on now as
+   the line that reads first and what is next smaller under it (the TV text floor had made "next" larger than "now") */
+html.layout-tv .live-page.lv2 .channel-tiles { padding-inline: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6rem 1.5rem; }
+html.layout-tv .lv2 .channel-tile { padding: 1rem; gap: 1.1rem; align-items: center; }
+html.layout-tv .lv2 .ct-art { width: 9.6rem; height: auto; aspect-ratio: 16 / 9; }
+html.layout-tv .lv2 .ct-meta { gap: 0.35rem; }
+html.layout-tv .lv2 .ct-name { font-size: max(var(--tv-lab), 0.9rem); color: rgba(235, 240, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.layout-tv .lv2 .ct-now { font-size: max(26px, 1.2rem); color: #fff; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+html.layout-tv .lv2 .ct-next { font-size: max(var(--tv-lab), 0.85rem) !important; color: rgba(235, 240, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the VPN mark goes top left on the picture, clear of the number (bottom left) and the star (top right) */
+html.layout-tv .lv2 .ct-art .ch-vpn { left: 0.4rem; top: 0.35rem; right: auto; bottom: auto; }
 html.glass-lite .page.lv2 .gp.focused { background: rgba(255, 255, 255, 0.17); }
 
 /* ---------- the channel filter: one glass "All channels ▾" button with the season menu (no row of pills) ---------- */

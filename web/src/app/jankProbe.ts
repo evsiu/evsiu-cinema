@@ -7,7 +7,10 @@ import { sendClientLog } from './crumbs';
 
 const WINDOW_MS = 600;
 const BATCH = 120;
-const MIN_GAP_MS = 60_000;
+const MIN_GAP_MS = 30_000;
+/** a pause in use also sends what there is: a box switched off at the wall never fires "hidden" */
+const IDLE_FLUSH_MS = 30_000;
+let idleT: ReturnType<typeof setTimeout> | undefined;
 
 interface Acc { keys: number[]; frames: number[]; routes: Map<string, number> }
 const acc: Acc = { keys: [], frames: [], routes: new Map() };
@@ -68,6 +71,8 @@ function tick(t: number): void {
     raf = 0;
     lastFrame = 0;
     if (acc.keys.length >= BATCH) flush();
+    clearTimeout(idleT);
+    idleT = setTimeout(() => flush(true), IDLE_FLUSH_MS);
   }
 }
 

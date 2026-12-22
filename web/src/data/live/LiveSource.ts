@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
@@ -31,8 +32,8 @@ import type {
 import { linkSampler } from '../link';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
-import { hasNativePlayer, nativeDownloads } from '../../native/bridge';
-import { CAST_CAPS } from '../../player/cast';
+import { hasNativePlayer, nativeDownloads, shareNativeSession } from '../../native/bridge';
+import { CAST_CAPS } from '../../player/castCaps';
 import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
@@ -70,6 +71,8 @@ export class LiveSource implements CinemaSource {
 
   constructor(private base = '') {
     if (this.session) queueMicrotask(() => this.startNotificationSync());
+    // an app updated from a build without the home screen: it learns the session that was already signed in
+    if (this.session) queueMicrotask(() => shareNativeSession(this.session));
   }
 
   get streamOrigin(): string | undefined {
@@ -274,6 +277,7 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<LoginResponse>(API.login, { method: 'POST', body: JSON.stringify({ profileId, pin }), noResume: true });
     this.session = r.session;
     this.profile = r.profile;
+    shareNativeSession(r.session);
     save('live.session', r.session);
     save('live.profile', r.profile);
     this.startNotificationSync();
@@ -319,6 +323,7 @@ export class LiveSource implements CinemaSource {
     if (this.session) void fetch(this.base + API.logout, { method: 'POST', headers: { [SESSION_HEADER]: this.session } }).catch(() => {});
     this.session = null;
     this.profile = null;
+    shareNativeSession(null);
     remove('live.session');
     remove('live.profile');
     clearPersistedPages(); // batch 9: the last-good page cache (data/pages.ts) is this person's, not the next one's
@@ -342,6 +347,12 @@ export class LiveSource implements CinemaSource {
       if (it) this.prewarm(it.title, x.episodeId && newIds.has(x.episodeId) ? 'next-episode' : 'continue-watching', { episodeId: x.episodeId, season: x.season });
     }
     return h;
+  }
+  testModeArm(device: string, name: string, minutes: number): Promise<{ until: number | null }> {
+    return this.call('/api/testmode/arm', { method: 'POST', body: JSON.stringify({ device, name, minutes }) });
+  }
+  testModeNext(device: string): Promise<{ cmd?: TestCommand; until: number | null }> {
+    return this.call('/api/testmode/next', { query: { device }, background: true });
   }
   getBrandArt(): Promise<BrandArt> {
     return this.call<BrandArt>('/api/brands');

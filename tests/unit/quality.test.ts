@@ -96,6 +96,16 @@ describe('DeviceProfile per client class', () => {
     expect(buildDeviceProfile(caps('chromium', { hevc: false })).DirectPlayProfiles[0].VideoCodec).toBe('h264,av1,vp9');
     expect(p.DirectPlayProfiles.find((d) => d.Container === 'webm')).toMatchObject({ VideoCodec: 'vp8,vp9,av1', AudioCodec: 'vorbis,opus' });
   });
+  it('Android TV app (baseLayer): DV 8.x direct-plays on the HEVC base when the TV has no DV; profile 5/7 never', () => {
+    // the Zidoo on a Samsung S95C: HDR10 + HDR10+ + HLG, no DV. Before: no DOVI* ranges → a remux that stripped DV and turned TrueHD into E-AC-3
+    const c = caps('chromium');
+    const zidoo = { ...c, cls: 'generic' as const, hdr: { hdr10: true, hdr10plus: true, hlg: true, dv: false, dvRequiresFallback: false, baseLayer: true } };
+    expect(allowedRanges(zidoo)).toEqual(['SDR', 'DOVIWithSDR', 'HDR10', 'HDR10Plus', 'DOVIWithHDR10', 'DOVIWithHDR10Plus', 'HLG', 'DOVIWithHLG']);
+    expect(allowedRanges(zidoo)).not.toContain('DOVI');
+    expect(allowedRanges(zidoo)).not.toContain('DOVIWithEL');
+    // an older app build (no baseLayer) is unchanged
+    expect(allowedRanges({ ...zidoo, hdr: { ...zidoo.hdr, baseLayer: undefined } })).toEqual(['SDR', 'HDR10', 'HDR10Plus', 'HLG']);
+  });
   it('generic: H.264/AAC only, SDR only', () => {
     const c = caps('generic');
     expect(buildDeviceProfile(c).DirectPlayProfiles[0]).toMatchObject({ VideoCodec: 'h264', AudioCodec: 'aac,mp3' });
