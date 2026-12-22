@@ -54,9 +54,9 @@ test('pages opened from scratch, one after another, never take the browser down'
   await signIn(page);
   // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
   for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
+    await page.waitForTimeout(700); // no faster than a person: the app may still be settling its own address, and Safari and Firefox refuse to cross that
     await page.goto(url);
     await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
-    await page.waitForTimeout(700); // no faster than a person: the app may still be settling its own address, and Safari and Firefox refuse to cross that
   }
 });
 
