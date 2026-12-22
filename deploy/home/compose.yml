@@ -436,7 +436,9 @@ services:
     image: docker:${DOCKER_CLI_TAG:?run ./install.sh}
     container_name: evsiu-updater-watch
     working_dir: ${EVSIU_BUNDLE}/deploy/home
-    entrypoint: ["/bin/sh", "-c", "while sleep 60; do [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ] || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
+    # It looks twice, 15 s apart: while compose replaces the updater it is stopped for a moment, and a second compose at that
+    # moment would replace it once more, in the middle of whatever the new one just started.
+    entrypoint: ["/bin/sh", "-c", "up() { [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ]; }; while sleep 60; do up || { sleep 15; up; } || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}

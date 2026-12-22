@@ -215,12 +215,12 @@ newer() {
 status() { # status current latest [ok from to detail]
   mkdir -p "$STATUS_DIR"
   now=$(($(date +%s) * 1000))
-  last=$(cat "$STATUS_DIR/last.json" 2>/dev/null || echo null)
+  s_last=$(cat "$STATUS_DIR/last.json" 2>/dev/null || echo null)
   if [ $# -ge 3 ]; then
-    last=$(printf '{"at":%s,"ok":%s,"from":"%s","to":"%s","detail":"%s"}' "$now" "$3" "$4" "$5" "$6")
-    echo "$last" > "$STATUS_DIR/last.json"
+    s_last=$(printf '{"at":%s,"ok":%s,"from":"%s","to":"%s","detail":"%s"}' "$now" "$3" "$4" "$5" "$6")
+    echo "$s_last" > "$STATUS_DIR/last.json"
   fi
-  printf '{"current":"%s","latest":"%s","checkedAt":%s,"last":%s}\n' "$1" "$2" "$now" "$last" > "$STATUS_DIR/status.json.tmp"
+  printf '{"current":"%s","latest":"%s","checkedAt":%s,"last":%s}\n' "$1" "$2" "$now" "$s_last" > "$STATUS_DIR/status.json.tmp"
   mv "$STATUS_DIR/status.json.tmp" "$STATUS_DIR/status.json"
 }
 
@@ -280,8 +280,20 @@ up_stack() {
   docker compose up -d --remove-orphans $svcs
 }
 
+# Where an install is, kept on disk ($STATUS_DIR/installing, one KEY=value per line): a power cut, Docker restarting or this
+# container being replaced half way must never leave the app stopped (22 Dec 2026: .env already named the new version, so
+# the updater that came back saw nothing to do). resume() reads it.
+#   prepare   nothing running has changed yet: put the files and the image name back, the next check starts over
+#   switch    .env and the containers are being changed: finish it
+#   rollback  going back: finish that
+mark() { # mark PHASE TRIES (with install's variables: tag cur ref prev_ref prev_img)
+  printf 'phase=%s\ntries=%s\npid=%s\ntag=%s\ncur=%s\nref=%s\nprev_ref=%s\nprev_img=%s\n' "$1" "$2" "$$" "$tag" "$cur" "$ref" "$prev_ref" "$prev_img" > "$STATUS_DIR/installing.tmp" \
+    && mv "$STATUS_DIR/installing.tmp" "$STATUS_DIR/installing"
+}
+unmark() { rm -f "$STATUS_DIR/installing"; }
+
 install() { # install TAG
-  tag=$1
+  tag=$1 ref=
   cur=$(envget EVSIU_VERSION); prev_img=$(envget EVSIU_IMAGE)
   log "installing $tag (from ${cur:-unknown})"
   # 1. the image, checked before anything changes
@@ -333,16 +345,19 @@ install() { # install TAG
     status "$cur" "$tag" false "$cur" "$tag" "$d"
     return 1
   fi
+  mark prepare 0
   git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"
   if [ "$build" = 1 ]; then
     # keep the running build for a rollback: the new one takes the evsiu-cinema:local name
     case $prev_img in evsiu-cinema:local|'') docker tag evsiu-cinema:local evsiu-cinema:prev 2>/dev/null && prev_img=evsiu-cinema:prev ;; esac
+    mark prepare 0
     envset EVSIU_IMAGE evsiu-cinema:local
     # BuildKit writes its plain step log when the output isn't a terminal: the bar counts the finished steps
     if ! watch_run update 3 6 "Building" build_frac "$STATUS_DIR/build.log" docker compose build app; then
       log "$tag: the build failed (see $STATUS_DIR/build.log): staying on ${cur:-this version}"
       git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
       envset EVSIU_IMAGE "$prev_img"
+      unmark
       status "$cur" "$tag" false "$cur" "$tag" "couldn't build the update here: see updater/build.log"
       return 1
     fi
@@ -350,7 +365,13 @@ install() { # install TAG
   fi
   echo "$prev_ref $prev_img $cur" > "$STATUS_DIR/previous"
   tag_lines "$ENVF" > "$STATUS_DIR/previous-tags"
-  # 3. switch (app + every service to the versions this release lists), then make sure it all came up
+  mark switch 0
+  switch_over
+}
+
+# 3. switch (app + every service to the versions this release lists), then make sure it all came up.
+# Safe to run again from the start: resume() does when it was cut off.
+switch_over() {
   progress update 4 6 "Switching over"
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
@@ -363,15 +384,66 @@ install() { # install TAG
     docker compose up -d app > /dev/null 2>&1 || true
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
+    unmark
     progress_done update
     recreate_self
     return 0
   fi
   log "$tag did not turn healthy: rolling back"
+  go_back "rolled back: not healthy"
+}
+go_back() { # go_back WHY
+  mark rollback 0
   progress update 5 6 "Going back to the version before"
   rollback
-  status "$cur" "$tag" false "$cur" "$tag" "rolled back: not healthy"
+  status "$cur" "$tag" false "$cur" "$tag" "$1"
+  unmark
   return 1
+}
+
+# compose makes a container's replacement as "0a1b2c3d4e5f_evsiu-cinema" and gives it the real name once the old one is
+# gone. Cut off in between, it keeps the half-made one, never started, and drops the real one: the app would stay down.
+# So: the real one still there = drop the half-made one; already gone = finish the renaming.
+tidy_half_made() {
+  docker ps -a --filter status=created --filter label=com.docker.compose.project=evsiu --format '{{.Names}}' 2>/dev/null | while IFS= read -r c; do
+    real=$(printf '%s' "$c" | sed -nE 's/^[0-9a-f]{12}_(.+)$/\1/p')
+    [ -n "$real" ] || continue
+    if docker inspect "$real" > /dev/null 2>&1; then docker rm "$c"; else docker rename "$c" "$real"; fi > /dev/null 2>&1 || true
+  done
+}
+
+# an install that was cut off (see mark): finish it, or go back when it was cut off again and again
+resume() {
+  f=$STATUS_DIR/installing
+  [ -f "$f" ] || return 0
+  if helper_pending; then return 0; fi
+  had() { sed -n "s/^$1=//p" "$f"; }
+  pid=$(had pid)
+  # another updater (`updater.sh now` typed by hand) is in the middle of it right now
+  if [ -n "$pid" ] && [ "$pid" != "$$" ] && grep -q updater "/proc/$pid/cmdline" 2>/dev/null; then return 0; fi
+  tag=$(had tag) cur=$(had cur) ref=$(had ref) prev_ref=$(had prev_ref) prev_img=$(had prev_img)
+  phase=$(had phase) tries=$(had tries)
+  tries=$((${tries:-0} + 1))
+  tidy_half_made
+  case $phase in
+    prepare)
+      log "getting $tag was cut off: starting over"
+      git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+      [ -z "$prev_img" ] || envset EVSIU_IMAGE "$prev_img"
+      unmark ;;
+    switch)
+      if [ "$tries" -gt 3 ]; then
+        log "the update to $tag was cut off again and again: rolling back"
+        go_back "rolled back: the update kept being cut off"
+      else
+        log "the update to $tag was cut off: finishing it"
+        mark switch "$tries"
+        switch_over
+      fi ;;
+    *)
+      log "going back to ${cur:-the previous version} was cut off: finishing it"
+      go_back "rolled back: not healthy" ;;
+  esac
 }
 
 # a service a release adds needs its config folder owned by the stack's user before its first start (Sportarr, Dec 2026:
@@ -436,6 +508,9 @@ rollback() {
 check() { # check [force]
   if helper_pending; then log "the updater is being brought up to date: looking again in a minute"; return 0; fi
   load_token
+  resume || true
+  # the update that was cut off is finished now, and the helper it started is about to replace this updater
+  if helper_pending; then return 0; fi
   [ "${1:-}" != force ] || progress update 1 6 "Checking for a new version"
   cur=$(envget EVSIU_VERSION)
   # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
@@ -503,6 +578,8 @@ case ${1:-loop} in
     # start again from the new one once it changes (the same process, so the container keeps running)
     self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
     while true; do
+      # first an update that was cut off, whatever the hour: the app may be stopped
+      if [ -f "$STATUS_DIR/installing" ]; then resume || true; progress_done update; fi
       helper_pending || post_update || true
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
@@ -522,6 +599,7 @@ case ${1:-loop} in
           progress_done update
           last=$(date +%s)
         fi
+        if [ -f "$STATUS_DIR/installing" ]; then resume || true; progress_done update; fi
         apply_provider || true
         apply_storage || true
         tick; i=$((i + 1))
