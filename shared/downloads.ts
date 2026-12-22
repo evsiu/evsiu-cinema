@@ -8,7 +8,7 @@
 // The earlier clock wins. An unwatched copy renews by itself whenever the device is online (a fresh unstarted window), up to
 // the hard cap from the day it was made (90 days), like the streaming services' "renew download". The server holds the licence (who, what, when it ends, revoked or not); the device enforces it
 // even with no network (its stored copy carries the same end time) and deletes the bytes when it passes.
-export type DownloadQuality = 'small' | 'standard' | 'high';
+export type DownloadQuality = 'small' | 'standard' | 'high' | 'original';
 export type DownloadState = 'issued' | 'ready' | 'expired' | 'revoked' | 'failed';
 
 export interface DownloadPolicy {
@@ -25,11 +25,13 @@ export const DEFAULT_DOWNLOAD_POLICY: DownloadPolicy = { unstartedDays: 14, afte
 export const DOWNLOAD_KEEP_DAYS = [7, 14, 30] as const;
 export const DOWNLOAD_AFTER_PLAY_HOURS = [48, 168] as const;
 
-/** video bitrate ceilings: roughly 1.5 / 2.8 / 5.5 GB for a two-hour film */
-export const DOWNLOAD_QUALITY: Record<DownloadQuality, { label: string; mbps: number; blurb: string }> = {
+/** video bitrate ceilings: roughly 1.5 / 2.8 / 5.5 GB for a two-hour film. `original` has none: the video is copied as it is when the device
+ *  can play it (no re-encode); its mbps is only a guess for the size line when the file's real size is not known */
+export const DOWNLOAD_QUALITY: Record<DownloadQuality, { label: string; mbps: number; blurb: string; uncapped?: boolean }> = {
   small: { label: 'Smaller', mbps: 1.5, blurb: 'about 1.5 GB for a two-hour film' },
   standard: { label: 'Standard', mbps: 3, blurb: 'about 2.8 GB for a two-hour film' },
   high: { label: 'High', mbps: 6, blurb: 'about 5.5 GB for a two-hour film' },
+  original: { label: 'Original', mbps: 16, blurb: 'same picture as streaming, the largest file', uncapped: true },
 };
 export const DEFAULT_DOWNLOAD_QUALITY: DownloadQuality = 'standard';
 
@@ -60,6 +62,8 @@ export interface DownloadRecord {
 }
 
 export interface DownloadView extends DownloadRecord {
+  /** where this profile is in the title (watched on any device, any way): the copy starts from there when it is newer than its own spot */
+  resume?: { positionSec: number; at: number };
   /** ms until expiry (≤ 0 once expired) */
   remainingMs: number;
 }
@@ -126,8 +130,13 @@ export function formatRemaining(ms: number): string {
   return `${Math.max(1, Math.ceil(ms / 60_000))} min left`;
 }
 
-/** estimated bytes for a given runtime at a quality (video ceiling + 160 kbps audio) */
-export const estimateBytes = (durationSec: number, q: DownloadQuality): number => Math.round(((DOWNLOAD_QUALITY[q].mbps * 1e6 + 160_000) * durationSec) / 8);
+/** estimated bytes for a given runtime at a quality (video ceiling + 160 kbps audio; `sourceMbps` = the file's whole bitrate) */
+export const estimateBytes = (durationSec: number, q: DownloadQuality, sourceMbps?: number): number => {
+  const cap = DOWNLOAD_QUALITY[q];
+  // the file itself is the size of an original copy, when it is known
+  const mbps = cap.uncapped && sourceMbps && sourceMbps > 0 ? sourceMbps : cap.mbps + 0.16;
+  return Math.round((mbps * 1e6 * durationSec) / 8);
+};
 
 export const policyFromEnv = (env: Record<string, string | undefined>): DownloadPolicy => {
   const n = (v: string | undefined, d: number, lo: number, hi: number) => {

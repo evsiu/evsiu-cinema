@@ -65,3 +65,18 @@ describe('auto glass is never decided from frame timing', () => {
     expect(src).not.toMatch(/requestAnimationFrame|performance\.now|PerformanceObserver|setTimeout/);
   });
 });
+
+describe('auto glass: every TV skips live filters; the Zidoo keeps the clear look, drawn once (glass-baked)', () => {
+  const GECKO = 'Mozilla/5.0 (Android 11; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0 evsiuCinemaTV/0.1.0-main.270 evsiuModel/Z9X_8K';
+  const WEBVIEW = 'Mozilla/5.0 (Linux; Android 11; Z9X 8K Build/RD2A.211001.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/83.0.4103.120 evsiuCinemaTV/0.1.0';
+  const FIRE = 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36 evsiuCinemaTV/0.1.0';
+  it('Gecko build (model token) and the system web view (model in the UA) are baked, a Fire TV is not', async () => {
+    const { bakedGlass } = await import('../../web/src/app/glass');
+    expect([GECKO, WEBVIEW, FIRE, PHONE].map((ua) => bakedGlass(ua))).toEqual([true, true, false, false]);
+    expect(await why('Mali-G57', { ua: GECKO, tv: true, cores: 5 })).toBe('tv');
+  });
+  it('Fire TV and a plain TV layout stay lite', async () => {
+    expect(await why('Mali-G52', { ua: FIRE, tv: true })).toBe('tv');
+    expect(await why('Mali-G52', { ua: PHONE, tv: true })).toBe('tv');
+  });
+});

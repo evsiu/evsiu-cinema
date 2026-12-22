@@ -64,6 +64,15 @@ describe('self-service profile picture', () => {
     expect(uploads(n2)).toHaveLength(0);
   });
 
+  it('the profile list carries the Jellyfin picture as `tile` even without an uploaded photo (evsiu Home on the box draws it)', async () => {
+    await patchMe(kids, { avatar: 'd-fun-emoji-biscuit' });
+    const list = (await app.inject({ method: 'GET', url: '/api/profiles', headers: H(admin) })).json() as Profile[];
+    const k = list.find((p) => p.id === J.IDS.kids)!;
+    expect(k.image).toBeUndefined(); // no photo uploaded: the app draws the avatar itself
+    const u = decodeURIComponent((k.tile as { url: string }).url);
+    expect(u.startsWith(`/api/img?src=jfu:${J.IDS.kids}:`), u).toBe(true);
+  });
+
   it('other devices of the profile see the new picture (avatar version) on their next GET /api/me', async () => {
     const before = await me(kids2);
     expect(before.avatar).toBe('d-fun-emoji-biscuit');

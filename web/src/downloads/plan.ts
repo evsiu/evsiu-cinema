@@ -31,6 +31,9 @@ export interface DlPlan {
 const FALLBACK_MOVIE_MIN = 110;
 const FALLBACK_EPISODE_MIN = 45;
 
+/** the file's whole bitrate, when the page knows it (films): the size of an Original copy */
+const sourceMbps = (t: TitleDetail, durationSec: number): number | undefined => (t.kind !== 'movie' ? undefined : t.source?.sizeGb ? (t.source.sizeGb * 8000) / durationSec : t.source?.bitrateMbps);
+
 /** who sees the Download controls: Kids profiles and guests never do (admin and regular profiles do) */
 export const canDownloadProfile = (p: (Pick<Profile, 'isKids' | 'id'> & { isGuest?: boolean }) | null | undefined): boolean => !!p && !p.isKids && !p.isGuest && !/^(u-)?guest/i.test(p.id);
 
@@ -40,7 +43,8 @@ export function planDownload(t: TitleDetail, scope: DlScope, quality: DownloadQu
   if (t.kind === 'movie' || scope.kind === 'movie') {
     if (isUnreleased(t, now) || t.availability?.state === 'unavailable') return { targets: [], bytes: 0, notOnNas: 0, notOut: isUnreleased(t, now) ? 1 : 0 };
     const durationSec = (t.runtimeMin || FALLBACK_MOVIE_MIN) * 60;
-    const bytes = estimateBytes(durationSec, quality);
+    const mbps = sourceMbps(t, durationSec);
+    const bytes = estimateBytes(durationSec, quality, mbps);
     const fetch = !!t.availability && t.availability.state !== 'ready';
     return { targets: [{ label: t.title, durationSec, bytes, ...(fetch ? { fetch } : {}) }], bytes, notOnNas: fetch ? 1 : 0, notOut: 0 };
   }
@@ -87,7 +91,7 @@ export function checkPlan(plan: DlPlan, storage: Storage | null, live: number, m
   return { ok: true, free };
 }
 
-const SMALLER: Record<DownloadQuality, DownloadQuality[]> = { high: ['standard', 'small'], standard: ['small'], small: [] };
+const SMALLER: Record<DownloadQuality, DownloadQuality[]> = { high: ['standard', 'small'], standard: ['small'], small: [], original: ['high', 'standard', 'small'] };
 
 /** the best smaller quality whose plan would fit, for the out-of-space note's one offer (the person decides) */
 export function smallerThatFits(plan: DlPlan, quality: DownloadQuality, storage: Storage | null): { quality: DownloadQuality; bytes: number } | null {
@@ -102,17 +106,18 @@ export function smallerThatFits(plan: DlPlan, quality: DownloadQuality, storage:
 
 export type DlState =
   | { kind: 'none' }
-  | { kind: 'working'; progress: number; id?: string }
+  | { kind: 'working'; progress: number; id?: string; /** not being saved yet: waiting its turn, or still being fetched on the server */ phase?: 'waiting' | 'preparing' }
   | { kind: 'paused'; progress: number; id: string; space: boolean }
   | { kind: 'done'; id: string }
   | { kind: 'failed'; id: string; error: string };
 
 /** the state of one film / episode among this device's local copies (`pending` = started a moment ago, the engine has no row yet) */
-export function stateFor(items: LocalDownload[], titleId: string, episodeId: string | undefined, pending: ReadonlySet<string> = new Set()): DlState {
+export function stateFor(items: LocalDownload[], titleId: string, episodeId: string | undefined, pending: ReadonlyMap<string, 'waiting' | 'preparing' | 'starting'> = new Map()): DlState {
   const mine = items.filter((d) => d.rec.titleId === titleId && (d.rec.episodeId ?? '') === (episodeId ?? ''));
   const live = mine.find((d) => d.status === 'done') ?? mine.find((d) => d.status === 'downloading' || d.status === 'queued') ?? mine.find((d) => d.status === 'paused');
   if (live) return live.status === 'done' ? { kind: 'done', id: live.rec.id } : live.status === 'paused' ? { kind: 'paused', progress: live.progress, id: live.rec.id, space: live.reason === 'space' } : { kind: 'working', progress: live.progress, id: live.rec.id };
-  if (pending.has(`${titleId}|${episodeId ?? ''}`)) return { kind: 'working', progress: 0 };
+  const phase = pending.get(`${titleId}|${episodeId ?? ''}`);
+  if (phase) return { kind: 'working', progress: 0, ...(phase === 'starting' ? {} : { phase }) };
   const bad = mine.find((d) => d.status === 'error');
   return bad ? { kind: 'failed', id: bad.rec.id, error: bad.error ?? 'Download failed' } : { kind: 'none' };
 }

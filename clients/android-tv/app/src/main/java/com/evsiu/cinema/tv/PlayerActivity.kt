@@ -57,6 +57,10 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.evsiu.cinema.core.BoxSoundPlug
+import com.evsiu.cinema.core.PlayReport
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -113,6 +117,7 @@ import com.evsiu.cinema.core.NextSpec
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.PlayerAction
 import com.evsiu.cinema.core.Passthrough
+import com.evsiu.cinema.core.PassthroughResolver
 import com.evsiu.cinema.core.PlayerEvents
 import com.evsiu.cinema.core.Pip
 import com.evsiu.cinema.core.ProgressClock
@@ -180,7 +185,11 @@ import kotlin.math.roundToLong
 @OptIn(UnstableApi::class)
 class PlayerActivity : TvActivity(), Player.Listener {
     companion object {
+        /** Audio sync choices in the info panel, in the order OK walks them (ms; positive = the picture waits for the sound) */
+        val SYNC_STEPS = intArrayOf(0, 40, 80, 120, 160, 200, 250, 300, 400, -40, -80, -120, -160, -200)
         const val EXTRA_SPEC = "spec"
+        /** the reduced-sound notice was shown in this app start (tellBareSink) */
+        private var bareSinkTold = false
         private const val HIDE_AFTER_MS = 5000L
         private const val SCRUB_COMMIT_MS = 700L
         private const val TUNE_TIMEOUT_MS = 20_000L
@@ -426,6 +435,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val appCtx = applicationContext
+        DiagSender.start(appCtx) { Prefs(appCtx).let { p -> p.server?.let { it to p.homeSession } } }
+        DiagSender.screen = "player"
         val raw = intent.getStringExtra(EXTRA_SPEC)
         val parsed = try {
             raw?.let { PlaySpec.parse(it) }
@@ -454,6 +466,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         buildMediaSession()
         applyImmersive()
         applyOrientationLayout()
+        matchKnownRate()
         PlayerHub.owner = hubToken
         PlayerHub.playing = true
         PlayerHub.liveUpdate = { onLiveUpdate(it) }
@@ -679,7 +692,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                 .build(),
         )
+        syncUs = prefs.audioSyncMs * 1000L
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
+        // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
+        // decoder for DV 8.x (HDR10 + HDR10+ reach the TV untouched) instead of a conversion on the box (core/HdrEvidence.kt)
+        playReport.dvDecoderBlocked = DeviceProbe.dvDecoderBlocked(this)
+        if (playReport.dvDecoderBlocked) renderers.setMediaCodecSelector { mime, secure, tunneling ->
+            if (mime == MimeTypes.VIDEO_DOLBY_VISION) emptyList() else MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+        }
         val builder = ExoPlayer.Builder(this, renderers)
         // a live channel starts on the best rendition the LAN can carry (the web player: abrEwmaDefaultEstimate 20 Mbit/s), not on a cautious first guess
         if (isLive) builder.setBandwidthMeter(DefaultBandwidthMeter.Builder(this).setInitialBitrateEstimate(20_000_000L).build())
@@ -707,7 +727,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
             ).also { switchLoad = it },
         )
         // a saved copy: read from the app's download cache only, never the network (OfflineDownloads)
-        if (spec.offlineId != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this)))
+        val saved = spec.offlineId
+        if (saved != null) builder.setMediaSourceFactory(DefaultMediaSourceFactory(OfflineDownloads.playbackFactory(this, saved)))
         // a film or episode: the other languages' pieces fetched while the Audio panel is open are read from memory (AudioPreload)
         else if (!isLive) builder.setMediaSourceFactory(DefaultMediaSourceFactory(PreloadDataSource.Factory(DefaultDataSource.Factory(this))))
         // live: a server restart under the channel (deploy, auto-update) is ridden over instead of ending the play (LiveLoadErrors)
@@ -724,7 +745,28 @@ class PlayerActivity : TvActivity(), Player.Listener {
         p.addListener(this)
         p.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                playReport.underruns++
                 onAudioUnderrun()
+            }
+            // the play report: what really decoded (core/PlayReport.kt)
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                playReport.videoDecoder = decoderName
+            }
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                playReport.audioDecoder = decoderName
+            }
+            override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                playReport.video = PlayReport.videoLine(format.sampleMimeType, format.codecs, format.width, format.height, format.frameRate, format.colorInfo?.colorTransfer ?: 0)
+            }
+            override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
+                playReport.audio = PlayReport.audioLine(format.sampleMimeType, format.channelCount)
+            }
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
+                playReport.droppedFrames += droppedFrames
+            }
+            override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+                playReport.firstFrame(SystemClock.elapsedRealtime())
+                passthroughFormat()?.name?.let { playReport.passthrough = it }
             }
         })
         playerView.player = p
@@ -775,11 +817,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             .build()
     }
 
-    /** a saved copy: its HLS from the download cache, its subtitles from the files saved beside it */
+    /** a saved copy: its HLS (or the file itself) from the download cache, its subtitles from the files saved beside it */
     private fun offlineMediaItem(id: String): MediaItem {
         val subs = OfflineDownloads.get(this, id)?.subs.orEmpty().mapIndexedNotNull { i, sub ->
             val uri = OfflineDownloads.subtitleUri(this, id, sub) ?: return@mapIndexedNotNull null
-            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("off-$i").build()
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(MimeTypes.TEXT_VTT).setLanguage(sub.language).setLabel(sub.label).setId("ext-${sub.index ?: i}").build()
         }
         return MediaItem.Builder()
             .setUri(spec.url)
@@ -847,11 +889,43 @@ class PlayerActivity : TvActivity(), Player.Listener {
         emit(PlayerEvents.STOP)
     }
 
+    /** this play summed up for the server log (core/PlayReport.kt), sent with `closed` */
+    private val playReport = PlayReport(SystemClock.elapsedRealtime())
+
+    private fun reportExtra(): Map<String, Any?> {
+        passthroughFormat()?.name?.let { playReport.passthrough = it }
+        val r = playReport.toMap(SystemClock.elapsedRealtime(), player?.currentPosition ?: 0L)
+        val full = DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r
+        // the same report straight to the server's diagnostics too (DiagSender.kt), with what the picture and sound settings were
+        DiagSender.send(com.evsiu.cinema.core.Diag.KIND_PLAY, full + mapOf("title" to spec.title, "live" to isLive, "dvDecoder" to prefs.dvDecoder,
+            "sound" to prefs.soundOutput, "audioSyncMs" to prefs.audioSyncMs, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
+        return mapOf("report" to full)
+    }
+
+    /** the HDMI mode the box is sending at the end of the play and what the TV said it takes (for the diagnostics report) */
+    private fun displayNow(): Map<String, Any?> = try {
+        @Suppress("DEPRECATION") val d = windowManager.defaultDisplay
+        val m = d.mode
+        mapOf("hdmiMode" to "${m.physicalWidth}x${m.physicalHeight}@${"%.3f".format(java.util.Locale.US, m.refreshRate)}",
+            "tvHdr" to d.hdrCapabilities?.supportedHdrTypes?.map { when (it) { 1 -> "DV"; 2 -> "HDR10"; 3 -> "HLG"; 4 -> "HDR10+"; else -> "$it" } })
+    } catch (_: Exception) { emptyMap() }
+
     private fun close(extra: Map<String, Any?> = emptyMap()) {
         if (closing) return
         closing = true
-        sendStop()
-        emit(PlayerEvents.CLOSED, extra)
+        // whatever a report runs into, the screen closes and the web app hears about it
+        try {
+            sendStop()
+        } catch (e: RuntimeException) {
+            android.util.Log.w("EvsiuPlayer", "stop", e)
+        }
+        val report = try { reportExtra() } catch (e: RuntimeException) { mapOf("reportError" to e.toString()) }
+        emit(PlayerEvents.CLOSED, extra + report)
+        // silent from the press on: the decoders are only let go when the screen has gone
+        player?.let { p ->
+            p.removeListener(this)
+            p.pause()
+        }
         finish()
     }
 
@@ -983,6 +1057,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     // ---------------------------------------------------------------- recovery (core/Recovery.kt decides, this carries it out)
 
     override fun onPlayerError(error: PlaybackException) {
+        playReport.error(error.errorCodeName)
+        rememberRefusedBitstream(error)
         // live: the paused spot (or a slow load) fell out of the window the relay serves. Rejoin live; not a fault, until it keeps happening
         if (isLive && !tuning && error.errorCode == ExoFault.BEHIND_LIVE_WINDOW && behindWindowRetries < 5) {
             behindWindowRetries++
@@ -995,6 +1071,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
             return
         }
         handleFault(ExoFault.fault(error.errorCode, httpStatus(error)), error)
+    }
+
+    /**
+     * The TV / soundbar path would not open a bitstream this box said it could pass (an AudioTrack init failure on a
+     * passthrough format): remember it, so the caps stop claiming it and the server converts it from the next session
+     * on (the recovery below starts one). Never for PCM: that is not a passthrough claim.
+     */
+    private fun rememberRefusedBitstream(error: PlaybackException) {
+        if (error.errorCode != PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED) return
+        var c: Throwable? = error
+        while (c != null && c !is AudioSink.InitializationException) c = c.cause
+        val f = (c as? AudioSink.InitializationException)?.format ?: return
+        val enc = f.sampleMimeType?.let { MimeTypes.getEncoding(it, f.codecs) } ?: return
+        val p = DeviceProbe.ENCODINGS[enc] ?: return
+        prefs.refusedPassthrough = prefs.refusedPassthrough + p
     }
 
     private fun httpStatus(error: Throwable): Int? {
@@ -1102,6 +1193,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     private fun onRebuffer() {
+        playReport.rebuffers++
         val levels = videoLevels()
         if (levels.size < 2) return
         governor.stall(SystemClock.elapsedRealtime(), currentLevel(levels), levels.size)?.let { applyCap(it.cap, levels, true) }
@@ -1119,7 +1211,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val video = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
         val fmt = video?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } }
         val fps = fmt?.frameRate ?: Format.NO_VALUE.toFloat()
-        if (fps > 0 && fps != lastFps) {
+        if (fps > 0 && FrameRateMatcher.nominal(fps) != FrameRateMatcher.nominal(lastFps)) {
             lastFps = fps
             matchFrameRate(fps)
         }
@@ -1256,21 +1348,39 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     // ---------------------------------------------------------------- frame rate
 
+    /**
+     * The file's rate as the server knows it, before the first frame: an MKV or HLS stream often declares none to the player (the
+     * Zidoo stayed at 60 Hz for a 23.976 film, 21 Dec 2026), and a switch now blanks the TV behind the loading screen, not in the film.
+     */
+    private fun matchKnownRate() {
+        val fps = spec.frameRate.toFloat()
+        if (isLive || fps <= 0f || Build.VERSION.SDK_INT >= 31) return
+        lastFps = fps
+        matchFrameRate(fps)
+    }
+
     private fun matchFrameRate(fps: Float) {
-        if (!prefs.frameRateMatching) return
         val nominal = FrameRateMatcher.nominal(fps)
+        playReport.fps = nominal
+        if (!prefs.frameRateMatching) return
         if (Build.VERSION.SDK_INT >= 31) {
             val surface = (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface
             if (surface != null && surface.isValid) {
                 // ALWAYS = also non-seamless switches (a brief HDMI blank), as the user's "match content frame rate" allows
                 surface.setFrameRate(nominal, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE, Surface.CHANGE_FRAME_RATE_ALWAYS)
+                playReport.modeSwitches++
                 return
             }
         }
         // Fire OS 6/7/8 and Android TV ≤ 11: ask for the matching display mode for this window
         val d = DeviceProbe.display(this) ?: return
         val cur = DeviceProbe.currentMode(d) ?: return
-        val mode = FrameRateMatcher.pick(DeviceProbe.modes(d), cur, nominal) ?: return
+        val modes = DeviceProbe.modes(d)
+        val mode = FrameRateMatcher.pick(modes, cur, nominal)
+        playReport.mode = "${cur.refreshHz} Hz, wanted $nominal -> ${mode?.let { "mode ${it.id} ${it.refreshHz} Hz" } ?: "none fits"} of " +
+            modes.joinToString(" ") { "${it.width}x${it.height}@${"%.2f".format(java.util.Locale.ROOT, it.refreshHz)}" }
+        if (mode == null) return
+        if (mode.id != cur.id) playReport.modeSwitches++
         window.attributes = window.attributes.also { it.preferredDisplayModeId = mode.id }
     }
 
@@ -2737,6 +2847,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     private fun switchAudioTrack(p: ExoPlayer, g: Tracks.Group) {
         val at = p.currentPosition
+        // the web app remembers the pick for this title, as it does for a pick in its own player
+        val n = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.indexOfFirst { it.mediaTrackGroup == g.mediaTrackGroup }
+        if (!spec.isHls && !isLive) spec.audioTracks.sortedBy { it.index }.getOrNull(n)?.let { emit(PlayerEvents.AUDIO, mapOf("audioIndex" to it.index)) }
         switchLoad?.switchedAtMs = SystemClock.elapsedRealtime()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)).build()
         if (AudioSwitch.seekAfter(spec.isHls, prefs.tunneling && !isLive)) p.seekTo(at)
@@ -2849,20 +2962,90 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     @Suppress("DEPRECATION") // the fixed-capabilities sink (no Context) is exactly what's wanted here
     private fun soundRenderers(out: SoundOutput): DefaultRenderersFactory {
-        if (out == SoundOutput.BEST) return DefaultRenderersFactory(this)
+        if (out == SoundOutput.BEST) {
+            // Media3 alone misses lossless formats on some Android 10-12 boxes (the Zidoo: TrueHD, DTS-HD MA); when the
+            // stricter check in core/PassthroughEvidence.kt adds any, the sink takes the same list the server was told.
+            // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
+            val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
+            playReport.bareSink = r.bare
+            checkSoundPlug(r.bare)
+            if (r.added.isEmpty() && !r.bare) return object : DefaultRenderersFactory(this) {
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { SyncedSink(it) }
+            }
+            val enc = DeviceProbe.ENCODINGS.filterValues { it in r.formats }.keys
+            return fixedSink(AudioCapabilities((enc + C.ENCODING_PCM_16BIT).toIntArray(), r.maxChannels))
+        }
         val real = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
         val fixed = when (out) {
             SoundOutput.DOLBY_DIGITAL ->
                 AudioCapabilities(if (real.supportsEncoding(C.ENCODING_AC3)) intArrayOf(C.ENCODING_PCM_16BIT, C.ENCODING_AC3) else intArrayOf(C.ENCODING_PCM_16BIT), minOf(real.maxChannelCount, 6))
             else -> AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
         }
+        return fixedSink(fixed)
+    }
+
+    /** A box that sends its sound to another plug than HDMI plays in silence: say which setting (core/BoxSoundPlug.kt). Boxes without that service answer nothing. */
+    private fun checkSoundPlug(bare: Boolean) {
+        Thread {
+            val plug = try {
+                val c = java.net.URL(BoxSoundPlug.URL).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 1500; c.readTimeout = 3000
+                try { if (c.responseCode == 200) BoxSoundPlug.selected(c.inputStream.bufferedReader().use { it.readText() }) else null } finally { c.disconnect() }
+            } catch (_: Exception) { null }
+            runOnUiThread {
+                playReport.soundPlug = plug
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (BoxSoundPlug.silentOverHdmi(plug)) Toast.makeText(this, R.string.sound_plug, Toast.LENGTH_LONG).show() else tellBareSink(bare)
+            }
+        }.start()
+    }
+
+    /** The soundbar's list shrank to plain Dolby Digital on a box that has seen a better one: say how to get it back (once per app start) */
+    private fun tellBareSink(bare: Boolean) {
+        if (!bare) {
+            if (PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, emptySet())).formats.size > 1) prefs.richSinkSeen = true
+            return
+        }
+        if (!prefs.richSinkSeen || bareSinkTold) return
+        bareSinkTold = true
+        Toast.makeText(this, R.string.bare_sink, Toast.LENGTH_LONG).show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun fixedSink(fixed: AudioCapabilities): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder()
-                    .setAudioCapabilities(fixed)
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .build()
+                SyncedSink(
+                    DefaultAudioSink.Builder()
+                        .setAudioCapabilities(fixed)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                        .build(),
+                )
+        }
+    }
+
+    /** the lip-sync offset in µs, read by the playback thread on every clock read (Prefs.audioSyncMs, changed live in the info panel) */
+    @Volatile private var syncUs = 0L
+
+    /**
+     * Lip sync (Edison, 20 Dec 2026: "there is audio delays"): the audio clock the video follows is moved by [syncUs], so with a
+     * positive offset every frame is shown that much later (the picture waits for a soundbar that decodes Atmos / TrueHD late),
+     * negative shows it earlier. Works the same for decoded sound and bitstreams (the clock, not the samples, moves).
+     */
+    private inner class SyncedSink(sink: AudioSink) : androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
+        override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+            val p = super.getCurrentPositionUs(sourceEnded)
+            return if (p == AudioSink.CURRENT_POSITION_NOT_SET) p else (p - syncUs).coerceAtLeast(0L)
+        }
+    }
+
+    private fun syncLabel(): String = prefs.audioSyncMs.let { ms ->
+        when {
+            ms == 0 -> getString(R.string.audio_sync_off)
+            ms > 0 -> getString(R.string.audio_sync_later, ms)
+            else -> getString(R.string.audio_sync_earlier, -ms)
         }
     }
 
@@ -2949,7 +3132,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun audioName(f: Format): String? = AudioPick.codecName(f.sampleMimeType)
 
     /** What is really reaching the TV and soundbar (for the Fire TV test plan: Atmos, HDR, frame rate). */
-    private fun showInfoPanel() {
+    /** [fromEnd]: which switch keeps the focus when the panel is redrawn (4 = frame rate ... 1 = audio sync) */
+    private fun showInfoPanel(fromEnd: Int = 4) {
         val p = player ?: return
         val v = p.videoFormat
         val a = p.audioFormat
@@ -2972,12 +3156,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         lines.forEach { items += it to {} }
         items += "${getString(R.string.afr)}: ${getString(if (prefs.frameRateMatching) R.string.on else R.string.off)}" to {
             prefs.frameRateMatching = !prefs.frameRateMatching
-            showInfoPanel()
+            showInfoPanel(4)
         }
         items += "${getString(R.string.tunneling)}: ${getString(if (prefs.tunneling) R.string.on else R.string.off)}" to {
             prefs.tunneling = !prefs.tunneling
             Toast.makeText(this, R.string.tunneling_body, Toast.LENGTH_SHORT).show()
-            showInfoPanel()
+            showInfoPanel(3)
         }
         // Soundbar audio: Auto → Best → Dolby Digital 5.1 → PCM → Auto. Picking one clears the automatic step-down.
         items += "${getString(R.string.sound_output)}: ${soundLabel()}" to {
@@ -2988,10 +3172,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 else -> "auto"
             }
             prefs.audioFallback = false
+            prefs.refusedPassthrough = emptySet()
             Toast.makeText(this, R.string.sound_output_body, Toast.LENGTH_SHORT).show()
-            showInfoPanel()
+            showInfoPanel(2)
         }
-        showPanel(getString(R.string.info), items, items.size - 3)
+        // Audio sync (lip sync): steps of 40 ms (one 25 fps frame), live while the panel is open
+        items += "${getString(R.string.audio_sync)}: ${syncLabel()}" to {
+            val i = SYNC_STEPS.indexOf(prefs.audioSyncMs)
+            prefs.audioSyncMs = SYNC_STEPS[(i + 1).mod(SYNC_STEPS.size)]
+            syncUs = prefs.audioSyncMs * 1000L
+            showInfoPanel(1)
+        }
+        showPanel(getString(R.string.info), items, items.size - fromEnd)
     }
 
     // ---------------------------------------------------------------- touch (phones / tablets; the D-pad path above is untouched)
@@ -3352,12 +3544,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
     override fun onBack() {
         when {
             adRun != null -> close()
+            // still loading (or asking where to start): one Back always leaves, whatever is drawn over the picture
+            !started && !isLive -> close()
             upnext.visibility == View.VISIBLE -> dismissUpNext()
-            panel.visibility == View.VISIBLE -> {
-                hidePanel()
-                // Back on the resume question means "not now"
-                if (!started && player?.playbackState == Player.STATE_IDLE) close()
-            }
+            panel.visibility == View.VISIBLE -> hidePanel()
             scrubTarget != null -> {
                 ui.removeCallbacks(commitScrub)
                 scrubTarget = null
@@ -3385,7 +3575,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         ui.removeCallbacksAndMessages(null)
         if (::spec.isInitialized) {
             sendStop()
-            if (!closing) emit(PlayerEvents.CLOSED)
+            if (!closing) emit(PlayerEvents.CLOSED, reportExtra())
         }
         if (Build.VERSION.SDK_INT >= 31 && ::playerView.isInitialized) {
             (playerView.videoSurfaceView as? SurfaceView)?.holder?.surface?.takeIf { it.isValid }?.setFrameRate(0f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)

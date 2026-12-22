@@ -93,4 +93,25 @@ class AppUpdateTest {
         assertEquals(50, AppUpdate.percent(5, 10))
         assertEquals(100, AppUpdate.percent(11, 10))
     }
+
+    @Test
+    fun engineSwitch() {
+        val gecko = assertIs<AppUpdate.Parsed.Ok>(AppUpdate.parse(base, body("\"engine\":\"gecko\""))).info
+        assertEquals("gecko", gecko.engine)
+        assertEquals(null, assertIs<AppUpdate.Parsed.Ok>(AppUpdate.parse(base, body("\"engine\":\"other\""))).info.engine)
+        // same version, other engine: offered (the one-time move to the build with its own engine)
+        assertTrue(AppUpdate.isOfferable(gecko, 57, "com.evsiu.cinema.tv", 30, installedEngine = "standard"))
+        // never an older build of the other engine, and the same engine needs a newer version
+        assertFalse(AppUpdate.isOfferable(gecko, 58, "com.evsiu.cinema.tv", 30, installedEngine = "standard"))
+        assertFalse(AppUpdate.isOfferable(gecko, 57, "com.evsiu.cinema.tv", 30, installedEngine = "gecko"))
+        // a gecko box is never moved back to the standard build, however new it is
+        val std = assertIs<AppUpdate.Parsed.Ok>(AppUpdate.parse(base, body("\"engine\":\"standard\""))).info
+        assertFalse(AppUpdate.isOfferable(std, 1, "com.evsiu.cinema.tv", 30, installedEngine = "gecko"))
+        assertTrue(AppUpdate.isOfferable(std, 1, "com.evsiu.cinema.tv", 30, installedEngine = "standard"))
+        // the box decides: web view 83 wants gecko, a modern one stays standard, a gecko install stays gecko
+        assertEquals("gecko", AppUpdate.wantedEngine("standard", "83.0.4103.120"))
+        assertEquals("standard", AppUpdate.wantedEngine("standard", "142.0.7444.0"))
+        assertEquals("standard", AppUpdate.wantedEngine("standard", null))
+        assertEquals("gecko", AppUpdate.wantedEngine("gecko", "142.0.7444.0"))
+    }
 }

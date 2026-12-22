@@ -102,10 +102,46 @@ describe('native bridge', () => {
 
   it('leaving without a next goes back', () => {
     install();
+    g.history = { state: { idx: 3 } };
     const nav = vi.fn();
     bridge.handOffToNative(session(), source, nav as never, opts());
     emit({ type: 'closed' });
     expect(nav).toHaveBeenCalledWith(-1);
+  });
+
+  it('a play opened directly (nothing of the app behind it) leaves for Home, never past the app into a stuck page', () => {
+    install();
+    g.history = { state: { idx: 0 } };
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledWith('/', { replace: true });
+    g.history = { state: { idx: 3 } };
+  });
+
+  it('the app says the player is gone: the page leaves its loading screen once, and never when nothing waits', () => {
+    install();
+    const gone = () => (g.__evsiuNativeGone as (w: string) => boolean)('resume');
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    expect(gone()).toBe(true);
+    expect(nav).toHaveBeenCalledTimes(1);
+    expect(gone()).toBe(false);
+    expect(nav).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refused play is handed to the web player; an audio pick in the player is remembered', () => {
+    install();
+    const onFault = vi.fn();
+    const onAudio = vi.fn();
+    bridge.handOffToNative(session({ frameRate: 23.976 }), source, vi.fn() as never, opts({ onFault, onAudio }));
+    expect(sent.frameRate).toBe(23.976);
+    emit({ type: 'audio', audioIndex: 2 });
+    expect(onAudio).toHaveBeenCalledWith(2);
+    (g.__evsiuNativeGone as (w: string) => boolean)('refused');
+    expect(onFault).toHaveBeenCalledTimes(1);
+    bridge.handOffToNative(session(), source, vi.fn() as never, opts());
+    emit({ type: 'progress' }); // it plays well again: the fault count starts over
   });
 
   it('hands a native failure to the web app instead of going back, and gives up on native after repeated faults', () => {
@@ -144,6 +180,7 @@ describe('native bridge', () => {
 
   it('an older app (error without recover) still just goes back', () => {
     install();
+    g.history = { state: { idx: 3 } };
     const nav = vi.fn();
     bridge.handOffToNative(session(), source, nav as never, opts({ onFault: vi.fn() }));
     emit({ type: 'error', message: 'x' });
@@ -157,5 +194,54 @@ describe('native bridge', () => {
     bridge.handOffToNative(session(), source, nav as never, opts());
     (g.__evsiuNativeEvent as (j: string) => void)(JSON.stringify({ type: 'closed', playSessionId: 'other', positionSec: 0 }));
     expect(nav).not.toHaveBeenCalled();
+  });
+});
+
+describe('gecko build: waits for the app to push its answers', () => {
+  it('nativeReady resolves at once without ready(), and on the ready event in the gecko bridge', async () => {
+    delete g.evsiuNative;
+    await bridge.nativeReady(5000); // no shell
+    install();
+    await bridge.nativeReady(5000); // web view: no ready()
+    let isReady = false;
+    (g.evsiuNative as Record<string, unknown>).ready = () => isReady;
+    const listeners = new Map<string, () => void>();
+    g.addEventListener = (n: string, f: () => void) => listeners.set(n, f);
+    g.removeEventListener = (n: string) => listeners.delete(n);
+    let done = false;
+    const p = bridge.nativeReady(5000).then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(done).toBe(false);
+    isReady = true;
+    listeners.get('evsiu-native-ready')?.();
+    await p;
+    expect(done).toBe(true);
+    expect(listeners.size).toBe(0);
+    await bridge.nativeReady(5000); // already ready
+    delete g.evsiuNative;
+  });
+
+  it('a copy’s state is asked twice there: the first answer is what the question before it found', async () => {
+    install();
+    const n = g.evsiuNative as Record<string, unknown>;
+    let truth = 'failed';
+    let copy = '{"state":"queued","progress":0,"bytes":0}';
+    Object.assign(n, {
+      features: () => 'dl:1,dlk:1',
+      dlStart: () => '',
+      dlState: () => {
+        const old = copy;
+        setTimeout(() => (copy = JSON.stringify({ state: truth, progress: 0, bytes: 0 })), 5);
+        return old;
+      },
+    });
+    const { nativeDownloads } = await import('../../web/src/native/downloads');
+    expect(nativeDownloads()!.read).toBeUndefined(); // web view: answers are the truth
+    n.ready = () => true;
+    const dl = nativeDownloads()!;
+    expect((await dl.read!('a')).state).toBe('failed');
+    truth = 'done';
+    expect((await dl.read!('a')).state).toBe('done');
+    delete g.evsiuNative;
   });
 });

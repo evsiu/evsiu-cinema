@@ -695,7 +695,11 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   se.get<{ Params: { kind: string; id: string } }>('/3/:kind/:id/images', async (req, reply) => {
     state.tmdbAuth.push(String(req.headers.authorization ?? ''));
     if (req.headers.authorization !== 'Bearer tmdb-test-token') return reply.code(401).send({ success: false });
-    return { logos: [{ file_path: `/logo${req.params.id}.png`, iso_639_1: 'en', vote_count: 3, width: 800 }, { file_path: `/ja${req.params.id}.png`, iso_639_1: 'ja', vote_count: 9, width: 900 }] };
+    return {
+      logos: [{ file_path: `/logo${req.params.id}.png`, iso_639_1: 'en', vote_count: 3, width: 800 }, { file_path: `/ja${req.params.id}.png`, iso_639_1: 'ja', vote_count: 9, width: 900 }],
+      // one sharp textless widescreen frame per id: the page-background pick (pickBackdrop) for every title
+      backdrops: [{ file_path: `/bd${req.params.id}.jpg`, iso_639_1: null, vote_count: 5, vote_average: 7, width: 3840, height: 2160 }],
+    };
   });
   // TMDB v3 itself (TMDB_READ_TOKEN set): the same fixtures in TMDB's own names, so an install that reads its shared lists from TMDB sees
   // exactly the lists the Seerr fakes serve (shared-rows tests compare the two paths)
@@ -978,6 +982,10 @@ export async function startFakeArrs(o: { onMovieDeleted?: (m: FakeArrMovie) => v
   // Radarr
   app.get('/radarr/api/v3/rootfolder', async () => state.radarrRoots.map((path, i) => ({ id: i + 1, path, accessible: true, freeSpace: 1e12 })));
   app.get('/radarr/api/v3/queue', async () => page(state.radarrQueue));
+  app.delete<{ Params: { id: string } }>('/radarr/api/v3/queue/:id', async (req, reply) => {
+    state.radarrQueue = state.radarrQueue.filter((r) => String((r as { id?: number }).id) !== req.params.id);
+    return reply.code(200).send();
+  });
   app.get<{ Querystring: { tmdbId?: string } }>('/radarr/api/v3/movie', async (req) => state.movies.filter((m) => !req.query.tmdbId || String(m.tmdbId) === req.query.tmdbId).map((m) => ({ ...m, sizeOnDisk: m.movieFile?.size ?? 0 })));
   app.delete<{ Params: { id: string } }>('/radarr/api/v3/movie/:id', async (req, reply) => {
     const m = state.movies.find((x) => String(x.id) === req.params.id);

@@ -48,6 +48,9 @@ function classify(e) {
 export async function runAll(ctx, services, opts = {}) {
     const reports = [];
     const maxRounds = opts.maxRounds ?? 4;
+    // SETUP_PROGRESS=on (the updater): one "progress k/n" line per service done, for the bar on Settings > Setup
+    const tick = process.env.SETUP_PROGRESS === 'on' && ctx.mode !== 'plan' ? (k) => out(`progress ${k}/${services.length}`) : () => undefined;
+    tick(0);
     for (const svc of services) {
         const rep = { service: svc.name, outcome: 'ok', changes: [], rounds: 0 };
         try {
@@ -88,6 +91,7 @@ export async function runAll(ctx, services, opts = {}) {
             out(`  ${svc.name.padEnd(13)} ${c.outcome === 'blocked' ? '⏸ blocked' : '✗ failed'}: ${c.error}`);
         }
         reports.push(rep);
+        tick(reports.length);
     }
     return reports;
 }

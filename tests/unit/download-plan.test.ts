@@ -72,7 +72,8 @@ describe('state per film / episode', () => {
     expect(stateFor(items, 'show', 's2e2').kind).toBe('none');
   });
   it('a start the engine has no row for yet is working at 0', () => {
-    expect(stateFor([], 'm', undefined, new Set(['m|']))).toEqual({ kind: 'working', progress: 0 });
+    expect(stateFor([], 'm', undefined, new Map([['m|', 'starting' as const]]))).toEqual({ kind: 'working', progress: 0 });
+    expect(stateFor([], 'm', undefined, new Map([['m|', 'preparing' as const]]))).toEqual({ kind: 'working', progress: 0, phase: 'preparing' });
   });
   it('summarize counts', () => {
     expect(summarize(['s1e1', 's1e2', 's2e1', 's2e2'].map((e) => stateFor(items, 'show', e)))).toEqual({ done: 1, working: 1, paused: 0, failed: 1, total: 4 });

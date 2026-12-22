@@ -231,6 +231,20 @@ export function usePreviewSound(resetKey: unknown): { sound: boolean; toggle: ()
   const { settings, setSettings } = useApp();
   const [refused, setRefused] = useState(false);
   useEffect(() => setRefused(false), [resetKey]);
+  // refused (the engine wanted a user activation first, e.g. the Zidoo app's engine at times): the next key or click is that
+  // activation, so the sound comes back then instead of staying off for this whole trailer (Edison, 20 Dec: "sometimes trailer
+  // banner audio just doesnt play")
+  useEffect(() => {
+    if (!refused || typeof window === 'undefined') return;
+    const again = () => setRefused(false);
+    const opts = { capture: true, once: true } as const;
+    window.addEventListener('keydown', again, opts);
+    window.addEventListener('pointerdown', again, opts);
+    return () => {
+      window.removeEventListener('keydown', again, opts);
+      window.removeEventListener('pointerdown', again, opts);
+    };
+  }, [refused]);
   const sound = settings.previewSound && !refused;
   const volume = usePreviewVolume();
   return {

@@ -4,6 +4,8 @@ Every client talks to the same BFF (`server/`) on the home network and gets a Je
 own** capabilities (`shared/quality/`). Video never goes through the Cloudflare tunnel: each client's first run
 refuses a tunnel address, and the BFF refuses `/api/play` and `/api/stream` through it.
 
+A feature is built for all of them: [docs/every-device.md](../docs/every-device.md).
+
 ## Device matrix
 
 | Device | Client | Picture | Sound | Install | Status |
@@ -16,6 +18,7 @@ refuses a tunnel address, and the BFF refuses `/api/play` and `/api/stream` thro
 | **Samsung S95 (Tizen 7/8)** | packaged web app (`tizen/`, `npm run build:tizen`) | HEVC Main10 4K, HDR10, HDR10+, HLG (DV base layer only) | E-AC-3 Atmos / AC-3 passthrough via the TV | Tizen VS Code extension ([docs/tizen.md](../docs/tizen.md)); CI uploads a .wgt (signed when certificates are in secrets) | Existing; AVPlay engine still a known gap |
 | **LG webOS** (webOS 22+) | launcher package (`webos/`) that frames the NAS's own web app (updates with every NAS deploy) | 4K HEVC/AV1, HDR10, HLG (DV base layer only) | DD / DD+ Atmos to the TV or soundbar (Digital Sound Out: Passthrough); no DTS/TrueHD | `ares-install` in Developer Mode ([webos/README.md](webos/README.md)) | Launcher tested in Chromium with the LG user agent (`e2e/webos.spec.ts`); untested on a TV |
 | **Apple TV 4K** | native SwiftUI thin client (`apple-tv/`) | HEVC Main10, **Dolby Vision 5/8, HDR10, HDR10+ (3rd gen), HLG**; Match Content | DD+ Atmos (decoded, sent as Dolby MAT); **no TrueHD/DTS** (AVPlayer) → E-AC-3 5.1 | Xcode sideload (free Apple ID: 7 days; $99/yr: 1 year) or TestFlight ([APPLE-TV.md](apple-tv/APPLE-TV.md)) | Compiles in CI (macOS); untested on device. Alternative: Swiftfin / Infuse |
+| **Zidoo Z9X 8K** (Android 11) | the same Android app with its own page engine (`gecko` build, GeckoView) + [evsiu Home](https://github.com/evsiu/evsiu-home) | as the box and TV report | lossless passthrough when box and soundbar support it | `/get/zidoo`, `/get/home`, then in-app updates | Pages checked on Gecko in CI, the app on an Android 11 emulator (`tv-emulators.yml`) |
 | Browsers, phones, PWA | the web app | per browser ([docs/playback.md](../docs/playback.md#picture-and-sound-quality)) | per browser | open the URL | Existing |
 
 ## Fire TV Stick 4K: test plan

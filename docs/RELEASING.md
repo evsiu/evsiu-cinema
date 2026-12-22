@@ -16,7 +16,10 @@ merge to integration ──► CI tests ──► the creator's own server (as t
 `.github/workflows/release-weekly.yml` looks every day at 10 AM (Phoenix). Once the last release is 7 days old, if
 `integration` has any change since it and CI passed on its head, it cuts the next patch version: GitHub Release, signed app
 and AltMount images, TV apps. So every change, however small, reaches every install within about a week. Red CI waits for
-the next day. Nothing runs on your PC.
+the next day. It also waits while the newest TV app builds on `integration` are red. Nothing runs on your PC.
+
+A newer evsiu Home (repo `evsiu/evsiu-home`) counts as a change too. The same workflow checks every day that the newest release has
+every device's app (`scripts/release-complete.mjs`) and builds again whatever is missing.
 
 **Release now** (an urgent fix): Actions › Weekly release › Run workflow (patch, or minor for something new to see or do).
 It skips the 7-day wait but still needs a change and green CI.
@@ -33,7 +36,7 @@ The release commit (the version in `package.json`) hangs off `integration`'s hea
 | `release.yml` | the GitHub Release with the changes since the last tag (becomes "latest") |
 | `docker.yml` | the app image `:X.Y.Z`, signed keyless with Sigstore by this workflow at that tag |
 | `altmount.yml` | the patched AltMount image the home install runs |
-| `android.yml` | the release-signed APK + `SHA256SUMS-android`, attached to the release |
+| `android.yml` | the release-signed APKs (Fire TV / Google TV, the Zidoo's, evsiu Home) + `SHA256SUMS-android`, attached to the release |
 | `tizen-webos.yml` | the Samsung `.wgt` and LG `.ipk` |
 | `updates.yml` | the real updater in Docker: install, update now, wait while watching, roll back |
 
@@ -47,8 +50,8 @@ The release commit (the version in `package.json`) hangs off `integration`'s hea
 5. Finishes setup with the new version's setup tool, once per version (connects anything new, such as Bazarr or a new
    default), then writes the result to Settings › Setup.
 
-The Fire TV app updates through the server: `apk-fetch` takes the APK from the latest release (checksum verified)
-and the TV app offers it in Settings › This TV.
+The TV apps update through the server: every 3 hours `apk-fetch` takes the APKs from the latest release (checksums verified; the
+last good app stays until its successor is there), and each app is offered its own build only. See [every-device.md](every-device.md).
 
 ## Things that must stay true
 

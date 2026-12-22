@@ -131,7 +131,7 @@ describe('GET /api/app/android/latest', () => {
     let r = await get();
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(r.json()).toEqual({ versionCode: 10, versionName: '0.1.0-main.10', sha256: createHash('sha256').update(a).digest('hex'), size: a.length, url: '/get/evsiu-cinema-androidtv.apk', minSdk: 25, package: 'com.evsiu.cinema.tv' });
+    expect(r.json()).toEqual({ versionCode: 10, versionName: '0.1.0-main.10', sha256: createHash('sha256').update(a).digest('hex'), size: a.length, url: '/get/evsiu-cinema-androidtv.apk', minSdk: 25, package: 'com.evsiu.cinema.tv', engine: 'standard' });
     // the advertised URL serves exactly the hashed bytes
     const dl = await app.inject({ url: r.json().url });
     expect(createHash('sha256').update(dl.rawPayload).digest('hex')).toBe(r.json().sha256);
@@ -146,5 +146,41 @@ describe('GET /api/app/android/latest', () => {
 
   it('refused through the Cloudflare tunnel, like the download', async () => {
     expect((await get({ 'cf-ray': 'abc' })).statusCode).toBe(403);
+  });
+
+  it('two engines in one folder: neither is ever served in place of the other', async () => {
+    // no gecko build yet: nothing for a gecko box (the standard build would put a Zidoo back on its old web view)
+    let g = await app.inject({ url: '/api/app/android/latest?engine=gecko' });
+    expect(g.statusCode).toBe(404);
+    expect((await app.inject({ url: '/get/zidoo' })).statusCode).toBe(404);
+    const z = apk(11, '0.1.0-main.11');
+    writeFileSync(join(dir, 'evsiu-cinema-androidtv-gecko.apk'), z);
+    utimesSync(join(dir, 'evsiu-cinema-androidtv-gecko.apk'), new Date(Date.now() + 9000), new Date(Date.now() + 9000));
+    // newest file in the folder is the gecko one, yet the standard answer stays standard
+    expect((await get()).json().url).toBe('/get/evsiu-cinema-androidtv.apk');
+    g = await app.inject({ url: '/api/app/android/latest?engine=gecko' });
+    expect(g.json()).toMatchObject({ engine: 'gecko', url: '/get/evsiu-cinema-androidtv-gecko.apk', versionCode: 11 });
+    const dl = await app.inject({ url: g.json().url });
+    expect(createHash('sha256').update(dl.rawPayload).digest('hex')).toBe(createHash('sha256').update(z).digest('hex'));
+    const zr = await app.inject({ url: '/get/zidoo' });
+    expect(zr.statusCode).toBe(302);
+    expect(zr.headers.location).toBe('/get/evsiu-cinema-androidtv-gecko.apk');
+    expect((await app.inject({ url: '/get/firetv' })).headers.location).toBe('/get/evsiu-cinema-androidtv.apk');
+  });
+
+  it('evsiu Home (the Zidoo home screen app) in the same folder is only ever served as itself', async () => {
+    // before it is published: nothing (never the TV app in its place)
+    expect((await app.inject({ url: '/api/app/android/latest?engine=home' })).statusCode).toBe(404);
+    const h = apk(21, '0.18.8-home');
+    writeFileSync(join(dir, 'evsiu-home-0.18.8.apk'), h);
+    utimesSync(join(dir, 'evsiu-home-0.18.8.apk'), new Date(Date.now() + 20000), new Date(Date.now() + 20000));
+    // the newest file is evsiu Home, yet the TV app's answers stay the TV app
+    expect((await get()).json().url).toBe('/get/evsiu-cinema-androidtv.apk');
+    expect((await app.inject({ url: '/api/app/android/latest?engine=gecko' })).json().url).toBe('/get/evsiu-cinema-androidtv-gecko.apk');
+    expect((await app.inject({ url: '/get/firetv' })).headers.location).toBe('/get/evsiu-cinema-androidtv.apk');
+    const l = await app.inject({ url: '/api/app/android/latest?engine=home' });
+    expect(l.json()).toMatchObject({ engine: 'home', url: '/get/evsiu-home-0.18.8.apk', versionCode: 21 });
+    expect((await app.inject({ url: '/get/home' })).headers.location).toBe('/get/evsiu-home-0.18.8.apk');
+    expect((await app.inject({ url: '/get/evsiu-home-0.18.8.apk' })).rawPayload.length).toBe(h.length);
   });
 });

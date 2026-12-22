@@ -122,4 +122,15 @@ class SessionActionsTest {
         assertEquals(99_999_999L, SessionActions.clampSeek(99_999_999, 0, false), "unknown duration: unchanged")
         assertEquals(500_000L, SessionActions.clampSeek(500_000, 100_000, true), "live: the window clamps it")
     }
+
+    @Test
+    fun profilesPickAndGoOn() {
+        assertEquals("/profiles", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles", null))
+        assertEquals("/profiles?pick=u-1&next=%2Fplay%2Ftmdb-movie-1", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles?pick=u-1&next=/play/tmdb-movie-1", null))
+        assertEquals("/profiles?pick=u-1&next=%2F", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles?pick=u-1", null))
+        // only the app's own screens: never another site or a settings page
+        assertEquals("/profiles?pick=u-1&next=%2F", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles?pick=u-1&next=//evil.example", null))
+        assertEquals("/profiles?pick=u-1&next=%2F", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles?pick=u-1&next=/settings", null))
+        assertEquals("/profiles", VoiceLink.path(VoiceLink.ACTION_VIEW, "evsiu://profiles?pick=../x", null))
+    }
 }

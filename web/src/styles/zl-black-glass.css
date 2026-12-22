@@ -159,11 +159,6 @@ html.layout-tv .state-actions .btn:not(.btn-circle), html.layout-tv .dl-actions 
 .dl-ep { margin-left: 0 !important; }
 .ep-cell .dl-ep { align-self: flex-start; }
 
-/* ---------- 8. the resume wheel on cards (Up Next, Continue, Watch again): lighter and smaller, clear glass with a hairline, thin strokes, lifted above the progress bar instead of sitting on it ---------- */
-.pw-chip { left: 0.6rem !important; bottom: 1.5rem !important; width: 1.7rem !important; height: 1.7rem !important; padding: 0.22rem !important; background: rgba(255, 255, 255, 0.1) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 0 0.5px rgba(255, 255, 255, 0.2) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-.pw-chip .pw * { stroke-width: 1.5px !important; }
-html.layout-tv .pw-chip { width: 2.3rem !important; height: 2.3rem !important; bottom: 1.8rem !important; }
-@media (max-width: 760px) { .pw-chip { width: 1.6rem !important; height: 1.6rem !important; } }
 /* the big Play / Resume wheel inside the capsule: the same thin line */
 .btn-capsule .pw * { stroke-width: 1.7px !important; }
 
