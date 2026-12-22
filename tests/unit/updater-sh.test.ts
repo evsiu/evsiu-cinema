@@ -42,7 +42,7 @@ case "$1" in
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
-  ps) [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
+  ps) case "$*" in *status=created*) cat "$F/half" 2>/dev/null; exit 0 ;; esac; [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)
     img=$(grep -E '^EVSIU_IMAGE=' .env | tail -1 | cut -d= -f2-)
@@ -528,6 +528,80 @@ describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
       p.kill('SIGKILL');
     }
   }, 40_000);
+});
+
+describe.skipIf(!hasWget)('updater.sh: an update cut off half way (a power cut, Docker restarting)', () => {
+  const marker = () => join(box.status, 'installing');
+  /** the note a cut-off install leaves behind, with the install as far as `phase` */
+  const cutOff = (phase: string, tries = 0) => {
+    const prev = git(box.bundle, 'rev-parse', 'HEAD');
+    git(box.bundle, 'fetch', '-q', '--tags', 'origin');
+    git(box.bundle, 'checkout', '-q', 'v1.1.0');
+    writeFileSync(join(box.status, 'previous'), `${prev} evsiu-cinema:prev v1.0.0\n`);
+    writeFileSync(join(box.status, 'previous-tags'), 'JELLYFIN_TAG=1.0\n');
+    writeFileSync(marker(), `phase=${phase}\ntries=${tries}\npid=999999\ntag=v1.1.0\ncur=v1.0.0\nref=evsiu-cinema:local\nprev_ref=${prev}\nprev_img=evsiu-cinema:prev\n`);
+  };
+  const setVersion = (v: string) => writeFileSync(join(box.home, '.env'), envFile().replace(/^EVSIU_VERSION=.*$/m, `EVSIU_VERSION=${v}`));
+
+  it('while switching over: finishes it, outside the install window too, though .env already names the new version', async () => {
+    cutOff('switch');
+    setVersion('v1.1.0');
+    expect(await run('check')).toMatch(/was cut off: finishing it[\s\S]*now on v1\.1\.0/);
+    expect(calls()).toMatch(/compose up -d --remove-orphans app/);
+    expect(envVal('JELLYFIN_TAG')).toBe('1.1');
+    expect(statusJson().last).toMatchObject({ ok: true, to: 'v1.1.0' });
+    expect(existsSync(marker())).toBe(false);
+  });
+  it('the half-made container is dropped while the real one is still there', async () => {
+    cutOff('switch');
+    fake('half', '01bd46e2c54a_evsiu-cinema\n5a7e0c11d2f3_jellyfin\nfriend_evsiu-notes\n');
+    await run('check');
+    expect(calls()).toMatch(/^rm 01bd46e2c54a_evsiu-cinema$/m);
+    expect(calls()).toMatch(/^rm 5a7e0c11d2f3_jellyfin$/m);
+    expect(calls()).not.toMatch(/friend_evsiu-notes/);
+  });
+  it('cut off a fourth time: goes back to the version before', async () => {
+    cutOff('switch', 3);
+    setVersion('v1.1.0');
+    expect(await run('check')).toMatch(/again and again: rolling back/);
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:prev');
+    expect(head()).toBe('v1.0.0');
+    expect(statusJson().last).toMatchObject({ ok: false, detail: 'rolled back: the update kept being cut off' });
+    expect(existsSync(marker())).toBe(false);
+  });
+  it('while going back: finishes going back', async () => {
+    cutOff('rollback');
+    setVersion('v1.1.0');
+    expect(await run('check')).toMatch(/going back to v1\.0\.0 was cut off/);
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(existsSync(marker())).toBe(false);
+  });
+  it('while getting the release: files and image name go back, nothing running is touched', async () => {
+    cutOff('prepare');
+    expect(await run('check')).toMatch(/starting over/);
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_IMAGE')).toBe('evsiu-cinema:prev');
+    expect(calls()).not.toMatch(/compose up/);
+    expect(existsSync(marker())).toBe(false);
+  });
+  it('leaves it alone while the helper is replacing the updater', async () => {
+    cutOff('switch');
+    fake('helper', '');
+    await run('check');
+    expect(calls()).not.toMatch(/compose up/);
+    expect(existsSync(marker())).toBe(true);
+  });
+  it('a finished, failed or rolled-back update leaves no note', async () => {
+    await run('now');
+    expect(existsSync(marker())).toBe(false);
+    git(box.bundle, 'checkout', '-q', 'v1.0.0');
+    setVersion('v1.0.0');
+    fake('pull', 'denied');
+    fake('build', '1');
+    expect(await run('now')).toMatch(/the build failed/);
+    expect(existsSync(marker())).toBe(false);
+  });
 });
 
 describe('updater.sh: what the progress bar measures', () => {

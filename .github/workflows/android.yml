@@ -25,11 +25,13 @@ on:
       - web/src/native/**
       - .github/workflows/android.yml
       - scripts/apk-gate.ts
+      - scripts/gradle-ci.sh
   pull_request:
     paths:
       - clients/android-tv/**
       - web/src/native/**
       - scripts/apk-gate.ts
+      - scripts/gradle-ci.sh
       - clients/server/apk-meta.ts
       - .github/workflows/android.yml
   workflow_dispatch:
@@ -99,8 +101,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Unit tests (:core), Android lint, debug + release APKs (standard, and gecko for old-web-view boxes)
         run: |
-          set -o pipefail
-          ./gradlew --no-daemon --stacktrace --continue :core:test :app:lintStandardDebug :app:lintGeckoRelease :app:assembleStandardDebug :app:assembleStandardRelease :app:assembleGeckoRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          "$GITHUB_WORKSPACE/scripts/gradle-ci.sh" "$RUNNER_TEMP/gradle.log" --no-daemon --stacktrace --continue :core:test :app:lintStandardDebug :app:lintGeckoRelease :app:assembleStandardDebug :app:assembleStandardRelease :app:assembleGeckoRelease
       - name: Surface build errors as annotations
         if: failure()
         run: |

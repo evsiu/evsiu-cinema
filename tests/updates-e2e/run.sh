@@ -13,7 +13,7 @@
 # it by building locally (no key), keeps the old build, and the updater reloads its own new script; the automatic run
 # waits while someone is watching, then installs in the window; an update that won't turn healthy rolls back by itself;
 # a copy gone private with no key says "Updates need your GitHub key"; a friend's key that the app image isn't shared
-# with still updates (built here).
+# with still updates (built here); an update cut off half way through switching over is finished by the updater that comes back.
 set -euo pipefail
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 W=${1:-$(mktemp -d /tmp/evsiu-upd-e2e.XXXXXX)}
@@ -95,7 +95,7 @@ services:
     container_name: evsiu-updater-watch
     working_dir: ${EVSIU_BUNDLE}/deploy/home
     # the home stack's watch, at a 5 s beat
-    entrypoint: ["/bin/sh", "-c", "while sleep 5; do [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ] || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
+    entrypoint: ["/bin/sh", "-c", "up() { [ \"$$(docker inspect -f '{{.State.Running}}' evsiu-updater 2>/dev/null)\" = true ]; }; while sleep 5; do up || { sleep 3; up; } || { echo \"$$(date '+%F %H:%M') updater not running: starting it\"; docker compose up -d updater; }; done"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${EVSIU_BUNDLE}:${EVSIU_BUNDLE}
@@ -110,6 +110,7 @@ rel v1.2.0 bad
 rel v1.3.0
 rel v1.4.0
 rel v1.5.0
+rel v1.6.0
 git init -q --bare "$W/origin.git"
 g push -q "$W/origin.git" HEAD:refs/heads/main --tags
 git clone -q -c advice.detachedHead=false --branch v1.0.0 "$W/origin.git" "$W/evsiu"
@@ -250,9 +251,29 @@ step8() {
   [ "$(app_version)" = v1.5.0 ] && healthy && ok "still running v1.5.0"
   rm -f "$W/private"
 }
+step11() {
+  echo "11. The updater is stopped half way through switching over (a power cut, Docker restarting): the update still finishes"
+  latest v1.6.0
+  before=$(docker inspect -f '{{.Id}}' evsiu-cinema)
+  date +%s > "$W/status/now"
+  # .env names the new version just before the containers are replaced; the old app takes 10 s to stop, so 3 s later is half way
+  wait_for 300 "v1.6.0 starts switching over" grep -q '^EVSIU_VERSION=v1.6.0' "$H/.env"
+  sleep 3
+  docker kill evsiu-updater > /dev/null
+  if app_is v1.6.0; then fail "the update was already done: nothing was cut off"; fi
+  [ -z "$(docker ps -q --no-trunc --filter "id=$before")" ] || wait_for 30 "the old app is stopped" sh -c "[ -z \"\$(docker ps -q --no-trunc --filter id=$before)\" ]"
+  ok "cut off half way: the app is stopped"
+  wait_for 240 "v1.6.0 running after the cut" app_is v1.6.0
+  wait_for 60 "v1.6.0 healthy" healthy
+  ok "the updater came back and finished v1.6.0 by itself"
+  wait_for 60 "Settings: last update ok" is last.to v1.6.0
+  is last.ok True && ok "Settings: last update ok" || fail "last=$(st last.detail)"
+  if docker ps -a --format '{{.Names}}' | grep -qE '_evsiu-(cinema|updater)$'; then fail "a half-made container was left behind"; fi
+  ok "no half-made container left"
+}
 if [ -n "${FROM_UPDATER:-}" ]; then
   # an already-installed updater may still be the old container (helper recreate) or reloaded: either runs the new script
-  step7; step8; echo "All $pass checks passed (from $FROM_UPDATER)."; exit 0
+  step7; step8; step11; echo "All $pass checks passed (from $FROM_UPDATER)."; exit 0
 fi
 
 echo "3. Automatic run while someone is watching, then after"
@@ -289,4 +310,5 @@ ok "updater running again"
 
 step7
 step8
+step11
 echo "All $pass checks passed."
