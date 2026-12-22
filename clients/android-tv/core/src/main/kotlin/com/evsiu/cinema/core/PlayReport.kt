@@ -15,6 +15,8 @@ class PlayReport(private val openedAtMs: Long) {
     var audio: String? = null
     /** the bitstream format that went out over HDMI, or null when decoded here */
     var passthrough: String? = null
+    /** the HDMI sink listed plain Dolby Digital only (PassthroughEvidence.kt) */
+    var bareSink = false
     var dvDecoderBlocked = false
     var firstFrameMs: Long? = null
     var rebuffers = 0
@@ -41,6 +43,7 @@ class PlayReport(private val openedAtMs: Long) {
         "video" to video,
         "audio" to audio,
         "passthrough" to passthrough,
+        "bareSink" to bareSink,
         "dvDecoderBlocked" to dvDecoderBlocked,
         "firstFrameMs" to firstFrameMs,
         "watchedSec" to (positionMs / 1000).coerceAtLeast(0),

@@ -298,6 +298,7 @@ object DeviceProbe {
         "ptHdmi" to ev.hdmi.map { it.name }.sorted(),
         "ptAdded" to added.map { it.name },
         "ptRefused" to ev.refused.map { it.name },
+        "ptBareSink" to PassthroughResolver.resolve(ev).bare,
         "tvUi" to isTvUi(context),
         "currentMode" to currentMode(d)?.let { "${it.width}x${it.height}@${"%.3f".format(java.util.Locale.ROOT, it.refreshHz)}" },
         "modes" to modes.map { "${it.width}x${it.height}@${"%.3f".format(java.util.Locale.ROOT, it.refreshHz)}" }.distinct(),

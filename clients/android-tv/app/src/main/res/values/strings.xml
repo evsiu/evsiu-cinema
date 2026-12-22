@@ -32,6 +32,7 @@
     <string name="audio_sync_off">in step</string>
     <string name="audio_sync_later">picture waits %1$d ms for the sound</string>
     <string name="audio_sync_earlier">sound waits %1$d ms for the picture</string>
+    <string name="bare_sink">Playing in Dolby Digital: your sound system isn\'t reporting its full quality. Switch it to another input and back, then play again.</string>
     <string name="sound_output_body">Applies from the next play.</string>
     <string name="sound_auto">Auto (best the soundbar takes)</string>
     <string name="sound_auto_dd">Auto (Dolby Digital 5.1 after stutters)</string>

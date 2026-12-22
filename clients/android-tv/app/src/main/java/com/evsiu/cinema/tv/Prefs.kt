@@ -44,6 +44,11 @@ class Prefs(context: Context) {
         get() = PassthroughResolver.parseRefused(sp.getString(KEY_PT_REFUSED, null))
         set(v) = sp.edit().putString(KEY_PT_REFUSED, PassthroughResolver.formatRefused(v)).apply()
 
+    /** this box has had a soundbar / TV that took more than Dolby Digital (PlayerActivity.tellBareSink) */
+    var richSinkSeen: Boolean
+        get() = sp.getBoolean(KEY_RICH_SINK, false)
+        set(v) = sp.edit().putBoolean(KEY_RICH_SINK, v).apply()
+
     /** the Zidoo's debugging check (core/AdbProbe.kt); Settings > About > Debugging check switches it */
     var debugProbe: Boolean
         get() = sp.getBoolean(KEY_DEBUG_PROBE, true)
@@ -120,6 +125,7 @@ class Prefs(context: Context) {
         const val KEY_SOUND = "sound_output"
         const val KEY_AUDIO_FALLBACK = "audio_fallback"
         const val KEY_PT_REFUSED = "pt_refused"
+        const val KEY_RICH_SINK = "rich_sink"
         const val KEY_DEBUG_PROBE = "debug_probe"
         const val KEY_HOME_SESSION = "home_session"
     }

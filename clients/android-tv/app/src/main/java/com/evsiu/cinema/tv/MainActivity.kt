@@ -68,7 +68,12 @@ class MainActivity : TvActivity(), PageHost {
     /** HDMI hot-plug (TV / soundbar / AVR changed): capabilities must be measured again */
     private val hdmi = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            remeasure()
+            ui.postDelayed({ remeasure() }, 2_000) // the audio service lists the new sink's formats a moment after the plug
+        }
+        private fun remeasure() {
             bridge?.invalidate()
+            if (::page.isInitialized) page.refreshBridge()
         }
     }
 
