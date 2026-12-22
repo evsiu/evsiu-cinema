@@ -54,6 +54,8 @@ jobs:
           unzip -q "$RUNNER_TEMP/c85.zip" -d "$RUNNER_TEMP/c85"
           "$RUNNER_TEMP/c85/chrome-linux/chrome" --version
           echo "CHROMIUM_85=$RUNNER_TEMP/c85/chrome-linux/chrome" >> "$GITHUB_ENV"
+      - name: ffmpeg (makes the film of the sound and subtitle test)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
         env:
           CI: "true"
