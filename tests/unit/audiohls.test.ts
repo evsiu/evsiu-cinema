@@ -89,7 +89,7 @@ describe('the file\'s own audio stream, not Jellyfin\'s Index (Spider-Man played
 });
 
 describe('rendition codec, bitrate and fold-down (rear-speaker crackle, 8 Dec)', () => {
-  it('7.1 folds back + side at half level each; other fold-downs are normalized', () => {
+  it('7.1 keeps sides and backs at full level behind a limiter; so does stereo', () => {
     expect(audioFilter(8, 6)).toBe(`${FOLD_51},alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1`);
     expect(audioFilter(6, 2)).toBe(`${FOLD_STEREO},alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1`);
     expect(audioFilter(8, 2)).toBe(audioFilter(6, 2)); // channels go by name: one mix for every layout
