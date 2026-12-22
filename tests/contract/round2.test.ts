@@ -48,7 +48,7 @@ describe('DeviceProfile per client class reaches PlaybackInfo', () => {
     const [pi] = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`);
     const dp = (pi.body as { DeviceProfile: { MaxStreamingBitrate: number; DirectPlayProfiles: { Container: string; AudioCodec: string }[]; TranscodingProfiles: { Container: string; AudioCodec: string }[]; CodecProfiles: { Codec: string; Conditions: { Property: string; Value: string }[] }[] } }).DeviceProfile;
     expect(dp.MaxStreamingBitrate).toBe(200_000_000); // the TV's 100 Mbps port is a smart-start input, not a transcode trigger
-    expect(dp.DirectPlayProfiles[0]).toMatchObject({ Container: 'mkv', AudioCodec: 'aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le,pcm_bluray' });
+    expect(dp.DirectPlayProfiles[0]).toMatchObject({ Container: 'mkv', AudioCodec: 'aac,mp3,ac3,eac3,ac4,opus,pcm_s16le,pcm_s24le' });
     expect(dp.TranscodingProfiles[0]).toMatchObject({ Container: 'ts', AudioCodec: 'eac3,ac3,aac' });
     const ranges = dp.CodecProfiles.find((c) => c.Codec === 'hevc')!.Conditions.find((c) => c.Property === 'VideoRangeType')!.Value.split('|');
     expect(ranges).toContain('HDR10Plus');

@@ -15,8 +15,11 @@ class FxEngine {
     private var dp: DynamicsProcessing? = null
     private var session = 0
 
-    /** @return true when the plan is in place (or there is nothing to do) */
-    fun configure(audioSessionId: Int, plan: AudioFx.Plan?): Boolean {
+    /**
+     * @param channels the track's own count: set up for two, a 5.1 film had the dialogue boost on its front pair only, not on the centre
+     * @return true when the plan is in place (or there is nothing to do)
+     */
+    fun configure(audioSessionId: Int, plan: AudioFx.Plan?, channels: Int): Boolean {
         if (plan == null || audioSessionId == 0) {
             release()
             return plan == null
@@ -25,7 +28,7 @@ class FxEngine {
         return try {
             val eq = plan.preEq.size
             val cfg = DynamicsProcessing.Config.Builder(
-                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, CHANNELS, eq > 0, eq, false, 0, false, 0, plan.limiter != null,
+                DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, channels.coerceIn(1, 8), eq > 0, eq, false, 0, false, 0, plan.limiter != null,
             ).build()
             val d = DynamicsProcessing(0, audioSessionId, cfg)
             plan.preEq.forEachIndexed { i, b -> d.setPreEqBandAllChannelsTo(i, DynamicsProcessing.EqBand(true, b.cutoffHz, b.gainDb)) }
@@ -49,9 +52,5 @@ class FxEngine {
         }
         dp = null
         session = 0
-    }
-
-    private companion object {
-        const val CHANNELS = 2
     }
 }

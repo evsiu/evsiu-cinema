@@ -90,6 +90,7 @@ import com.evsiu.cinema.core.AudioCandidate
 import com.evsiu.cinema.core.AudioFx
 import com.evsiu.cinema.core.AudioHealth
 import com.evsiu.cinema.core.SoundOutput
+import com.evsiu.cinema.core.AudioOrder
 import com.evsiu.cinema.core.AudioPick
 import com.evsiu.cinema.core.AudioSwitch
 import com.evsiu.cinema.core.AudioWarm
@@ -147,6 +148,7 @@ import com.evsiu.cinema.core.PartyEvents
 import com.evsiu.cinema.core.PartyFeed
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
+import com.evsiu.cinema.core.Unplayable
 import com.evsiu.cinema.core.UpNext
 import com.evsiu.cinema.core.UpNextController
 import com.evsiu.cinema.core.UpNextStep
@@ -1205,6 +1207,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
             applyInitialAudio(tracks)
             applySubtitle(subtitleIndex, tracks)
         }
+        if (adRun == null && !isLive) Unplayable.fault(playable(tracks, C.TRACK_TYPE_VIDEO), playable(tracks, C.TRACK_TYPE_AUDIO))?.let {
+            handleFault(it)
+            return
+        }
         if (isLive) applyLiveCaptions(tracks)
         updateSubsButton(tracks)
         applyFx()
@@ -1216,6 +1222,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
             matchFrameRate(fps)
         }
     }
+
+    private fun playable(tracks: Tracks, type: Int): List<Boolean> =
+        tracks.groups.filter { it.type == type }.map { g -> (0 until g.length).any { g.isTrackSupported(it, true) } }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
         applyFx()
@@ -2921,7 +2930,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showAudioPanel() {
         val p = player ?: return
         // only tracks this device can play (decode or pass through to the soundbar): a DTS / TrueHD track the sink can't take is left out
-        val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        val inFile = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val playable = inFile.filter { it.isSupported }
+        val groups = AudioOrder.menu(spec.audioTracks, playable.map { inFile.indexOf(it) to it.getTrackFormat(0).label }, inFile.size).map { playable[it] }
         warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
             showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
@@ -3098,7 +3109,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val wanted = AudioFx.plan(prefs.fxDialogue, prefs.fxNight, AudioFx.liveBoostDb(isLive, !touchUi))
         if (wanted == null && fx == null) return
         val plan = if (AudioFx.availability(Build.VERSION.SDK_INT, isPassthrough()).ok) wanted else null
-        (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan)
+        (fx ?: FxEngine().also { fx = it }).configure(p.audioSessionId, plan, p.audioFormat?.channelCount?.takeIf { it > 0 } ?: 2)
     }
 
     // ---------------------------------------------------------------- sleep timer (the web's Sleep panel)

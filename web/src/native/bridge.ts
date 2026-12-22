@@ -16,6 +16,7 @@ import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Trac
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { favoriteToggle, guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { forgetLineup } from '../player/lineup';
+import { inYourOrder } from '../../../shared/track-order';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { nativeNextAhead } from './nextAhead';
@@ -416,8 +417,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     subtitle: s.subtitle,
     quality: s.quality,
     qualityPath: s.qualityPath,
-    audioTracks: s.audioTracks,
-    subtitleTracks: s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)).map(absTrack),
+    // (in the order the TV app lists them)
+    audioTracks: inYourOrder(s.audioTracks, opts?.yourLang),
+    subtitleTracks: inYourOrder(s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)), opts?.yourLang, true).map(absTrack),
     audioIndex: s.audioIndex ?? s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
     subtitleIndex: subIdx,

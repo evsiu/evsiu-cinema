@@ -312,6 +312,26 @@ object Segments {
 }
 
 /** Subtitle choice: the web index → which ExoPlayer text track (by language + order among same-language tracks). */
+/**
+ * The audio menu of a playing file, in the order the web app sent the session's tracks (shared/track-order.ts: your language, then
+ * English, then the file's order) instead of the file's own order.
+ */
+object AudioOrder {
+    /**
+     * @param fileOrder the player's audio tracks as it lists them: each one's place among ALL the file's audio tracks, and its label
+     * @return the positions in [fileOrder], sorted for the menu; unchanged when a track can't be matched to the session's list
+     */
+    fun menu(session: List<TrackSpec>, fileOrder: List<Pair<Int, String?>>, fileTracks: Int): List<Int> {
+        val byFile = session.sortedBy { it.index }
+        val place = fileOrder.map { (nth, label) ->
+            val named = session.filter { !label.isNullOrEmpty() && it.label == label }
+            val t = named.singleOrNull() ?: if (fileTracks == byFile.size) byFile.getOrNull(nth) else null
+            session.indexOf(t)
+        }
+        return if (place.any { it < 0 }) fileOrder.indices.toList() else fileOrder.indices.sortedBy { place[it] }
+    }
+}
+
 object SubtitlePick {
     /**
      * Embedded tracks in a direct-played MKV keep their file order; Jellyfin's subtitle indexes follow the same order.

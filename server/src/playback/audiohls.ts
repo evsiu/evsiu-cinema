@@ -35,6 +35,10 @@ export interface AudioRendition {
    *  index: external files next to the video (downloaded .srt subtitles) are numbered first and push every embedded stream
    *  up (Spider-Man: Jellyfin's English track 3 was the file's Portuguese stream 3). */
   map?: string;
+  /** the channels this language is sent with (renditionplan.ts); unset = the play's own number */
+  out?: number;
+  /** the file's own track, untouched (renditionplan.ts): nothing is encoded, Atmos stays Atmos */
+  copy?: boolean;
   /** a companion (server/src/pipeline/companions.ts): the language comes from ANOTHER copy of the title, lined up as tB = k * tA + c */
   file?: string;
   timeMap?: TimeMap;
@@ -105,7 +109,7 @@ export function withAudioRenditions(master: string, renditions: AudioRendition[]
   let attached = false;
   const media = renditions.map((r) => {
     const on = r.index === selected;
-    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="${channels}",URI="${audioUri(r.index)}"`;
+    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="${r.out ?? channels}",URI="${audioUri(r.index)}"`;
   });
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
@@ -116,7 +120,7 @@ export function withAudioRenditions(master: string, renditions: AudioRendition[]
       }
       // the picture's codec plus the codec of OUR renditions (what Jellyfin muxes into the video no longer plays): the player
       // creates its audio buffer from this, so a missing or different audio codec here breaks the switch
-      let a = l.replace(/CODECS="([^"]*)"/, (_m, c: string) => `CODECS="${[...c.split(',').filter((x) => !/^(mp4a|ac-3|ec-3|opus|flac|mp3|dts|alac)/i.test(x.trim())), audioCodec].join(',')}"`);
+      let a = l.replace(/CODECS="([^"]*)"/, (_m, c: string) => `CODECS="${[...c.split(',').filter((x) => !/^(mp4a|ac-3|ec-3|opus|flac|mp3|dts|alac|mlpa)/i.test(x.trim())), audioCodec].join(',')}"`);
       a = `${a},AUDIO="evsiu-aud"`;
       out.push(a);
       const uri = lines[i + 1];
@@ -172,46 +176,50 @@ export interface SidecarOpts {
 /** ffmpeg command for one job: audio track `index` of `file`, from segment `startSeg` on */
 // The codec follows the device (profile.ts transcodeAudioTarget): E-AC-3 where it passes through to the TV / soundbar,
 // Dolby Digital where only that does ("Soundbar audio: Dolby Digital 5.1"), AAC elsewhere.
-export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3';
-/** bitrates: AAC 64 kbps a channel (384 kbps for 5.1: at the old 192 kbps a 5.1 track had 32 kbps a channel), Dolby at disc rates */
+// FLAC for a lossless stereo track in a browser.
+export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3' | 'flac';
+/** bitrates: AAC about 107-128 kbps a channel (256 stereo, 640 for 5.1, the same as Dolby at disc rate) */
 export function audioCodecArgs(c: AudioCodec, channels = 2): string[] {
   if (c === 'opus') return ['-c:a', 'libopus', '-b:a', '160k'];
   if (c === 'eac3') return ['-c:a', 'eac3', '-b:a', channels > 2 ? '640k' : '256k'];
   if (c === 'ac3') return ['-c:a', 'ac3', '-b:a', channels > 2 ? '640k' : '224k'];
-  return ['-c:a', 'aac', '-b:a', `${Math.max(192, 64 * channels)}k`];
+  // 45 whole frames per piece, so every job cuts at the same places
+  if (c === 'flac') return ['-c:a', 'flac', '-frame_size', '4096', '-strict', '-2'];
+  return ['-c:a', 'aac', '-b:a', channels > 2 ? '640k' : channels === 2 ? '256k' : '160k'];
 }
 
 /** the HLS CODECS string of a rendition */
-export const CODEC_STRING: Record<AudioCodec, string> = { aac: 'mp4a.40.2', eac3: 'ec-3', ac3: 'ac-3', opus: 'opus' };
+// ('flac', not the standard's 'fLaC': hls.js drops the audio tracks of a codec name the browser doesn't know, and engines before 2022 only
+// know this one. The film then played in silence, with no error)
+export const CODEC_STRING: Record<AudioCodec, string> = { aac: 'mp4a.40.2', eac3: 'ec-3', ac3: 'ac-3', opus: 'opus', flac: 'flac' };
 
 /** ffmpeg's AAC encoder delay: 1024 samples at 48 kHz (Opus carries its pre-skip in dOps, which decoders apply) */
 export const AAC_PRIMING_SEC = 1024 / 48000;
 /** encoder delay per codec (measured with a click at a known sample: AAC 1024, AC-3 / E-AC-3 256) */
-export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0 };
+export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0, flac: 0 };
 
 /**
- * The fold-down. ffmpeg's own 7.1 → 5.1 adds each back channel at 0.707 on top of a full-level side channel, so the
- * surround channels peak 4.6 dB over full scale, and the float encoders keep that until the decoder clips it: crackle
- * from the rear speakers only. A 7.1 source folds back + side at half level each instead (fronts untouched); every other
- * fold-down (5.1 / 7.1 → stereo) is normalized so no output channel can pass full scale.
+ * The fold-down: more channels than the device takes, every one of them still heard (22 Dec: Edison heard "only dialogue, no background";
+ * tests/unit/speakers.test.ts: a tone per speaker). ffmpeg's own mixes were not usable: normalised they play 5 to 10 dB low, unnormalised they pass full scale
+ * and crackle. Ours until then halved both surrounds of a 7.1 track (-6 dB against the dialogue) and named channels by position, which put
+ * a 6.1 track's right surround nowhere and its left one on the right.
+ *
+ * Channels go by NAME: ffmpeg leaves out the ones a track doesn't have, so one line fits every layout (5.0, 5.1, 6.1, 7.1, quad...).
+ *  - to 5.1: backs join their own side at full level, a single back channel goes to both sides at -3 dB; the fronts and the bass untouched
+ *  - to stereo: the standard Lo/Ro weights (fronts 1, centre and surrounds -3 dB), plus the bass channel at -6 dB in each speaker, which
+ *    the two speakers add up to its own level (the standard leaves it out, and explosions went thin)
+ * A look-ahead limiter at -1 dBFS catches the loud moments that add up past full scale. It turns all channels down together, so the
+ * balance stays.
  */
-/** surround folded to stereo: the standard Lo/Ro weights (front 1, centre and surrounds -3 dB, LFE left out) WITHOUT ffmpeg's
- *  normalisation, which divides the mix by 2.4 and with rematrix_maxval=1 played Spider-Man at -25.5 LUFS, ~10 dB under normal
- *  ("the volume is very low" on the iPad, 8 Dec). Now ~7.7 dB louder (about -18 LUFS there). A look-ahead limiter at -1 dBFS
- *  catches the loud-scene peaks that sum past full scale, so nothing clips (the crackle fix stays). */
-const STEREO_LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
-function stereoFold(src: number): string {
-  const s = '0.707';
-  // 5.1: FL FR FC LFE SL SR; 7.1: FL FR FC LFE BL BR SL SR (backs and sides both go to their own side)
-  const l = src >= 8 ? `${s}*c4+${s}*c6` : `${s}*c4`;
-  const r = src >= 8 ? `${s}*c5+${s}*c7` : `${s}*c5`;
-  return `pan=stereo|c0=c0+${s}*c2+${l}|c1=c1+${s}*c2+${r},${STEREO_LIMIT}`;
-}
+const LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
+export const FOLD_51 = 'pan=5.1(side)|FL=FL+FLC|FR=FR+FRC|FC=FC|LFE=LFE|SL=SL+BL+0.707*BC|SR=SR+BR+0.707*BC';
+export const FOLD_STEREO = 'pan=stereo|FL=FL+FLC+0.707*FC+0.707*SL+0.707*BL+0.5*BC+0.5*LFE|FR=FR+FRC+0.707*FC+0.707*SR+0.707*BR+0.5*BC+0.5*LFE';
 
 export function audioFilter(srcChannels: number | undefined, channels: number): string {
   const base = 'aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1';
-  if (srcChannels === 8 && channels === 6) return `pan=5.1(side)|c0=c0|c1=c1|c2=c2|c3=c3|c4<c4+c6|c5<c5+c7,${base}`;
-  if ((srcChannels ?? 0) >= 6 && channels === 2) return `${stereoFold(srcChannels!)},${base}`;
+  const src = srcChannels ?? 0;
+  if (src > 6 && channels === 6) return `${FOLD_51},${LIMIT},${base}`;
+  if (src > 2 && channels === 2) return `${FOLD_STEREO},${LIMIT},${base}`;
   return base;
 }
 
@@ -246,6 +254,26 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
  *  (never below 0: with no video delay the first 21 ms of priming stay at the very start of the file) */
 export function audioShiftTicks(startSeg: number, primingSec: number, videoShiftSec: number): number {
   return Math.max(0, Math.round((startSeg * SEG_SEC + videoShiftSec - primingSec) * 48000));
+}
+
+/**
+ * ffmpeg command for a language copied as it is. Its pieces carry the film's own times (-copyts, and frag_discont keeps them in the
+ * fragments), and nothing from before the start is written (-copypriorss 0: a copy otherwise starts at the picture's keyframe before it),
+ * so every job, wherever it starts, cuts the track at the same frames.
+ */
+export function copyArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number): string[] {
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin',
+    ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
+    '-ss', (startSeg * SEG_SEC).toFixed(3), '-copyts',
+    '-i', file,
+    '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    '-c:a', 'copy', '-copypriorss', '0',
+    '-f', 'hls', '-hls_time', String(SEG_SEC), '-hls_playlist_type', 'event', '-hls_list_size', '0',
+    '-hls_segment_type', 'fmp4', '-hls_segment_options', 'movflags=+frag_discont', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
+    '-start_number', String(startSeg), '-hls_segment_filename', join(dir, '%d.m4s'),
+    join(dir, 'out.m3u8'),
+  ];
 }
 
 export class AudioSidecar {
@@ -287,7 +315,7 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, warm ? 1 : this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = spawn(this.ffmpeg, this.args(key, file, index, seg, dir, warm ? 1 : this.readRate), { stdio: ['ignore', 'ignore', 'pipe'] });
     const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now(), by, warm };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
@@ -331,7 +359,7 @@ export class AudioSidecar {
         const dir = `${this.dirFor(key)}-init`;
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        const args = ffmpegArgs(file, index, 0, dir, 0, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key));
+        const args = this.args(key, file, index, 0, dir, 0);
         args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
         await new Promise<void>((resolve) => {
           const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
@@ -351,6 +379,13 @@ export class AudioSidecar {
     return p;
   }
 
+  /** languages copied from the file instead of made (copyArgs) */
+  private copies = new Set<string>();
+  private args(key: string, file: string, index: StreamRef, seg: number, dir: string, readRate: number): string[] {
+    if (this.copies.has(key)) return copyArgs(file, index, seg, dir, readRate);
+    return ffmpegArgs(file, index, seg, dir, readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key));
+  }
+
   private priming = new Map<string, number>();
   private chans = new Map<string, number>();
   private maps = new Map<string, TimeMap>();
@@ -361,9 +396,10 @@ export class AudioSidecar {
   }
   /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup), the
    *  track's own channel count (for the fold-down) and the codec; set before its first read */
-  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap } = {}): void {
+  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap; copy?: boolean } = {}): void {
     if (o.timeMap) this.maps.set(key, o.timeMap);
     if (this.chans.has(key)) return;
+    if (o.copy) this.copies.add(key);
     this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
     if (o.srcChannels) this.src.set(key, o.srcChannels);
     if (o.codec) this.codecs.set(key, o.codec);
@@ -429,6 +465,8 @@ export class AudioSidecar {
     if (!r) return null;
     const buf = await readFile(r.path);
     const shiftSec = await videoShift;
+    // a copied track's pieces already sit at the film's own times: only the picture's delay is added
+    if (this.copies.has(key)) return shiftTfdt(buf, Math.round(shiftSec * 48000));
     // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N × 3.84 s, the
     // priming out of the way and onto the picture's presentation delay
     return shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec));
@@ -532,6 +570,7 @@ export class AudioSidecar {
       this.chans.delete(k);
       this.src.delete(k);
       this.codecs.delete(k);
+      this.copies.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }
     for (const j of this.jobs.values()) if (n - j.lastUse > this.idleMs) void this.kill(j.key);

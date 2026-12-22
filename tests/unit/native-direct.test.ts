@@ -26,4 +26,13 @@ describe('nativeDirectOk', () => {
   it('not Dolby Vision without a base layer (profile 5) on a TV without Dolby Vision', () => {
     expect(nativeDirectOk(caps(), film({ video: { codec: 'hevc', width: 3840, bitDepth: 10, range: 'DOVI' } }))).toBe(false);
   });
+  it('not a picture no TV box decodes (4:2:2, 4:4:4, 12-bit): Media3 would play the sound over a black screen', () => {
+    for (const profile of ['Rext', 'Main 4:2:2 10', 'Main 4:4:4']) expect(nativeDirectOk(caps(), film({ video: { codec: 'hevc', profile, width: 1920, bitDepth: 10, range: 'SDR' } })), profile).toBe(false);
+    expect(nativeDirectOk(caps(), film({ video: { codec: 'hevc', profile: 'Main 10', width: 1920, bitDepth: 12, range: 'SDR' } }))).toBe(false);
+    expect(nativeDirectOk(caps(), film({ video: { codec: 'hevc', profile: 'Main 10', width: 4096, bitDepth: 10, range: 'HDR10' } }))).toBe(true); // cinema width
+  });
+  it('not sound no box decodes (DTS Express, MP2, Apple Lossless): it would be silent', () => {
+    for (const [codec, profile] of [['dts', 'DTS Express'], ['mp2', undefined], ['alac', undefined], ['pcm_bluray', undefined]] as const)
+      expect(nativeDirectOk(caps(), film({ audio: { index: 1, codec, profile, channels: 2 } })), codec).toBe(false);
+  });
 });

@@ -51,14 +51,15 @@ import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
+import { planRenditions } from '../playback/renditionplan';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
-import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
+import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
-import { allowedRanges, nativeDirectOk, transcodeAudioTarget } from '../../../shared/quality/profile';
+import { allowedRanges, liveDolby, nativeDirectOk } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
   tmdbTitleId, tracksFrom, sourceInfoFrom, noQualityBadges,
@@ -161,6 +162,8 @@ export interface PlayToken {
   liveRewind?: boolean;
   /** the device plays HEVC live (the Fire TV / Android TV app): the kept rendition may be the channel's 4K HEVC one */
   liveHevcOk?: boolean;
+  /** the Dolby sound this device plays (live/rewind.ts masterForSound) */
+  liveSound?: { ac3: boolean; eac3: boolean };
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -190,14 +193,14 @@ export interface MultiAudio {
 }
 
 /** the live fields of a play token: a restart (deploy, friend's auto-update) must not cut a live channel that is playing */
-type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk'>;
+type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk' | 'liveSound'>;
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
 export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
-    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}) }
+    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
   return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
 }
@@ -223,6 +226,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(cap && Number.isFinite(cap.maxHeight) && Number.isFinite(cap.maxBw) ? { liveCap: { maxHeight: cap.maxHeight, maxBw: cap.maxBw } } : {}),
           ...(l.liveRewind === true ? { liveRewind: true } : {}),
           ...(l.liveHevcOk === true ? { liveHevcOk: true } : {}),
+          ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
     return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
@@ -4036,7 +4040,7 @@ export class LiveCatalog {
       const v = ms.find((x) => x.Type === 'Video');
       const auds = audioTracksFromStreams(ms);
       const audio = auds.find((x) => x.index === audioIndex) ?? auds.find((x) => x.isDefault) ?? auds[0];
-      if (nativeDirectOk(caps, { container: src.Container, video: v ? { codec: v.Codec, width: v.Width, bitDepth: v.BitDepth, range: v.VideoRangeType ? String(v.VideoRangeType) : undefined } : null, audio })) {
+      if (nativeDirectOk(caps, { container: src.Container, video: v ? { codec: v.Codec, width: v.Width, profile: v.Profile, bitDepth: v.BitDepth, range: v.VideoRangeType ? String(v.VideoRangeType) : undefined } : null, audio })) {
         src.SupportsDirectPlay = true;
         src.TranscodingUrl = undefined;
         forcedDirect = true;
@@ -4088,7 +4092,7 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, liveSound: liveDolby(caps), ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
     if (o.download) this.downloadStarted(s, info.PlaySessionId, known);
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
@@ -4141,11 +4145,12 @@ export class LiveCatalog {
     // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
     // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
     // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
-    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format === 'vtt') && (await access(src.Path).then(() => true, () => false))) {
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await access(src.Path).then(() => true, () => false))) {
       const ptok = this.playTokens.get(token);
       const map: Record<number, string> = {};
       for (const t of tracks.subs) {
-        const spec = t.format === 'vtt' && WINDOW_CODECS.has((t.codec ?? '').toLowerCase()) ? fileSubSpec(streams, t.index) : undefined;
+        const codec = (t.codec ?? '').toLowerCase();
+        const spec = t.format !== 'burn-in' && (WINDOW_CODECS.has(codec) || SUP_CODECS.has(codec)) ? fileSubSpec(streams, t.index) : undefined;
         if (!spec) continue;
         map[t.index] = spec;
         t.cues = `${streamBase}/evsiu/s/${t.index}`;
@@ -4192,12 +4197,19 @@ export class LiveCatalog {
       const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
       if (ptok && m && dur > 0 && (await access(mPath).then(() => true, () => false))) {
+        const inFile = tracks.audio.filter((a) => fileAudioSpec(streams, a.index));
+        const streamOf = (index: number) => streams.find((x) => x.Type === 'Audio' && x.Index === index);
+        // which languages are copied out of the file as they are, and what the others are made into (playback/renditionplan.ts)
+        const plan = process.env.AUDIO_SIDECAR_CODEC === 'aac' ? undefined : planRenditions(
+          inFile.map((a) => { const x = streamOf(a.index); return { index: a.index, codec: x?.Codec ?? '', profile: x?.Profile, channels: x?.Channels, sampleRate: x?.SampleRate }; }),
+          compAsk ? -1 : chosen, caps, { maxChannels: transcodeChannels(src.TranscodingUrl) ?? 2, carry: hlsCarryOf(src.TranscodingUrl)?.codecs ?? [], container: src.Container },
+        );
         ptok.multi = {
           file: mPath,
           durationSec: dur,
           // only tracks inside the file (an external audio file can't be read by the sidecar's -map): fileAudioSpec is undefined for those
           renditions: [
-            ...tracks.audio.filter((a) => fileAudioSpec(streams, a.index)).map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
+            ...inFile.map((a) => { const how = plan?.tracks.get(a.index); return { index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streamOf(a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index), ...(how ? { out: how.channels, ...(how.copy ? { copy: true } : {}) } : {}) }; }),
             ...comps.map((c, i) => ({ index: COMPANION_BASE + i, name: companionLabel(c.lang), lang: c.lang, isDefault: compAsk === c, map: c.stream, file: c.path, timeMap: { k: c.k!, c: c.c! } })),
           ],
           selected: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : chosen,
@@ -4205,7 +4217,7 @@ export class LiveCatalog {
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
           channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
           // AUDIO_SIDECAR_CODEC=aac: every rendition AAC, as before E-AC-3 / Dolby Digital renditions
-          codec: process.env.AUDIO_SIDECAR_CODEC === 'aac' ? 'aac' : transcodeAudioTarget(caps).codec,
+          codec: plan?.codec ?? 'aac',
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';
