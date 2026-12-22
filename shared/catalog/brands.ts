@@ -9,7 +9,8 @@
 //    is generated.
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
-import { COLLECTIONS, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
+import { addedCollection, BIG_SERVICE, parseTileId, type AddedTile } from './tile-scout';
+import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 import { entityById, homeTile, validateOwners } from './owners';
 
@@ -152,7 +153,30 @@ export const BRANDS: readonly BrandDef[] = [
     look: { accent: '#e53935', deep: '#140505', motif: 'dread', align: 'left', lettering: 'condensed' } },
 ];
 
-export const brandById = (id: string): BrandDef | undefined => BRANDS.find((b) => b.id === id);
+// ---------- big streaming services the server added on its own (shared/catalog/tile-scout.ts) ----------
+
+let added: BrandDef[] = [];
+
+/** the house look for a tile nobody designed: neutral glass, the thin app font, the logo carries the brand */
+export const ADDED_LOOK: BrandLook = { accent: '#e8e8ed', deep: '#101012', motif: 'plain', align: 'left', lettering: 'jost' };
+
+/** an added service as a brand: its TMDB logo, a page of everything TMDB lists on it */
+export function addedBrand(t: AddedTile): BrandDef {
+  return { id: t.id, label: t.label, tagline: '', kind: 'service', major: true, collections: [t.id], look: ADDED_LOOK, ...(t.logo ? { logo: t.logo } : {}) };
+}
+
+/** the server's added tiles (BFF: from its store; app: from /api/brands). Their pages become collections too. */
+export function setAddedTiles(list: readonly AddedTile[]): void {
+  const ok = list.filter((t) => parseTileId(t.id));
+  added = ok.map(addedBrand);
+  const defs = new Map(ok.map((t) => [t.id, addedCollection(t)]));
+  setExtraCollections((id) => defs.get(id));
+}
+
+/** every tile: the registry, then the ones the server added */
+export const allBrands = (): readonly BrandDef[] => (added.length ? [...BRANDS, ...added] : BRANDS);
+
+export const brandById = (id: string): BrandDef | undefined => allBrands().find((b) => b.id === id);
 
 // ---------- the seasonal tile (always first) ----------
 
@@ -252,7 +276,7 @@ export function seasonTileById(id: string, at: Date, o: { kids?: boolean; only?:
 }
 
 
-const isBrand = (id: string): boolean => BRANDS.some((b) => b.id === id);
+const isBrand = (id: string): boolean => allBrands().some((b) => b.id === id);
 /** a tile that exists on that day: in the registry and not retired (retired = its page has nothing: see retiredTiles) */
 const tileTest = (hidden?: ReadonlySet<string>) => (id: string): boolean => isBrand(id) && !hidden?.has(id);
 
@@ -273,7 +297,7 @@ export function familyOf(id: string, at: Date = new Date(), o: { kids?: boolean;
     }
     return 0;
   };
-  const list = BRANDS;
+  const list = allBrands();
   const order = (b: BrandDef) => list.indexOf(b);
   // tiles straight inside come first (HBO Max: Warner Bros., Adult Swim …), then what sits inside those (DC, New Line)
   return list.map((b) => ({ b, d: b.id === id ? 0 : depthIn(b.id) }))
@@ -291,9 +315,8 @@ export function shelfBrands(o: { kids?: boolean; at?: Date; hidden?: ReadonlySet
   const isTile = tileTest(o.hidden);
   // a house that sits inside another tile ("Inside Disney+": Pixar, Marvel …) lives on that tile's page, not on the shelf twice.
   // On a Kids profile a house whose home tile is not for kids stands on its own, so a family studio is never lost.
-  // a retired tile's houses climb to the next tile up (or onto the shelf): nothing it held is lost
-  const orphaned = (id: string): boolean => !!homeTile(id, at, isBrand);
-  return BRANDS.filter((b) => isTile(b.id) && (o.kids ? b.kids : b.major || orphaned(b.id)) && !shownInside(b.id, at, isTile, o.kids));
+  // a retired service's studios do not climb onto the shelf: only big services are there, search finds the rest (Edison, 21 Dec 2026)
+  return allBrands().filter((b) => isTile(b.id) && (o.kids ? b.kids : b.major) && !shownInside(b.id, at, isTile, o.kids));
 }
 
 const shownInside = (id: string, at: Date, isTile: (id: string) => boolean, kids?: boolean): boolean => {
@@ -307,28 +330,41 @@ export interface TileEvidence {
   rows: Record<string, number | null>;
   /** the streaming services that resolve to a TMDB provider in this region; null = the provider list could not be read */
   services: ReadonlySet<ServiceId> | null;
+  /** streaming-service tiles by brand id: how many recent originals they have (tile-scout.ts BIG_SERVICE), null = could not be read; absent = not checked */
+  originals?: Readonly<Record<string, number | null>>;
 }
 
 /**
- * Which tiles retire on their own: a streaming service TMDB no longer lists (shut down or renamed out of reach), or a studio
+ * Which tiles retire on their own: a streaming service TMDB no longer lists (shut down or renamed out of reach) or that is no longer
+ * a big one (hardly any originals of its own in recent years), or a studio
  * whose every row came back with too few titles. Unknown is never empty: a row or provider list that could not be read keeps
  * the tile and is reported as `pending` (asked again), so a slow upstream never makes a tile vanish. A retired tile's houses
- * move to the next tile up (shelfBrands / familyOf with `hidden`).
+ * move to the next tile up, if there is one (familyOf with `hidden`); otherwise search finds them.
  */
 export function retiredTiles(e: TileEvidence): { retired: string[]; pending: string[] } {
   const retired: string[] = [];
   const pending: string[] = [];
   // a reading where many tiles look gone at once is a broken reading (an empty provider list, a TMDB outage that answers 200 with
   // nothing), not many shutdowns on one day: then nothing in that group retires, it is all unknown
-  const svcTiles = BRANDS.filter((b) => b.service);
+  const svcTiles = allBrands().filter((b) => b.service);
   const services = e.services && svcTiles.filter((b) => !e.services!.has(b.service!)).length > Math.max(1, svcTiles.length / 4) ? null : e.services;
-  const studioTiles = BRANDS.filter((b) => !b.service);
+  const studioTiles = allBrands().filter((b) => !b.service);
   const emptyStudios = studioTiles.filter((b) => b.collections.length && b.collections.every((c) => e.rows[c] === 0)).length;
   const rowsTrusted = emptyStudios <= Math.max(2, studioTiles.length / 10);
-  for (const b of BRANDS) {
+  const small = (id: string): boolean => typeof e.originals?.[id] === 'number' && e.originals[id]! < BIG_SERVICE.keepOriginals;
+  const majors = allBrands().filter((b) => b.major);
+  const sizesTrusted = majors.filter((b) => small(b.id)).length <= Math.max(1, majors.length / 4);
+  for (const b of allBrands()) {
+    // the size reading decides only when it was made: a small service leaves, an unreadable size keeps things as they are
+    const size = !e.originals || !(b.id in e.originals) ? 'ok' : e.originals[b.id] === null || (small(b.id) && !sizesTrusted) ? 'unknown' : small(b.id) ? 'small' : 'ok';
     if (b.service) {
       if (!services) pending.push(b.id);
-      else if (!services.has(b.service)) retired.push(b.id);
+      else if (!services.has(b.service) || size === 'small') retired.push(b.id);
+      else if (size === 'unknown') pending.push(b.id);
+      continue;
+    }
+    if (size === 'small') {
+      retired.push(b.id);
       continue;
     }
     const counts = b.collections.map((c) => e.rows[c]);

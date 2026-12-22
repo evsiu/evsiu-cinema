@@ -103,7 +103,7 @@ export class TmdbClient {
     });
   }
 
-  /** an uncached read for the tile keeper's daily owner check (catalog/tile-keeper.ts): null on 404 */
+  /** an uncached read for the tile keeper's daily scout (catalog/tile-keeper.ts): null on 404 */
   async raw(path: string, q: Record<string, string | number | undefined>): Promise<Raw | null> {
     const url = new URL(`${this.base}${path}`);
     for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '') url.searchParams.set(k, String(v));

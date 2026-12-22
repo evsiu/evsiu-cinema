@@ -5,7 +5,7 @@ import type { CinemaSource } from '../../../shared/types';
 import type { TileLogEntry, TileState } from '../../../shared/catalog/tile-scout';
 import { Focusable, FocusSection } from '../nav/spatial';
 
-const WORD: Record<TileLogEntry['action'], string> = { retired: 'Removed', back: 'Back', undone: 'Undone' };
+const WORD: Record<TileLogEntry['action'], string> = { added: 'Added', retired: 'Removed', back: 'Back', undone: 'Undone' };
 const when = (at: number) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
 export function TilesSection({ source }: { source: CinemaSource }) {
@@ -19,7 +19,7 @@ export function TilesSection({ source }: { source: CinemaSource }) {
   if (!source.getTiles) return null;
   if (!state) return <p className="muted" data-testid="tiles-loading">Checking tiles…</p>;
   // Undo is offered on the newest entry of a tile that is still in that state
-  const current = new Set(state.retired.map((id) => `retired:${id}`));
+  const current = new Set([...state.added.map((t) => `added:${t.id}`), ...state.retired.map((id) => `retired:${id}`)]);
   const seen = new Set<string>();
   const rows = state.log.filter((e) => (seen.has(e.id) ? false : (seen.add(e.id), true)));
   const undo = async (id: string) => {

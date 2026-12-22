@@ -278,7 +278,7 @@ describe('retiring tiles', () => {
     expect(r.retired).toEqual([]);
     expect(r.pending).toEqual(expect.arrayContaining(['hulu', 'netflix']));
   });
-  it('a retired tile’s houses move up: nothing it held disappears', () => {
+  it('a retired tile’s houses move up to the next tile, never onto Home', () => {
     const d = at('2026-12-12');
     // Warner Bros. retires: DC, New Line, Castle Rock go straight inside HBO Max
     const hidden = new Set(['warner']);
@@ -286,15 +286,12 @@ describe('retiring tiles', () => {
     const max = familyOf('max', d, { hidden }).map((b) => b.id);
     expect(max).not.toContain('warner');
     expect(max).toEqual(expect.arrayContaining(['dc', 'newline', 'castlerock']));
-    // HBO Max retires: its houses stand on the shelf (no other tile owns them)
+    // HBO Max retires: Home keeps only big services, so its houses are found by search; DC stays inside Warner Bros.
     const noMax = shelfBrands({ at: d, hidden: new Set(['max']) }).map((b) => b.id);
     expect(noMax).not.toContain('max');
-    expect(noMax).toEqual(expect.arrayContaining(['warner', 'adultswim', 'cartoonnetwork']));
+    expect(noMax).not.toContain('warner');
+    expect(familyOf('warner', d, { hidden: new Set(['max']) }).map((b) => b.id)).toContain('dc');
     expect(noMax).not.toContain('dc'); // still inside Warner Bros.
-    for (const b of BRANDS.filter((x) => x.id !== 'max' && (x.major || home(x.id, d)))) {
-      const shown = noMax.includes(b.id) || BRANDS.some((p) => familyOf(p.id, d, { hidden: new Set(['max']) }).some((x) => x.id === b.id));
-      expect(shown, b.id).toBe(true);
-    }
   });
 });
 

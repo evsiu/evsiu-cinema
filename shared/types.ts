@@ -688,8 +688,10 @@ export interface BrandArt {
   backgrounds?: Record<string, string>;
   /** brand ids whose studio / network mark is still being looked up, or whose page could not be checked yet: the client asks again in a few seconds instead of keeping the lettering for the session */
   pending?: string[];
-  /** tiles that retired on their own (a service TMDB no longer lists, a studio with nothing to show): left off the shelf and out of "Inside …"; their houses move up */
+  /** tiles that retired on their own (a service that is gone or no longer big, a studio with nothing to show): left off the shelf and out of "Inside …" */
   retired?: string[];
+  /** tiles the server added on its own (new big streaming services, confirmed over several days): shown like any other tile */
+  added?: import('./catalog/tile-scout').AddedTile[];
 }
 
 export interface ServicePage extends HomeData {

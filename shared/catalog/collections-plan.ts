@@ -236,6 +236,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         ...(s.votes?.lte ? { voteCountLte: s.votes.lte } : {}),
         ...(s.released?.gte ? { dateGte: s.released.gte } : {}),
         dateLte: lte,
+        ...(s.providers?.length ? { providers: s.providers } : {}),
         ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}),
       };
       let variants: DiscoverQuery[] = [base];
