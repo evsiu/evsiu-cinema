@@ -13,7 +13,7 @@ import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
 import { loadSecret, Signer } from '../../server/src/security/security';
 import { Warmer } from '../../server/src/playback/warm';
-import { IDS } from '../fixtures/jellyfin';
+import { IDS, playbackInfoDirect } from '../fixtures/jellyfin';
 import { startFakes, type Call } from './fakes';
 import { validateRequestBody } from './seerr-spec';
 
@@ -131,13 +131,16 @@ describe('H5 · subtitles', () => {
     catalog!.pbCache.invalidate(''); // round 5 caches direct-play PlaybackInfo; this test reads the request bodies
     let n = fakes.calls.length;
     await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: {} });
-    let body = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)[0].body as { SubtitleStreamIndex: number; DeviceProfile: { SubtitleProfiles: { Format: string; Method: string }[] } };
+    let body = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)[0].body as { SubtitleStreamIndex: number; MediaSourceId?: string; DeviceProfile: { SubtitleProfiles: { Format: string; Method: string }[] } };
     expect(body.SubtitleStreamIndex).toBe(-1);
+    expect(body.MediaSourceId).toBeUndefined();
     expect(body.DeviceProfile.SubtitleProfiles).toContainEqual({ Format: 'pgssub', Method: 'External' });
     n = fakes.calls.length;
     await app.inject({ method: 'POST', url: '/api/play/tmdb-movie-900001', headers: H(), payload: { subtitleIndex: 3, burnInSubtitles: true } });
     body = find(since(n), 'jellyfin', 'POST', `/Items/${IDS.meridian}/PlaybackInfo`)[0].body as typeof body;
     expect(body.SubtitleStreamIndex).toBe(3);
+    // Jellyfin ignores the subtitle choice when the file version isn't named, and paints its own pick
+    expect(body.MediaSourceId).toBe(playbackInfoDirect.MediaSources![0].Id);
     expect(body.DeviceProfile.SubtitleProfiles.every((p) => p.Method === 'Encode')).toBe(true);
   });
 });
