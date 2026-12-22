@@ -156,12 +156,19 @@ for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 # Menu on a tile opens its list. GeckoView never hands that key to the page, so the Zidoo's build passes it on itself (MainActivity)
 if [ "$FLAVOR" = gecko ]; then
+  # words a tile's list has, whichever kind is lit: a film's, a brand's, a season's. The page behind has some of them too, so only
+  # words that were not on screen before the press count
+  list_words() {
+    local t
+    for t in 1 2 3; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" 2>&1 | grep -q dumped && break; done
+    adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching|All collections|Open )[^"]*"' | sort -u
+  }
   menu=""
   for i in 1 2 3 4 5 6; do
+    list_words > "$OUT/menu-before.txt"
     adb shell input keyevent 82; sleep 2
-    # words only the list has (the page behind it says "Remove from My List" too)
-    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-    menu=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching)[^"]*"' | sort -u | tr '\n' ' ')
+    list_words > "$OUT/menu-after.txt"
+    menu=$(comm -13 "$OUT/menu-before.txt" "$OUT/menu-after.txt" | tr '\n' ' ')
     [ -n "$menu" ] && break
     adb shell input keyevent 20; sleep 1
   done
