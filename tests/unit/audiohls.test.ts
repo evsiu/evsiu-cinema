@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AudioSidecar, CODEC_STRING, fileAudioSpec, PRIMING_SEC, SEG_SEC, audioCodecArgs, audioFilter, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
+import { AudioSidecar, CODEC_STRING, fileAudioSpec, PRIMING_SEC, SEG_SEC, audioCodecArgs, audioFilter, FOLD_51, FOLD_STEREO, audioPlaylist, audioShiftTicks, ffmpegArgs, segmentOf, shiftTfdt, withAudioRenditions } from '../../server/src/playback/audiohls';
 
 const MASTER = [
   '#EXTM3U',
@@ -89,10 +89,10 @@ describe('the file\'s own audio stream, not Jellyfin\'s Index (Spider-Man played
 });
 
 describe('rendition codec, bitrate and fold-down (rear-speaker crackle, 8 Dec)', () => {
-  it('7.1 folds back + side at half level each; other fold-downs are normalized', () => {
-    expect(audioFilter(8, 6)).toMatch(/^pan=5\.1\(side\)\|c0=c0\|c1=c1\|c2=c2\|c3=c3\|c4<c4\+c6\|c5<c5\+c7,aresample=.*rematrix_maxval=1$/);
-    expect(audioFilter(6, 2)).toBe('pan=stereo|c0=c0+0.707*c2+0.707*c4|c1=c1+0.707*c2+0.707*c5,alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
-    expect(audioFilter(8, 2)).toContain('c0=c0+0.707*c2+0.707*c4+0.707*c6|c1=c1+0.707*c2+0.707*c5+0.707*c7');
+  it('7.1 keeps sides and backs at full level behind a limiter; so does stereo', () => {
+    expect(audioFilter(8, 6)).toBe(`${FOLD_51},alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1`);
+    expect(audioFilter(6, 2)).toBe(`${FOLD_STEREO},alimiter=limit=0.891:attack=5:release=150:level=false,aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1`);
+    expect(audioFilter(8, 2)).toBe(audioFilter(6, 2)); // channels go by name: one mix for every layout
     expect(audioFilter(2, 2)).toBe('aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1');
     expect(audioFilter(undefined, 6)).not.toContain('pan=');
     const a = ffmpegArgs('/m/f.mkv', 1, 0, '/d', 4, 'aac', 6, 8);
@@ -374,13 +374,12 @@ describe.skipIf(!hasFfmpeg)('7.1 fold-down with real ffmpeg', () => {
     for (let i = 0; i < f.length; i++) p[i % 6] = Math.max(p[i % 6], Math.abs(f[i]));
     return p;
   };
-  it("ffmpeg's own fold-down pushes the surround channels over full scale; ours keeps every channel at the source level", () => {
+  it("ffmpeg's own fold-down pushes the surround channels over full scale; ours is held at -1 dBFS", () => {
     const old = peaks('aresample=async=1:min_hard_comp=0.01:first_pts=0');
     expect(Math.max(old[4], old[5])).toBeGreaterThan(1.2);
     const now = peaks(audioFilter(8, 6));
-    for (const [i, v] of now.entries()) if (i !== 3) expect(v).toBeLessThanOrEqual(0.91);
-    expect(now[4]).toBeGreaterThan(0.85); // rears not turned down
-    expect(now[0]).toBeGreaterThan(0.85); // fronts untouched
+    for (const v of now) expect(v).toBeLessThanOrEqual(0.91);
+    expect(now[4]).toBeGreaterThan(0.85); // (each speaker's own level: tests/unit/speakers.test.ts)
   });
 });
 
