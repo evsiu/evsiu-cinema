@@ -14,6 +14,7 @@ import com.evsiu.cinema.core.AudioFx
 class FxEngine {
     private var dp: DynamicsProcessing? = null
     private var session = 0
+    private var made: Pair<AudioFx.Plan, Int>? = null
 
     /**
      * @param channels the track's own count: set up for two, a 5.1 film had the dialogue boost on its front pair only, not on the centre
@@ -24,6 +25,8 @@ class FxEngine {
             release()
             return plan == null
         }
+        // already in place: building it again would be heard as a click
+        if (dp != null && session == audioSessionId && made == plan to channels) return true
         release()
         return try {
             val eq = plan.preEq.size
@@ -38,6 +41,7 @@ class FxEngine {
             d.setEnabled(true)
             dp = d
             session = audioSessionId
+            made = plan to channels
             true
         } catch (_: Throwable) {
             release()
@@ -52,5 +56,6 @@ class FxEngine {
         }
         dp = null
         session = 0
+        made = null
     }
 }

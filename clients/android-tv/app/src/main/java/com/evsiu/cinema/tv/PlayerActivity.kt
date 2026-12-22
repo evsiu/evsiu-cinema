@@ -765,6 +765,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) {
                 playReport.audio = PlayReport.audioLine(format.sampleMimeType, format.channelCount)
+                applyFx() // the sound effects are set up per speaker, and only now is the number of speakers known
             }
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
                 playReport.droppedFrames += droppedFrames
