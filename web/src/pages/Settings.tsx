@@ -18,7 +18,7 @@ import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } fro
 import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
-import { forgetServer, savedServer } from '../app/ServerSetup';
+import { forgetServer, savedServer } from '../app/savedServer';
 import { setupLine } from './setupLine';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
