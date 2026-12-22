@@ -236,6 +236,23 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
       slow.close();
     }
   }, 60_000);
+  it('a sound that arrives slowly is not cut after 25 s: every part that comes starts the wait anew', async () => {
+    let late = 0;
+    const slow = new AudioSidecar({ cacheDir: join(dir, 'late'), readRate: 1, ffmpeg: join(dir, 'late-ffmpeg'), now: () => Date.now() + late });
+    writeFileSync(join(dir, 'late-ffmpeg'), '#!/bin/sh\nfor a; do shift; [ "$a" = 40 ] && a=0.1; set -- "$@" "$a"; done\nexec ffmpeg "$@"\n', { mode: 0o755 });
+    try {
+      const got = (await slow.open('l-1', file, 1, 3))!;
+      let n = 1;
+      late += 15_000;
+      for await (const _ of got.rest) {
+        n += _ ? 1 : 0;
+        late += 15_000; // 90 s in all
+      }
+      expect(n).toBe(6);
+    } finally {
+      slow.close();
+    }
+  }, 60_000);
   it('E-AC-3 renditions (devices that pass Dolby through) sit on the same timeline, with the AC-3 encoder delay', async () => {
     side.layout('k-e', 2, { codec: 'eac3', srcChannels: 1 });
     const init = (await side.read('k-e', file, 2, 'init'))!;

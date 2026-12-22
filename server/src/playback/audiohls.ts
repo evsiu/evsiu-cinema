@@ -161,6 +161,8 @@ type PartAt = { path: string; startSeg: number } | 'end';
  *  in the order requests arrived, and the player's connection (a request the player dropped stops waiting at once) */
 interface SegAsk {
   until: number;
+  /** the parts go out as they are made: each one that comes starts the wait anew (a slow line is no reason to cut a sound that is arriving) */
+  each?: boolean;
   by: number;
   signal?: AbortSignal;
   /** fetched ahead of a possible switch (the Audio panel is open): served only from a job already running, never starts,
@@ -458,7 +460,7 @@ export class AudioSidecar {
 
   /** read(), part by part as ffmpeg makes them: the first one, and the rest to follow. null when the segment cannot be made. */
   async open(key: string, file: string, index: StreamRef, seg: number, videoShift: number | Promise<number> = 0, signal?: AbortSignal): Promise<{ first: Buffer; rest: AsyncGenerator<Buffer> } | null> {
-    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal };
+    const ask: SegAsk = { until: this.now() + 25_000, by: ++this.asked, signal, each: true };
     const initP = this.init(key, file, index);
     const segP = this.segment(key, file, index, seg, ask);
     const initFile = await initP;
@@ -484,6 +486,7 @@ export class AudioSidecar {
         if (k === 0) return;
         throw new Error('the sound of this part stopped half way');
       }
+      if (ask.each) ask.until = this.now() + 25_000;
       const buf = await readFile(r.path);
       const shiftSec = await videoShift;
       // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N x 3.84 s, the
