@@ -156,12 +156,19 @@ for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
 # Menu on a tile opens its list. GeckoView never hands that key to the page, so the Zidoo's build passes it on itself (MainActivity)
 if [ "$FLAVOR" = gecko ]; then
+  # words a tile's list has, whichever kind is lit: a film's, a brand's, a season's. The page behind has some of them too, so only
+  # words that were not on screen before the press count
+  list_words() {
+    local t
+    for t in 1 2 3; do adb shell "rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml" 2>&1 | grep -q dumped && break; done
+    adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching|All collections|Open )[^"]*"' | sort -u
+  }
   menu=""
   for i in 1 2 3 4 5 6; do
+    list_words > "$OUT/menu-before.txt"
     adb shell input keyevent 82; sleep 2
-    # words only the list has (the page behind it says "Remove from My List" too)
-    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
-    menu=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oE '"(Go to (movie|show)|Remove from Continue Watching)[^"]*"' | sort -u | tr '\n' ' ')
+    list_words > "$OUT/menu-after.txt"
+    menu=$(comm -13 "$OUT/menu-before.txt" "$OUT/menu-after.txt" | tr '\n' ' ')
     [ -n "$menu" ] && break
     adb shell input keyevent 20; sleep 1
   done
@@ -193,8 +200,9 @@ if [ "$FLAVOR" = gecko ]; then
   # the engine's page process dies (low memory): the app comes back on the page that was open, not on Home
   # (ps shows other apps' and isolated processes to root only)
   adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
-  procs=$(adb shell ps -A -o PID,ARGS | tr -d '\r' | grep "$PKG:")
-  tab=$(echo "$procs" | grep -iE ':[a-z]*tab' | awk '{print $1}' | head -1)
+  procs=$(adb shell ps -A -o PID,RSS,ARGS | tr -d '\r' | grep "$PKG:")
+  # several "sandboxed_tab" processes run (bridge.js has its own, spares wait empty): the page's is the one with the most memory
+  tab=$(echo "$procs" | grep -E ':[a-z_]*tab' | sort -k2,2nr | awk 'NR==1 {print $1}')
   if [ -n "$tab" ] && adb shell kill -9 "$tab"; then
     sleep 27; shot 7c-after-kill
     back=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE 'restore: .*' | tail -1)
