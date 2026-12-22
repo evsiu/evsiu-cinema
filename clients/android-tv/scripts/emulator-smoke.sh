@@ -40,9 +40,12 @@ quiet_google_tv_launcher() {
     note "note: could not switch off Google TV's launcher; dismissing its account screen instead"
   fi
   adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
+  # with no launcher left Android opens its own empty stand-in (FallbackHome), sometimes seconds later and then on top of the app:
+  # call for Home now and let it arrive before the app starts
+  adb shell input keyevent 3; sleep 4
   return 0
 }
-covered() { top_activity | grep -q "$LAUNCHERX" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
+covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | grep -qE "Choose an account|Add account|Sign in to your Google"; }
 dismiss_account_screen() {
   local n=0
   while [ $n -lt 4 ] && covered; do

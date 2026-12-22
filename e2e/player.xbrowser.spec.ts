@@ -40,11 +40,12 @@ const state = async (page: Page): Promise<State> => {
   return s ?? state(page);
 };
 /** the picture is really moving: time goes on by itself, no loading ring over it */
-async function moving(page: Page) {
+async function moving(page: Page, live = false) {
   const from = (await state(page)).t;
   await expect.poll(async () => { const s = await state(page); return !s.paused && s.t !== from; }, { timeout: 20_000 }).toBe(true);
   const a = (await state(page)).t;
-  await expect.poll(async () => (await state(page)).t, { timeout: 20_000 }).toBeGreaterThan(a + 0.4);
+  // (the demo channel is a one-minute clip that starts over: from its last second the time goes on from 0)
+  await expect.poll(async () => { const { t } = await state(page); return t > a + 0.4 || (live && t < a && t > 0.4); }, { timeout: 20_000, message: `the time goes on from ${a}` }).toBe(true);
   await expect(page.getByTestId('vp-loading')).toHaveCount(0);
 }
 /** the bar hides itself while playing: any touch of the player brings it back */
@@ -225,12 +226,12 @@ test('live TV: a channel opens, another one takes over, back leaves', async ({ p
   await tiles.first().click();
   await expect(page).toHaveURL(/\/play\//);
   await start(page);
-  await moving(page);
+  await moving(page, true);
   const first = page.url();
   await page.goBack();
   await expect(tiles.nth(1)).toBeVisible();
   await tiles.nth(1).click({ position: { x: 20, y: 20 } });
   await expect.poll(() => page.url()).not.toBe(first);
   await start(page);
-  await moving(page);
+  await moving(page, true);
 });
