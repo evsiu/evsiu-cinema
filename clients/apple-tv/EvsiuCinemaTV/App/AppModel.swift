@@ -15,7 +15,8 @@ final class AppModel: ObservableObject {
 
     init() {
         if let s = defaults.string(forKey: "server"), let u = URL(string: s) {
-            use(BFFClient(base: u))
+            client = BFFClient(base: u)
+            screen = .profiles
         }
     }
 
@@ -47,14 +48,9 @@ final class AppModel: ObservableObject {
             return "No evsiu Media server answered at that address."
         }
         defaults.set(base.absoluteString, forKey: "server")
-        use(c)
-        return nil
-    }
-
-    private func use(_ c: BFFClient) {
-        c.onSignedOut = { [weak self] in self?.switchProfile() }
         client = c
         screen = .profiles
+        return nil
     }
 
     func signedIn(_ p: Profile) {

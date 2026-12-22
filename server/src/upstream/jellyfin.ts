@@ -145,12 +145,11 @@ export class JellyfinAdapter {
   /** name → [open?, checked at]: whether a blank password signs in (an account whose password was removed behind Jellyfin's back still reports HasPassword) */
   private openProbe = new Map<string, [boolean, number]>();
   private async markOpen(users: UserDto[]): Promise<UserDto[]> {
-    if (process.env.KEEP_PASSWORDS === '1') return users;
+    if (process.env.NODE_ENV === 'test' || process.env.KEEP_PASSWORDS === '1') return users;
     return Promise.all(
       users.map(async (u) => {
         if (!u.HasPassword || !u.Name) return u;
         if (knownPassword(u.Name) !== undefined) return { ...u, HasPassword: false };
-        if (process.env.NODE_ENV === 'test') return u;
         const hit = this.openProbe.get(u.Name);
         if (hit && Date.now() - hit[1] < (hit[0] ? 10 * 60_000 : 60_000)) return hit[0] ? { ...u, HasPassword: false } : u;
         let open = false;

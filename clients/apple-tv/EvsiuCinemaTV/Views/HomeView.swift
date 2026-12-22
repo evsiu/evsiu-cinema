@@ -1,35 +1,27 @@
 import SwiftUI
 
-/** Home, Movies and Shows: the hero and the server's rows; the backdrop follows focus. */
+/** Home: the hero and the BFF's merged rows (Up Next, Top 10 across services, …); the backdrop follows focus. */
 struct HomeView: View {
-    let read: (BFFClient) async throws -> HomeData
     @EnvironmentObject var model: AppModel
     @State private var home: HomeData?
     @State private var error: String?
     @State private var focusedBackdrop: ImageRef?
     @FocusState private var focusedCard: String?
-    @FocusState private var heroFocused: Bool
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .topLeading) {
                 backdrop
-                ScrollViewReader { scroll in
                 ScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: 48) {
-                        hero.id("top")
-                        ForEach(rows) { row in
+                        hero
+                        ForEach(home?.rows ?? []) { row in
                             RowView(row: row, client: model.client, focusedCard: $focusedCard)
                         }
-                        if let error, home == nil { Text(error).font(Tok.ui(24)).foregroundStyle(Tok.err).padding(.top, 300) }
+                        footer
                     }
                     .padding(.horizontal, Tok.gutter)
                     .padding(.bottom, 80)
-                }
-                // back on the banner is back at the very top: the tabs are on screen again, and Up reaches them
-                .onChange(of: heroFocused) { _, on in
-                    if on { withAnimation { scroll.scrollTo("top", anchor: .top) } }
-                }
                 }
             }
             .navigationDestination(for: TitleSummary.self) { t in
@@ -39,16 +31,7 @@ struct HomeView: View {
         .onChange(of: focusedCard) { _, key in
             follow(key)
         }
-        .onAppear { load() }
-    }
-
-    /** rows with titles; a season's row only on its days */
-    private var rows: [Row] {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        let today = f.string(from: Date())
-        return (home?.rows ?? []).filter { !$0.items.isEmpty && ($0.seasonDays?.contains(today) ?? true) }
+        .task { await load() }
     }
 
     private var backdrop: some View {
@@ -71,13 +54,17 @@ struct HomeView: View {
                 NavigationLink(value: h) {
                     Text("Details").font(Tok.uiBold(26))
                 }
-                .focused($heroFocused)
             }
             .padding(.top, 160)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Down from any tab lands on it, not on the row under the tab
-            .focusSection()
         }
+    }
+
+    @ViewBuilder
+    private var footer: some View {
+        if let error {
+            Text(error).font(Tok.ui(24)).foregroundStyle(Tok.err)
+        }
+        Button("Switch profile") { model.switchProfile() }
     }
 
     private func follow(_ key: String?) {
@@ -90,16 +77,12 @@ struct HomeView: View {
         }
     }
 
-    /** again each time the page comes back: Continue Watching has moved after a film */
-    private func load() {
+    private func load() async {
         guard let c = model.client else { return }
-        Task {
-            do {
-                home = try await read(c)
-                error = nil
-            } catch {
-                self.error = error.localizedDescription
-            }
+        do {
+            home = try await c.home()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
@@ -121,7 +104,6 @@ private struct RowView: View {
                             Card(item: item, wide: wide, client: client)
                         }
                         .buttonStyle(.card)
-                        .accessibilityLabel([item.title.title, item.caption].compactMap { $0 }.joined(separator: ", "))
                         .focused(focusedCard, equals: key(item))
                     }
                 }
@@ -129,7 +111,6 @@ private struct RowView: View {
             }
             .scrollClipDisabled()
         }
-        .focusSection()
     }
 
     private func key(_ item: RowItem) -> String {

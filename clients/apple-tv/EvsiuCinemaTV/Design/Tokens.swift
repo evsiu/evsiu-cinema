@@ -33,20 +33,39 @@ enum Tok {
     static func uiBold(_ size: CGFloat) -> Font { .custom("IBMPlexSans-SemiBold", size: size) }
 }
 
+/** availability as mark + word, like the web app (never colour alone) */
+struct AvailabilityBadge: View {
+    let availability: Availability
+
+    var body: some View {
+        let (word, color): (String, Color) = {
+            switch availability.state {
+            case "ready", "partial": return ("Ready", Tok.ok)
+            case "preparing": return ("Preparing", Tok.wait)
+            case "requested": return ("Requested", Tok.wait)
+            case "unavailable": return ("Unavailable", Tok.err)
+            default: return ("On demand", Tok.media)
+            }
+        }()
+        HStack(spacing: 8) {
+            Circle().fill(color).frame(width: 10, height: 10)
+            Text(word).font(Tok.uiBold(20)).foregroundStyle(Tok.ink1)
+        }
+    }
+}
+
 /** poster / backdrop / still from a BFF ImageRef (signed /api/img links), with a token-coloured placeholder */
 struct ArtView: View {
     let image: ImageRef?
     let client: BFFClient?
     var label: String = ""
-    /** a logo: shown whole */
-    var fit = false
 
     var body: some View {
         switch image {
         case .url(let u):
             AsyncImage(url: client?.url(u)) { phase in
                 switch phase {
-                case .success(let img): if fit { img.resizable().scaledToFit() } else { Color.clear.overlay(img.resizable().scaledToFill()).clipped() }
+                case .success(let img): img.resizable().scaledToFill()
                 default: placeholder
                 }
             }
@@ -57,7 +76,7 @@ struct ArtView: View {
 
     private var placeholder: some View {
         ZStack {
-            if !fit { LinearGradient(colors: [Tok.well, Tok.surface], startPoint: .topLeading, endPoint: .bottomTrailing) }
+            LinearGradient(colors: [Tok.well, Tok.surface], startPoint: .topLeading, endPoint: .bottomTrailing)
             Text(label).font(Tok.display(22)).foregroundStyle(Tok.ink2).multilineTextAlignment(.center).padding(12)
         }
     }
