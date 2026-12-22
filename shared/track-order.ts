@@ -8,12 +8,7 @@ interface Listed { index: number; language?: string; label?: string }
 /** `az`: the other languages A to Z by name (subtitles: a film can carry 30 or more); without it they keep the file's order (audio) */
 export function inYourOrder<T extends Listed>(tracks: readonly T[], yourLang: string | undefined, az = false): T[] {
   const mine = lang3(yourLang || 'en');
-  const rank = (t: T): number => {
-    const l = lang3(t.language ?? '');
-    return l === mine ? 0 : l === 'eng' ? 1 : !l || l === 'und' ? 3 : 2;
-  };
-  return tracks
-    .map((t, at) => ({ t, at }))
-    .sort((a, b) => rank(a.t) - rank(b.t) || (az ? (a.t.label ?? '').localeCompare(b.t.label ?? '') : 0) || a.at - b.at)
-    .map((x) => x.t);
+  const rank = (t: T, l = lang3(t.language || 'und')) => (l === mine ? 0 : l === 'eng' ? 1 : l === 'und' ? 3 : 2);
+  // (sort keeps equal ones in their old order, on every engine since 2018)
+  return [...tracks].sort((a, b) => rank(a) - rank(b) || (az ? (a.label ?? '').localeCompare(b.label ?? '') : 0));
 }

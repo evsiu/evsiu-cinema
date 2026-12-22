@@ -15,7 +15,6 @@ import { App, prefetchChunks } from './App';
 import { warmTypeahead } from './data/typeahead';
 import { linkSampler } from './data/link';
 import { AppProvider, createSource } from './app/context';
-import { ServerSetup } from './app/ServerSetup';
 import { Reconnecting } from './app/Reconnecting';
 import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
@@ -153,7 +152,7 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
   if (source) return start(source);
   // packaged TV app, first run: ask for the home-network server address
   const root = createRoot(document.getElementById('root')!);
-  root.render(
+  void import('./app/ServerSetupPage').then(({ ServerSetup }) => root.render(
     <ServerSetup
       suggested={import.meta.env.VITE_API_BASE ?? 'http://'}
       onDone={(base) => {
@@ -163,7 +162,7 @@ Promise.all([createSource({ onWaiting }), detectCaps().catch(() => null)]).then(
         start(new LiveSource(base));
       }}
     />,
-  );
+  ));
 });
 
 // offline downloads: once used, the service worker is registered at every start (it serves /_dl/ files and the app shell)
