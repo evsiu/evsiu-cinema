@@ -102,12 +102,15 @@ test('Cancel notify me on the title page: DELETE /api/notify/:id', async ({ page
 test('errors say so: Live TV unavailable, Search with Retry, Remove from Up Next', async ({ page }) => {
   await signIn(page);
   // the guide failing is not "no channels"
-  await page.route('**/api/live?*', (r) => r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'Live TV unavailable (Jellyfin answered 500)', code: 'live_unavailable' }) }));
+  // the server stays down until Try again is pressed: the error shows while the page's 24 h request is still being retried, so a server that
+  // is back before the press heals the page by itself and takes the button away under the click
+  let liveDown = true;
+  await page.route('**/api/live?*', (r) => !liveDown ? r.continue() : r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'Live TV unavailable (Jellyfin answered 500)', code: 'live_unavailable' }) }));
   await page.goto('/live');
   await expect(page.getByTestId('live-unavailable')).toBeVisible();
   await expect(page.getByTestId('live-no-channels')).toHaveCount(0);
-  await page.unroute('**/api/live?*');
   await page.getByTestId('live-retry').click();
+  liveDown = false;
   await expect(page.getByTestId('live-unavailable')).toHaveCount(0);
 
   // Search: an inline error with Retry instead of an empty page

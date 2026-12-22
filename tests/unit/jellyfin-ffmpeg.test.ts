@@ -1,0 +1,51 @@
+// the ffmpeg wrapper Jellyfin runs (deploy/truenas/jellyfin-ffmpeg/ffmpeg): after a jump its pieces must fall where Jellyfin's list says
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const wrapper = resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffmpeg');
+let dir = '';
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'jf-ffmpeg-'));
+  writeFileSync(join(dir, 'real'), '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done\n');
+  chmodSync(join(dir, 'real'), 0o755);
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+function run(args: string[], env: Record<string, string> = {}): string[] {
+  return execFileSync('sh', [wrapper, ...args], { env: { ...process.env, EVSIU_FF_REAL: join(dir, 'real'), EVSIU_FF_OFFFILE: join(dir, 'off'), ...env }, encoding: 'utf8' }).trimEnd().split('\n');
+}
+/** the shape Jellyfin 12 starts a jump with */
+const jump = (ss: string | undefined, n: number, codec = 'copy') => [
+  '-analyzeduration', '200M', ...(ss ? ['-ss', ss] : []), '-readrate', '10', '-f', 'matroska', '-i', 'file:/media/A Film (2026)/a film.mkv',
+  '-map', '0:0', '-map', '-0:s', '-codec:v:0', codec, '-copyts', '-f', 'hls', '-hls_time', '3', '-start_number', String(n), '-y', '/t/x.m3u8',
+];
+const after = (a: string[], k: string) => a[a.indexOf(k) + 1];
+
+describe('jellyfin ffmpeg wrapper: pieces after a jump', () => {
+  it('a jump far past "number x 3 s" ends a piece at every keyframe, as the list does', () => {
+    const out = run(jump('00:11:00.201', 172)); // The Odyssey: piece 172 starts at 659.70 s and lasts 1.75 s
+    expect(after(out, '-hls_time')).toBe('0.1');
+    // everything else is what Jellyfin asked for (plus the start-speed changes)
+    expect(after(out, '-ss')).toBe('00:11:00.201');
+    expect(after(out, '-start_number')).toBe('172');
+    expect(out).toContain('file:/media/A Film (2026)/a film.mkv');
+  });
+  it('hours count', () => expect(after(run(jump('02:01:26.820', 1847)), '-hls_time')).toBe('0.1'));
+  it('exactly one piece length to spare is enough, a little less is not', () => {
+    expect(after(run(jump('00:00:33.500', 10)), '-hls_time')).toBe('0.1');
+    expect(after(run(jump('00:00:33.400', 10)), '-hls_time')).toBe('3');
+  });
+  it('files with a keyframe every second keep 3 s pieces', () => expect(after(run(jump('00:44:43.180', 894)), '-hls_time')).toBe('3'));
+  it('a play from the start and a converted picture are left alone', () => {
+    expect(after(run(jump(undefined, 0)), '-hls_time')).toBe('3');
+    expect(after(run(jump('00:11:00.201', 172, 'hevc_qsv')), '-hls_time')).toBe('3');
+  });
+  it('can be switched off alone, or with the whole wrapper', () => {
+    expect(after(run(jump('00:11:00.201', 172), { EVSIU_FF_CUTS: '0' }), '-hls_time')).toBe('3');
+    const args = jump('00:11:00.201', 172);
+    expect(run(args, { EVSIU_FF_OFF: '1' })).toEqual(args);
+  });
+});
