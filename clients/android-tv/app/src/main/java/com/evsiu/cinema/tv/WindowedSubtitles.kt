@@ -4,13 +4,16 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Html
+import androidx.annotation.OptIn
 import androidx.media3.common.text.Cue
+import androidx.media3.common.util.UnstableApi
 import com.evsiu.cinema.core.CueWindows
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
 /** Shows a text subtitle track window by window (core/CueWindows.kt), drawn by the player's own subtitle view. Main thread only. */
+@OptIn(UnstableApi::class)
 class WindowedSubtitles(base: String, private val position: () -> Double, private val show: (List<Cue>) -> Unit) {
     private val windows = CueWindows(base)
     private val ui = Handler(Looper.getMainLooper())

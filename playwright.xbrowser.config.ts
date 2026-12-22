@@ -25,9 +25,7 @@ export default defineConfig({
     { name: 'safari', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     { name: 'iphone', ...touch, use: { ...devices['iPhone 15'] } },
     { name: 'ipad', ...touch, use: { ...devices['iPad Pro 11'] } },
-    // the test machines have no sound card, and Firefox then never starts Web Audio, which is how tracks.xbrowser.spec.ts listens: this
-    // pref gives it a pretend card that runs at normal speed
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1920, height: 1080 }, launchOptions: { firefoxUserPrefs: { 'media.cubeb.force_mock_context': true } } } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1920, height: 1080 } } },
     { name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome', viewport: { width: 1920, height: 1080 }, launchOptions: autoplay } },
     { name: 'edge', use: { ...devices['Desktop Edge'], channel: 'msedge', viewport: { width: 1440, height: 900 }, launchOptions: autoplay } },
     { name: 'android', ...touch, use: { ...devices['Pixel 7'], channel: 'chrome', launchOptions: autoplay } },

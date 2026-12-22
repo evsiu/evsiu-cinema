@@ -13,7 +13,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
-import androidx.annotation.Keep
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -23,7 +22,6 @@ import org.xmlpull.v1.XmlPullParser
  * glass is made of light only: five shapes, painted when the bar changes, nothing per film frame.
  * Used from res/drawable/glass_bar.xml and glass_panel.xml (`<drawable class=...>`), which also say how much it tints.
  */
-@Keep
 class GlassDrawable : Drawable() {
     private var radius = 0f
     private var tint = 0x75
