@@ -148,7 +148,7 @@ function partyOn(): boolean {
   return !!hub && hub.current.status !== 'off';
 }
 
-function native(): EvsiuNative | null {
+export function native(): EvsiuNative | null {
   try {
     const n = w.evsiuNative;
     return n && typeof n.play === 'function' && typeof n.capabilities === 'function' ? n : null;
@@ -643,41 +643,6 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     return true;
   };
   return true;
-}
-
-
-/** Offline downloads saved by the TV app itself (Fire TV, Zidoo, Shield: "dl:1"). The WebView there has no service worker and
- *  the native player could not read one, so the bytes go into the app's Media3 download cache and play in the native player. */
-export interface NativeDl {
-  start(copy: object): '' | 'space' | 'bad';
-  state(id: string): { state: 'queued' | 'downloading' | 'done' | 'failed' | 'space' | 'missing'; progress: number; bytes: number };
-  pause(id: string): void;
-  remove(id: string): void;
-  update(copy: object): void;
-  /** the disk's real numbers, in bytes */
-  storage(): { free: number; used: number; total: number } | null;
-  play(id: string): boolean;
-}
-
-export function nativeDownloads(): NativeDl | null {
-  const n = native();
-  if (!n || !nativeFeatures().has('dl:1') || typeof n.dlStart !== 'function' || typeof n.dlState !== 'function') return null;
-  const parse = <T,>(s: string | undefined, d: T): T => {
-    try {
-      return s ? (JSON.parse(s) as T) : d;
-    } catch {
-      return d;
-    }
-  };
-  return {
-    start: (c) => (n.dlStart!(JSON.stringify(c)) || '') as '' | 'space' | 'bad',
-    state: (id) => parse(n.dlState!(id), { state: 'missing' as const, progress: 0, bytes: 0 }),
-    pause: (id) => n.dlPause?.(id),
-    remove: (id) => n.dlRemove?.(id),
-    update: (c) => n.dlUpdate?.(JSON.stringify(c)),
-    storage: () => parse(n.dlStorage?.(), null),
-    play: (id) => !!n.dlPlay?.(JSON.stringify({ id })),
-  };
 }
 
 /** hand the signed-in session to the app's own home screen (Zidoo), so it shows this profile's Continue watching; "" = signed out */

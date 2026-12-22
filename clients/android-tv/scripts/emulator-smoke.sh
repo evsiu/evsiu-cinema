@@ -51,7 +51,7 @@ covered() { top_activity | grep -qE "$LAUNCHERX|FallbackHome" || screen_text | g
 dismiss_account_screen() {
   local n=0
   while [ $n -lt 4 ] && covered; do
-    [ $n -eq 0 ] && note "note: Google TV's account screen was in front (emulator, not the app): dismissing it"
+    [ $n -eq 0 ] && note "note: the emulator's own home or account screen was in front (emulator, not the app): dismissing it"
     adb shell input keyevent 4; sleep 1
     adb shell am force-stop "$LAUNCHERX" > /dev/null 2>&1
     adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 3

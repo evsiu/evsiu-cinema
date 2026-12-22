@@ -111,7 +111,7 @@ import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, movieKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
@@ -232,6 +232,9 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
 }
 
 export interface PlayOptions {
+  /** with `download`: the TV app's saver stores the file itself (it writes to disk as it reads and carries on by byte range), when the device
+   *  plays it as it is: every sound track and subtitle of the file stays in the copy and nothing is remuxed */
+  wholeFile?: boolean;
   /** set by the server only (app.ts, from the user agent): the request comes from the Fire TV / Android TV app, whose native player (Media3)
    *  decodes HEVC in MPEG-TS HLS, so a live channel's 4K HEVC source may be played there */
   nativeTv?: boolean;
@@ -2808,7 +2811,8 @@ export class LiveCatalog {
     const k = `${s.userId}|${dismissKey}`;
     clearTimeout(this.offloadTimers.get(k));
     const run = async (): Promise<void> => {
-      this.offloadTimers.delete(k);
+      // taken back (Undo, or the person pressed Play after all) while it waited its turn
+      if (!this.offloadQueued.delete(k)) return;
       const kind = m[1] === 'movie' ? 'movie' : 'tv';
       const target = tmdbTitleId(kind, Number(m[2]));
       try {
@@ -2819,7 +2823,12 @@ export class LiveCatalog {
       }
       this.touchHome(s.userId, true);
     };
-    const t = setTimeout(() => void run(), Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
+    const t = setTimeout(() => {
+      this.offloadTimers.delete(k);
+      this.offloadQueued.add(k);
+      // one title after another: "Clear all" ends every wait at the same moment, and the arrs are asked several things per title
+      this.offloadChain = this.offloadChain.then(run);
+    }, Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
     t.unref?.();
     this.offloadTimers.set(k, t);
   }
@@ -2827,7 +2836,17 @@ export class LiveCatalog {
     const k = `${userId}|${dismissKey}`;
     clearTimeout(this.offloadTimers.get(k));
     this.offloadTimers.delete(k);
+    this.offloadQueued.delete(k);
   }
+  private offloadQueued = new Set<string>();
+  private offloadChain: Promise<void> = Promise.resolve();
+  /** Play / Get / Download on a title this profile just took off a row: the person wants it after all, so it is not taken off the NAS */
+  private async wantAfterAll(s: Session, titleId: string): Promise<void> {
+    if (!this.offloadTimers.size && !this.offloadQueued.size) return;
+    this.cancelOffload(s.userId, await this.dismissKeyOf(titleId).catch(() => ''));
+  }
+  /** the removal of a title that is running right now (Janitor.removalOf, wired by app.ts): a new request waits for its end */
+  removalOf?: (kind: 'movie' | 'tv', tmdbId: number) => Promise<void> | undefined;
 
   async restoreTo(s: Session, _scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
     for (const id of titleIds.slice(0, 200)) {
@@ -2878,6 +2897,9 @@ export class LiveCatalog {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
+    await this.wantAfterAll(s, titleId);
+    const leaving = this.removalOf?.(pid.kind, pid.tmdbId);
+    if (leaving) await withTimeout(leaving, 20_000, undefined);
     // round 9: one episode → Sonarr, that episode only
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
@@ -3772,6 +3794,7 @@ export class LiveCatalog {
     const gone = this.liveTv.goneName(s.userId, titleId);
     if (gone !== undefined) throw new HttpError(503, offAirMessage(gone), undefined, 'channel_unavailable');
     const pid = parseTitleId(titleId);
+    if (!o.extra && !o.preview) await this.wantAfterAll(s, titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
     // a channel the picture check hid (no picture: a dead feed, or the source's own "not available" card, 14 Dec 2026 ESPN) still sits in
     // the guide when it is a favourite, greyed: a press looks at it right then (LIVE_LOOK_MS at most) and plays it when it is back,
@@ -3859,7 +3882,9 @@ export class LiveCatalog {
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
     // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
-    const meta = o.extra === 'trailer' || o.download || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    const known = o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    // a device download writes no progress and is no screen, but the file must stay until it is whole on the device (inUseKeepEntries)
+    const meta = o.download ? null : known;
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
@@ -3909,13 +3934,16 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || compAsk ? ':nd' : ''}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || (o.download && !o.wholeFile) || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
     // (the TV app's own player reads the file itself and selects the track there, so any track direct plays: a remux would lose TrueHD / DTS-HD)
     const nativePlayer = !!o.nativeTv && !!caps.hdr.baseLayer;
     const needNoDirect = (() => {
-      if ((o.noDirect || compAsk) && !isLive) return true;
+      // a download is always cut into segments (the video itself is copied where the device plays it): one multi-GB file can't be held in a
+      // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
+      if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
+      if (o.download) return false;
       if (isLive || audioIndex === undefined || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
@@ -3985,7 +4013,7 @@ export class LiveCatalog {
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
     // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
-    if (!isLive && !liveUp && audioIndex !== undefined && !nativePlayer) {
+    if (!isLive && !liveUp && audioIndex !== undefined && !nativePlayer && !o.download) {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
@@ -4056,6 +4084,7 @@ export class LiveCatalog {
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
     const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
+    if (o.download) this.downloadStarted(s, info.PlaySessionId, known);
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -4273,6 +4302,7 @@ export class LiveCatalog {
       warm,
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
+      ...(o.download && src.Size ? { fileBytes: src.Size } : {}),
       // an asked-for track has no `audioChoice`: without this the player would guess, and show (then ask for) another language
       audioIndex: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : isLive ? undefined : audioIndex ?? audioChoice?.index,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
@@ -4362,10 +4392,46 @@ export class LiveCatalog {
     const t = Date.now();
     const last = new Map<string, number>();
     for (const m of this.activeStreams.values()) for (const [id, at] of m) last.set(id, Math.max(at, last.get(id) ?? 0));
-    return this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs);
+    const saving = [...this.downloadPlays.values()].filter((d) => d.meta && t - d.at < windowMs).map(({ profile, meta: m }): KeepEntry => ({ profile, key: m!.key, titleKey: titleKeyOf(m!.key), kind: m!.kind, tmdb: m!.tmdb, tvdb: m!.tvdb, season: m!.season, episode: m!.episode, reason: 'playing' }));
+    return [...this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs), ...saving];
+  }
+
+  /** streams being saved to a device now (playSessionId -> whose, what, the last bytes) */
+  private readonly downloadPlays = new Map<string, { profile: string; token: string; meta: PlayMeta | null; at: number }>();
+  private downloadStarted(s: Session, playSessionId: string, meta: PlayMeta | null): void {
+    this.downloadPlays.set(playSessionId, { profile: s.userId, token: s.token, meta, at: Date.now() });
+    if (this.downloadPlays.size > 500) this.downloadPlays.delete(this.downloadPlays.keys().next().value as string);
+  }
+  /** what a download's stream shows, for its licence row (the resume point it shares with normal watching) */
+  downloadKey(playSessionId: string): string | undefined {
+    return this.downloadPlays.get(playSessionId)?.meta?.key;
+  }
+  /** where this profile is in a title, by its ledger key; nothing when it never started or already finished it */
+  resumeOfKey(userId: string, key: string): { positionSec: number; at: number } | undefined {
+    const r = this.progress.positionOf(userId, [key]);
+    return r ? { positionSec: r.played ? 0 : r.positionSec, at: r.updatedAt } : undefined;
+  }
+  /** watched on a device's own copy, often days ago with no network: the ledger takes it as any late report (the newer spot wins) */
+  reportOffline(s: Session, key: string, itemId: string, b: { positionSec: number; durationSec?: number; at?: number; sentAt?: number; creditsAtSec?: number }): boolean {
+    const k = parseKey(key);
+    if (!k) return false;
+    const meta: PlayMeta = { key, keys: [key], kind: k.kind, [k.db]: k.id, season: k.season, episode: k.episode };
+    const r = this.progress.reportLateChecked(s.userId, meta, itemId, b.positionSec, b.at, { durationSec: b.durationSec, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
+    if (r.accepted) this.touchHome(s.userId, true);
+    return r.accepted;
+  }
+  /** a download ended (saved, paused, cancelled, failed): its transcode stops now instead of running on unread, and the title is free to go again */
+  endDownloadStream(playSessionId: string): void {
+    const d = this.downloadPlays.get(playSessionId);
+    if (!d) return;
+    this.downloadPlays.delete(playSessionId);
+    this.previewPlays.delete(playSessionId);
+    void this.jf.stopEncoding(d.token, playSessionId).catch(() => undefined);
   }
 
   streamActive(s: Session, playSessionId: string): void {
+    const dl = this.downloadPlays.get(playSessionId);
+    if (dl) dl.at = Date.now();
     if (this.previewPlays.has(playSessionId)) return;
     const stop = this.stoppedAt.get(playSessionId);
     if (stop !== undefined && Date.now() - stop < 20_000) return;

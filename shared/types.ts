@@ -1165,6 +1165,8 @@ export interface PlaybackSession {
   live?: LiveInfo;
   /** the start of the file was served from the NAS's RAM head store */
   headCached?: boolean;
+  /** a download: the size of the file it is cut from */
+  fileBytes?: number;
 }
 
 /** Status of a server-side warm-up (GET /api/warm/:id). */

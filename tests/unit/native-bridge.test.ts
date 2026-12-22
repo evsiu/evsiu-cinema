@@ -220,4 +220,28 @@ describe('gecko build: waits for the app to push its answers', () => {
     await bridge.nativeReady(5000); // already ready
     delete g.evsiuNative;
   });
+
+  it('a copy’s state is asked twice there: the first answer is what the question before it found', async () => {
+    install();
+    const n = g.evsiuNative as Record<string, unknown>;
+    let truth = 'failed';
+    let copy = '{"state":"queued","progress":0,"bytes":0}';
+    Object.assign(n, {
+      features: () => 'dl:1,dlk:1',
+      dlStart: () => '',
+      dlState: () => {
+        const old = copy;
+        setTimeout(() => (copy = JSON.stringify({ state: truth, progress: 0, bytes: 0 })), 5);
+        return old;
+      },
+    });
+    const { nativeDownloads } = await import('../../web/src/native/downloads');
+    expect(nativeDownloads()!.read).toBeUndefined(); // web view: answers are the truth
+    n.ready = () => true;
+    const dl = nativeDownloads()!;
+    expect((await dl.read!('a')).state).toBe('failed');
+    truth = 'done';
+    expect((await dl.read!('a')).state).toBe('done');
+    delete g.evsiuNative;
+  });
 });

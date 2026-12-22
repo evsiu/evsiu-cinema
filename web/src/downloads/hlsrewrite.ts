@@ -85,6 +85,15 @@ export function firstVariantOnly(master: string): string {
   return out.join('\n');
 }
 
+/** The first variant's own playlist, when that is the whole film: a master with separate sound renditions needs its master. */
+export function firstVariantUrl(master: string, baseUrl: string): string | null {
+  if (/^#EXT-X-MEDIA:.*URI="/m.test(master)) return null;
+  const lines = master.split(/\r?\n/);
+  const i = lines.findIndex((l) => l.startsWith('#EXT-X-STREAM-INF'));
+  const uri = i < 0 ? undefined : lines.slice(i + 1).find((l) => l.trim() && !l.startsWith('#'));
+  return uri ? new URL(uri.trim(), baseUrl).toString() : null;
+}
+
 export const contentTypeFor = (name: string): string => {
   const e = name.split('.').pop() ?? '';
   return (

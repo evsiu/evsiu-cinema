@@ -1458,6 +1458,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       ledgerRows: () => cat.state.ledger.all(),
       // in progress / queued-next from the ledger, plus anything being played or downloaded right now (no position reported yet, or a device download)
       keepEntries: (sinceDays, now) => [...cat.progress.keepSet(sinceDays, now), ...cat.inUseKeepEntries()],
+      playingNow: () => cat.inUseKeepEntries(120_000),
       // zk-manage: read-only size of the app's own cache folders (shown in Manage storage; pictures are never deleted from there)
       cacheSizes: async () => {
         const { readdir, stat } = await import('node:fs/promises');
@@ -1524,7 +1525,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
-    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); }
+    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); cat.removalOf = (kind, tmdbId) => jj.removalOf(kind, tmdbId); }
     app.decorate('janitor', jan);
     const j = jan;
     // watched state / resume points are copied from Jellyfin into the ledger every 20 min for every profile (not only at login):

@@ -7,7 +7,9 @@ import { Icon } from '../components/Icon';
 import { Focusable, useBackHandler } from '../nav/spatial';
 import { attachStream } from '../player/hls';
 import { fmtBytes, getEngine, supportsDownloads } from './index';
-import { nativeDownloads } from '../native/bridge';
+import { nativeDownloads } from '../native/downloads';
+import { creditsStart } from '../../../shared/up-next-rules';
+import { keepDownloads } from './keeper';
 import { dlUrl, type LocalDownload } from './store';
 
 /** the local list, live (re-renders on engine events; expiry is swept on mount and every minute) */
@@ -24,13 +26,16 @@ export function useDownloads(): { items: LocalDownload[]; ready: boolean; suppor
     if (!supported) return;
     const e = getEngine(source);
     const off = e.subscribe(reload);
-    void e.recoverInterrupted().then(() => e.sweep()).then(reload);
-    void e.sync();
+    reload();
+    void keepDownloads(source).then(reload);
     const t = setInterval(() => void e.sweep().then(reload), 60_000);
     return () => (off(), clearInterval(t));
   }, [source, supported, reload]);
   return { items, ready, supported, reload };
 }
+
+/** a copy watched to (nearly) its end starts over next time; the server is told where the credits begin, so it counts as watched */
+const spot = (d: LocalDownload, at: number) => ({ restart: at > d.durationSec - 90, creditsAtSec: creditsStart({ dur: d.durationSec, chapters: d.chapters }) });
 
 export const remainingLabel = (d: LocalDownload, now = Date.now()): string => formatRemaining(d.rec.expiresAt - now);
 export { fmtBytes };
@@ -55,8 +60,8 @@ function NativeOfflinePlay({ d, onClose, engine }: { d: LocalDownload; onClose: 
           try {
             const e = JSON.parse(json) as { type: string; playSessionId: string; positionSec: number };
             if (e.playSessionId !== sid) return;
-            if (e.type === 'progress' || e.type === 'pause' || e.type === 'stop') void engine.savePosition(l.rec.id, e.positionSec > l.durationSec - 90 ? 0 : e.positionSec);
-            if (e.type === 'ended') void engine.savePosition(l.rec.id, 0);
+            if (e.type === 'progress' || e.type === 'pause' || e.type === 'stop') void engine.savePosition(l.rec.id, e.positionSec, spot(l, e.positionSec)).then(() => (e.type === 'progress' ? undefined : engine.sendPosition(l.rec.id)));
+            if (e.type === 'ended') void engine.savePosition(l.rec.id, l.durationSec, spot(l, l.durationSec)).then(() => engine.sendPosition(l.rec.id));
             if (e.type === 'closed') delete w.__evsiuNativeEvent;
           } catch {
             /* not ours */
@@ -86,14 +91,15 @@ function WebOfflinePlayer({ d, onClose, engine, app }: { d: LocalDownload; onClo
       void v.play().catch(() => undefined);
     };
     v.addEventListener('loadedmetadata', onMeta, { once: true });
-    const tick = setInterval(() => v.currentTime > 5 && void e.savePosition(d.rec.id, v.ended || v.currentTime > d.durationSec - 90 ? 0 : v.currentTime), 5000);
+    const tick = setInterval(() => v.currentTime > 5 && !v.paused && void e.savePosition(d.rec.id, v.currentTime, spot(d, v.currentTime)), 5000);
     return () => {
       clearInterval(tick);
       // Read the position before detach() resets the element; a copy that never started keeps its saved spot.
       const at = v.currentTime;
       const ended = v.ended || at > d.durationSec - 90;
       detach();
-      if (ended || at > 5) void e.savePosition(d.rec.id, ended ? 0 : at);
+      // Continue Watching on every device follows (at the next connection when there is none now)
+      if (ended || at > 5) void e.savePosition(d.rec.id, ended ? d.durationSec : at, spot(d, ended ? d.durationSec : at)).then(() => e.sendPosition(d.rec.id));
     };
   }, [d.rec.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
