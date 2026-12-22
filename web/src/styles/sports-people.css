@@ -35,12 +35,6 @@ html.layout-tv .pe-pog-h { font-size: var(--tv-lab, 22px); }
 .pe-team-face img { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; object-fit: contain; object-position: bottom center; filter: drop-shadow(0 18px 24px rgba(0, 0, 0, .55)); }
 @media (max-width: 760px) { .pe-team-face { display: none; } }
 
-/* field sports strip */
-.pe-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin: 1rem 0; }
-.pe-strip-i { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.pe-strip-i .pe-fig { flex-direction: column; align-items: center; text-align: center; justify-self: center; }
-.pe-strip-pos { position: absolute; left: .4rem; top: .2rem; font: 500 2.4rem/1 var(--font-display, 'Jost', system-ui, sans-serif); color: rgba(255, 255, 255, .5); z-index: 1; }
-
 @media (max-width: 760px) {
   .pe-faces { gap: .5rem; margin-top: .8rem; }
   .pe-fig, .pe-fig.r { gap: .4rem; flex-direction: column; align-items: center; text-align: center; justify-self: center; }
@@ -55,11 +49,6 @@ body .sx2 .b3-team .pe-mine-logo .tb { display: block; }
 
 /* league tile on a league page and in the league list: the logo on plain dark glass (replaces the letters on a gradient) */
 html body .sx2 .lm-tile.pe-lt { min-width: 0; padding: 14px; border-radius: 22px; background: rgba(18, 20, 28, .72); border: 1px solid rgba(255, 255, 255, .0); box-shadow: 0 14px 30px rgba(0, 0, 0, .45); }
-
-/* hub hero ghost mark and the small league heads: logo instead of letters */
-.s4-hero-mark.pe-ghost { opacity: .08; line-height: 0; }
-.pe-ghost-logo { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
-.sx-t-head > b.pe-head { display: inline-flex; align-items: center; gap: .5rem; opacity: 1; }
 
 /* leaders: up to five across on wide screens (the phone keeps one column) */
 @media (min-width: 761px) { html body .ev-pod { grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); } }

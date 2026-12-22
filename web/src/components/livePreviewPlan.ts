@@ -61,4 +61,3 @@ export function pickPreviewLevel(levels: LevelInfo[], maxBw = PREVIEW_MAX_BW): n
   return pickTileRung(levels.map((l) => ({ bw: l.bitrate, height: l.height, hevc: /hvc1|hev1|av01|vp09/i.test(l.videoCodec ?? '') })), maxBw);
 }
 
-export type TileState = 'logo' | 'loading' | 'video';

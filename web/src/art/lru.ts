@@ -7,9 +7,6 @@ export class DecodedLru<K> {
   get size(): number {
     return this.m.size;
   }
-  has(k: K): boolean {
-    return this.m.has(k);
-  }
   /** register or refresh `k`; `drop` gives its bitmap back. Returns the keys evicted (already dropped). */
   touch(k: K, drop?: () => void, keep?: (k: K) => boolean): K[] {
     const prev = this.m.get(k);

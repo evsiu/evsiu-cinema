@@ -126,14 +126,6 @@ export class SearchIndex {
     this.add(docs);
   }
 
-  get size(): number {
-    return this.docs.length;
-  }
-
-  has(id: string): boolean {
-    return this.ids.has(id);
-  }
-
   get(id: string): SearchDoc | undefined {
     const i = this.ids.get(id);
     return i === undefined ? undefined : this.docs[i];

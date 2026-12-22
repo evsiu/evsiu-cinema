@@ -1,7 +1,7 @@
 // Shared plumbing for the sports sources (batch 1): a polite request budget, a gzip disk cache with a TTL per endpoint class, and the
 // descriptive User-Agent every provider is sent. Nothing here knows about a particular provider.
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -128,5 +128,4 @@ export class DiskCache {
       }
     } catch { /* best effort */ }
   }
-  exists(): boolean { return existsSync(this.dir); }
 }

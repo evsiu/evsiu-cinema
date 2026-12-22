@@ -21,17 +21,11 @@ html.layout-tv .prepare .prepare-layout { width: min(88rem, calc(100% - 12rem));
 .prepare-numbers .prepare-pct { position: static; font-size: 1.5rem; font-weight: 500; color: #f5f1ea; }
 .prepare-elapsed { margin-left: auto; opacity: .8; }
 .prepare-msg { margin: 0; font-size: 1.05rem; }
-.prepare-trail { display: flex; flex-wrap: wrap; gap: .2rem .4rem; margin: 0; padding: 0; list-style: none; font-size: .9rem; color: var(--ink2, #cfc9ba); }
-.prepare-trail li { display: inline-flex; gap: .45rem; align-items: baseline; opacity: .6; transition: opacity .4s; }
-.prepare-trail li + li::before { content: '\203A'; opacity: .6; margin-right: .1rem; }
-.prepare-trail li.active { opacity: 1; color: #f5f1ea; }
-.prepare-trail li.halted { opacity: .9; }
-.prepare-trail .step-time { font-size: .78rem; opacity: .7; font-variant-numeric: tabular-nums; }
 .prepare-actions { margin-bottom: 0; }
 @media (max-width: 860px) {
   .prepare .prepare-layout { grid-template-columns: 1fr; row-gap: 1.2rem; justify-items: center; text-align: center; }
   .prepare-body { width: 100%; align-items: center; }
-  .prepare-numbers, .prepare-trail { justify-content: center; }
+  .prepare-numbers { justify-content: center; }
   .prepare-elapsed { margin-left: 0; }
   .prepare-actions { justify-content: center; position: sticky; bottom: 0; padding: .6rem 0 .2rem; background: linear-gradient(180deg, rgba(10,11,16,0), rgba(10,11,16,.85) 40%); }
 }
@@ -40,14 +34,6 @@ html.layout-tv .prepare .prepare-layout { width: min(88rem, calc(100% - 12rem));
 .prepare[data-failed="1"] .kicker { color: #ff6b81; }
 
 /* source detail: a compact line of what the server really reported (who asked, quality lane, indexers searched, release size, the usual time) */
-.prepare-detail { display: flex; flex-wrap: wrap; gap: .35rem 1.6rem; margin: 0; padding: 0; }
-.prepare-detail > div { display: flex; gap: .5rem; align-items: baseline; min-width: 0; }
-.prepare-detail dt { font-size: .82rem; opacity: .62; font-weight: 400; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
-.prepare-detail dd { margin: 0; font-size: .95rem; font-weight: 400; font-variant-numeric: tabular-nums; }
-html.layout-tv .prepare-detail dt { font-size: max(var(--tv-lab, 22px), 1em); }
-html.layout-tv .prepare-detail dd { font-size: max(var(--tv-lab, 22px), 1em); }
-html:not(.layout-tv) .prepare-detail dt { font-size: max(14px, .82rem); }
-@media (max-width: 860px) { .prepare-detail { justify-content: center; } }
 
 /* ---- Stage ledger (docs/notes/swarm-fx-integration-2026-11-06.md) ---- */
 .prepare { --prep-tint: var(--accent, #9aa4ff); }

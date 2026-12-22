@@ -151,8 +151,6 @@ export class ChannelNumbers {
     } catch { /* first run */ }
   }
 
-  get size(): number { return this.book.size; }
-
   /** the channel's lasting key: its source id (iptv-org id, pluto.<slug>, stvp.<id>, xumo.<id>) */
   static keyOf(e: Pick<NumberedEntry, 'id' | 'name'>): string { return (e.id || `name:${e.name}`).trim().toLowerCase(); }
 

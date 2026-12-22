@@ -469,11 +469,6 @@ export class HedgedSearch {
     return e && this.now() - e.at < 10 * 60_000 ? e.hits : [];
   }
 
-  summary(): Record<string, unknown> {
-    const d = [...this.durations].sort((a, b) => a - b);
-    return { mode: this.cfg.mode, counters: this.counters, parked: [...this.parked].filter(([, t]) => t > this.now()).map(([id]) => id), searchMs: { n: d.length, p50: d[Math.floor(d.length * 0.5)] ?? null, p95: d[Math.floor(d.length * 0.95)] ?? null } };
-  }
-
   /**
    * The ReleasePrefilter `search` hook: race the arr's interactive search with the hedge. The hedge starts only when the arr has not answered
    * after afterMs; if it has not answered by the deadline either, the hedge's hits are used (pushed through the arr's decision engine) and the

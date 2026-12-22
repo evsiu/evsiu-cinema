@@ -4,7 +4,7 @@
 :root { --lk-ring: rgba(142, 193, 255, 0.55); --lk-glow: 0 0 0 1px rgba(142, 193, 255, 0.28), 0 14px 38px -8px rgba(110, 160, 235, 0.45); }
 
 /* plates (G1 / G2 / settings rows / sports tables): frosted by default */
-body .sx-g2, .setting, .setr {
+body .sx-g2, .setting {
   background: linear-gradient(160deg, rgba(60, 72, 96, 0.5), rgba(18, 24, 34, 0.78) 62%), rgba(14, 18, 26, 0.7);
   border: 0;
   box-shadow: inset 0 1px 0 rgba(170, 200, 255, 0.14), inset 0 0 22px -12px rgba(170, 200, 255, 0.2), 0 14px 34px rgba(0, 0, 0, 0.4);
@@ -27,11 +27,11 @@ html.kbd .poster-card.is-focused .card-art, html.kbd .land-card.is-focused .card
 html.kbd .tab.is-focused, .tab:focus-visible { outline: 2px solid var(--lk-ring); outline-offset: 2px; box-shadow: var(--lk-glow); }
 
 /* More / settings: descriptions are plain text, no boxed borders */
-.setting-label small, .settings-section p, .settings-section .small, .settings-section .muted, .settings-list p, .settings-list small, .settings-list .setting-hint { border: 0 !important; box-shadow: none !important; background: none !important; padding-left: 0; padding-right: 0; border-radius: 0; }
+.setting-label small, .settings-section p, .settings-section .small, .settings-section .muted, .settings-list p, .settings-list small { border: 0 !important; box-shadow: none !important; background: none !important; padding-left: 0; padding-right: 0; border-radius: 0; }
 .settings-section .setting { border: 0; }
 
 /* thin display type wins over the later apple/liquid sheets (user: thin Apple-TV Jost titles, never medium/bold) */
-body .hero .hero-title, body .title-hero h1, body .title-name, body .title-page .title-name, body .page-title, body .row-title, body .sh-title, body .lg-title {
+body .hero .hero-title, body .title-hero h1, body .title-name, body .title-page .title-name, body .page-title, body .row-title {
   font-family: var(--font-display); font-weight: 300; letter-spacing: -0.015em;
 }
 body .hero .hero-title { font-size: 5.4rem; }

@@ -5,20 +5,15 @@
    4. Chromium 85 safe: no aspect-ratio, inset, :is(), :has(), container queries. */
 :root {
   --fx-ease-out: cubic-bezier(.22, 1, .36, 1);     /* arriving, focus lift */
-  --fx-ease-in: cubic-bezier(.64, 0, .78, 0);      /* leaving */
   --fx-ease-io: cubic-bezier(.65, 0, .35, 1);      /* ambient loops, sweeps */
   --fx-ease-pop: cubic-bezier(.34, 1.56, .64, 1);  /* confirm / favourite (overshoot) */
   --fx-d-instant: 90ms;
   --fx-d-fast: 160ms;
   --fx-d-base: 260ms;
-  --fx-d-slow: 420ms;
   --fx-d-hero: 700ms;
-  --fx-stagger: 40ms;
   --fx-accent: #db8675;
-  --fx-live: #ff453a;
-  --fx-ok: #9da073;
 }
-html.layout-tv, html.native-tv { --fx-d-base: 200ms; --fx-d-slow: 320ms; --fx-d-hero: 480ms; --fx-stagger: 24ms; }
+html.layout-tv, html.native-tv { --fx-d-base: 200ms; --fx-d-hero: 480ms; }
 
 /* ---- Effects: Off (and an Auto that resolved to Off) = no loops, no one-shot longer than a fade ---- */
 html[data-fx="off"] *, html[data-fx="off"] *::before, html[data-fx="off"] *::after {
@@ -32,38 +27,22 @@ html[data-fx="off"] *, html[data-fx="off"] *::before, html[data-fx="off"] *::aft
 /* Lite: the same list tv.css silences on glass-lite, now also for a person who picks Lite on a fast device */
 html[data-fx="lite"] .amb-1, html[data-fx="lite"] .amb-2, html[data-fx="lite"] .amb-3,
 html[data-fx="lite"] .profiles-page::before, html[data-fx="lite"] .profiles-page::after,
-html[data-fx="lite"] .prepare-bg .art, html[data-fx="lite"] .prepare-beam, html[data-fx="lite"] .prepare-halo, html[data-fx="lite"] .prepare-poster, html[data-fx="lite"] .prepare-sheen,
-html[data-fx="lite"] .lg-hero, html[data-fx="lite"] .sg-card.k-in, html[data-fx="lite"] .sx-hero.k-in::before, html[data-fx="lite"] .sk::after,
-html[data-fx="lite"] .fx-breathe, html[data-fx="lite"] .bm-sparkle .bp-motif, html[data-fx="lite"] .bm-stars .bp-motif, html[data-fx="lite"] .seasonal-backdrop .mote,
-html[data-fx="lite"] .fx-loop { animation: none !important; will-change: auto !important; }
+html[data-fx="lite"] .prepare-bg .art, html[data-fx="lite"] .prepare-beam, html[data-fx="lite"] .sg-card.k-in, html[data-fx="lite"] .sk::after,
+html[data-fx="lite"] .fx-breathe, html[data-fx="lite"] .seasonal-backdrop .mote { animation: none !important; will-change: auto !important; }
 html[data-fx="lite"] .sk { background: rgba(255, 255, 255, .08); }
-html[data-fx="lite"] .sk::after, html[data-fx="lite"] .fx-skel::after { display: none; }
+html[data-fx="lite"] .sk::after { display: none; }
 
 /* ---- shimmer skeleton: a sheen layer slid with transform (compositor), not background-position (repaint) ---- */
-.fx-skel { position: relative; overflow: hidden; background: rgba(255, 255, 255, .06); border-radius: 12px; }
-.fx-skel::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .12), transparent); transform: translateX(-100%); animation: fx-sk 1.5s var(--fx-ease-io) infinite; }
 @keyframes fx-sk { to { transform: translateX(280%); } }
-html.glass-lite .fx-skel::after { display: none; }
 /* a thin progress sliver at the top of a loading page (appears after 250 ms so quick loads never flash it) */
-.fx-sliver { position: fixed; left: 0; top: 0; width: 100%; height: 3px; z-index: 60; overflow: hidden; pointer-events: none; opacity: 0; animation: fx-fade-in var(--fx-d-base) 250ms forwards; }
-.fx-sliver::after { content: ""; position: absolute; left: 0; top: 0; width: 40%; height: 100%; background: var(--fx-accent); border-radius: 3px; animation: fx-sliver 1.2s var(--fx-ease-io) infinite; }
-@keyframes fx-sliver { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
-@keyframes fx-fade-in { to { opacity: 1; } }
 
 /* ---- LIVE ping: a ring that scales and fades (was a growing box-shadow) ---- */
-.fx-live { position: relative; display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: var(--fx-live); }
-.fx-live::after { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: var(--fx-live); opacity: 0; animation: fx-ping 1.8s var(--fx-ease-out) infinite; }
 @keyframes fx-ping { from { transform: scale(1); opacity: .7; } to { transform: scale(var(--ping, 3.2)); opacity: 0; } }
 
 /* ---- press feedback: a small, fast squeeze (pointer / touch). TV has no pointer, the focus lift is its feedback ---- */
-html[data-fx="full"] .btn:active, html[data-fx="full"] .chip:active, html[data-fx="full"] .icon-btn:active, html[data-fx="full"] .fx-press:active { transform: scale(.96); transition-duration: var(--fx-d-instant); }
+html[data-fx="full"] .btn:active, html[data-fx="full"] .chip:active, html[data-fx="full"] .icon-btn:active { transform: scale(.96); transition-duration: var(--fx-d-instant); }
 
 /* ---- staggered entrance (one-shot; Lite and Off: none). Put .fx-rise on a list/grid; its children rise in turn ---- */
-html[data-fx="full"] .fx-rise > * { opacity: 0; animation: fx-rs var(--fx-d-slow) var(--fx-ease-out) forwards; animation-delay: calc(var(--i, 0) * var(--fx-stagger)); }
-html[data-fx="full"] .fx-rise > *:nth-child(1) { --i: 0; } html[data-fx="full"] .fx-rise > *:nth-child(2) { --i: 1; } html[data-fx="full"] .fx-rise > *:nth-child(3) { --i: 2; }
-html[data-fx="full"] .fx-rise > *:nth-child(4) { --i: 3; } html[data-fx="full"] .fx-rise > *:nth-child(5) { --i: 4; } html[data-fx="full"] .fx-rise > *:nth-child(6) { --i: 5; }
-html[data-fx="full"] .fx-rise > *:nth-child(7) { --i: 6; } html[data-fx="full"] .fx-rise > *:nth-child(8) { --i: 7; } html[data-fx="full"] .fx-rise > *:nth-child(n+9) { --i: 8; }
-@keyframes fx-rs { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 
 /* ---- page enter: the existing page-in / page-push keyframes, timed from the tokens; Lite is a bare fade ---- */
 html[data-fx="lite"] .page { animation-duration: var(--fx-d-fast); }
@@ -98,7 +77,6 @@ html:not([data-fx="off"]) :focus > svg[data-ic="bell"], html:not([data-fx="off"]
 html:not([data-fx="off"]) [data-pressed] > svg[data-ic="search"], html:not([data-fx="off"]) :active > svg[data-ic="search"] { animation: fx-grow 440ms var(--fx-ease-out) 1; }
 html:not([data-fx="off"]) :focus > svg[data-ic="airplay"], html:not([data-fx="off"]) :hover > svg[data-ic="airplay"] { animation: fx-wave 600ms var(--fx-ease-out) 1; }
 html:not([data-fx="off"]) :focus > svg[data-ic="download"], html:not([data-fx="off"]) :hover > svg[data-ic="download"] { animation: fx-dl 600ms var(--fx-ease-out) 1; }
-html[data-fx="full"]:not(.layout-tv):not(.native-tv):not(.glass-lite) .fx-busy > svg[data-ic="download"] { animation: fx-dl 1.2s var(--fx-ease-io) infinite; }
 /* favourite / rating heart: fills and pops when it turns on */
 [aria-pressed="true"] > svg[data-ic="love"], [aria-pressed="true"] > svg[data-ic="heart"], .is-on > svg[data-ic="love"], .is-on > svg[data-ic="heart"] { fill: var(--fx-accent); stroke: var(--fx-accent); }
 html:not([data-fx="off"]) [aria-pressed="true"] > svg[data-ic="love"], html:not([data-fx="off"]) .is-on > svg[data-ic="love"],
@@ -112,8 +90,6 @@ html:not([data-fx="off"]) svg[data-ic="check"] path { stroke-dasharray: 1; strok
 .fx-d-in { display: inline-block; animation: fx-d-in 520ms var(--fx-ease-out) 1 both; }
 @keyframes fx-d-in { from { opacity: 0; transform: translateY(.45em); } to { opacity: 1; transform: none; } }
 html[data-fx="lite"] .fx-d-in { animation-duration: var(--fx-d-fast); }
-.fx-flash { display: inline-block; animation: fx-flash 900ms var(--fx-ease-out) 1; }
-@keyframes fx-flash { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
 
 /* ---- art wash behind hero art: two soft blobs of the artwork's own colour, painted once (static; allowed on TV) ---- */
 .fx-wash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0;
@@ -142,9 +118,6 @@ html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout
   html:not(.layout-tv) .error-note.compact { margin-top: 3.8rem; }
   html:not(.layout-tv) .f1h { padding-top: calc(env(safe-area-inset-top, 0px) + 4.2rem); }
 }
-
-/* ---- Live guide on a TV: the subtitle is one line (it wrapped under the top bar), the detail tooltip never covers guide cells ---- */
-html.layout-tv .live-head .page-sub { max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- title page on a TV: the "Leaves the NAS" note meets the 22 px floor; the wash sits under the scrims ---- */
 html.layout-tv .title-page .leaving { font-size: 1.375rem; }

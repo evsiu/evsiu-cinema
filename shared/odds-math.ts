@@ -7,16 +7,6 @@ export function americanToDecimal(a: number): number | undefined {
   if (!Number.isFinite(a) || Math.abs(a) < 100) return undefined;
   return a > 0 ? 1 + a / 100 : 1 + 100 / -a;
 }
-/** fractional "5/2" or (5, 2) -> decimal 3.5 */
-export function fractionalToDecimal(num: number | string, den?: number): number | undefined {
-  if (typeof num === 'string') {
-    const m = /^\s*(\d+(?:\.\d+)?)\s*[/-]\s*(\d+(?:\.\d+)?)\s*$/.exec(num);
-    if (!m) return undefined;
-    return fractionalToDecimal(Number(m[1]), Number(m[2]));
-  }
-  if (den === undefined || den <= 0 || num < 0 || !Number.isFinite(num)) return undefined;
-  return 1 + num / den;
-}
 /** raw implied chance of a decimal price (margin included) */
 export const impliedFromDecimal = (d: number): number => 1 / d;
 /** sum of the raw implied chances ("book sum"); the overround is this minus 1 */

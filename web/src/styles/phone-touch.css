@@ -12,7 +12,7 @@
   html:not(.layout-tv) :is(input[type=search], input[type=text], input[type=email], input[type=password], input[type=url], input[type=tel], input:not([type])) { min-height: 44px; }
 
   /* text-like links and tiny buttons: a bigger hit box that does not move the layout */
-  html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, button.link, .collection-link) { position: relative; }
+  html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, button.link) { position: relative; }
   html:not(.layout-tv) :is(.btn-text, .link, .row-title-link, .about-credits a, [data-testid="collection-link"], [data-testid="title-more"]) { padding: 15px 6px; margin: -15px -6px; }
   html:not(.layout-tv) .ch-star { position: absolute; }
   html:not(.layout-tv) :is(.ch-star, .card-more)::after { content: ''; position: absolute; inset: -9px; }

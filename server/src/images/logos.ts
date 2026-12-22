@@ -83,10 +83,6 @@ export class TmdbLogos {
     for (const r of state.kvAll(NS)) this.mem.set(r.key, { path: r.value === NONE ? null : r.value, at: r.at });
   }
 
-  get enabled(): boolean {
-    return !!this.token;
-  }
-
   /** the logo we already know for a title id ("tmdb-movie-9479"), or undefined; a miss queues a lookup */
   peek(titleId: string): ImageRef | undefined {
     const m = /^tmdb-(movie|tv)-(\d+)$/.exec(titleId);

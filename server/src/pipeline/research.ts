@@ -176,11 +176,6 @@ export class Researcher {
     return 'not-released';
   }
 
-  /** the day a title found not released can exist (diagnostics, tests) */
-  unreleasedInfo(key: string): { at: number; date?: string } | undefined {
-    return this.unreleased.get(key);
-  }
-
   private recentlyUnreleased(key: string): boolean {
     const u = this.unreleased.get(key);
     return !!u && this.now() - u.at < 300_000;

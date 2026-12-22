@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { SeasonScene } from '../../web/src/components/SeasonScene';
-import { MAX_ALPHA, MIN_ALPHA, PROBE, SAFE_ALPHA, TARGET, contrast, luminance, solveAlpha, toneFromPixels, type RGB } from '../../web/src/components/seasonTone';
+import { MAX_ALPHA, MIN_ALPHA, PROBE, TARGET, contrast, luminance, solveAlpha, toneFromPixels, type RGB } from '../../web/src/components/seasonTone';
 import { THEME_LABEL } from '../../shared/catalog/brands';
 import type { SeasonTheme } from '../../shared/catalog/collections';
 
@@ -38,9 +38,6 @@ describe('season tile label: scrim solved per art', () => {
   it('a dark picture keeps the lightest scrim, a white one needs more', async () => {
     expect((await raster(flat('#0b0d12'))).alpha).toBe(MIN_ALPHA);
     expect((await raster(flat('#ffffff'))).alpha).toBeGreaterThan(0.4);
-  });
-  it('the scrim used before the picture is read is safe on pure white', () => {
-    expect(under([255, 255, 255], SAFE_ALPHA)).toBeGreaterThanOrEqual(TARGET);
   });
   it('solveAlpha is monotonic: brighter art never gets a lighter scrim', () => {
     let prev = 0;

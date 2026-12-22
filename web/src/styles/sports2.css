@@ -1,20 +1,15 @@
 /* Sports round 28: player pages, rosters, animated stat visuals. Every animation is switched off for prefers-reduced-motion. */
 @keyframes sp-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes sp-pop { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: none; } }
-@keyframes sp-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-@keyframes sp-sweep { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
-@keyframes sp-ring { from { stroke-dashoffset: var(--len); } to { stroke-dashoffset: var(--off); } }
 
 
 /* clickable players in game pages and league leaders */
-.gp-perf.link, .gp-box-row.link { cursor: pointer; transition: background .15s, transform .15s var(--ease-out); border-radius: 14px; }
-.gp-perf.link:hover, .gp-box-row.link:hover { background: rgba(255,255,255,.09); }
-.gp-perf.link[data-focused="true"], .gp-box-row.link[data-focused="true"], .lg-leader-rest li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255,255,255,.12); }
+.lg-leader-rest li[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: -2px; background: rgba(255,255,255,.12); }
 .lg-leader-rest li { border-radius: 14px; }
 
 /* Formula 1 analytics */
 .f1-title small { text-transform: uppercase; letter-spacing: .14em; opacity: .7; } .f1-title h1 { margin: 4px 0; }
-.f1-veil { max-width: 640px; margin: 24px auto; text-align: center; } .f1-veil [data-focus-section], .f1-veil .focus-section { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.f1-veil { max-width: 640px; margin: 24px auto; text-align: center; } .f1-veil [data-focus-section] { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
 .f1-chart { width: 100%; height: auto; overflow: visible; } .f1-grid { stroke: rgba(255,255,255,.09); stroke-width: 1; } .f1-axis { font-size: 10.5px; fill: rgba(255,255,255,.55); }
 .f1-line polyline { fill: none; stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: f1-draw 1.4s calc(var(--i) * 90ms) cubic-bezier(.3,.7,.2,1) forwards; transition: opacity .25s, stroke-width .25s; }
 .f1-line circle { fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; } .f1-code { font-size: 11px; font-weight: 400; fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; }

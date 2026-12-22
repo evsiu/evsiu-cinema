@@ -50,7 +50,7 @@ import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { longPartyLink, partyHub, shortPartyLink, usePartyShareLink } from '../party/session';
 import { isTvClient } from '../art/loader';
-import { usePartyView } from '../party/PartyChat';
+import { usePartyView } from '../party/usePartyView';
 import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';

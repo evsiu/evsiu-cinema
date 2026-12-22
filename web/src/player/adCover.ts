@@ -82,7 +82,6 @@ export class AdSampler {
     if (box === undefined) return undefined;
     return { box, bugs: findBugs(this.before, this.duringAll, box) };
   }
-  reset(): void { this.ring = []; this.before = []; this.history = []; this.duringAll = []; }
 }
 
 const KEY = (k: string) => `evsiu.adgeo:${k}`;

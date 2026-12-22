@@ -99,7 +99,7 @@ html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.0
 .gl-side { display: inline-flex; align-items: center; gap: .55rem; min-width: 0; }
 .gl-side b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gl-side.win b { font-weight: 600; }
-.gl-side .sg-badge, .gl-side img { flex: none; }
+.gl-side img { flex: none; }
 .gl-short { display: none; }
 .gl-at { flex: none; color: rgba(255, 255, 255, .4); font-size: max(14px, .9rem); }
 

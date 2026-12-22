@@ -4,14 +4,13 @@
 //   GameHeroArt - a team game's hero: abbreviation watermark + ONE featured player under each team (QB, leading scorer, starting pitcher ...)
 //   PlayerOfGame- the best stat line once the game is final
 //   TeamFace    - a team page's featured player (QB ...) in the hero
-//   LeadersStrip- field sports (F1, golf, cycling ...): the top 3 to 5 with photos
 // A missing photo is a neutral team-coloured badge with initials, never a body figure. Kids profiles get no photos at all (usePortrait), only crests and initials.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { leagueLogoRef, logoPath, wordmark, type LogoRef } from '../../../shared/sports-art';
 import { featuredFor, playerOfGame, teamFace, type Featured } from '../../../shared/sports-people';
-import { leagueById, type FieldEntry, type GameDetail, type SportSide, type RosterPlayer } from '../../../shared/sports';
+import { leagueById, type GameDetail, type SportSide, type RosterPlayer } from '../../../shared/sports';
 import { artMode } from './artMode';
 import { snap } from './sportsLogo';
 import { mockLogo } from './sportsArtMock';
@@ -144,19 +143,3 @@ export function TeamFace({ roster, sport, color, league, className = '' }: { ros
   );
 }
 
-/** field sports: the top 3 to 5 of a leaderboard with photos instead of a head-to-head */
-export function LeadersStrip({ field, golf, n = 5, children }: { field: FieldEntry[]; golf?: boolean; n?: number; children?: (f: FieldEntry) => React.ReactNode }) {
-  const top = field.slice(0, Math.min(5, Math.max(3, n)));
-  if (top.length < 3) return null;
-  return (
-    <div className="pe-strip" data-testid="leaders-strip">
-      {top.map((f) => (
-        <div key={f.pos + f.name} className="pe-strip-i">
-          <b className="pe-strip-pos">{f.pos}</b>
-          <FeaturedFigure f={{ name: f.name, headshot: f.headshot, role: golf ? 'To par' : 'Gap', line: f.value, side: 'away' }} h={150} />
-          {children?.(f)}
-        </div>
-      ))}
-    </div>
-  );
-}

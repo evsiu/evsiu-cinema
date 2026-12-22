@@ -12,7 +12,6 @@
   --atv-r-card: 22px; /* posters, landscape cards, tiles */
   --atv-r-plate: 28px; /* shelves, panels, menus */
   --atv-r-row: 20px; /* settings / list rows */
-  --atv-weight: 500; /* the heaviest weight the app uses */
   --atv-shadow-card: 0 14px 30px -14px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.22);
   --atv-shadow-plate: 0 22px 50px -22px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.2);
   --atv-glow: 0 0 0 0 transparent, 0 22px 44px -12px rgba(var(--atv-tint), 0.5), 0 0 34px -6px rgba(var(--atv-tint), 0.32);
@@ -57,13 +56,13 @@
 
 /* ---------- 2. type: sentence case, one family, 400 / 500 ---------- */
 /* section titles and kickers: no caps, no wide tracking, quiet colour */
-.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .prepare .kicker, .prepare-detail dt, .about-sheet .sheet-h, .about-sheet .pref-label, .playback-prefs .quality-chips .pref-label, .vp-panel h3, .tmenu-h, .tmenu-rate-h, .curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
+.page:not(.sx2) .kicker, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .prepare .kicker, .vp-panel h3, .tmenu-h, .tmenu-rate-h, .curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
   text-transform: none;
   letter-spacing: 0.005em;
   font-family: var(--atv-ui);
   font-weight: 500;
 }
-.page:not(.sx2) .kicker, .page:not(.sx2) .side-h, .prepare .kicker, .prepare-detail dt, .curated-head .kicker { color: var(--ink2); font-weight: 400; }
+.page:not(.sx2) .kicker, .prepare .kicker, .curated-head .kicker { color: var(--ink2); font-weight: 400; }
 .curated-page[data-group='franchises'] .cp-copy .page-title { text-transform: none; letter-spacing: -0.015em; }
 /* row titles ('Continue Watching'): medium UI weight at a calm size, not a big display line */
 .page:not(.sx2) .row-title, .page:not(.sx2) .row-title-link {
@@ -95,7 +94,7 @@ html.layout-tv .page:not(.sx2) .row-title { font-size: 1.55rem; }
 .poster-type.pt-2 span, .poster-type.pt-3 span, .poster-type.pt-1 span { letter-spacing: 0.005em; text-transform: none; border: 0; padding: 0; }
 .poster-type.pt-2 span { font-size: 1.3rem; line-height: 1.15; }
 /* numerals that were mono / tabular for the scoreboard feel: UI font, tabular kept for alignment only */
-.page:not(.sx2) .mono, .page:not(.sx2) .ch-num, .page:not(.sx2) .guide2-slot, .page:not(.sx2) .guide2-nowchip, .vp-times > span, .time-current, .prepare-numbers, .prepare-elapsed, .vp .mono {
+.page:not(.sx2) .mono, .page:not(.sx2) .ch-num, .page:not(.sx2) .guide2-slot, .page:not(.sx2) .guide2-nowchip, .vp-times > span, .prepare-numbers, .prepare-elapsed, .vp .mono {
   font-family: var(--atv-ui);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
@@ -104,7 +103,7 @@ html.layout-tv .page:not(.sx2) .row-title { font-size: 1.55rem; }
 
 /* ---------- 3. rows and cards: bigger radius, calm shadow, lift + glow focus ---------- */
 .page:not(.sx2) .rows { row-gap: var(--atv-row-gap); }
-.page:not(.sx2) .card-art, .page:not(.sx2) .dl-poster, .page:not(.sx2) .brand-tile, .page:not(.sx2) .bt-tile { border-radius: var(--atv-r-card); box-shadow: var(--atv-shadow-card); }
+.page:not(.sx2) .card-art, .page:not(.sx2) .dl-poster, .page:not(.sx2) .brand-tile { border-radius: var(--atv-r-card); box-shadow: var(--atv-shadow-card); }
 .page:not(.sx2) .card-art::after {
   /* the white inner ring is gone: a soft specular wash that fades in on focus */
   box-shadow: none;
@@ -119,7 +118,7 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
 .page:not(.sx2) .card-meta, .page:not(.sx2) .card-caption { color: var(--ink2); font-weight: 400; }
 .page:not(.sx2) .card-title { font-weight: 500; letter-spacing: 0; }
 /* service / availability stamp on posters (NETFLIX in a boxed outline): a quiet frosted tag instead */
-.page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp {
+.page:not(.sx2) .poster-chip {
   border: 0;
   box-shadow: none;
   border-radius: 999px;
@@ -129,20 +128,16 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
   font-weight: 500;
   text-transform: none;
 }
-.page:not(.sx2) .poster-chip, .page:not(.sx2) .card-stamp { padding-left: 0.7em; padding-right: 0.7em; }
+.page:not(.sx2) .poster-chip { padding-left: 0.7em; padding-right: 0.7em; }
 
 /* ---------- 4. glass plates (settings rows, shelves, panels, tiles): translucent fill + top light, no stroke ---------- */.page:not(.sx2) .setting,
-.page:not(.sx2) .setr,
-.page:not(.sx2) .setting-row,
 .page:not(.sx2) .dl-row,
 .page:not(.sx2) .dl-item,
 .page:not(.sx2) .live-chan,
-.page:not(.sx2) .prepare-detail,
 .page:not(.sx2) .profile-tag,
 .page:not(.sx2) .info-pair,
 .page:not(.sx2) .lps-tile,
 .page:not(.sx2) .ep,
-.page:not(.sx2) .ep-row,
 .page:not(.sx2) .season-btn,
 .page:not(.sx2) .brand-pill {
   border: 0;
@@ -151,12 +146,9 @@ html.kbd .page:not(.sx2) .poster-card.is-focused .card-art, html.kbd .page:not(.
   box-shadow: var(--atv-top-light), var(--atv-shadow-card);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .setting,
-html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .setr,
-html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .setting-row,
 html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .dl-row,
 html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .dl-item,
 html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .ep,
-html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .ep-row,
 html:not(.layout-tv):not(.glass-lite):not([data-lite]) .page:not(.sx2) .info-pair {
     background: linear-gradient(165deg, rgba(var(--atv-tint), 0.14), rgba(18, 24, 36, 0.3) 70%);
     -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -288,13 +280,7 @@ html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; tra
 .prepare .chip,
 .profiles-page .chip,
 .modal .chip,
-.tmenu .chip,
-.page:not(.sx2) .tab-chip,
-.vp .tab-chip,
-.prepare .tab-chip,
-.profiles-page .tab-chip,
-.modal .tab-chip,
-.tmenu .tab-chip {
+.tmenu .chip {
   background: var(--atv-ctl);
   color: var(--ink);
   border: 0;
@@ -304,24 +290,12 @@ html.kbd .icon-btn.is-focused, html.kbd .avatar-btn.is-focused { outline: 0; tra
 .prepare .btn-capsule svg:first-child:not(.pw),
 .profiles-page .btn-capsule svg:first-child:not(.pw),
 .modal .btn-capsule svg:first-child:not(.pw),
-.tmenu .btn-capsule svg:first-child:not(.pw),
-.page:not(.sx2) .btn-capsule .play-ico,
-.vp .btn-capsule .play-ico,
-.prepare .btn-capsule .play-ico,
-.profiles-page .btn-capsule .play-ico,
-.modal .btn-capsule .play-ico,
-.tmenu .btn-capsule .play-ico { width: 1.15em; height: 1.15em; }.page:not(.sx2) .chip.active,
+.tmenu .btn-capsule svg:first-child:not(.pw) { width: 1.15em; height: 1.15em; }.page:not(.sx2) .chip.active,
 .vp .chip.active,
 .prepare .chip.active,
 .profiles-page .chip.active,
 .modal .chip.active,
-.tmenu .chip.active,
-.page:not(.sx2) .tab-chip.active,
-.vp .tab-chip.active,
-.prepare .tab-chip.active,
-.profiles-page .tab-chip.active,
-.modal .tab-chip.active,
-.tmenu .tab-chip.active { background: linear-gradient(165deg, rgba(var(--atv-tint), 0.44), rgba(var(--atv-tint), 0.24)); box-shadow: var(--atv-top-light), 0 6px 16px -8px rgba(var(--atv-tint), 0.5); }
+.tmenu .chip.active { background: linear-gradient(165deg, rgba(var(--atv-tint), 0.44), rgba(var(--atv-tint), 0.24)); box-shadow: var(--atv-top-light), 0 6px 16px -8px rgba(var(--atv-tint), 0.5); }
 @media (hover: hover) {.page:not(.sx2) .btn-capsule:hover,
 .vp .btn-capsule:hover,
 .prepare .btn-capsule:hover,
@@ -370,12 +344,6 @@ html.kbd .prepare .chip.is-focused,
 html.kbd .profiles-page .chip.is-focused,
 html.kbd .modal .chip.is-focused,
 html.kbd .tmenu .chip.is-focused,
-html.kbd .page:not(.sx2) .tab-chip.is-focused,
-html.kbd .vp .tab-chip.is-focused,
-html.kbd .prepare .tab-chip.is-focused,
-html.kbd .profiles-page .tab-chip.is-focused,
-html.kbd .modal .tab-chip.is-focused,
-html.kbd .tmenu .tab-chip.is-focused,
 .page:not(.sx2) .chip:focus-visible,
 .vp .chip:focus-visible,
 .prepare .chip:focus-visible,
@@ -393,7 +361,6 @@ html.kbd .prepare .chip.is-focused .muted,
 html.kbd .profiles-page .chip.is-focused .muted,
 html.kbd .modal .chip.is-focused .muted,
 html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
-.hero-chip { border: 0; box-shadow: var(--atv-top-light); background: rgba(var(--atv-tint), 0.2); letter-spacing: 0.01em; font-weight: 500; }
 /* tags on the title page (4K, HDR10+, CC ...): quiet tinted plates, no outline box */
 .page:not(.sx2) .badge, .page:not(.sx2) .badge.outline, .page:not(.sx2) .title-meta .badge { border: 0; box-shadow: none; border-radius: 8px; font-weight: 500; letter-spacing: 0.01em; background: rgba(var(--atv-tint), 0.16); color: var(--ink1); }
 /* metadata line: quiet, dot-separated */
@@ -415,9 +382,6 @@ html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
 .page:not(.sx2) .hero .hero-title { font-weight: 300; }
 .page:not(.sx2) .hero-overview { color: var(--ink1); font-weight: 400; }
 .page:not(.sx2) .hero-dots button { box-shadow: none; }
-
-/* ---------- 8. search ---------- */
-.search-page .side-h { font-size: 1.1rem; }
 
 /* ---------- 9. Live: guide plates, no solid white focus ---------- */
 .page:not(.sx2) .gp { border: 0; box-shadow: var(--atv-top-light); background: rgba(var(--atv-tint), 0.1); border-radius: 14px; }
@@ -441,19 +405,18 @@ html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
 .vp-bottom.glass::before { opacity: 0; }
 .vp-scrubber { border-radius: 999px; }
 .vp-track { border-radius: 999px; }
-.vp-times > span, .time-current { font-weight: 400; color: var(--ink1); }
+.vp-times > span { font-weight: 400; color: var(--ink1); }
 .vp-title, .vp-ttl { font-family: var(--atv-ui); font-weight: 500; }
 
 /* ---------- 11. menus, toasts, dialogs, sheets ---------- */
 .toast { border-radius: 999px; box-shadow: var(--atv-top-light), var(--atv-shadow-plate); font-weight: 500; }
 .toast-act { background: rgba(var(--atv-tint), 0.4); color: var(--ink); font-weight: 500; }
 .modal, .actions-menu, .season-menu, .reauth-sheet, .program-sheet, .tmenu, .vp-panel { border-radius: var(--atv-r-plate); border: 0; }
-.tmenu-h, .about-sheet .sheet-h { color: var(--ink2); font-size: 1rem; }
+.tmenu-h { color: var(--ink2); font-size: 1rem; }
 
 /* ---------- 12. profiles and Prepare ---------- */
 html.kbd .profile.is-focused .profile-avatar, .profile:hover .profile-avatar, .profile:focus-visible .profile-avatar { outline: 0; box-shadow: var(--atv-glow); transform: scale(1.08); }
 .prepare .kicker { font-size: 1.15rem; }
-.prepare-steps, .prepare-trail { font-weight: 400; }
 
 /* ---------- 13. reduced motion / Fire TV cheap path ---------- */
 @media (prefers-reduced-motion: reduce) {html.kbd .page:not(.sx2) .card.is-focused .card-art,
@@ -472,20 +435,14 @@ html.kbd .modal .chip.is-focused,
 html.kbd .tmenu .chip.is-focused,
 .page:not(.sx2) .gp.focused { transform: none; }
 }html.layout-tv .page:not(.sx2) .setting,
-html.layout-tv .page:not(.sx2) .setr,
-html.layout-tv .page:not(.sx2) .setting-row,
 html.layout-tv .page:not(.sx2) .dl-row,
 html.layout-tv .page:not(.sx2) .ep,
 html.layout-tv .page:not(.sx2) .info-pair,
 html.glass-lite .page:not(.sx2) .setting,
-html.glass-lite .page:not(.sx2) .setr,
-html.glass-lite .page:not(.sx2) .setting-row,
 html.glass-lite .page:not(.sx2) .dl-row,
 html.glass-lite .page:not(.sx2) .ep,
 html.glass-lite .page:not(.sx2) .info-pair,
 html[data-lite] .page:not(.sx2) .setting,
-html[data-lite] .page:not(.sx2) .setr,
-html[data-lite] .page:not(.sx2) .setting-row,
 html[data-lite] .page:not(.sx2) .dl-row,
 html[data-lite] .page:not(.sx2) .ep,
 html[data-lite] .page:not(.sx2) .info-pair {
