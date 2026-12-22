@@ -3926,7 +3926,10 @@ export class LiveCatalog {
     }
     const askInfo = (start: number, noDirectPlay = false) =>
       this.jf.playbackInfo(s.token, s.userId, itemId!, {
-        noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined, mediaSourceId: chosenSourceId,
+        noDirectPlay, live: isLive, startSec: start, audioIndex, subtitleIndex: o.subtitleIndex ?? -1, caps, maxBitrate: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? Math.round(maxBitrateMbps * 1e6) : undefined,
+        // Jellyfin reads the subtitle choice only when the request names the file version (MediaInfoHelper.SetDeviceSpecificData): without
+        // it another language was painted into the picture (Persian for English, Spider-Man, 22 Dec)
+        mediaSourceId: chosenSourceId ?? (o.burnInSubtitles ? chosenSource?.Id ?? undefined : undefined),
         burnInSubtitles: !!o.burnInSubtitles,
       });
     // EVSIU_PLAY_SERIAL=1: the round-5 order (ledger, then PlaybackInfo, then segments) — only for A/B measurements
@@ -4004,6 +4007,8 @@ export class LiveCatalog {
     // Jellyfin has been seen putting the file's default track in the transcode URL whatever was asked for: the URL is the
     // contract (its AudioStreamIndex decides which track ffmpeg maps), so the chosen track is set there
     if (!isLive && audioIndex !== undefined && src.TranscodingUrl) src.TranscodingUrl = withParam(src.TranscodingUrl, 'AudioStreamIndex', audioIndex);
+    // the same for subtitles painted into the picture
+    if (!isLive && o.burnInSubtitles && o.subtitleIndex !== undefined && o.subtitleIndex >= 0 && src.TranscodingUrl?.includes('SubtitleMethod=Encode')) src.TranscodingUrl = withParam(src.TranscodingUrl, 'SubtitleStreamIndex', o.subtitleIndex);
     if (!cached && !isLive && src.SupportsDirectPlay && !src.TranscodingUrl) this.pbCache.set(pbKey, info);
     // a transcode decision is kept for a few minutes too (a repeat Play / resume / episode restart skips Jellyfin's slowest call); a hit is re-aimed at the new session + start
     else if (!cached && !isLive && !liveUp && !preview && !src.SupportsDirectPlay && src.TranscodingUrl && process.env.PBINFO_HLS_CACHE !== 'off') this.pbHlsCache.set(pbKey, structuredClone(info));
