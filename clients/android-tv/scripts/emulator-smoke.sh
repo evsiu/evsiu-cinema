@@ -82,8 +82,20 @@ sleep 6
 alive
 dismiss_account_screen
 shot 1-setup
-adb shell input keyevent 66   # Enter in the address field = Connect
-sleep 12
+# Enter in the address field = Connect. With Android's on-screen keyboard open, Enter presses that keyboard's first key instead ("q"
+# lands in the address, 22 Dec): close it first, and when it opened in between, take the letter out and press again.
+keyboard_open() { adb shell dumpsys input_method | grep -q 'mInputShown=true'; }
+close_keyboard() { local i; for i in 1 2 3; do keyboard_open || return 0; adb shell input keyevent 4; sleep 1; done; }
+for i in 1 2 3; do
+  close_keyboard
+  adb shell input keyevent 66
+  sleep 2
+  screen_text | grep -qE ':4319[a-z]' || break
+  note "note: the on-screen keyboard took the Enter key; pressing again"
+  close_keyboard
+  adb shell input keyevent 123; adb shell input keyevent 67
+done
+sleep 10
 alive
 dismiss_account_screen
 shot 2-after-connect

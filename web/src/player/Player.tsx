@@ -1461,7 +1461,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
   /** the clock at the last check, whether it was running then (not just landed after a jump), and the unstick tries at this spot */
-  const unstuck = useRef({ t: -1, ran: false, n: 0 });
+  const unstuck = useRef({ t: -1, ran: false, n: 0, since: 0 });
   const noPicture = useRef(false);
   const noAudio = useRef(false);
   const silentSamples = useRef(0);
@@ -1479,16 +1479,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!v || holdPaused || !started.current) return;
       const now = Date.now();
       if (v.paused || v.ended) {
-        progressAt.current = now;
+        progressAt.current = unstuck.current.since = now;
         return;
       }
-      const step = v.currentTime - unstuck.current.t;
-      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0 };
-      const from = unstuck.current.ran ? [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime) : undefined;
-      if (from !== undefined && shouldUnstick({ stillMs: now - progressAt.current, aheadSec: v.buffered.end(from) - v.currentTime, seeking: v.seeking, tries: unstuck.current.n })) {
-        unstuck.current.n++;
-        breadcrumb('unstick', { t: v.currentTime, ready: v.readyState, n: unstuck.current.n, ahead: v.buffered.end(from) - v.currentTime, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
-        v.currentTime = unstuck.current.t;
+      // stuck = the clock was running (not just landed after a jump), then stands still while the next seconds are loaded. It has its own
+      // timer: 'playing' events, which restart the watchdog's, can come over and over from an engine whose clock does not move
+      const u = unstuck.current;
+      const step = v.currentTime - u.t;
+      const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
+      const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
+      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0, since: now };
+      else if (v.seeking || aheadSec < 2) u.since = now;
+      else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
+        u.n++;
+        u.since = now;
+        breadcrumb('unstick', { t: v.currentTime, ready: v.readyState, n: u.n, ahead: aheadSec, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+        v.currentTime = u.t;
       }
       if (now - progressAt.current > policy.opts.stallMs) {
         breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });

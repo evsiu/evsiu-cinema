@@ -50,16 +50,16 @@ async function open(page: Page) {
 }
 const time = (page: Page) => page.evaluate(() => document.querySelector<HTMLVideoElement>('.vp video')?.currentTime ?? 0);
 
-/** the film goes on by itself; if not, what the player knew at that moment is in the error */
-async function runsOn(page: Page, from: number) {
-  await expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(async (e: Error) => {
-    throw new Error(`${e.message}\n${await page.evaluate(() => {
-      const v = document.querySelector<HTMLVideoElement>('.vp video')!;
-      const ranges = (r: TimeRanges) => Array.from({ length: r.length }, (_, i) => `${r.start(i).toFixed(2)}-${r.end(i).toFixed(2)}`).join(' ');
-      return JSON.stringify({ t: v.currentTime, ready: v.readyState, paused: v.paused, seeking: v.seeking, error: v.error?.message, loaded: ranges(v.buffered) });
-    })}`);
-  });
-}
+/** what the player knew at a moment something did not happen, for the error */
+const why = (page: Page) => page.evaluate(() => {
+  const v = document.querySelector<HTMLVideoElement>('.vp video')!;
+  const w = window as unknown as { __said?: string[]; __to?: number };
+  return JSON.stringify({ t: v.currentTime, ready: v.readyState, paused: v.paused, seeking: v.seeking, error: v.error?.message, to: w.__to, said: w.__said?.join(' '),
+    loaded: Array.from({ length: v.buffered.length }, (_, i) => `${v.buffered.start(i).toFixed(2)}-${v.buffered.end(i).toFixed(2)}`).join(' ') });
+});
+const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.message}\n${await why(page)}`); };
+/** the film goes on by itself */
+const runsOn = (page: Page, from: number) => expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(explain(page));
 
 /** the strongest tone coming out of the player right now, in Hz (0 = silence) */
 const heard = (page: Page) => page.evaluate(async () => {
@@ -129,10 +129,13 @@ test('a film that stands still with everything loaded starts again by itself, at
   const at = await page.evaluate(() => {
     const v = document.querySelector<HTMLVideoElement>('.vp video')!;
     const t = v.currentTime;
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    const t0 = performance.now();
+    for (const e of ['playing', 'waiting', 'stalled', 'pause', 'play', 'seeking', 'seeked']) v.addEventListener(e, () => said.push(`${Math.round(performance.now() - t0)}:${e}`));
     Object.defineProperty(v, 'currentTime', { configurable: true, get: () => t, set: (x: number) => { delete (v as { currentTime?: number }).currentTime; (window as unknown as { __to: number }).__to = x; v.currentTime = x; } });
     return t;
   });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __to?: number }).__to ?? null), { timeout: 10_000 }).toBe(at);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __to?: number }).__to ?? null), { timeout: 10_000 }).toBe(at).catch(explain(page));
   await runsOn(page, at);
 });
 
