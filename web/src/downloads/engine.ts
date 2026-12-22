@@ -401,7 +401,7 @@ export class DownloadEngine {
   }
 
   /** how the TV app's copy is doing right now */
-  private async nativeState(id: string): Promise<ReturnType<NativeDl['state']>> {
+  private async nativeState(id: string): Promise<ReturnType<import('../native/bridge').NativeDl['state']>> {
     const nat = this.d.native!;
     return nat.read ? nat.read(id) : nat.state(id);
   }
