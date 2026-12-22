@@ -361,7 +361,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
     <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
-        {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
+        {pvStarted && <TrailerPreview key={t.id} t={t} active={pvOn && !ytOpen && !video} sound={pvSound.sound} volume={pvSound.volume} onSoundBlocked={pvSound.onBlocked} onPlaying={setPvPlaying} className="title-preview" testId="title-preview" />}
         <ArtWash hue={hue} />
         <div className="scrim-left" />
         <div className="scrim-bottom" />

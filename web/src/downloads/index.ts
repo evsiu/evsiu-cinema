@@ -5,6 +5,7 @@ import { CacheFiles, IdbMeta, MemoryFiles } from './store';
 import { nativeDownloads } from '../native/downloads';
 import { DownloadQueue, type QueueItem } from './queue';
 import { SHELL_CACHE } from '../app/updateCheck';
+import { boxModel } from '../app/deviceModel';
 
 let engine: DownloadEngine | null = null;
 let forSource: Source | null = null;
@@ -149,6 +150,8 @@ export function deviceId(): string {
 
 export function deviceName(): string {
   const ua = navigator.userAgent;
+  const box = boxModel(ua);
+  if (box) return box;
   const os = /AFT/.test(ua) ? 'Fire TV' : /evsiuCinemaTV/.test(ua) ? 'TV' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'This device';
   return os;
 }

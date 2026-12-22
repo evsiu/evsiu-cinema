@@ -22,6 +22,17 @@ export function requestWidth(cssPx: number, dpr = 1, scale = 1, maxDpr = MAX_DPR
   return IMAGE_WIDTHS.find((x) => x >= need) ?? IMAGE_WIDTHS[IMAGE_WIDTHS.length - 1];
 }
 
+/**
+ * How many device pixels a TV page really draws per CSS px. A web view says 2 or 4 on a 4K stick and still draws at 1920 x 1080, so TVs count
+ * as 1. GeckoView (the Zidoo's app) draws at the density the app gave it (GeckoPage.kt cssDensity: 2 on 4K menus, 1 on 1080p ones): its
+ * pictures were asked for at half the size they are shown at, so every poster was soft there (22 Dec 2026).
+ */
+export function tvDpr(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent, dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio): number {
+  return /evsiuCinemaTV/.test(ua) && / Gecko\/[\d.]+ /.test(ua) ? Math.min(2, Math.max(1, dpr || 1)) : 1;
+}
+/** the width a TV asks for: no allowance for the lift, never more than the screen has */
+export const tvWidth = (css: number, dpr = tvDpr()): number => Math.min(1920 * dpr, requestWidth(css, dpr, 1));
+
 /** Largest on-screen scale of an image inside this element: the focus engine's lift, or the Ken Burns drift. */
 function displayScale(el: Element | null): number {
   if (!el || typeof el.closest !== 'function') return 1;
@@ -62,7 +73,7 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
   // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
   const tv = isTvLayout();
-  if (tv) return Math.min(1920, requestWidth(css, 1, 1));
+  if (tv) return tvWidth(css);
   const nav = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
   const lowEnd = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;
   const tile = !!img && !!img.closest?.('.card');

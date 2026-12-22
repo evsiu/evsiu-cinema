@@ -154,6 +154,18 @@ for k in window_animation_scale transition_animation_scale animator_duration_sca
 fi
 for k in 20 20 22 22 22 19; do adb shell input keyevent $k; sleep 0.7; done
 shot 5-home-dpad
+# Menu on a tile opens its list. GeckoView never hands that key to the page, so the Zidoo's build passes it on itself (MainActivity)
+if [ "$FLAVOR" = gecko ]; then
+  menu=""
+  for i in 1 2 3 4; do
+    adb shell input keyevent 82; sleep 2
+    menu=$(screen_text)
+    if echo "$menu" | grep -qE "Go to (movie|show)|Remove from|My List\|.*Trailer"; then break; fi
+    menu=""; adb shell input keyevent 20; sleep 1
+  done
+  shot 5b-menu
+  if [ -n "$menu" ]; then note "ok: Menu opens a tile's list: $menu"; adb shell input keyevent 4; sleep 1; else note "FAIL: Menu opened nothing on a tile: $(screen_text)"; fail=1; fi
+fi
 
 # a native play through the app's own deep link (core/VoiceLink.kt): the fake library's 60 s reel
 adb shell am start -a android.intent.action.VIEW -d "evsiu://play?q=Quiet%20Harbor" $PKG > /dev/null
@@ -176,6 +188,15 @@ if [ "$FLAVOR" = gecko ]; then
     *) note "FAIL: the page check never ran: $seen"; fail=1;;
   esac
   note "screen after the player: $(screen_text)"
+  # the engine's page process dies (low memory): the app comes back on the page that was open, not on Home
+  tab=$(adb shell ps -A -o PID,NAME | tr -d '\r' | grep "$PKG:tab" | awk '{print $1}' | head -1)
+  if [ -n "$tab" ] && { adb shell run-as $PKG kill -9 "$tab" 2>/dev/null || { adb root > /dev/null 2>&1; sleep 3; adb shell kill -9 "$tab" 2>/dev/null; }; }; then
+    sleep 27; shot 7c-after-kill
+    back=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE 'restore: .*' | tail -1)
+    if [ -n "$back" ] && [ -n "$(top_activity | grep MainActivity)" ]; then note "ok: the page came back after its process was killed ($back): $(screen_text)"; else note "FAIL: nothing came back after the page's process was killed: $(top_activity) | $(screen_text)"; fail=1; fi
+  else
+    note "warn: could not kill the page's process on this image (pid '$tab')"
+  fi
 fi
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
