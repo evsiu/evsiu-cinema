@@ -62,7 +62,9 @@ for (let i = 0; i < Number(ROUNDS); i++) {
       for (let k = 0; k < 7; k++) { const g = seg(ap, p); more.push((await get(g.u)).b); p = g.at + g.d + 0.01; }
       const f = join(mkdtempSync(join(tmpdir(), 'spk-')), 'x.mp4'); writeFileSync(f, Buffer.concat([st.ai ?? Buffer.alloc(0), st.ab, ...more]));
       const from = seg(ap, at).at, len = p - from;
-      r.sent = levels(['-i', f]); r.film = levels(['-ss', String(from), '-t', String(len), '-i', SPEAKERS], AUDIO ? `0:${AUDIO}` : '0:a:0');
+      // the n-th sound track of the file: Jellyfin's own numbers also count the subtitle files beside it
+      const film = AUDIO ? Math.max(0, (s.audioTracks ?? []).map((x) => x.index).sort((x, y) => x - y).indexOf(Number(AUDIO))) : 0;
+      r.sent = levels(['-i', f]); r.film = levels(['-ss', String(from), '-t', String(len), '-i', SPEAKERS], `0:a:${film}`);
     }
     t = t0(); const jp = await pair(jump, false); r.jumpTotal = ms(t); r.jumpV = jp.v; r.jumpA = jp.a;
     const other = media.find((m) => m !== cur && m.lang !== cur?.lang) ?? media.find((m) => m !== cur);

@@ -56,7 +56,7 @@ import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -1460,6 +1460,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
+  /** the clock at the last check, whether it was running then (not just landed after a jump), and the unstick tries at this spot */
+  const unstuck = useRef({ t: -1, ran: false, n: 0 });
   const noPicture = useRef(false);
   const noAudio = useRef(false);
   const silentSamples = useRef(0);
@@ -1479,6 +1481,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (v.paused || v.ended) {
         progressAt.current = now;
         return;
+      }
+      const step = v.currentTime - unstuck.current.t;
+      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0 };
+      const from = unstuck.current.ran ? [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime) : undefined;
+      if (from !== undefined && shouldUnstick({ stillMs: now - progressAt.current, aheadSec: v.buffered.end(from) - v.currentTime, seeking: v.seeking, tries: unstuck.current.n })) {
+        unstuck.current.n++;
+        breadcrumb('unstick', { t: v.currentTime, ready: v.readyState, n: unstuck.current.n, ahead: v.buffered.end(from) - v.currentTime, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+        v.currentTime = unstuck.current.t;
       }
       if (now - progressAt.current > policy.opts.stallMs) {
         breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });

@@ -50,6 +50,17 @@ async function open(page: Page) {
 }
 const time = (page: Page) => page.evaluate(() => document.querySelector<HTMLVideoElement>('.vp video')?.currentTime ?? 0);
 
+/** the film goes on by itself; if not, what the player knew at that moment is in the error */
+async function runsOn(page: Page, from: number) {
+  await expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(async (e: Error) => {
+    throw new Error(`${e.message}\n${await page.evaluate(() => {
+      const v = document.querySelector<HTMLVideoElement>('.vp video')!;
+      const ranges = (r: TimeRanges) => Array.from({ length: r.length }, (_, i) => `${r.start(i).toFixed(2)}-${r.end(i).toFixed(2)}`).join(' ');
+      return JSON.stringify({ t: v.currentTime, ready: v.readyState, paused: v.paused, seeking: v.seeking, error: v.error?.message, loaded: ranges(v.buffered) });
+    })}`);
+  });
+}
+
 /** the strongest tone coming out of the player right now, in Hz (0 = silence) */
 const heard = (page: Page) => page.evaluate(async () => {
   const w = window as unknown as { __ear?: { ac: AudioContext; an: AnalyserNode; v: HTMLVideoElement } };
@@ -102,13 +113,27 @@ test('the sound that is picked is the sound that is heard, English first in both
     const after = await time(page);
     expect(after).toBeGreaterThanOrEqual(before - 0.5);
     expect(after - before).toBeLessThan(15);
-    await expect.poll(() => time(page)).toBeGreaterThan(after + 0.3);
+    await runsOn(page, after);
     expect((await languages(page, false))[0]).toBe('English');
   }
   // after a jump it is still the picked one
   await page.evaluate(() => { document.querySelector<HTMLVideoElement>('.vp video')!.currentTime = 40; });
   await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(40.5);
   await hears(page, 'eng');
+});
+
+test('a film that stands still with everything loaded starts again by itself, at the same spot', async ({ page }) => {
+  await open(page);
+  await expect.poll(() => time(page)).toBeGreaterThan(2.5);
+  // the engine's clock stops, as WebKit's did after a language switch, until somebody seeks
+  const at = await page.evaluate(() => {
+    const v = document.querySelector<HTMLVideoElement>('.vp video')!;
+    const t = v.currentTime;
+    Object.defineProperty(v, 'currentTime', { configurable: true, get: () => t, set: (x: number) => { delete (v as { currentTime?: number }).currentTime; (window as unknown as { __to: number }).__to = x; v.currentTime = x; } });
+    return t;
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __to?: number }).__to ?? null), { timeout: 10_000 }).toBe(at);
+  await runsOn(page, at);
 });
 
 /** the text on screen from the browser's own cue drawing */
