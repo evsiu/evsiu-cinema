@@ -653,8 +653,8 @@ export class LiveSource implements CinemaSource {
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
-  /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
-  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string; current?: string }> {
+  /** the real state of every service, and what needs the admin's attention (server/src/setup/health.ts) */
+  setupHealth(): Promise<import('../../pages/useSetupHealth').SetupHealth> {
     return this.call('/api/admin/setup/health', { background: true });
   }
   setupRestart(): Promise<{ ok: boolean }> {
@@ -674,7 +674,7 @@ export class LiveSource implements CinemaSource {
   setupStorageMeasure<T = unknown>(): Promise<T> {
     return this.call('/api/admin/setup/storage/measure', { method: 'POST', body: '{}' });
   }
-  stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
+  stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; warn?: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
   catalogAudit(run = false): Promise<{ running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; recallIssues?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] }> {

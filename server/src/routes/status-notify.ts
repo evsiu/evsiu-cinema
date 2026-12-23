@@ -12,6 +12,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
+import type { ServiceHealth } from '../setup/health';
 import { readdir } from 'node:fs/promises';
 import { API, type StatusResponse } from '../../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../../shared/protect';
@@ -172,6 +173,8 @@ const KIDS_SAFE = new Set(['G', 'TV-Y', 'TV-Y7', 'TV-Y7-FV', 'TV-G', 'PG', 'TV-P
 export interface Round8Deps {
   session: (req: FastifyRequest) => Session;
   fetchImpl: typeof fetch;
+  /** every service's real state, the same answers Settings › Setup lights up from */
+  services?: ServiceHealth;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -475,11 +478,6 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       return { name, ok: false, ms: Date.now() - t0, detail: e instanceof Error ? e.message : String(e) };
     }
   };
-  const http = (url: string, headers: Record<string, string> = {}) => async (): Promise<string> => {
-    const r = await d.fetchImpl(url, { headers, signal: AbortSignal.timeout(5000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return 'up';
-  };
   // ---------- Watch replay: a finished game fetched through Sportarr on request (server/src/sports/replay.ts) ----------
   const replay = SportsReplay.fromEnv(env, {
     fetchImpl: d.fetchImpl,
@@ -669,8 +667,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.get('/api/admin/stack', async (req) => {
     const s = d.session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admins only');
-    const checks = [
-      probe('Jellyfin', http(`${cfg.jellyfinUrl}/System/Info/Public`)),
+    const [services, ...disks] = await Promise.all([
+      d.services?.all() ?? Promise.resolve([]),
       probe('Media mount', async () => `${(await readdir('/media')).length} folders readable`),
       probe('Cache disk', async () => {
         const st = statfsSync(cfg.cacheDir);
@@ -678,23 +676,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
         if (freeGb < 15) throw new Error(`only ${freeGb.toFixed(0)} GB free`);
         return `${freeGb.toFixed(0)} GB free`;
       }),
-    ];
-    if (cfg.seerrUrl) checks.push(probe('Seerr', http(`${cfg.seerrUrl}/api/v1/status`)));
-    for (const [label, e] of [['Radarr', arr.cfg.radarr], ['Sonarr', arr.cfg.sonarr]] as const) {
-      if (!e) continue;
-      checks.push(
-        probe(label, async () => {
-          const r = await d.fetchImpl(`${e.url}/api/v3/health`, { headers: { 'X-Api-Key': e.apiKey }, signal: AbortSignal.timeout(5000) });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const h = (await r.json()) as Array<{ type?: string; message?: string }>;
-          const bad = h.filter((x) => x.type === 'error');
-          if (bad.length) throw new Error(bad.map((x) => x.message).join('; ').slice(0, 200));
-          return h.length ? `${h.length} warning${h.length === 1 ? '' : 's'}` : 'healthy';
-        }),
-      );
-    }
-    const services = await Promise.all(checks);
-    return { at: Date.now(), ok: services.every((x) => x.ok), services };
+    ]);
+    const all = [...services.map((x) => ({ name: x.label, ok: x.state !== 'bad', warn: x.state === 'warn', ms: x.ms, detail: x.detail })), ...disks];
+    return { at: Date.now(), ok: all.every((x) => x.ok), services: all };
   });
 
   // ---------- routes ----------
