@@ -60,7 +60,8 @@ async function walk(page: Page, key: 'ArrowDown' | 'ArrowUp', max = 90) {
     await page.keyboard.press(key);
     await page.waitForTimeout(140);
     const k = await cur(page);
-    if (k === seq[seq.length - 1]) { await page.waitForTimeout(250); if ((await cur(page)) === k) break; }
+    // it stands still: the last row, or a busy machine that has not moved the focus yet (22 Dec 2026: a walk that ended early made the held key look wrong)
+    if (k === seq[seq.length - 1] && !(await page.waitForFunction((x) => (window as any).__evsiuNav.getCurrentFocusKey() !== x, k, { timeout: 2000 }).catch(() => null))) break;
     seq.push(await cur(page));
   }
   return seq.filter((k, i) => k !== seq[i - 1]);
