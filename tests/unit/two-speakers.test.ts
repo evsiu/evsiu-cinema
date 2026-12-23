@@ -35,6 +35,8 @@ describe('how many speakers a browser plays to', () => {
     }
     const box = { ...firefox, hdr: { ...firefox.hdr, baseLayer: true }, audio: { ...firefox.audio, maxChannels: 2 } };
     expect(aacLimit(box)).toBe('6');
+    // a box that counts two speakers, rightly or not, still gets 5.1 when its sound is converted
+    expect(transcodeAudioTarget(box)).toEqual({ codec: 'aac', channels: 6 });
   });
   it('AAC 5.1 for two speakers is the server\'s conversion too, not Jellyfin\'s', () => {
     const url = '/videos/1/master.m3u8?SegmentContainer=mp4&AudioCodec=aac,opus,flac&TranscodingMaxAudioChannels=2';

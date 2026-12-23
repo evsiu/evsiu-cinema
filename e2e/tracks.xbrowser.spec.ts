@@ -145,7 +145,7 @@ test('the sound that is picked is the sound that is heard, English first in both
 
 test('a film that stands still with everything loaded starts again by itself, at the same spot', async ({ page }) => {
   await open(page);
-  await expect.poll(() => time(page)).toBeGreaterThan(2.5);
+  await expect.poll(() => time(page)).toBeGreaterThan(2.5).catch(explain(page));
   // the engine's clock stops, as WebKit's did after a language switch, until somebody seeks
   const at = await page.evaluate(() => {
     const v = document.querySelector<HTMLVideoElement>('.vp video')!;
