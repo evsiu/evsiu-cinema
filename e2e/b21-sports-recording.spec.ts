@@ -3,6 +3,7 @@
 // scheduled. In the demo the rules run in the browser on the sample boards and guide (the server runs them every 30 min: server/src/sports/
 // autorec.ts); the demo's NBA games air on ESPN / ABC / TNT / NBC, the college tournament on none of our channels.
 import { expect, test, type Page } from '@playwright/test';
+import { inkContrast } from './support/ink';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
 
 test.beforeEach(async ({ context }) => { await pinSportsClock(context); });
@@ -74,14 +75,9 @@ test('Recording: every playoff game of a league, and the days kept', async ({ pa
   await page.getByTestId('sports-view-recording').click();
   await expect(page.getByTestId('rx-keep-14')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rx-playoffs-mens-college-basketball')).toHaveAttribute('aria-pressed', 'true');
-  // the chosen chip reads: dark ink on a light pill, in Chrome's full glass too
+  // the chosen chip reads (white words on lit glass), in Chrome's full glass too
   await page.evaluate(() => { const h = document.documentElement; h.classList.remove('glass-lite'); h.dataset.glass = 'full'; h.dataset.fx = 'full'; });
-  const ink = await page.getByTestId('rx-keep-14').evaluate((e) => {
-    const c = getComputedStyle(e);
-    const lum = (rgb: string) => { const [r, g, b] = rgb.match(/[\d.]+/g)!.map(Number); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    return lum(c.backgroundImage.match(/rgba?\([^)]+\)/)?.[0] ?? c.backgroundColor) - lum(c.color);
-  });
-  expect(ink).toBeGreaterThan(120);
+  expect(await inkContrast(page.getByTestId('rx-keep-14'))).toBeGreaterThan(4.5);
 });
 
 test('Recording with the remote: Down from the switch goes into the page', async ({ page }) => {

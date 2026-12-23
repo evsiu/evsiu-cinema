@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -11,10 +11,10 @@ const macro = async (n = 3) => {
   for (let i = 0; i < n; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
 
-function fakeDoc(withVT: boolean) {
+function fakeDoc(withVT: boolean, classes: string[] = []) {
   const d: Record<string, unknown> = {
     hidden: false,
-    documentElement: { classList: { contains: () => false } },
+    documentElement: { classList: { contains: (c: string) => classes.includes(c) } },
     querySelector: () => null,
     querySelectorAll: (sel: string) => (sel.includes('.page') ? pages : pages.filter((p) => p.dataset.pfFresh)),
   };
@@ -87,6 +87,15 @@ describe('page cross-fade', () => {
     expect(fadeLocation('/', '/movies', vi.fn())).toBe(true);
     expect(fadeLocation('/movies', '/shows', vi.fn())).toBe(false);
     await Promise.resolve();
+  });
+
+  it('Back pressed before the browser calls back wins: the older page is never put over it', async () => {
+    fakeDoc(true);
+    const older = vi.fn();
+    expect(fadeLocation('/title/movie/1', '/mylist', older)).toBe(true);
+    expect(fadeLocation('/mylist', '/title/movie/1', vi.fn())).toBe(false); // the router shows this one at once
+    await done[0];
+    expect(older).not.toHaveBeenCalled();
   });
 
   it('never holds the old screen longer than WAIT_MS', async () => {
@@ -222,5 +231,38 @@ describe('a page still on its loading placeholders', () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(captured).toBe(true);
     expect(SKELETON_WAIT_MS).toBeLessThan(WAIT_MS);
+  });
+});
+
+describe('on a TV the top bar answers first (23 Dec 2026)', () => {
+  it('marks the new tab at the press and builds the page only once the underline has slid, also when nothing is left to load', async () => {
+    vi.useFakeTimers();
+    fakeDoc(true, ['layout-tv']);
+    const update = vi.fn();
+    expect(fadeLocation('/', '/movies', update)).toBe(true);
+    expect(fadePending()).toBe('/movies');
+    await vi.advanceTimersByTimeAsync(SLIDE_MS - 10);
+    expect(done).toHaveLength(0); // the screen is still live
+    await vi.advanceTimersByTimeAsync(20);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(fadePending()).toBeNull();
+  });
+  it.each([['/', '/profiles'], ['/profiles', '/']])('no wait from %s to %s: the profile picker has no bar, and the remote must answer for the page on screen', (from, to) => {
+    fakeDoc(true, ['layout-tv']);
+    expect(fadeLocation(from, to, vi.fn())).toBe(true);
+    expect(fadePending()).toBeNull();
+    expect(done).toHaveLength(1);
+  });
+  it('the slide is over before the page is built', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(new URL('../../web/src/styles/zl-black-glass.css', import.meta.url), 'utf8');
+    expect(Number(/html\.layout-tv \.tabbar \.tab-underline\.ready \{ transition: transform (\d+)ms/.exec(css)?.[1])).toBeLessThan(SLIDE_MS);
+  });
+  it('a 4K box never blends two pictures: an in-page switch is applied at once', () => {
+    fakeDoc(true, ['layout-tv', 'glass-baked']);
+    const update = vi.fn();
+    fadeSwap(update);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(done).toHaveLength(0);
   });
 });

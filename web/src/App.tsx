@@ -16,7 +16,8 @@ import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
-import { webOsDoubleBackExit, webOsExit } from './native/webos';
+import { leaveLinkedVisit } from './native/bridge';
+import { backOnHome, canLeaveApp, forgetLeave, leaveApp } from './native/leave';
 import { goTab } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
@@ -185,27 +186,37 @@ function Shell() {
       e.preventDefault();
       // a held Back (key repeat) is one Back: it must not walk the whole history
       if (e.repeat) return;
-      if (runBackStack()) return;
+      const inApp = (window.history.state as { idx?: number } | null)?.idx;
+      // a page being opened is in the history at once and on screen a moment later (nav/pageFade.ts): Back in that moment is about that
+      // page, and what the old one has open (its menus, its panels) no longer counts
+      const at = historyAt() ?? loc;
+      const arrived = at.pathname === loc.pathname;
+      if (at.pathname === '/' && !sidebar.isOpen()) {
+        if (arrived && runBackStack()) return forgetLeave();
+        return backOnHome(toast);
+      }
+      forgetLeave();
+      if (arrived && runBackStack()) return;
       if (sidebar.isOpen()) return sidebar.close();
-      // the LG app: Back on the profile picker leaves the app (the Android TV app does the same natively)
-      if (loc.pathname === '/profiles') return void webOsExit();
-      if (loc.pathname.startsWith('/profiles/') || loc.pathname.startsWith('/invite')) {
+      // the picker opened from inside the app is a page like any other; at the start there is nothing before it, so Back leaves
+      if (at.pathname === '/profiles') return void (profile && typeof inApp === 'number' && inApp > 0 ? nav(-1) : leaveApp());
+      // opened from evsiu Home and nothing of this app behind it: back there
+      if (leaveLinkedVisit()) return;
+      if (at.pathname.startsWith('/profiles/') || at.pathname.startsWith('/invite')) {
         if (window.history.length > 1) nav(-1);
         else nav('/profiles');
         return;
       }
-      // top-level pages: Back opens the sidebar (tvOS TV app); deeper pages go back
+      // top-level pages: Back goes to Home; deeper pages go back
       // a service / brand page is a top-level destination only when it was opened from the shelf of tiles on Home / a tab; reached from a title or a
       // search it is a page like any other and Back returns to where it came from (it used to jump to Home from there)
-      const inApp = (window.history.state as { idx?: number } | null)?.idx;
-      const brandPage = loc.pathname.startsWith('/service/') || loc.pathname.startsWith('/brand/');
+      const brandPage = at.pathname.startsWith('/service/') || at.pathname.startsWith('/brand/');
       if (brandPage && typeof inApp === 'number' && inApp > 0) return nav(-1);
-      const top = TOP_LEVEL.includes(loc.pathname) || brandPage;
+      const top = TOP_LEVEL.includes(at.pathname) || brandPage;
       const phone = typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches;
       if (top) {
-        if (webOsDoubleBackExit()) return;
-        // TV: the top bar is the navigation; Back on a top-level page returns to Home (Home itself lets the app handle Back)
-        if (!phone && document.documentElement.classList.contains('layout-tv') && loc.pathname !== '/') goTab(nav, loc, '/', true);
+        // TV: the top bar is the navigation; Back on a top-level page returns to Home. The TV app on a phone too: it has no other way back
+        if ((!phone && document.documentElement.classList.contains('layout-tv')) || canLeaveApp()) goTab(nav, at, '/', true);
         return;
       }
       // nothing of this app behind this page (it was opened from a link, or replaced the page that was): Home, never out
@@ -214,8 +225,10 @@ function Shell() {
       else nav('/');
     };
     window.addEventListener('keydown', onKey);
+    // the TV app asks this before it applies its own way out (MainActivity.onBack): from here on Back is this page's business alone
+    (window as unknown as { __evsiuBackRule?: number }).__evsiuBackRule = 1;
     return () => window.removeEventListener('keydown', onKey);
-  }, [loc, nav]);
+  }, [loc, nav, profile, toast]);
 
   // Back from a title page: the poster zooms back into its card (nav/flip.ts)
   const navType = useNavigationType();
@@ -421,6 +434,13 @@ function fadingHistory(base: History, basename: string | undefined): History {
 }
 
 let appHistory: History | null = null;
+let appBase: string | undefined;
+/** the page the history is on, which is ahead of the one on screen while a switch gets ready; null without URL routing */
+function historyAt(): { pathname: string; state: unknown } | null {
+  if (!appHistory) return null;
+  const { pathname, state } = appHistory.location;
+  return { pathname: appBase && pathname.startsWith(appBase) ? pathname.slice(appBase.length) || '/' : pathname, state };
+}
 
 export function App() {
   if (!canUseUrlHistory()) {
@@ -432,6 +452,7 @@ export function App() {
   }
   const hash = useHashRouter();
   const basename = hash ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
+  appBase = basename;
   appHistory ??= fadingHistory(hash ? createHashHistory({ v5Compat: true }) : createBrowserHistory({ v5Compat: true }), basename);
   return (
     <HistoryRouter history={appHistory} basename={basename} future={ROUTER_FUTURE}>

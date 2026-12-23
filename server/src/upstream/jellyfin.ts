@@ -193,9 +193,10 @@ export class JellyfinAdapter {
     });
   }
 
-  nextUp(token: string, userId: string, limit = 20): Promise<BaseItemDto[]> {
-    return this.inflight.run(`nextUp:${token}:${userId}:${limit}`, async () => {
-      const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, fields: LIST_FIELDS, enableUserData: true, enableResumable: false });
+  /** `seriesId`: one show's own next episode, a part-way one included */
+  nextUp(token: string, userId: string, limit = 20, seriesId?: string): Promise<BaseItemDto[]> {
+    return this.inflight.run(`nextUp:${token}:${userId}:${limit}:${seriesId ?? ''}`, async () => {
+      const r = await getShowApi(this.api(token)).getNextUp({ userId, limit, seriesId, fields: LIST_FIELDS, enableUserData: true, enableResumable: !!seriesId });
       return this.catalogOnly((r.data.Items ?? []).filter(isCatalogKind));
     });
   }

@@ -89,12 +89,12 @@ html.layout-tv .search-page {
   grid-template-columns: var(--kb-w) minmax(0, 1fr);
   column-gap: var(--kb-gap);
   padding-left: var(--gutter);
-  padding-top: 8rem;
+  padding-top: calc(var(--tab-h) + 1.7rem); /* follows the top bar, which is taller on a full-width TV page (tv.css) */
   align-items: start;
 }
 html.layout-tv .search-page .search-top {
   position: sticky;
-  top: 8rem;
+  top: calc(var(--tab-h) + 1.7rem);
   padding: 0;
   margin: 0;
   display: flex;

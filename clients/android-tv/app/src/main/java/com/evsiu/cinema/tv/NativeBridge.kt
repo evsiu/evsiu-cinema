@@ -85,6 +85,7 @@ class NativeBridge(private val activity: MainActivity) {
         if (!com.evsiu.cinema.core.ServerCheck.sameOrigin(base, spec.url)) return false
         activity.runOnUiThread {
             PlayerHub.playing = true
+            PlayerHub.dropNext = false
             activity.startActivity(Intent(activity, PlayerActivity::class.java).putExtra(PlayerActivity.EXTRA_SPEC, specJson))
         }
         return true
@@ -99,7 +100,10 @@ class NativeBridge(private val activity: MainActivity) {
 
     @JavascriptInterface
     fun closePlayer() {
-        activity.runOnUiThread { PlayerHub.closeQuietly?.invoke() }
+        activity.runOnUiThread {
+            val close = PlayerHub.closeQuietly
+            if (close != null) close() else if (PlayerHub.playing) PlayerHub.dropNext = true // asked for, not on screen yet
+        }
     }
 
     /** the web app's answer to a live request (guide refresh, record result): JSON, see core/Live.kt `LiveUpdate` */

@@ -98,7 +98,10 @@ export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'ac3' | 'a
   if (c.handheld) return { codec: 'aac', channels: 2 };
   if (c.audio.eac3) return { codec: 'eac3', channels: 6 };
   if (c.audio.ac3 && c.passthrough) return { codec: 'ac3', channels: 6 };
-  return { codec: 'aac', channels: c.cls === 'chromium' || c.cls === 'generic' ? 6 : 2 };
+  // two speakers or headphones: the server folds the surround (audiohls.ts FOLD_STEREO). A browser's own fold is 5.5 dB too quiet
+  // (Firefox) or passes full scale in loud scenes (Chrome), and neither can be corrected from the page
+  // (the TV app keeps 5.1 whatever its box counts: a surround setup must never lose its speakers to a wrong count, and Android folds it)
+  return { codec: 'aac', channels: (c.cls === 'chromium' || c.cls === 'generic') && (c.audio.maxChannels > 2 || c.hdr.baseLayer) ? 6 : 2 };
 }
 
 export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; name?: string; burnInSubtitles?: boolean } = {}): DeviceProfileOut {
@@ -165,7 +168,9 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
     ]));
   if (c.video.av1) codecProfiles.push(videoCond('av1', [{ Condition: 'EqualsAny', Property: 'VideoProfile', Value: 'main', IsRequired: false }]));
   if (c.video.vp9) codecProfiles.push(videoCond('vp9', [{ Condition: 'EqualsAny', Property: 'VideoProfile', Value: 'profile 0|profile 2', IsRequired: false }]));
-  codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(target.codec === 'aac' ? target.channels : 6, 2)), IsRequired: false }, ...(c.cls === 'apple' ? [{ Condition: 'EqualsAny' as const, Property: 'AudioProfile' as const, Value: 'LC', IsRequired: false }] : [])] });
+  // (the TV app plays an AAC 5.1 file as it is on any output)
+  const aacChannels = target.codec === 'aac' && !c.hdr.baseLayer ? target.channels : 6;
+  codecProfiles.push({ Type: 'VideoAudio', Codec: 'aac', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(aacChannels), IsRequired: false }, ...(c.cls === 'apple' ? [{ Condition: 'EqualsAny' as const, Property: 'AudioProfile' as const, Value: 'LC', IsRequired: false }] : [])] });
   if (c.audio.eac3 && !c.handheld) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
   // (DTS Express has no DTS core: silence on every decoder and receiver, see classifyAudio)
   if (c.audio.dts) codecProfiles.push({ Type: 'VideoAudio', Codec: 'dts,dca', Conditions: [{ Condition: 'NotEquals', Property: 'AudioProfile', Value: 'DTS Express', IsRequired: false }] });

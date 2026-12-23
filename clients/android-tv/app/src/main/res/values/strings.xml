@@ -11,7 +11,7 @@
     <string name="offline_title">Can’t reach your evsiu Media server</string>
     <string name="webview_old_title">Update Android System WebView</string>
     <string name="webview_old_body">This box has Android System WebView %1$s. evsiu Media needs version 85 or newer, or every screen is drawn with broken spacing. Open Play Store, search “Android System WebView” and choose Update. If it already says Open, also update “Google Chrome”. Then restart evsiu Media.</string>
-    <string name="offline_body">Check that your server is on and this TV is on your home network.</string>
+    <string name="offline_body">It opens by itself as soon as the server answers. If it doesn’t, check that your server is on and this TV is on your home network.</string>
     <string name="retry">Try again</string>
     <string name="change_server">Change server</string>
     <string name="change_server_body">This TV uses %1$s. Forget it and enter another address?</string>
@@ -29,6 +29,9 @@
     <string name="tunneling_body">Decoder → display with hardware A/V sync. Applies from the next play.</string>
     <string name="sound_output">Soundbar audio</string>
     <string name="audio_sync">Audio sync</string>
+    <string name="lead_in">After a skip</string>
+    <string name="lead_in_off">picture starts right away</string>
+    <string name="lead_in_on">picture waits %1$d ms for the soundbar</string>
     <string name="audio_sync_off">in step</string>
     <string name="audio_sync_later">picture waits %1$d ms for the sound</string>
     <string name="audio_sync_earlier">sound waits %1$d ms for the picture</string>

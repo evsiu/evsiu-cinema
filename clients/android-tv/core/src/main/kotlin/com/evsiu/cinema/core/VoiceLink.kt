@@ -122,6 +122,13 @@ object VoiceLink {
         return sb.toString()
     }
 
+    /** marks a path another app opened: Back with nothing behind it returns to that app (web/src/native/bridge.ts leaveLinkedVisit) */
+    fun linked(path: String): String = path + (if (path.contains('?')) "&" else "?") + LINK_MARK
+
+    fun isLinked(url: String?): Boolean = url != null && url.substringAfter('?', "").substringBefore('#').split('&').contains(LINK_MARK)
+
+    private const val LINK_MARK = "link=1"
+
     /** `<base>/voice?q=…`, adding the `layout=tv` flag the shell always loads the web app with */
     fun withTvLayout(path: String): String = path + (if (path.contains('?')) "&" else "?") + "layout=tv"
 }

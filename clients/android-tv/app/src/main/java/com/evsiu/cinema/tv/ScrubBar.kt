@@ -137,12 +137,14 @@ class ScrubBar @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         }
         if (grow > 0f || s != null) {
             // the cursor: ONE glass pill standing on the line (no ring, no dot, no accent colour); it grows in on focus
-            // and a little more while scrubbing. Opaque fills only (TV GPUs).
-            val tx = x(s ?: positionMs)
+            // to the web head's focused size (.vp-head: 26 dp tall) and stays inside the view. Opaque fills only (TV GPUs).
             val t = if (s != null) 1f else grow
-            val k = (0.6f + 0.4f * t) * (if (s != null) 1.12f else 1f)
+            val k = 0.6f + 0.4f * t
             val halfW = 4.5f * dp * k
-            val halfH = 16f * dp * k
+            val halfH = 13f * dp * k
+            // whole at both ends of the line (it was cut in half there)
+            val edge = halfW + dp
+            val tx = x(s ?: positionMs).coerceIn(edge, maxOf(edge, width - edge))
             r.set(tx - halfW - dp, cy - halfH - dp, tx + halfW + dp, cy + halfH + dp)
             canvas.drawRoundRect(r, halfW + dp, halfW + dp, thumbGap)
             r.set(tx - halfW, cy - halfH, tx + halfW, cy + halfH)

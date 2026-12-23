@@ -35,7 +35,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="@dimen/gutter"
-        android:layout_marginBottom="128dp"
+        android:layout_marginBottom="184dp"
         android:visibility="gone" />
 
     <!-- Up next: the web player's "Next episode in N s" card (Play now / Watch credits) -->
@@ -45,7 +45,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="@dimen/gutter"
-        android:layout_marginBottom="128dp"
+        android:layout_marginBottom="184dp"
         android:background="@drawable/glass_panel"
         android:orientation="vertical"
         android:padding="14dp"
@@ -159,13 +159,14 @@
             <com.evsiu.cinema.tv.ScrubBar
                 android:id="@+id/scrub"
                 android:layout_width="match_parent"
-                android:layout_height="26dp"
+                android:layout_height="30dp"
                 android:focusable="true"
                 android:nextFocusDown="@id/btn_play" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
                 android:layout_marginBottom="4dp"
                 android:orientation="horizontal">
 

@@ -171,7 +171,7 @@ html.kbd .tabbar .tab.active:not(.is-focused):not(:focus-visible),
 html:not(.kbd) .tabbar .tab.active:not(:hover):not(:focus-visible) { background: transparent; box-shadow: none; color: var(--ink); }
 /* the page you are on: ONE thin underline under the label that slides from tab to tab (9 Dec 2026, Edison: "i dont like the dot on the top bar,
    can we make it an underline"). It replaced the per-tab dot. TabBar.tsx sets only its transform (x + scaleX of a 100 px line), so the slide runs
-   on the compositor; it is the nav's last child, so `.tab ~ .tab-underline` can darken it on the bright D-pad plate (no :has() on Chromium 85). */
+   on the compositor. It stays white on every tab, also under the focus pill (Edison, 12 Dec 2026). */
 .tabbar { position: relative; }
 .tabbar .tab-underline {
   position: absolute; left: 0; bottom: 0.55rem; width: 100px; height: 2px; border-radius: 1px; z-index: 1;
@@ -180,16 +180,15 @@ html:not(.kbd) .tabbar .tab.active:not(:hover):not(:focus-visible) { background:
 .tabbar .tab-underline.on { opacity: 0.9; }
 .tabbar .tab-underline.ready { transition: transform 360ms cubic-bezier(0.32, 0.72, 0.24, 1), opacity 200ms ease, background-color 150ms ease; }
 html.layout-tv .tabbar .tab-underline { bottom: 0.5rem; height: 3px; border-radius: 1.5px; }
-html.kbd:not([data-theme='day']) .tabbar .tab.active.is-focused ~ .tab-underline { background: #0b0d12; }
+/* a TV: done before the new page is built (nav/pageFade.ts SLIDE_MS), which holds every frame up */
+html.layout-tv .tabbar .tab-underline.ready { transition: transform 140ms cubic-bezier(0.3, 0.7, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) { .tabbar .tab-underline.ready { transition: opacity 200ms ease; } }
 /* mouse only: the pill follows the pointer (never in D-pad mode, where a pointer resting over the bar would light a second tab) */
 html:not(.kbd) .tabbar .tab:hover { background: var(--atv-plate-hi); color: var(--ink); }
 
-/* ---- top bar focus you can see from the sofa (9 Dec 2026, Edison on Fire TV: "the dot doesn't move", "not clear when we are on Settings").
-   The focused tab, gear and profile turn into a bright plate with dark ink (tvOS style), so the ring is never mistaken for the page dot;
-   no border, only fill + lift. The page you are on keeps its underline (dark on the bright plate when both meet). ---- */
-html.kbd:not([data-theme='day']) .tabbar .tab.is-focused { background: #f2f4f8; color: #0b0d12; box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
-html.kbd:not([data-theme='day']) .top-right .icon-btn.is-focused { background: #f2f4f8; color: #0b0d12; transform: scale(1.14); box-shadow: 0 8px 22px -8px rgba(0, 0, 0, 0.7); }
+/* ---- top bar focus you can see from the sofa (9 Dec 2026): the focused tab and gear are the brightest glass in the bar (styles/glass-lit.css; a solid
+   white plate until 23 Dec), the round ones grow, and the page you are on keeps its white underline. ---- */
+html.kbd:not([data-theme='day']) .top-right .icon-btn.is-focused { transform: scale(1.14); }
 html.kbd:not([data-theme='day']) .top-right .avatar-btn.is-focused { transform: scale(1.2); box-shadow: 0 0 0 0 transparent, 0 0 26px 4px rgba(242, 244, 248, 0.55); }
 
 /* ---------- Decorative loops rest while nobody is using the app (app/motionRest.ts): paused, not removed, so they resume from the same

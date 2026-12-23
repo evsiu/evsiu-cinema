@@ -36,6 +36,20 @@ export function fadeSupported(): boolean {
   return !!d && typeof d.startViewTransition === 'function';
 }
 
+/**
+ * On a TV the bar goes first (23 Dec 2026, Edison: "moving between tabs is a little slow, especially the animation on the top bar"). Nothing on the
+ * screen moves while the new page is built, 0.2 to 0.9 s there, so a press did nothing at all for that long and the underline then jumped. Now the
+ * new tab is marked and its underline slides for SLIDE_MS (zl-black-glass.css) with the old page still up, and only then the page changes.
+ */
+const hasClass = (c: string): boolean => !!doc()?.documentElement?.classList?.contains(c);
+/** the profile picker has no bar to slide: waiting there only left the old page answering the remote (Back on the picker counted as Back on Home, LG) */
+const NO_BAR = /^\/profiles(?:\/|$)/;
+const barFirst = (from: string, to: string): boolean => hasClass('layout-tv') && !NO_BAR.test(from) && !NO_BAR.test(to);
+export const SLIDE_MS = 150;
+/** a 4K TV box (the Zidoo): blending two full 3840 x 2160 pictures on every frame is too much, so a page changes in one step there. It still runs as a
+ *  transition (without a fade, styles/glass-baked.css), so the old page shows until the new one's pictures are in; an in-page switch is applied at once */
+const noBlend = (): boolean => hasClass('glass-baked');
+
 let running = false;
 /** a page switch is waiting for its new screen: a page that mounts now comes in by the cross-fade (art/reveal.ts asks) */
 let waiting = false;
@@ -92,13 +106,16 @@ export function fadesBetween(from: string, to: string, zoomBack = false): boolea
 let inUpdate = false;
 let navInUpdate = false;
 
-function start(update: () => void, waitForPage: boolean): void {
+function start(update: () => void, waitForPage: boolean, stale: () => boolean = () => false): void {
   const d = doc()!;
   running = true;
   let applied = false;
   const apply = () => {
     if (applied) return;
     applied = true;
+    // the browser calls back a moment after it was asked: Back pressed in that gap is already on screen, and this older
+    // page must not be put over it (the address said one page, the screen showed another; 23 Dec 2026)
+    if (stale()) return;
     setPending(null);
     update();
   };
@@ -108,6 +125,7 @@ function start(update: () => void, waitForPage: boolean): void {
   try {
     vt = d.startViewTransition!(async () => {
       clearTimeout(safety);
+      if (stale()) return apply();
       const committed = new Promise<void>((res) => (commitWaiter = res));
       inUpdate = true;
       navInUpdate = false;
@@ -163,10 +181,11 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     setPending(null);
     return false;
   }
-  const ready = prepare?.(to, from) ?? null;
+  const needs = prepare?.(to, from) ?? null;
+  const ready = barFirst(from, to) ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
   if (!ready) {
     setPending(null);
-    start(update, true);
+    start(update, true, () => token !== prepToken);
     return true;
   }
   // the new page's code / first answer is still coming: the screen stays live meanwhile (the top bar marks the new tab at once,
@@ -175,7 +194,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   setPending(to);
   void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
     if (token !== prepToken) return;
-    if (allowed()) start(update, true);
+    if (allowed()) start(update, true, () => token !== prepToken);
     else {
       setPending(null);
       update();
@@ -231,6 +250,6 @@ export function setRevealWaiter(fn: () => Promise<void>): void {
  * params) is waited for until its route commits.
  */
 export function fadeSwap(update: () => void): void {
-  if (!allowed()) return update();
+  if (noBlend() || !allowed()) return update();
   start(update, false);
 }

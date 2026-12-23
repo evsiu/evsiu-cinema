@@ -119,12 +119,64 @@ describe('native bridge', () => {
     g.history = { state: { idx: 3 } };
   });
 
+  it('Back while the native player is still opening: the play ends, the player is closed, and its late start changes nothing', () => {
+    install();
+    const closePlayer = vi.fn();
+    (g.evsiuNative as Record<string, unknown>).closePlayer = closePlayer;
+    const nav = vi.fn();
+    const src = { getSettings: () => ({}), reportPlayback: vi.fn(async () => {}) } as unknown as CinemaSource;
+    bridge.handOffToNative(session({ playSessionId: 'ps-drop' }), src, nav as never, opts());
+    bridge.dropNativePlay();
+    bridge.dropNativePlay();
+    expect(closePlayer).toHaveBeenCalledTimes(1);
+    expect(src.reportPlayback).toHaveBeenCalledTimes(1);
+    expect(src.reportPlayback).toHaveBeenCalledWith(expect.anything(), 120, 'stop');
+    emit({ playSessionId: 'ps-drop', type: 'start' }); // an app that could not call the player back: it is closed the moment it is there
+    expect(closePlayer).toHaveBeenCalledTimes(2);
+    emit({ playSessionId: 'ps-drop', type: 'stop' });
+    emit({ playSessionId: 'ps-drop', type: 'closed' });
+    expect(src.reportPlayback).toHaveBeenCalledTimes(1);
+    expect(nav).not.toHaveBeenCalled();
+    bridge.dropNativePlay(); // nothing waits any more
+    expect(closePlayer).toHaveBeenCalledTimes(2);
+  });
+
+  it('"is the player gone?" asked the moment a play was handed over is too early to mean anything', () => {
+    install();
+    g.history = { state: { idx: 3 } };
+    const nav = vi.fn();
+    bridge.handOffToNative(session(), source, nav as never, opts());
+    expect((g.__evsiuNativeGone as (w: string) => boolean)('resume')).toBe(false);
+    expect(nav).not.toHaveBeenCalled();
+    emit({ type: 'closed' });
+    expect(nav).toHaveBeenCalledTimes(1);
+  });
+
+  it('a visit another app opened goes back to that app once nothing is behind the page', () => {
+    install();
+    const exitApp = vi.fn();
+    (g.evsiuNative as Record<string, unknown>).exitApp = exitApp;
+    g.history = { state: { idx: 2 } };
+    expect(bridge.leaveLinkedVisit(true)).toBe(false);
+    g.history = { state: { idx: 0 } };
+    expect(bridge.leaveLinkedVisit(false)).toBe(false);
+    expect(exitApp).not.toHaveBeenCalled();
+    expect(bridge.leaveLinkedVisit(true)).toBe(true);
+    expect(exitApp).toHaveBeenCalledTimes(1);
+    delete g.evsiuNative;
+    expect(bridge.leaveLinkedVisit(true)).toBe(false); // a browser: nothing to go back to
+    g.history = { state: { idx: 3 } };
+  });
+
   it('the app says the player is gone: the page leaves its loading screen once, and never when nothing waits', () => {
     install();
     const gone = () => (g.__evsiuNativeGone as (w: string) => boolean)('resume');
     const nav = vi.fn();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     bridge.handOffToNative(session(), source, nav as never, opts());
+    clock.mockReturnValue(Date.now() + 2_000);
     expect(gone()).toBe(true);
+    clock.mockRestore();
     expect(nav).toHaveBeenCalledTimes(1);
     expect(gone()).toBe(false);
     expect(nav).toHaveBeenCalledTimes(1);

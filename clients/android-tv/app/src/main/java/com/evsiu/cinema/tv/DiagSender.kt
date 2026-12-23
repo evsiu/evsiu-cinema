@@ -67,8 +67,8 @@ object DiagSender {
             prev?.uncaughtException(t, e)
         }
         io.execute {
-            exitRecords(sp)
-            send(Diag.KIND_DEVICE, deviceFacts(c))
+            val exits = exitRecords(sp)
+            send(Diag.KIND_DEVICE, deviceFacts(c) + mapOf("exits" to exits))
         }
         watchdog()
         main.postDelayed(object : Runnable {
@@ -94,16 +94,19 @@ object DiagSender {
 
     // -------------------------------------------------------------------------------------------------------- what Android kept
 
-    private fun exitRecords(sp: android.content.SharedPreferences) {
-        if (Build.VERSION.SDK_INT < 30) return
-        val c = ctx ?: return
-        val am = c.getSystemService(ActivityManager::class.java) ?: return
+    /** reports what went wrong and returns every new ending in short: one the box ordered ("user-requested") is no fault, yet it can take the app off the screen */
+    private fun exitRecords(sp: android.content.SharedPreferences): List<String> {
+        val all = ArrayList<String>()
+        if (Build.VERSION.SDK_INT < 30) return all
+        val c = ctx ?: return all
+        val am = c.getSystemService(ActivityManager::class.java) ?: return all
         val seen = sp.getLong("exitSeen", 0L)
-        val list = try { am.getHistoricalProcessExitReasons(app, 0, 12) } catch (_: Exception) { return }
+        val list = try { am.getHistoricalProcessExitReasons(app, 0, 12) } catch (_: Exception) { return all }
         var newest = seen
         for (x in list) {
             if (x.timestamp <= seen) continue
             newest = maxOf(newest, x.timestamp)
+            all += "${x.timestamp} ${x.processName} ${Diag.exitReason(x.reason)} importance=${x.importance} ${x.description.orEmpty()}".take(200)
             val kind = Diag.exitKind(x.reason) ?: continue
             val trace = try {
                 x.traceInputStream?.use { s -> s.bufferedReader().readText().let { if (it.length > 120_000) it.take(120_000) else it } }
@@ -114,6 +117,7 @@ object DiagSender {
             ))
         }
         if (newest > seen) sp.edit().putLong("exitSeen", newest).apply()
+        return all
     }
 
     // -------------------------------------------------------------------------------------------------------- freezes

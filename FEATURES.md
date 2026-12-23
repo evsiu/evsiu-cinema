@@ -35,7 +35,7 @@ Coverage is counted at the bottom.
 | # | Feature | Proved by | Status |
 |---|---|---|---|
 | 2.1 | Apple-structured title page: logo/title, outlined badges, wide Play, More sheet, sections, Popular On, Info grid | e2e round4 › "title page has Apple's structure…" | ✔ |
-| 2.2 | Play / Resume / Restart | e2e cinema › "play a Ready title: resume-free start…"; e2e live › resume prompt | ✔ |
+| 2.2 | Play / Resume / Start from beginning (beside Resume, and in the menu of a part-way tile: `start-from-beginning.spec.ts`) | e2e cinema › "play a Ready title: resume-free start…"; e2e live › resume prompt | ✔ |
 | 2.3 | Trailer | e2e features › "trailer plays from the title page" | ✔ |
 | 2.4 | Rate (not for me / like / love) | e2e features › "rate a title: thumbs toggle and persist" | ✔ |
 | 2.5 | Share | e2e features › "share copies the title link" | ✔ |

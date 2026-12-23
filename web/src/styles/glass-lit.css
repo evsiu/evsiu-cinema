@@ -1,0 +1,40 @@
+/* Lit glass: the ONE look of the thing you are on (23 Dec 2026, Edison: "the highlighted thing you are on like tab or subtab is still matte,
+   also the play button"). The bars and buttons were Liquid Glass, but the highlight on them was not: a solid white plate on the top bar's tab and on
+   every Sports sub-tab, a flat slate-blue plate on the other sub-tabs, a flat grey one on Play, the round buttons and the Settings list.
+   Now all of them are the same clear pill: what is behind shows through, light gathers at the top and bottom edge, the middle stays clear, and the
+   rim carries the glass's own faint colour. Two strengths: --lit (selected) and --lit-hi (the remote or keyboard is on it).
+   Gradients and inset edges only: no filter, no blurred shadow, nothing per frame, so it is the same on a 4K TV box, a Fire Stick and a desktop.
+   Loaded last; !important because the Sports sheets load later still. The light theme keeps its own look. The player's buttons are not touched. */
+:root:not([data-theme='day']) {
+  /* the dark layer under the light keeps white words readable over a bright picture */
+  --lit: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.11) 36%, rgba(255, 255, 255, 0.07) 62%, rgba(255, 255, 255, 0.18) 100%), rgba(14, 16, 24, 0.24);
+  --lit-hi: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.26) 30%, rgba(255, 255, 255, 0.17) 62%, rgba(255, 255, 255, 0.42) 100%), rgba(14, 16, 24, 0.3);
+  --lit-edge: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.16), inset 1.5px 1.5px 0 -1px rgba(255, 150, 195, 0.28), inset -1.5px -1.5px 0 -1px rgba(120, 195, 255, 0.4);
+  --lit-edge-hi: inset 0 1.5px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(255, 255, 255, 0.4), inset 2px 2px 0 -1px rgba(255, 150, 195, 0.36), inset -2px -2px 0 -1px rgba(120, 195, 255, 0.55), 0 3px 8px -2px rgba(0, 0, 0, 0.5);
+}
+/* selected: the sub-tab, filter or category that is on */
+:root:not([data-theme='day']) body :is(.seg.on, .seg[aria-pressed='true'], .rail-chip.is-selected, .rail-chip[aria-pressed='true'], .sg-day.on, .chip.on, .chip.active, .set-nav-item.is-selected) {
+  background: var(--lit) !important;
+  box-shadow: var(--lit-edge) !important;
+  color: #fff !important;
+}
+/* the remote or keyboard is on it: brighter, on every kind of tab and button */
+html.kbd:not([data-theme='day']) body :is(.tab, .seg, .rail-chip, .sg-day, .chip, .season-btn, .set-nav-item, .btn:not(.btn-danger), .icon-btn).is-focused:not(.vp *):not(.multiview *) {
+  background: var(--lit-hi) !important;
+  box-shadow: var(--lit-edge-hi) !important;
+  color: #fff !important;
+  outline: 0 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+/* small print and icons inside follow the words (Sports set them dark for the old white plate) */
+:root:not([data-theme='day']) body :is(.seg.on, .sg-day.on, .chip.on) :is(small, svg) { color: inherit; }
+html.kbd:not([data-theme='day']) body :is(.chip, .seg, .btn).is-focused .muted { color: rgba(255, 255, 255, 0.86); }
+
+/* TVs and weaker devices: the bars under those pills are the same clear glass too (they were slate-blue plates everywhere but on the Zidoo) */
+html.glass-lite:not([data-theme='day']) {
+  --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.42);
+  --atv-ctl: linear-gradient(165deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.14));
+  --atv-plate-hi: linear-gradient(165deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.28));
+}
+/* the top bar sits on artwork: a little more tint keeps its words readable without a blur */
+html.glass-lite:not([data-theme='day']) :is(.tabbar, .phonebar) { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.58); }
