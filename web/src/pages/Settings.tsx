@@ -2,7 +2,7 @@
 import { onTestMode, testModeUntil, toggleTestMode } from '../app/testMode';
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
-import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
 import type { MockSource } from '../data/mock/MockSource';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -803,13 +803,19 @@ export default function SettingsPage() {
   // wide screens always show a pane (the first category when none is named); phones show the list until one is picked
   const open = known ?? (split ? cats[0] : undefined);
   // (the list on a phone starts with nothing lit: a touch screen has no focus to show)
-  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
+  // A category entered with Right (enterPane) puts the ring on its first control itself; without this the page's first focus could
+  // come second on a slow machine and pull the ring back to the list
+  const entering = useRef<string | null>(null);
+  useInitialFocus(split && entering.current !== open?.id ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
   const go = (id: string) => nav(`/settings/${id}${loc.search}`, { replace: split });
   // D-pad between the side list and the pane (tvOS): both are `data-nav-lane` (nav/spatial.tsx), so Up / Down stay in their column
   // and Left past the pane's edge goes back to the open category.
   // Right from any row of the list opens that category and enters it at its first control (its rows may still be loading: wait for them)
   const enterPane = (id: string): boolean => {
-    if (id !== open?.id) go(id);
+    if (id !== open?.id) {
+      entering.current = id;
+      go(id);
+    }
     let tries = 0;
     const attempt = () => {
       if (getCurrentFocusKey() !== `SET-nav-${id}`) return; // moved on meanwhile
