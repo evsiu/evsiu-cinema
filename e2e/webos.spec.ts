@@ -108,6 +108,22 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await page.reload();
   await appFrame(page);
   await expect(page.locator('#screen')).toBeHidden();
+
+  // relaunch while the server restarts: the launcher says so, then opens the app by itself once the server answers
+  await page.route(`${SERVER}/api/config`, (r) => r.abort('connectionrefused'));
+  await page.reload();
+  await expect(page.locator('#title')).toContainText('reach your evsiu Media server');
+  await expect(page.locator('#retry')).toBeFocused();
+  await page.waitForTimeout(4000);
+  await expect(page.locator('#screen')).toBeVisible();
+  // an address being typed is never taken away
+  await page.locator('#url').focus();
+  await page.unroute(`${SERVER}/api/config`);
+  await page.waitForTimeout(4000);
+  await expect(page.locator('#screen')).toBeVisible();
+  await page.locator('#retry').focus();
+  await appFrame(page);
+  await expect(page.locator('#screen')).toBeHidden();
   expect(errors).toEqual([]);
 });
 

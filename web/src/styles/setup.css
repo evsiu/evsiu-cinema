@@ -9,7 +9,6 @@
   margin-right: -0.7rem; /* the row's 1.5rem gap is for label vs value; the dot sits close to its name */
   background: var(--ink3, rgba(255, 255, 255, 0.35));
 }
-.setup-page .setup-dot.set,
 .setup-page .setup-dot.ok {
   background: #34c759;
 }
@@ -18,6 +17,10 @@
 }
 .setup-page .setup-dot.part {
   background: #ffd60a;
+}
+/* set up but not checked (yet): never green, green means it answered */
+.setup-page .setup-dot.set {
+  background: var(--ink3, rgba(255, 255, 255, 0.35));
 }
 .setup-page .setup-dot.off {
   background: transparent;

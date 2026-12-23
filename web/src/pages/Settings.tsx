@@ -20,6 +20,7 @@ import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/savedServer';
 import { setupLine } from './setupLine';
+import { useSetupHealth } from './useSetupHealth';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
@@ -434,24 +435,13 @@ function HoldSpeedSetting() {
 /** Settings › Setup row: says which service needs attention (a missing key, a paused indexer, an update that rolled back),
  * else whether this server runs the newest release ("Version 0.18.3 · Up to date"), so nobody has to wonder */
 function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void }) {
-  const [need, setNeed] = useState<string[]>([]);
-  const [update, setUpdate] = useState('');
-  const [current, setCurrent] = useState('');
-  const [deploys, setDeploys] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: Array<{ label: string }>; update?: string; current?: string; managed?: string }> };
-    api.setupHealth?.().then((h) => {
-      if (!live) return;
-      setNeed([...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)]);
-      setUpdate(h.update?.replace(/^v/, '') ?? '');
-      setCurrent(h.current?.replace(/^v/, '') ?? '');
-      setDeploys(h.managed === 'deploys');
-    }, () => undefined);
-    return () => { live = false; };
-  }, [source]);
+  const h = useSetupHealth(source).health;
+  const need = h ? [...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)] : [];
+  const update = h?.update?.replace(/^v/, '') ?? '';
+  const current = h?.current?.replace(/^v/, '') ?? '';
+  const deploys = h?.managed === 'deploys';
   return (
-    <Focusable className="setting" focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
+    <Focusable className={`setting${need.length ? ' setting-says' : ''}`} focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
       <span className="setting-label">
         Setup
         <small data-testid="setup-attention">{setupLine(need, update, current, deploys)}</small>
@@ -555,15 +545,8 @@ const ANCHOR_TO_CATEGORY: Record<string, string> = { notifications: 'notificatio
 
 /** Settings › Server: the Setup row says which service needs attention; the side list shows the same as a dot */
 function useSetupAttention(source: CinemaSource, admin: boolean): boolean {
-  const [need, setNeed] = useState(false);
-  useEffect(() => {
-    if (!admin) return;
-    let live = true;
-    const api = source as unknown as { setupHealth?: () => Promise<{ problem?: string; attention: unknown[]; update?: string }> };
-    api.setupHealth?.().then((h) => live && setNeed(!!h.problem || h.attention.length > 0 || !!h.update), () => undefined);
-    return () => { live = false; };
-  }, [source, admin]);
-  return need;
+  const h = useSetupHealth(source, admin).health;
+  return !!h && (!!h.problem || h.attention.length > 0 || !!h.update);
 }
 
 export default function SettingsPage() {
@@ -803,7 +786,8 @@ export default function SettingsPage() {
   // wide screens always show a pane (the first category when none is named); phones show the list until one is picked
   const open = known ?? (split ? cats[0] : undefined);
   // (the list on a phone starts with nothing lit: a touch screen has no focus to show)
-  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
+  // Right on another category opens it and goes in: on a slow TV the page's own focus came last and pulled it back to the list
+  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id], (cur) => !!document.querySelector(`[data-testid="settings-pane-${open?.id}"] [data-fk="${CSS.escape(cur)}"]`));
   const go = (id: string) => nav(`/settings/${id}${loc.search}`, { replace: split });
   // D-pad between the side list and the pane (tvOS): both are `data-nav-lane` (nav/spatial.tsx), so Up / Down stay in their column
   // and Left past the pane's edge goes back to the open category.
@@ -1095,7 +1079,7 @@ function BuildAbout() {
 }
 
 type AuditView = { running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; seeAllIssues?: string[]; searchIssues?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] };
-type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> };
+type Health = { ok: boolean; services: Array<{ name: string; ok: boolean; warn?: boolean; ms: number; detail: string }> };
 /** Admin only: every service the app depends on (Jellyfin, Seerr, Radarr/Sonarr, the media mount, cache disk) with timings */
 function StackHealth({ source }: { source: unknown }) {
   const live = source as { catalogAudit?: (run?: boolean) => Promise<AuditView>; stackHealth?: () => Promise<Health>; pipelineStats?: () => Promise<{ count: number; medianSec: number | null; p90Sec: number | null; slowestSec: number | null }> };
@@ -1132,7 +1116,7 @@ function StackHealth({ source }: { source: unknown }) {
       {err && <p className="muted">Couldn’t read the stack just now.</p>}
       <ul>
         {(h?.services ?? []).map((x) => (
-          <li key={x.name} className={x.ok ? 'ok' : 'bad'}>
+          <li key={x.name} className={x.ok ? (x.warn ? 'warn' : 'ok') : 'bad'}>
             <i aria-hidden="true" /> <b>{x.name}</b> <span>{x.detail}</span> <em>{x.ms} ms</em>
           </li>
         ))}

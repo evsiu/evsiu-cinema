@@ -179,6 +179,20 @@ export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: b
   };
 }
 
+/** a browser that gets its surround as AAC (Chrome, Firefox). Dolby goes to the system's own decoder (Safari, Edge, TVs), which folds it */
+export const speakersMatter = (c: MediaCaps): boolean => (c.cls === 'chromium' || c.cls === 'generic') && !c.tvEngine && !c.audio.eac3;
+
+/**
+ * The speakers a browser counts (Web Audio's maxChannelCount): with two, or headphones, the server folds the surround itself (profile.ts
+ * transcodeAudioTarget). Chrome on Linux answers 2 on a 5.1 output too (measured 23 Dec 2026), so its 2 proves nothing: a surround setup
+ * must never lose its speakers to a wrong count. No answer: up to 5.1, as before.
+ */
+export function withSpeakers(c: MediaCaps, count: number, ua: string): MediaCaps {
+  if (!speakersMatter(c)) return c;
+  const two = (count === 1 || count === 2) && !(c.cls === 'chromium' && /Linux/.test(ua) && !/Android/.test(ua));
+  return { ...c, audio: { ...c.audio, maxChannels: two ? 2 : 6 } };
+}
+
 /** Soundbar audio on a TV that plays in its web engine (LG webOS, Samsung Tizen): the same manual choice as the Android TV app's. */
 export type TvSoundChoice = 'best' | 'dd' | 'pcm';
 /**

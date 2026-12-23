@@ -56,7 +56,7 @@ import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { dropNativePlay, handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -958,7 +958,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const root = rootEl.current;
     const bar = root?.querySelector('.vp-bottom');
     if (!root || !bar || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => root.style.setProperty('--vp-bh', `${(bar as HTMLElement).offsetHeight}px`));
+    const ro = new ResizeObserver(() => {
+      root.style.setProperty('--vp-bh', `${(bar as HTMLElement).offsetHeight}px`);
+      // how far the bar reaches above its scrub line: the scrub preview stands clear of the whole bar, title included
+      const track = bar.querySelector('.vp-track');
+      if (track) root.style.setProperty('--vp-lift', `${Math.round(track.getBoundingClientRect().bottom - bar.getBoundingClientRect().top)}px`);
+    });
     ro.observe(bar);
     return () => ro.disconnect();
   }, []);
@@ -1494,7 +1499,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const step = v.currentTime - u.t;
       const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
       const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
-      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0, since: now };
+      if (step) unstuck.current = { t: v.currentTime, ran: clockRan(step, u.ran), n: 0, since: now };
       else if (v.seeking || aheadSec < 2) u.since = now;
       else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
         u.n++;
@@ -2971,7 +2976,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const behindLive = session.live && dwin ? Math.max(0, dwin.b - t) : 0;
   const hoverTime = hoverAt === null ? null : dlo + hoverAt * dspan;
   const hoverTile = hoverTime !== null && tp ? trickplayTile(hoverTime, tp) : null;
-  const chapterNow = [...session.chapters].reverse().find((c) => c.startSec <= scrubPos);
+  const chapterAt = (sec: number) => [...session.chapters].reverse().find((c) => c.startSec <= sec);
+  const chapterNow = chapterAt(scrubPos);
+  // the scrub preview needs the room above the bar: the Skip / Next cards step aside while it is near them
+  const peekAt = span > 0 ? (scrub !== null ? pct / 100 : hoverTime !== null ? hoverAt : null) : null;
+  // its picture shrinks with a small player (a phone on its side, a small window), so it never runs off the top
+  const tpK = tp ? Math.min(1, ((rootEl.current?.clientWidth || window.innerWidth) * 0.45) / tp.width, ((rootEl.current?.clientHeight || window.innerHeight) * 0.25) / tp.height) : 1;
+  const peeking = peekAt !== null && (scrub !== null || peekAt > 0.5);
   // live: Start from beginning inside what is kept (the programme's start, else the start of what is kept); re-read with the clock
   // (the programme is the one the picture shows: by the pieces' clocks, Safari's start date, else the wall clock less how far behind)
   const liveClock = session.live ? liveNow() : null;
@@ -3099,7 +3110,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => skipBy(d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}${peeking ? ' peeking' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -3365,7 +3376,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <span className="vp-fill" style={{ transform: `scaleX(${pct / 100})` }} />
               <span className="vp-head" style={{ left: `${pct}%` }} />
               {(scrub !== null || hoverTime !== null) && span > 0 && (
-                <span className="vp-trick" style={{ left: `${scrub !== null ? pct : (hoverAt ?? 0) * 100}%` }} data-testid="trickplay">
+                <span className="vp-trick" style={{ '--at': `${(peekAt ?? 0) * 100}%`, '--w': tp ? `${Math.max(110, Math.round(tp.width * tpK))}px` : '9rem' } as CSSProperties} data-testid="trickplay">
                   {(() => {
                     const tl = scrub !== null ? tile : hoverTile;
                     if (!tl || !tp) return null;
@@ -3379,16 +3390,17 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                       <span
                         className="vp-trick-img"
                         style={{
-                          width: tp.width,
-                          height: tp.height,
+                          width: tp.width * tpK,
+                          height: tp.height * tpK,
                           backgroundImage: `url("${url}")`,
-                          backgroundPosition: `-${tl.col * tp.width}px -${tl.row * tp.height}px`,
-                          backgroundSize: `${tp.tileCols * tp.width}px ${tp.tileRows * tp.height}px`,
+                          backgroundPosition: `-${tl.col * tp.width * tpK}px -${tl.row * tp.height * tpK}px`,
+                          backgroundSize: `${tp.tileCols * tp.width * tpK}px ${tp.tileRows * tp.height * tpK}px`,
                         }}
                       />
                     );
                   })()}
                   <span className="vp-trick-time">{session.live ? (win ? `−${formatClock(Math.max(0, win.b - (scrub ?? hoverTime ?? win.b)))}` : '') : formatClock(scrub ?? hoverTime ?? 0)}</span>
+                  {!session.live && chapterAt(scrub ?? hoverTime ?? 0)?.name && <span className="vp-trick-chap">{chapterAt(scrub ?? hoverTime ?? 0)?.name}</span>}
                 </span>
               )}
             </div>

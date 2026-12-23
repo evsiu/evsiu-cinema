@@ -58,6 +58,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import com.evsiu.cinema.core.BarSpace
 import com.evsiu.cinema.core.BoxSoundPlug
 import com.evsiu.cinema.core.PlayReport
 import androidx.media3.exoplayer.DecoderReuseEvaluation
@@ -641,13 +642,11 @@ class PlayerActivity : TvActivity(), Player.Listener {
             player?.setPlaybackSpeed(speed)
             android.widget.Toast.makeText(this, if (speed == 1f) "Normal speed" else "${speed}× speed", android.widget.Toast.LENGTH_SHORT).show()
         }
-        // the list panel (subtitles / audio / info / resume) sits exactly on top of the transport bar, right edges aligned
+        // the lists, the scrub preview, Skip and the up-next card all stand clear above the bar, however tall it is (one row, More, portrait)
         val dp = resources.displayMetrics.density
         transportBar.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-            val want = v.height + (16 * dp).toInt() + (8 * dp).toInt()
-            // the skip button and the up-next card sit at a fixed 128 dp over the one-row landscape transport; the taller portrait one needs more
-            val above = if (portrait) listOf(panel, trick, skip, upnext) else listOf(panel, trick)
-            for (target in above) {
+            val want = BarSpace.above(v.height, (v.layoutParams as android.view.ViewGroup.MarginLayoutParams).bottomMargin, dp)
+            for (target in listOf(panel, trick, skip, upnext)) {
                 val lp = target.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: continue
                 if (lp.bottomMargin != want) {
                     lp.bottomMargin = want
@@ -889,6 +888,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun emit(type: String, extra: Map<String, Any?> = emptyMap(), at: Double = positionSec()) {
         PlayerHub.emit(PlayerEvents.json(type, spec.playSessionId, at, extra))
+        SpotSender.note(applicationContext, spec, type, at, creditsAtSec)
         // a saved copy keeps its own resume spot (there may be no web app or server to tell); the end of the film starts it over
         spec.offlineId?.let { id ->
             val pos = if (type == PlayerEvents.ENDED || (spec.durationSec > 0 && at > spec.durationSec - 90)) 0.0 else at
@@ -2524,8 +2524,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun updateTrick(ms: Long?) {
         if (ms == null) {
             trick.visibility = View.GONE
+            skip.alpha = 1f
+            upnext.alpha = 1f
             return
         }
+        // the preview needs the room above the bar: Skip and the up-next card step aside while it shows (the web's .peeking)
+        skip.alpha = 0f
+        upnext.alpha = 0f
         val tp = spec.trickplay
         val loader = trickLoader
         var sheet: Bitmap? = null
@@ -3479,6 +3484,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
         portrait = port
         val dp = resources.displayMetrics.density
         val side = if (port) (12 * dp).toInt() else resources.getDimension(R.dimen.gutter).toInt()
+        // a long chapter name ends in "…" instead of squeezing out the times beside it
+        quality.maxWidth = ((if (port) 170 else 520) * dp).toInt()
         (transportBar.layoutParams as FrameLayout.LayoutParams).also {
             it.marginStart = side
             it.marginEnd = side
@@ -3487,7 +3494,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         for (v in listOf(skip, upnext)) {
             (v.layoutParams as FrameLayout.LayoutParams).also {
                 it.marginEnd = side
-                if (!port) it.bottomMargin = (128 * dp).toInt()
                 v.layoutParams = it
             }
         }

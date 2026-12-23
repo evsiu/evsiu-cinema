@@ -149,3 +149,25 @@ export async function prowlarrIndexers(f: typeof fetch, p: Prowlarr): Promise<st
     return undefined;
   }
 }
+
+/** the switched-on Usenet indexers and whether Prowlarr has each one paused right now (wrong key, daily limit, site down) */
+export async function pausedIndexers(f: typeof fetch, p: Prowlarr): Promise<Array<{ name: string; paused: boolean }> | undefined> {
+  const read = async (path: string): Promise<unknown[] | undefined> => {
+    try {
+      const r = await f(`${p.url.replace(/\/+$/, '')}${path}`, { headers: { 'X-Api-Key': p.key }, redirect: 'manual', signal: AbortSignal.timeout(6_000) });
+      if (!r.ok) {
+        await r.body?.cancel().catch(() => undefined);
+        return undefined;
+      }
+      const j = (await r.json().catch(() => null)) as unknown;
+      return Array.isArray(j) ? j : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const [list, status] = await Promise.all([read('/api/v1/indexer'), read('/api/v1/indexerstatus')]);
+  if (!list) return undefined;
+  const now = Date.now();
+  const off = new Set((status as Array<{ indexerId?: number; disabledTill?: string }> | undefined)?.filter((s) => s?.disabledTill && Date.parse(s.disabledTill) > now).map((s) => s.indexerId));
+  return (list as Resource[]).filter((x) => x && x.enable !== false && (x.protocol === undefined || x.protocol === 'usenet')).map((x) => ({ name: String(x.name ?? 'Indexer').slice(0, 40), paused: off.has(x.id as number) }));
+}
