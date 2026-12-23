@@ -30,7 +30,7 @@ html.layout-tv .title-page .title-actions.has-restart > .metal-pill { flex: 0 0 
   html:not(.layout-tv) .btn-from-start .from-start-word { display: none; }
 }
 @media (max-width: 760px) {
-  html:not(.layout-tv) .title-page .title-actions .btn-from-start { width: 2.55rem; height: 2.55rem; min-height: 0; }
+  html:not(.layout-tv) .title-page .title-actions .btn-from-start { width: 2.55rem; height: 2.55rem; min-width: 44px; min-height: 44px; }
 }
 /* an upright iPad: seven buttons on one row, so the gaps and the Play pill's own padding give way before its words do */
 @media (min-width: 761px) and (max-width: 1000px) {
