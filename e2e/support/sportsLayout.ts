@@ -53,7 +53,12 @@ export async function setVp(page: Page, vp: Vp) {
 }
 export async function go(page: Page, url: string, vp?: Vp) {
   await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
-  await page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
+  // an entry as the router writes it, with a key of its own: without one every page opened here is "default", and Back can't tell which one to restore
+  await page.evaluate((u) => {
+    const idx = ((history.state as { idx?: number } | null)?.idx ?? 0) + 1;
+    history.pushState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx }, '', u);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, url);
   await page.waitForTimeout(600);
   // the route swap itself (the old page's <main> giving way to the new one, a lazy chunk arriving) is not the page's own shift; what loads after it is
   await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });

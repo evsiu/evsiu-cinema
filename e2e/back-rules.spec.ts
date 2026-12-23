@@ -139,3 +139,23 @@ test('Back the moment a title is opened from Home goes back to Home, with nothin
   await expect(page.getByText('Press Back again to leave')).toHaveCount(0);
   expect(await path(page)).toBe('/');
 });
+
+test('Back right after an old Live link opened: Live does not write its address over the page Back returned to', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/movies?layout=tv');
+  await ready(page);
+  // (entries as the router writes them: with a key of their own)
+  await page.evaluate(() => {
+    history.pushState({ usr: null, key: 'livelink', idx: 1 }, '', '/live/recordings');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    // the moment the Live page is drawn, before it has corrected its address
+    new MutationObserver((_, o) => {
+      if (!document.querySelector('[data-testid="live-page"]')) return;
+      o.disconnect();
+      history.back();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.waitForTimeout(2500);
+  expect(await path(page)).toBe('/movies');
+  await expect(page.getByTestId('live-page')).toHaveCount(0);
+});
