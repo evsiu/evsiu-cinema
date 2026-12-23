@@ -1,6 +1,6 @@
 // A start in a real browser with the player's own hls.js set-up (web/src/player/hlsTuning.ts), while sound parts and picture come in at
 // different moments. 23 Dec: a sound part that came in right after the picture's clock was found got lost and the start froze.
-// Needs ffmpeg and Playwright's Chromium: npx tsx tests/av-sync/start-race.ts   (OLD=1 shows the fault: the sound's parts are never held)
+// Needs ffmpeg and Google Chrome (or PW_CHROMIUM=<path>; the browser must play H.264 + AAC): npx tsx tests/av-sync/start-race.ts   (OLD=1 shows the fault: the sound's parts are never held)
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -54,7 +54,11 @@ const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 const cases = [0, 5, 20, 60].flatMap((gap) => [0, 20, 60, 100, 140, 180, 240, 300, 400].map((pic) => `${pic}-${gap}`));
 const total = cases.length;
 const frozen: string[] = [];
-const b = await chromium.launch({ executablePath: process.env.PW_CHROMIUM || undefined, args: ['--autoplay-policy=no-user-gesture-required'] });
+const b = await chromium.launch({ ...(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : { channel: 'chrome' }), args: ['--autoplay-policy=no-user-gesture-required'] });
+const probe = await b.newPage();
+await probe.goto(base);
+if (!(await probe.evaluate(() => MediaSource.isTypeSupported('video/mp4; codecs="avc1.42c00d,mp4a.40.2"')))) throw new Error(`this browser (${b.version()}) cannot play H.264 + AAC: nothing was tested`);
+await probe.close();
 await Promise.all(
   Array.from({ length: 3 }, async () => {
     for (let c = cases.shift(); c; c = cases.shift()) {
