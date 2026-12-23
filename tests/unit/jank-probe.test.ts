@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarise } from '../../web/src/app/jankProbe';
+import { summarise, tabLine } from '../../web/src/app/jankProbe';
 
 describe('jank probe summary', () => {
   it('reports key latency and frame pacing percentiles', () => {
@@ -13,5 +13,14 @@ describe('jank probe summary', () => {
   });
   it('is safe with nothing recorded', () => {
     expect(summarise([], [])).toMatchObject({ presses: 0, frames: 0, over25: 0 });
+  });
+});
+
+describe('tab switches', () => {
+  it('reports the middle and the longest of each step, and pages that never came', () => {
+    expect(tabLine([{ mark: 14, page: 420, hold: 310 }, { mark: 30, page: 610, hold: 480 }, { mark: 10, page: null, hold: 90 }])).toBe('3 mark 14 30 page 610 610 hold 310 480 late 1');
+  });
+  it('is empty when no tab was pressed', () => {
+    expect(tabLine([])).toBe('');
   });
 });
