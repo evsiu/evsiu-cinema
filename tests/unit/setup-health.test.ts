@@ -4,10 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { registerSetupRoutes, SETUP_API, testGithubKey } from '../../server/src/routes/setup';
 import { loadConfigWithSetup } from '../../server/src/setup/boot';
 import { SetupStore, setupBootProblem } from '../../server/src/setup/store';
+import { ServiceHealth } from '../../server/src/setup/health';
 import { runSetupTest } from '../../server/src/setup/tests';
 import { loadSecret } from '../../server/src/security/security';
 
@@ -22,12 +23,12 @@ describe('Prowlarr test: the Usenet indexer', () => {
   it('every indexer paused by Prowlarr (wrong key, daily limit): says which', async () => {
     const until = new Date(Date.now() + 3_600_000).toISOString();
     const f = (async (u: string | URL) => (String(u).endsWith('/indexerstatus') ? json([{ indexerId: 1, disabledTill: until }]) : json([{ id: 1, name: 'NZBgeek', enable: true }]))) as typeof fetch;
-    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: false, detail: 'NZBgeek paused by Prowlarr: check its API key and daily limit' });
+    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: false, detail: 'NZBgeek paused by Prowlarr after errors (its connection, API key or daily limit)' });
   });
   it('one of two paused: still works, and says so', async () => {
     const until = new Date(Date.now() + 3_600_000).toISOString();
     const f = (async (u: string | URL) => (String(u).endsWith('/indexerstatus') ? json([{ indexerId: 2, disabledTill: until }, { indexerId: 1, disabledTill: '2000-01-01T00:00:00Z' }]) : json([{ id: 1, name: 'A' }, { id: 2, name: 'B' }]))) as typeof fetch;
-    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: true, detail: '1 indexer on (1 paused)' });
+    expect(await runSetupTest('prowlarr', get, f)).toEqual({ ok: true, detail: '1 indexer on (1 paused)', warn: true });
   });
 });
 
@@ -42,7 +43,7 @@ describe('Settings › Setup row: needs attention', () => {
     await app.ready();
     return { app, store, dir };
   };
-  it('lists what is wrong (missing TMDB, wrong Radarr key), skips the Usenet provider, and caches for 10 min', async () => {
+  it('lists what is wrong (missing TMDB, wrong Radarr key, a Usenet provider that does not answer), and asks each service once for several looks', async () => {
     const urls: string[] = [];
     const f = (async (u: string | URL, init?: RequestInit) => {
       const s = String(u);
@@ -56,7 +57,7 @@ describe('Settings › Setup row: needs attention', () => {
     expect(r.headers['cache-control']).toBe('no-store');
     expect(body.attention).toEqual(expect.arrayContaining([{ id: 'tmdb', label: 'TMDB', detail: 'Add the token' }, { id: 'radarr', label: 'Radarr', detail: 'Wrong key' }]));
     expect(body.attention.map((a) => a.id)).not.toContain('jellyfin');
-    expect(body.attention.map((a) => a.id)).not.toContain('usenet');
+    expect(body.attention.map((a) => a.id)).toContain('usenet');
     // optional services with nothing set are not nagged about
     expect(body.attention.map((a) => a.id)).not.toContain('sportarr');
     const n = urls.length;
@@ -85,6 +86,69 @@ describe('Settings › Setup row: needs attention', () => {
     writeFileSync(join(b.dir, 'updater', 'status.json'), JSON.stringify({ current: 'v1.0.0', latest: 'v1.1.0', checkedAt: 1, last: null }));
     expect((await b.app.inject({ method: 'GET', url: SETUP_API.health })).json()).toMatchObject({ current: 'v1.0.0', update: 'v1.1.0' });
     await b.app.close();
+  });
+});
+
+describe('the lights: what each service really does', () => {
+  const env: Record<string, string> = { JELLYFIN_URL: 'http://127.0.0.1:8096', JELLYFIN_API_KEY: 'j', SEERR_URL: 'http://127.0.0.1:5055', SEERR_API_KEY: 's', TMDB_READ_TOKEN: 't', RADARR_URL: 'http://127.0.0.1:7878', RADARR_API_KEY: 'r', SONARR_URL: 'http://127.0.0.1:8989', SONARR_API_KEY: 's', PROWLARR_URL: 'http://127.0.0.1:9696', PROWLARR_API_KEY: 'p', PUBLIC_URL: 'http://127.0.0.1:1' };
+  const soon = () => new Date(Date.now() + 3_600_000).toISOString();
+  /** a stack where everything works, except what `over` answers differently */
+  const stack = (over: (u: string) => Response | undefined) => {
+    const seen: string[] = [];
+    const f = (async (u: string | URL) => {
+      const s = String(u);
+      seen.push(s);
+      return over(s) ?? (s.endsWith('/api/v1/indexer') ? json([{ id: 1, name: 'NZBgeek' }, { id: 2, name: 'Crawler' }, { id: 3, name: 'Torrents', protocol: 'torrent', enable: false }]) : s.endsWith('/indexerstatus') || s.endsWith('/health') ? json([]) : json({}));
+    }) as typeof fetch;
+    const h = new ServiceHealth((n) => env[n], f, 1);
+    return { h, seen, get: async (id: string) => (await h.all()).find((x) => x.id === id) };
+  };
+  it('all well: every light green, nothing set is left out', async () => {
+    const all = await stack(() => undefined).h.all();
+    expect(all.map((x) => `${x.id} ${x.state}`)).toEqual(['jellyfin ok', 'seerr ok', 'tmdb ok', 'radarr ok', 'sonarr ok', 'prowlarr ok', 'indexer ok', 'remote ok']);
+  });
+  it('every indexer paused (23 Dec: the VPN was down, the light stayed green): Prowlarr and the indexers are red', async () => {
+    const s = stack((u) => (u.endsWith('/indexerstatus') ? json([{ indexerId: 1, disabledTill: soon() }, { indexerId: 2, disabledTill: soon() }]) : undefined));
+    expect(await s.get('prowlarr')).toMatchObject({ state: 'bad', detail: expect.stringContaining('NZBgeek, Crawler paused by Prowlarr') });
+    expect(await s.get('indexer')).toMatchObject({ state: 'bad', paused: ['NZBgeek', 'Crawler'] });
+  });
+  it('one of two paused: yellow, and says which', async () => {
+    const s = stack((u) => (u.endsWith('/indexerstatus') ? json([{ indexerId: 2, disabledTill: soon() }]) : undefined));
+    expect((await s.get('prowlarr'))?.state).toBe('warn');
+    expect(await s.get('indexer')).toMatchObject({ state: 'warn', detail: 'NZBgeek on, Crawler paused by Prowlarr for now', paused: ['Crawler'] });
+  });
+  it('a service that answers but reports an error of its own is red; a warning or an old note about indexers is not', async () => {
+    const s = stack((u) => (u.includes(':7878') && u.endsWith('/health') ? json([{ type: 'error', source: 'RootFolderCheck', message: 'Missing root folder: /media/movies' }]) : u.includes(':8989') && u.endsWith('/health') ? json([{ type: 'warning', message: 'New update' }]) : u.includes(':9696') && u.endsWith('/health') ? json([{ type: 'error', source: 'IndexerProxyStatusCheck', message: 'proxies' }]) : undefined));
+    expect(await s.get('radarr')).toMatchObject({ state: 'bad', detail: 'Missing root folder: /media/movies' });
+    expect((await s.get('sonarr'))?.state).toBe('ok');
+    expect((await s.get('prowlarr'))?.state).toBe('ok');
+  });
+  it('one failed answer is asked again before the light turns red; a wrong key is not', async () => {
+    let n = 0;
+    const s = stack((u) => (u.includes(':5055') && n++ === 0 ? json({}, 503) : u.includes(':8096') ? json({}, 401) : undefined));
+    expect((await s.get('seerr'))?.state).toBe('ok');
+    expect(await s.get('jellyfin')).toMatchObject({ state: 'bad', detail: 'Wrong key' });
+    expect(s.seen.filter((u) => u.includes(':8096'))).toHaveLength(1);
+  });
+  it('a red light is asked again after 20 s, a green one after 2 min', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let down = true;
+      const s = stack((u) => (u.includes(':5055') && down ? json({}, 401) : undefined));
+      expect((await s.get('seerr'))?.state).toBe('bad');
+      down = false;
+      expect((await s.get('seerr'))?.state).toBe('bad');
+      const jf = s.seen.filter((u) => u.includes(':8096')).length;
+      vi.setSystemTime(Date.now() + 21_000);
+      expect((await s.get('seerr'))?.state).toBe('ok');
+      expect(s.seen.filter((u) => u.includes(':8096'))).toHaveLength(jf);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('a web address the server itself cannot open is a yellow note, never "needs attention"', async () => {
+    const s = stack((u) => { if (u.includes('127.0.0.1:1/')) throw new Error('refused'); return undefined; });
+    expect((await s.get('remote'))?.state).toBe('warn');
   });
 });
 

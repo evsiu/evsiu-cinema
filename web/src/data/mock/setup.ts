@@ -72,10 +72,17 @@ export const mockSetup = {
     if (key && (get(key.env) ?? '').length < 8) return { ok: false, detail: 'Wrong key' };
     return { ok: true, detail: group === 'prowlarr' ? '3 indexers on' : 'Connected' };
   },
-  health: async () => ({
-    current: 'v1.4.2',
-    attention: SETUP_GROUPS.filter((g) => g.required && !g.fields.every((f) => vals.has(f.env))).map((g) => ({ id: g.id, label: g.label, detail: 'Add the key' })),
-  }),
+  health: async () => {
+    // ?mockProwlarr=paused: every indexer paused, as on 23 Dec when the VPN was down
+    const paused = typeof location !== 'undefined' && /[?&]mockProwlarr=paused\b/.test(location.search);
+    const services = SETUP_GROUPS.filter((g) => g.required || (paused && g.id === 'prowlarr') || g.id === 'indexer' || g.id === 'usenet' || g.fields.some((f) => !f.optional && vals.has(f.env))).map((g) => {
+      const missing = g.id === 'indexer' || g.id === 'usenet' ? undefined : g.fields.find((f) => !f.optional && !vals.has(f.env));
+      const detail = missing ? (missing.kind === 'url' ? 'Add the address' : 'Add the key') : g.id === 'indexer' ? `${indexers.join(', ')} in Prowlarr` : 'Connected';
+      if (paused && (g.id === 'prowlarr' || g.id === 'indexer')) return { id: g.id, label: g.label, state: 'bad' as const, detail: `${indexers.join(', ')} paused by Prowlarr after errors (its connection, API key or daily limit)`, paused: [...indexers] };
+      return { id: g.id, label: g.label, state: missing ? ('bad' as const) : ('ok' as const), detail };
+    });
+    return { current: 'v1.4.2', services, attention: services.filter((x) => x.state === 'bad' && !(paused && x.id === 'indexer')).map(({ id, label, detail }) => ({ id, label, detail })) };
+  },
   restart: async () => {
     pending = false;
     return { ok: true };

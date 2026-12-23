@@ -1,4 +1,5 @@
-// Settings > Setup (admin only): every service the server talks to, each with a status dot. Open one to type its
+// Settings > Setup (admin only): every service the server talks to, each with a light for
+// its real state (server/src/setup/health.ts), never only "a key is filled in". Open one to type its
 // address / key, Test it, and Save. Keys are write-only: a saved key shows as dots and its last 4 characters, never in
 // full. Saved values take effect after a restart (one button). Automatic updates: one switch at the top.
 import { Fragment, useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import '../styles/setup.css';
 import { StorageForm, storageWord, type StorageApi, type StorageView } from './StorageSection';
+import { useSetupHealth, type ServiceCheck } from './useSetupHealth';
 import { WorkBar, workLine } from '../components/WorkBar';
 import type { JobProgress } from '../../../shared/progress';
 
@@ -23,7 +25,7 @@ type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; boo
 type Api = {
   setupView: (quiet?: boolean) => Promise<View>;
   setupSave: (v: Record<string, string | null>) => Promise<View>;
-  setupTest: (g: string, v: Record<string, string>) => Promise<{ ok: boolean; detail: string }>;
+  setupTest: (g: string, v: Record<string, string>) => Promise<Tested>;
   setupRestart: () => Promise<{ ok: boolean }>;
   setupSend: <T>(what: string, body: unknown, method?: string) => Promise<T>;
 } & Partial<StorageApi>;
@@ -31,6 +33,9 @@ type Api = {
 // optional fields have a working default (port 563, 20 connections) or are extras (a GIF key): never "incomplete" for them
 const complete = (g: Group) => (g.live ? g.live.set : g.fields.every((f) => f.set || f.optional));
 const anySet = (g: Group) => g.fields.some((f) => f.set) || !!g.live;
+type Tested = { ok: boolean; detail: string; warn?: boolean; at?: number };
+/** a Test result stays this long at least, then the next check of the service takes over */
+const TEST_MS = 20_000;
 /** a long job is running or asked for: the page follows it every few seconds (bars), else it stays still */
 const FOLLOW_MS = 3000;
 
@@ -41,9 +46,12 @@ export function SetupPage() {
   const [v, setV] = useState<View | null>(null);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const [tests, setTests] = useState<Record<string, { ok: boolean; detail: string }>>({});
+  const [tests, setTests] = useState<Record<string, Tested>>({});
   const [restarting, setRestarting] = useState(false);
   const [storage, setStorage] = useState<StorageView | null>(null);
+  const [saves, setSaves] = useState(0);
+  const { health, at: checkedAt, failed } = useSetupHealth(source, !!profile?.isAdmin, saves);
+  const checks = new Map((health?.services ?? []).map((x) => [x.id, x]));
   useInitialFocus('SETUP-updates', [!!v]);
 
   useEffect(() => {
@@ -94,6 +102,7 @@ export function SetupPage() {
   };
 
   const u = v?.updates;
+  const updateFailed = !!health?.attention.some((a) => a.id === 'updates');
   // the owner's own server: no updater by design (its deploys keep it current)
   const deploys = !!u && !u.present && !u.expected;
   return (
@@ -157,7 +166,7 @@ export function SetupPage() {
               )}
               {u?.present && api.setupSend && (
                 <Focusable focusKey="SETUP-github-key" className="setting" testId="setup-open-github-key" onEnter={() => setOpen(open === 'github-key' ? null : 'github-key')}>
-                  <i className={`setup-dot ${u.key ? 'set' : 'part'}`} aria-hidden="true" />
+                  <i className={`setup-dot ${tests['github-key'] ? (tests['github-key'].ok ? (u.key ? 'ok' : 'part') : 'bad') : updateFailed && /key/i.test(u.last?.detail ?? '') ? 'bad' : u.key ? 'set' : 'part'}`} aria-hidden="true" />
                   <span className="setting-label">
                     GitHub key
                     <small>{tests['github-key']?.detail ?? (u.key ? 'Saved: updates download the signed app' : 'Needed once this copy is private (it will be soon)')}</small>
@@ -190,16 +199,20 @@ export function SetupPage() {
           <section className="settings-section">
             <FocusSection focusKey="SETUP-groups" className="settings-list">
               {v.groups.map((g) => {
-                const t = tests[g.id];
-                const state = t ? (t.ok ? 'ok' : 'bad') : complete(g) ? 'set' : g.required ? 'bad' : anySet(g) ? 'part' : 'off';
+                const tested = tests[g.id];
+                // what was just tested by hand, else what the server's own check found
+                const t = tested && checkedAt < (tested.at ?? 0) + TEST_MS ? tested : undefined;
+                const c = checks.get(g.id);
+                const state = lightOf(g, t, c);
+                const said = t?.detail ?? (c && (c.state !== 'ok' || g.testable) ? c.detail : undefined);
                 const prov = g.id === 'usenet' ? v.provider : undefined;
                 return (
                   <Fragment key={g.id}>
-                    <Focusable className="setting" focusKey={`SETUP-${g.id}`} testId={`setup-open-${g.id}`} label={`${g.label}: ${statusWord(state, t)}`} onEnter={() => setOpen(open === g.id ? null : g.id)}>
+                    <Focusable className={`setting${(t && !t.ok) || (c && c.state !== 'ok') ? ' setting-says' : ''}`} focusKey={`SETUP-${g.id}`} testId={`setup-open-${g.id}`} label={`${g.label}: ${said ?? (state === 'set' && failed ? 'couldn’t check it just now' : statusWord(state))}`} onEnter={() => setOpen(open === g.id ? null : g.id)}>
                       <i className={`setup-dot ${state}`} aria-hidden="true" />
                       <span className="setting-label">
                         {g.label}
-                        <small>{t ? t.detail : prov?.pending && !prov.stuck ? workLine(prov.progress, 'Sending to AltMount') : (g.live?.detail ?? g.about)}</small>
+                        <small>{t ? t.detail : prov?.pending && !prov.stuck ? workLine(prov.progress, 'Sending to AltMount') : c && c.state !== 'ok' ? c.detail : (g.live?.detail ?? (g.id === 'prowlarr' && c ? c.detail : g.about))}</small>
                         {prov?.pending && !prov.stuck && <WorkBar progress={prov.progress ?? { step: 1, steps: 2, label: 'Starting' }} testId="setup-provider-bar" />}
                       </span>
                       <span className="setting-val"><Icon name={open === g.id ? 'chevronDown' : 'chevronRight'} size={16} /></span>
@@ -207,13 +220,16 @@ export function SetupPage() {
                     {open === g.id && (
                       <GroupForm
                         g={g}
+                        check={c}
                         note={g.id === 'usenet' && !(v.provider?.pending && !v.provider.stuck) ? providerNote(v.provider) : undefined}
                         api={api as Api}
                         onSaved={(nv, msg) => {
                           setV(nv);
+                          setTests(({ [g.id]: _, ...rest }) => rest);
+                          setSaves((n) => n + 1);
                           toast(msg ?? 'Saved', 'ok');
                         }}
-                        onTested={(r) => setTests({ ...tests, [g.id]: r })}
+                        onTested={(r) => setTests({ ...tests, [g.id]: { ...r, at: Date.now() } })}
                       />
                     )}
                   </Fragment>
@@ -225,7 +241,7 @@ export function SetupPage() {
             <section className="settings-section">
               <FocusSection focusKey="SETUP-storage" className="settings-list">
                 <Focusable className="setting" focusKey="SETUP-storage-row" testId="setup-open-storage" label={`Storage and speed: ${storageWord(storage)}`} onEnter={() => setOpen(open === 'storage' ? null : 'storage')}>
-                  <i className={`setup-dot ${storage.result && !storage.result.ok ? 'bad' : storage.pending || storage.progress ? 'part' : 'set'}`} aria-hidden="true" />
+                  <i className={`setup-dot ${storage.result && !storage.result.ok ? 'bad' : storage.pending || storage.progress ? 'part' : 'ok'}`} aria-hidden="true" />
                   <span className="setting-label">
                     Storage and speed
                     <small>{storage.progress ? workLine(storage.progress, 'Switching over') : storageWord(storage)}</small>
@@ -428,7 +444,14 @@ function ProviderAdd({ api, onSaved, onTested }: { api: Api; onSaved: (v: View, 
   );
 }
 
-const statusWord = (state: string, t?: { detail: string }) => t?.detail ?? (state === 'set' ? 'set' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
+const statusWord = (state: string) => (state === 'ok' ? 'working' : state === 'set' ? 'set, not checked' : state === 'bad' ? 'needed' : state === 'part' ? 'incomplete' : 'optional');
+
+/** the light: a check or a test decides. Without one it only says how much is filled in, and never green */
+function lightOf(g: Group, t: Tested | undefined, c: ServiceCheck | undefined): string {
+  if (t) return t.ok ? (t.warn ? 'part' : 'ok') : 'bad';
+  if (c) return c.state === 'warn' ? 'part' : c.state;
+  return complete(g) ? 'set' : g.required ? 'bad' : anySet(g) ? 'part' : 'off';
+}
 
 /** where a provider change stands on its way into AltMount */
 function providerNote(p: View['provider']): string | undefined {
@@ -437,7 +460,7 @@ function providerNote(p: View['provider']): string | undefined {
   return p.detail;
 }
 
-function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; note?: string; onSaved: (v: View, msg?: string) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
+function GroupForm({ g, check, api, note, onSaved, onTested }: { g: Group; check?: ServiceCheck; api: Api; note?: string; onSaved: (v: View, msg?: string) => void; onTested: (r: { ok: boolean; detail: string }) => void }) {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<'' | 'test' | 'save'>('');
   const typed = Object.fromEntries(Object.entries(vals).filter(([, x]) => x.trim()));
@@ -455,8 +478,8 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
         <ul className="setup-have" data-testid="setup-indexers">
           {g.names!.map((n) => (
             <li key={n}>
-              <i className="setup-dot set" aria-hidden="true" />
-              {n}
+              <i className={`setup-dot ${check?.paused?.includes(n) ? 'bad' : check ? 'ok' : 'set'}`} aria-hidden="true" />
+              {n}{check?.paused?.includes(n) ? ' (paused)' : ''}
             </li>
           ))}
         </ul>
@@ -465,7 +488,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
         <ul className="setup-have" data-testid="setup-providers">
           {g.names.map((n) => (
             <li key={n}>
-              <i className="setup-dot set" aria-hidden="true" />
+              <i className={`setup-dot ${check && n.replace(/ \(backup\)$/, '') === g.fields.find((f) => f.env === 'NNTP_HOST')?.hint ? (check.state === 'warn' ? 'part' : check.state) : 'set'}`} aria-hidden="true" />
               {n}
             </li>
           ))}
