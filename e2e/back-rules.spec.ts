@@ -97,3 +97,45 @@ test('Back while the film is still opening: the player is called back and never 
   await page.waitForTimeout(500);
   expect(await path(page)).toBe(at);
 });
+
+// The address changes at once, the page a moment later (the cross-fade, nav/pageFade.ts): Back in that moment belongs to the page being opened,
+// not to the one still on screen. It said "Press Back again to leave" on Who's watching, and over a title just opened from Home.
+const backAt = (page: Page, when: string) =>
+  page.evaluate((re) => new Promise<void>((done) => {
+    const look = () => {
+      if (!new RegExp(re).test(location.pathname)) return void setTimeout(look, 0);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      done();
+    };
+    look();
+  }), when);
+
+test("Back the moment Who's watching opens at the start leaves the app", async ({ page }) => {
+  await tvApp(page);
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+  await page.context().clearCookies();
+  await page.addInitScript(() => {
+    const look = () => {
+      if (location.pathname !== '/profiles' || !(window as unknown as { __evsiuBackRule?: number }).__evsiuBackRule) return void setTimeout(look, 0);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    };
+    look();
+  });
+  await page.goto('/?layout=tv');
+  await expect.poll(async () => (await app(page)).exits).toBe(1);
+  await expect(page.getByText('Press Back again to leave')).toHaveCount(0);
+});
+
+test('Back the moment a title is opened from Home goes back to Home, with nothing asked', async ({ page }) => {
+  await tvApp(page);
+  await ready(page);
+  const pressed = backAt(page, '^/title/');
+  await page.locator('[data-testid^="card-"]').first().evaluate((el) => (el as HTMLElement).click());
+  await pressed;
+  await expect.poll(() => path(page)).toBe('/');
+  await page.waitForTimeout(1200); // longer than any fade: the title must not come up after all
+  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page.getByTestId('title-page')).toHaveCount(0);
+  await expect(page.getByText('Press Back again to leave')).toHaveCount(0);
+  expect(await path(page)).toBe('/');
+});

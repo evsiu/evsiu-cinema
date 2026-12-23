@@ -11,10 +11,13 @@ try {
   base = base.replace(/^https?:\/\/[^/]+/, '');
   var early = (window.__evsiuEarly = window.__evsiuEarly || {});
   var at = Date.now();
+  // the app hears of a failure through its own await; until it takes the answer (it may never: the page reloads, the server restarts) a
+  // failed request is not a page error
+  var ask = function (u, o) { var p = fetch(u, o); p.catch(function () {}); return p; };
   // async scripts run in no fixed order: when the app's bundle ran first it has asked for these itself (app/early.ts)
   var booted = !!window.__evsiuBooted;
   if (!booted && window.fetch && location.protocol !== 'file:') {
-    early[base + 'api/config'] = { at: at, s: '', p: fetch(base + 'api/config', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } }) };
+    early[base + 'api/config'] = { at: at, s: '', p: ask(base + 'api/config', { cache: 'no-store', credentials: 'same-origin', headers: { accept: 'application/json' } }) };
   }
   var p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null');
   var sess = JSON.parse(localStorage.getItem('evsiu.cinema.live.session') || 'null');
@@ -22,7 +25,7 @@ try {
   if (!booted && location.pathname === base && p && typeof sess === 'string' && sess && !guest && window.fetch) {
     // Home's own rows, then the two answers its brand and holiday shelves wait for
     ['api/home', 'api/brands', 'api/seasonal-filled'].forEach(function (u) {
-      early[base + u] = { at: at, s: sess, p: fetch(base + u, { credentials: 'same-origin', headers: { accept: 'application/json', 'x-evsiu-session': sess } }) };
+      early[base + u] = { at: at, s: sess, p: ask(base + u, { credentials: 'same-origin', headers: { accept: 'application/json', 'x-evsiu-session': sess } }) };
     });
   }
   if (location.pathname === base && p) {
