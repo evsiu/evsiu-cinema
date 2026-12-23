@@ -100,7 +100,8 @@ export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'ac3' | 'a
   if (c.audio.ac3 && c.passthrough) return { codec: 'ac3', channels: 6 };
   // two speakers or headphones: the server folds the surround (audiohls.ts FOLD_STEREO). A browser's own fold is 5.5 dB too quiet
   // (Firefox) or passes full scale in loud scenes (Chrome), and neither can be corrected from the page
-  return { codec: 'aac', channels: (c.cls === 'chromium' || c.cls === 'generic') && c.audio.maxChannels > 2 ? 6 : 2 };
+  // (the TV app keeps 5.1 whatever its box counts: a surround setup must never lose its speakers to a wrong count, and Android folds it)
+  return { codec: 'aac', channels: (c.cls === 'chromium' || c.cls === 'generic') && (c.audio.maxChannels > 2 || c.hdr.baseLayer) ? 6 : 2 };
 }
 
 export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; name?: string; burnInSubtitles?: boolean } = {}): DeviceProfileOut {
