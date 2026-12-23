@@ -653,8 +653,8 @@ export class LiveSource implements CinemaSource {
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
   }
-  /** what needs the admin's attention (the Settings row): cached on the server for 10 min */
-  setupHealth(): Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string; current?: string }> {
+  /** the real state of every service, and what needs the admin's attention (server/src/setup/health.ts) */
+  setupHealth(): Promise<import('../../pages/useSetupHealth').SetupHealth> {
     return this.call('/api/admin/setup/health', { background: true });
   }
   setupRestart(): Promise<{ ok: boolean }> {
@@ -674,7 +674,7 @@ export class LiveSource implements CinemaSource {
   setupStorageMeasure<T = unknown>(): Promise<T> {
     return this.call('/api/admin/setup/storage/measure', { method: 'POST', body: '{}' });
   }
-  stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; ms: number; detail: string }> }> {
+  stackHealth(): Promise<{ at: number; ok: boolean; services: Array<{ name: string; ok: boolean; warn?: boolean; ms: number; detail: string }> }> {
     return this.call('/api/admin/stack');
   }
   catalogAudit(run = false): Promise<{ running?: boolean; progress?: { phase: string; done: number; total: number; elapsedMs: number } | null; at: string; summary: string; thinCollections: string[]; thinSeasonal?: string[]; recallIssues?: string[]; pages: { page: string; rows: number; thinRows: string[]; problems: string[]; error?: string }[] }> {
@@ -883,6 +883,15 @@ export class LiveSource implements CinemaSource {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void this.syncNotifications());
   }
 
+  /** a script drives this browser (Playwright, WebDriver), or this device is set to test plays (localStorage evsiu-test-play): plays move no saved place */
+  private automated(): boolean {
+    try {
+      return navigator.webdriver === true || !!localStorage.getItem('evsiu-test-play');
+    } catch {
+      return false;
+    }
+  }
+
   startPlayback(titleId: string, opts: { episodeId?: string; startSec?: number; audioIndex?: number; subtitleIndex?: number; burnInSubtitles?: boolean; extra?: string; maxBitrateMbps?: number; rClientMbps?: number; preview?: boolean; avc?: boolean; noDirect?: boolean; webEngine?: boolean } = {}): Promise<PlaybackSession> {
     // full capability profile (codecs, HDR, passthrough, network cap) → the BFF builds the Jellyfin DeviceProfile from it;
     // Settings → Streaming quality (4K ... 360p) caps its picture size and the max bitrate, live channels' renditions too; Original lifts the
@@ -902,7 +911,7 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
         return s;
@@ -933,12 +942,13 @@ export class LiveSource implements CinemaSource {
     const profile = this.profileKey();
     const q: QueuedReport = { itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, ...(profile ? { profile } : {}), ...(s.durationSec ? { durationSec: s.durationSec } : {}), ...(credits ? { creditsAtSec: credits } : {}) };
     const kv = typeof localStorage !== 'undefined' ? localStorage : undefined;
+    const kept = !s.ephemeral && !s.untracked;
     // written first: if the app is killed before the answer, the next launch delivers it (with this time)
-    if (kv && !s.ephemeral) queueReport(kv, q);
-    if (!s.ephemeral) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at }, profile);
+    if (kv && kept) queueReport(kv, q);
+    if (kept) noteReport(kv, { itemId: s.itemId, title: s.title, positionSec, event, at }, profile);
     // sentAt: this device's clock as the report leaves, so the server can put `at` on its own clock (a TV with the wrong time cannot lose to an older report)
-    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, sentAt: Date.now(), durationSec: q.durationSec, creditsAtSec: q.creditsAtSec });
-    const done = () => { if (kv && !s.ephemeral) ackReport(kv, s.itemId, at, profile); };
+    const body = JSON.stringify({ itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec, event, at, sentAt: Date.now(), durationSec: q.durationSec, creditsAtSec: q.creditsAtSec, ...(s.untracked ? { untracked: true } : {}) });
+    const done = () => { if (kv && kept) ackReport(kv, s.itemId, at, profile); };
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     // a pause is the moment an app is about to be put away (Fire TV Home, a call, the screen): keepalive, so it leaves even if the page is frozen right after
     if ((event === 'stop' || event === 'pause' || hidden) && this.session) {

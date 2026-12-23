@@ -108,7 +108,7 @@ test('banner and title page buttons stay on one row once the screen is big enoug
   await signIn(page);
   for (const w of [320, 360, 390, 430, 600, 768, 1024, 1366, 1920]) {
     await page.setViewportSize({ width: w, height: Math.max(640, Math.round(w * 0.6)) });
-    for (const path of ['/movies', '/title/movie/m-meridian', '/title/show/s-lowtide']) {
+    for (const path of ['/movies', '/title/movie/m-meridian', '/title/movie/m-glasshouse', '/title/show/s-lowtide']) {
       await page.goto(path);
       const row = page.locator(path === '/movies' ? '.hero-actions' : '[data-testid="title-play"]').first();
       await expect(row).toBeVisible();

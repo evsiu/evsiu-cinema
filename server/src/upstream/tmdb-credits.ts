@@ -1,6 +1,7 @@
 // A person's full filmography straight from TMDB (combined_credits). Seerr serves the same list but drops
 // `first_credit_air_date`, the date of the person's own first episode: without it a guest spot on a talk show that began in
 // 1953 reads as a 1953 credit. Used when a TMDB read token is configured; the person page falls back to Seerr otherwise.
+import { REGULAR_MIN_EPISODES, isNonFiction } from '../../../shared/people';
 import type { SeerrCredit } from './seerr';
 
 interface RawCredit {
@@ -47,4 +48,12 @@ export async function tmdbCombinedCredits(base: string, token: string, personId:
   // adult titles never reach the app (Seerr leaves them out too)
   const map = (xs: RawCredit[] | undefined) => (xs ?? []).filter((x) => !x.adult).map(mapTmdbCredit).filter((x): x is SeerrCredit => !!x);
   return { cast: map(j.cast), crew: map(j.crew) };
+}
+
+const PREMIERE_DAYS = 60;
+/** a part of a few episodes that began with the show itself: maybe the lead of a short series, not a guest. The show's length decides (people.ts) */
+export function maybeShortSeriesLead(c: SeerrCredit): boolean {
+  if (c.mediaType !== 'tv' || !c.episodeCount || c.episodeCount >= REGULAR_MIN_EPISODES || isNonFiction(undefined, c.genreIds)) return false;
+  const gap = Date.parse(c.firstCreditAirDate ?? '') - Date.parse(c.firstAirDate ?? '');
+  return gap >= 0 && gap <= PREMIERE_DAYS * 86_400_000;
 }

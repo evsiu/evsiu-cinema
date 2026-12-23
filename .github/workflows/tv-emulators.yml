@@ -96,7 +96,7 @@ jobs:
           profile: tv_1080p
           disable-animations: true
           emulator-options: -no-window -gpu ${{ matrix.gpu }} -memory 4096 -noaudio -no-boot-anim -camera-back none
-          script: timeout 900 bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk "$RUNNER_TEMP/smoke" ${{ matrix.flavor }}
+          script: timeout 1080 bash clients/android-tv/scripts/emulator-smoke.sh clients/android-tv/app/build/outputs/apk/${{ matrix.flavor }}/debug/app-${{ matrix.flavor }}-debug.apk "$RUNNER_TEMP/smoke" ${{ matrix.flavor }}
       - name: Summary
         if: always()
         run: |

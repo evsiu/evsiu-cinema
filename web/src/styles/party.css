@@ -101,7 +101,7 @@ body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidde
   .vp-partied .party-panel, .party-panel:not(.popped) { top: 56.25vw; left: 0; width: auto; border-left: 0; padding-top: 0.7rem; }
   .party-grip { display: none; }
   /* the picture is small here: a slim bar (no title, the party panel says what's on) so the picture still shows */
-  .vp.vp-partied .vp-ttl { display: none; }
+  .vp.vp-partied .vp-ttl, .vp.vp-partied .vp-trick-chap { display: none; }
   .vp.vp-partied .vp-bottom { left: 8px; right: 8px; bottom: 6px; padding: 0.35rem 0.8rem 0.3rem; border-radius: 16px; }
   .vp.vp-partied .vp-bottom .vp-time, .vp.vp-partied .vp-bottom .vp-chapter { font-size: 0.72rem; }
 }

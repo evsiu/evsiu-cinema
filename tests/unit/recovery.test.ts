@@ -1,6 +1,6 @@
 // Round 8 (8C) · player recovery policy (shared/player-recovery.ts)
 import { describe, expect, it } from 'vitest';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick } from '../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick } from '../../shared/player-recovery';
 
 describe('player recovery policy', () => {
   it('hls network errors: startLoad with backoff 3×, then a new session', () => {
@@ -74,5 +74,13 @@ describe('player recovery policy', () => {
     // waiting for the network, or for a jump that is still on its way: not stuck
     expect(shouldUnstick({ ...o, aheadSec: 1.2 })).toBe(false);
     expect(shouldUnstick({ ...o, seeking: true })).toBe(false);
+  });
+
+  it('a clock that slips back a moment before it stops was still running; a jump was not', () => {
+    expect(clockRan(1, false)).toBe(true);
+    expect(clockRan(-0.06, true)).toBe(true);
+    expect(clockRan(-0.06, false)).toBe(false);
+    expect(clockRan(-10, true)).toBe(false);
+    expect(clockRan(30, true)).toBe(false);
   });
 });

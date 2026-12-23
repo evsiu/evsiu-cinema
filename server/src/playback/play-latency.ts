@@ -57,6 +57,8 @@ export interface MultiAudioGateInput {
   env?: string;
   /** codec of the audio track that will play (Jellyfin's MediaStream.Codec) */
   audioCodec?: string;
+  /** how many channels that track has */
+  audioChannels?: number;
 }
 
 /** Jellyfin 10.11's converted audio lands 0.3-1 s late for the first seconds after a seek (measured by tests/av-sync on
@@ -64,11 +66,13 @@ export interface MultiAudioGateInput {
  *  play whose audio Jellyfin converts therefore takes the BFF's track, made with the same channel count Jellyfin would
  *  have sent (stereo, or up to 5.1); a stream copy (exact on seek) stays on Jellyfin's. */
 const sameCodec = (a: string) => ({ dca: 'dts', mlp: 'truehd' } as Record<string, string>)[a] ?? a;
-export function jellyfinConvertsAudio(url: string | null | undefined, sourceCodec: string | undefined): boolean {
+export function jellyfinConvertsAudio(url: string | null | undefined, sourceCodec: string | undefined, sourceChannels?: number): boolean {
   if (!sourceCodec) return false;
   const q = new URLSearchParams((url ?? '').split('?')[1] ?? '');
   const out = (q.get('AudioCodec') ?? '').toLowerCase().split(',').filter(Boolean).map(sameCodec);
-  return out.length > 0 && !out.includes(sameCodec(sourceCodec.toLowerCase()));
+  if (!out.length) return false;
+  // a codec the device takes, with more channels than it has speakers for (AAC 5.1 on a stereo output), is converted all the same
+  return !out.includes(sameCodec(sourceCodec.toLowerCase())) || (sourceChannels ?? 0) > (transcodeChannels(url) ?? Infinity);
 }
 
 /** the audio channels Jellyfin's transcode will put out, from its URL (undefined when it does not say) */
@@ -87,7 +91,7 @@ export function multiAudioGate(i: MultiAudioGateInput): string | null {
   if (!/[?&]SegmentContainer=mp4(&|$)/i.test(i.transcodingUrl)) return 'not-fmp4';
   if (!i.path) return 'no-path';
   // one language: Jellyfin's own audio, unless Jellyfin converts it (see jellyfinConvertsAudio)
-  if (i.audioTracks < 2 && !jellyfinConvertsAudio(i.transcodingUrl, i.audioCodec)) return 'single-audio';
+  if (i.audioTracks < 2 && !jellyfinConvertsAudio(i.transcodingUrl, i.audioCodec, i.audioChannels)) return 'single-audio';
   if (i.env === 'off') return 'env-off';
   if (i.clientClass === 'tizen') return 'tizen';
   return null;

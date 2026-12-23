@@ -222,8 +222,53 @@ if [ "$FLAVOR" = gecko ]; then
   fi
 fi
 
+# where you stopped is kept even when the page hears nothing from the player (the Zidoo's build of 22 Dec 2026 lost every place): the fake
+# server throws the page's reports away, so only the app's own copy (SpotSender.kt) can save it; the next play must start there
+if [ "$FLAVOR" = gecko ]; then adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 6; fi
+place() { curl -fs http://127.0.0.1:4319/__fake/place | python3 -c "
+import json,sys
+d=json.load(sys.stdin); r=[x for x in d['rows'] if x['key']=='movie:tmdb:900033']
+print($1)" 2>/dev/null; }
+play_harbor() {
+  adb shell am start -a android.intent.action.VIEW -d "evsiu://play/tmdb-movie-900033" $PKG > /dev/null
+  for i in $(seq 1 40); do case "$(top_activity)" in *PlayerActivity*) break;; esac; sleep 1; done
+}
+curl -fs -X POST "http://127.0.0.1:4319/__fake/progress/reset?item=$(curl -fs http://127.0.0.1:4319/__fake/harbor | grep -oE '"itemId":"[^"]+"' | cut -d'"' -f4)&tmdb=900033" > /dev/null
+curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=1" > /dev/null
+play_harbor; sleep 22
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 8
+kept=$(place "round(r[0]['positionSec']) if r else 0")
+if [ "${kept:-0}" -ge 8 ]; then note "ok: with a deaf page the app itself saved the place: ${kept} s ($(place "d['reports']"))"; else note "FAIL: with a deaf page the place was lost (${kept:-none}; $(place "d['reports']")): $(top_activity)"; fail=1; fi
+play_harbor; sleep 5; shot 7d-resumed
+from=$(place "round(d['lastStartSec'])")
+if [ "${from:-0}" -ge 4 ]; then note "ok: the next play started at ${from} s"; else note "FAIL: the next play started at ${from:-?} s, saved was ${kept:-none} s"; fail=1; fi
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 2
+curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=0" > /dev/null
+
 # audio and subtitle switching in the native player, with a two-language film
 bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
+
+# the server is away when the app opens (every server update restarts it): the app says so and opens the page by itself once it is back.
+# The runner's firewall refuses the connection, like a stopped server does (the emulator's 10.0.2.2 is the runner's 127.0.0.1).
+BLOCK="INPUT -i lo -p tcp --dport 4319 -j REJECT --reject-with tcp-reset"
+adb shell am force-stop $PKG
+if sudo -n iptables -I $BLOCK > "$OUT/iptables.txt" 2>&1; then
+  adb logcat -c || true
+  adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 12
+  shot 7d-server-away; away=$(screen_text)
+  sudo -n iptables -D $BLOCK
+  sleep 36
+  shot 7e-server-back
+  log=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(server is back|check: .*|rescue: .*)' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+  case "$away" in *"reach your evsiu Media server"*) note "ok: the app says that the server is away";; *) note "FAIL: no word about the server being away: $away"; fail=1;; esac
+  case "$log" in *"server is back"*"check: fine"*|*"check: fine"*"server is back"*) note "ok: the page opened by itself once the server was back: $log";; *) note "FAIL: the app did not come back by itself: $log | $(screen_text)"; fail=1;; esac
+else
+  note "warn: this machine has no firewall to stop the server with: $(head -c 200 "$OUT/iptables.txt")"
+fi
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
 if adb shell am start -W -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d "package:$PKG" 2>&1 | grep -q "Error"; then

@@ -6,11 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
+import { harborId } from '../fixtures/jellyfin';
 import { fakeArrMovie, startFakeArrs, startFakes } from '../contract/fakes';
 import { fileURLToPath } from 'node:url';
 
 // the full clear's second key (FULL_CLEAR_DELETE, off by default in production) is on here: this stack only talks to the fake Radarr / Sonarr
 process.env.FULL_CLEAR_DELETE ??= 'on';
+// Playwright's browser says it is automated, so its plays would not be recorded (PlayOptions.automated); here resume itself is under test
+process.env.TRACK_AUTOMATED ??= 'on';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const port = Number(process.env.LIVE_PORT ?? 4319);
 // the "remote" mount: the Play-now file lives here, so playback exercises server-side warming (real reads + rates)
@@ -71,9 +74,22 @@ const cfg = loadConfig({
 // the BFF can be restarted in place (round 10: sessions survive a restart / an update) — same STATE / CACHE dir
 let app: Awaited<ReturnType<typeof buildApp>>['app'];
 let catalog: Awaited<ReturnType<typeof buildApp>>['catalog'];
+let deaf = false;
+let lastStartSec = -1;
+const reports = { page: 0, app: 0 };
 async function start(): Promise<void> {
   ({ app, catalog } = await buildApp(cfg, { janitorArrs }));
   // test-only (ephemeral library): a known Radarr library again, and what the janitor sent the fake arrs
+  app.addHook('preHandler', async (req, reply) => {
+    if (req.method !== 'POST' || !req.url.startsWith('/api/playback/report')) return;
+    const b = (typeof req.body === 'string' ? JSON.parse(req.body) : req.body) as { backup?: boolean };
+    reports[b.backup ? 'app' : 'page']++;
+    if (deaf && !b.backup) return reply.send({ ok: true });
+  });
+  app.addHook('onSend', async (req, _reply, payload) => {
+    const m = req.method === 'POST' && /^\/api\/play\//.test(req.url) && typeof payload === 'string' ? /"startSec":([\d.]+)/.exec(payload) : null;
+    if (m) lastStartSec = Number(m[1]);
+  });
   app.post('/__fake/janitor/seed', async () => (seedArrs(), { ok: true }));
   app.get('/__fake/janitor/calls', async () => ({ calls: arrs.calls.filter((c) => c.method !== 'GET'), problems: arrs.problems, movies: arrs.state.movies.map((m) => m.title) }));
   // test-only introspection of what the BFF sent upstream
@@ -85,7 +101,7 @@ async function start(): Promise<void> {
     await catalog?.tmdbIndex();
     return { ok: true, state: fakes.state.harbor };
   });
-  app.get('/__fake/harbor', async () => fakes.state.harbor);
+  app.get('/__fake/harbor', async () => ({ ...fakes.state.harbor, itemId: harborId(fakes.state.harbor.generation) }));
   // test-only: put one fixture film's play state back (Jellyfin UserData + the BFF's progress ledger) after a spec played
   // it, so the next spec on this shared server sees the fixture's own resume point again (e.g. Meridian at 30:00)
   app.post<{ Querystring: { item: string; tmdb: string } }>('/__fake/progress/reset', async (req) => {
@@ -118,6 +134,9 @@ async function start(): Promise<void> {
   });
   // test-only (round 10): end every session of a profile (signed out elsewhere / password changed)
   app.post<{ Querystring: { profile: string } }>('/__fake/revoke', async (req) => ({ revoked: catalog.sessions.revokeUser(req.query.profile) }));
+  // test-only: a TV app whose page is deaf (22 Dec 2026): the page's reports never arrive, the app's own do (clients/android-tv SpotSender.kt)
+  app.post<{ Querystring: { on: string } }>('/__fake/deaf', async (req) => ({ deaf: (deaf = req.query.on === '1') }));
+  app.get('/__fake/place', async () => ({ rows: catalog.state.ledger.all().map((r) => ({ key: r.key, positionSec: r.positionSec, updatedAt: r.updatedAt })), lastStartSec, reports }));
   await app.listen({ port, host: '127.0.0.1' });
 }
 async function restart(): Promise<void> {
