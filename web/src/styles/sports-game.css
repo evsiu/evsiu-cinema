@@ -116,17 +116,7 @@ html.layout-tv .game-page { --gm-fs: 1.5rem; --gm-sm: 1.1rem; --gm-gap: 2.2rem; 
 .gm-wp-n { font-size: var(--gm-sm); opacity: .65; margin-left: .4rem; }
 
 /* ---------- matchup (before the game) ---------- */
-.gm-prob-nums { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; }
-.gm-prob-nums span { display: inline-flex; align-items: center; gap: .8rem; }
-.gm-prob-nums b { font-size: 3rem; line-height: 1; font-weight: 500; font-variant-numeric: tabular-nums; }
-.gm-prob-bar { display: flex; height: 1rem; border-radius: 99px; overflow: hidden; gap: 3px; background: rgba(255,255,255,.08); }
-.gm-prob-bar i { display: block; }
-.gm-prob small, .gm-odds small { display: block; margin-top: .5rem; opacity: .65; font-size: var(--gm-sm); }
-.gm-odds { margin-top: 1.3rem; padding-top: 1.1rem; border-top: 1px solid var(--gm-line); }
-.gm-odds-cells { display: flex; flex-wrap: wrap; gap: .7rem; }
-.gm-odds-cells span { display: grid; gap: .2rem; padding: .6rem 1rem; border-radius: 14px; background: rgba(255,255,255,.07); }
-.gm-odds-cells em, .gm-form > em, .gm-series > em { font-style: normal; font-size: var(--gm-sm); text-transform: uppercase; letter-spacing: .1em; opacity: .6; }
-.gm-odds-cells b { font-variant-numeric: tabular-nums; } .gm-odds-cells i { font-style: normal; opacity: .5; }
+.gm-form > em, .gm-series > em { font-style: normal; font-size: var(--gm-sm); text-transform: uppercase; letter-spacing: .1em; opacity: .6; }
 .gm-form { display: grid; gap: .7rem; margin-top: 1.3rem; padding-top: 1.1rem; border-top: 1px solid var(--gm-line); }
 .gm-form > div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .gm-form > div > span:first-child { display: inline-flex; align-items: center; gap: .6rem; font-weight: 400; }
 .gm-dots { display: inline-flex; gap: .4rem; } .gm-dots i { width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: .8rem; font-weight: 400; color: #08090c; }
@@ -178,7 +168,6 @@ html.layout-tv .game-page { --gm-fs: 1.5rem; --gm-sm: 1.1rem; --gm-gap: 2.2rem; 
   .gm-pf { min-height: 7.6rem; padding: .8rem 0 .8rem .85rem; } .gm-pf-txt { max-width: 66%; }
   .gm-wp { height: 11rem; }
   .gm-wp-read { grid-template-columns: auto 1fr; } .gm-wp-text { grid-column: 1 / -1; } .gm-wp-lead { grid-column: 1 / -1; }
-  .gm-prob-nums b { font-size: 2.2rem; }
   .gm-ev { grid-template-columns: 3.6rem 1.3rem 1fr auto; gap: .5rem; }
   .gm-bx-row { grid-template-columns: 10rem repeat(var(--c), minmax(3.2rem, 1fr)); }
   .gm-info dl { grid-template-columns: 1fr; gap: .1rem; } .gm-info dd { margin-bottom: .5rem; }

@@ -960,9 +960,6 @@ export class PreviewMuxer {
   pids(): number[] {
     return [...this.running.values()].map((m) => m.proc?.pid ?? -1);
   }
-  inFlight(cacheKey: string): boolean {
-    return this.running.has(cacheKey);
-  }
   /** join a running mux or start one; null = too many muxes running */
   /** `full`: the whole video from 0 (a trailer / clip opened from the title page), not the 60 s preview cut */
   open(cacheKey: string, r: ResolvedPreview, v: PreviewVariant, keep = false, full = false): { mux: Mux; startSec: number } | null {

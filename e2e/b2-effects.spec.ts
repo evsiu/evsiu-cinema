@@ -58,7 +58,7 @@ for (const mode of ['full', 'lite', 'off'] as const) {
     await expect(page.getByTestId('game-page')).toBeVisible();
     const ping = await page.evaluate(() => {
       const d = document.createElement('i');
-      d.className = 'fx-live';
+      d.className = 'tl-dot'; // the live dot of the game page's timeline
       d.style.cssText = 'position:fixed;left:10px;top:10px;font-size:20px';
       document.body.appendChild(d);
       const cs = getComputedStyle(d, '::after');

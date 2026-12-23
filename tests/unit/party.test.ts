@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeInvite, encodeInvite, PARTY, RELAY, type PartyInvite, type PartyTitle, type RelayFrame } from '../../shared/party';
 import { admit, farewell, receive, welcome, type Peer, type RoomHost } from '../../relay/room';
 import { newRoomId, newRoomKey, newSenderId, Sealer } from '../../web/src/party/crypto';
-import { adjacentEpisode, PartyEngine, type ChatLine, type PartyEvent, type PartyPlayer, type SocketLike } from '../../web/src/party/engine';
+import { PartyEngine, type ChatLine, type PartyEvent, type PartyPlayer, type SocketLike } from '../../web/src/party/engine';
 
 // ---------------------------------------------------------------- a clock, timers, a network
 class Clock {
@@ -485,10 +485,6 @@ describe('party engine', () => {
 
   it('follows another home to another episode of the same show only, and not too often', async () => {
     const show = (s: number, e: number): PartyTitle => ({ kind: 'show', id: 'tmdb-tv-1399', name: 'Show', season: s, episode: e });
-    expect(adjacentEpisode(show(1, 3), show(1, 4))).toBe(true);
-    expect(adjacentEpisode(show(1, 9), show(2, 1))).toBe(true);
-    expect(adjacentEpisode(show(1, 3), show(1, 7))).toBe(false);
-    expect(adjacentEpisode(show(1, 3), { ...show(1, 4), id: 'tmdb-tv-2' })).toBe(false);
     const { clock, people } = await party(2, { titles: [show(1, 3), show(1, 3)] });
     const [a, b] = people;
     a.player.t = show(1, 4);

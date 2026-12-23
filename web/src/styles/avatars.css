@@ -10,12 +10,6 @@
   color: #fff;
   container-type: size;
 }
-.avatar-tile.avatar-poster > .avatar-initials {
-  font-weight: 400;
-  font-size: 36cqw;
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
-}
 .avatar-tile.avatar-poster > .avatar-face {
   position: absolute;
   inset: 0;
@@ -156,11 +150,6 @@ html.kbd .avatar-search.is-focused,
 .settings-profile-name {
   font-size: 1.3rem;
   color: var(--ink);
-}
-.license-text pre {
-  white-space: pre-wrap;
-  font-size: 0.8rem;
-  max-width: 48rem;
 }
 
 @media (max-width: 760px) {

@@ -6,8 +6,7 @@
    task time by about a third and the 99th percentile frame gap by about half. The focused cell keeps its layer while it is focused. */
 html.layout-tv .gp,
 html.layout-tv .guide2-ch,
-html.layout-tv .guide2-row,
-html.layout-tv .guide2-hour { will-change: auto; }
+html.layout-tv .guide2-row { will-change: auto; }
 html.layout-tv .gp.focused,
 html.layout-tv .guide2-ch.row-on { will-change: transform; }
 
@@ -15,10 +14,7 @@ html.layout-tv .guide2-ch.row-on { will-change: transform; }
    swarm's surroundings every frame; the picture still fades in and the swarm is unchanged. (Auto / Lite already do this; this holds it for a TV
    that has Effects set to Full by hand.) */
 html.layout-tv .prepare-bg .art,
-html.layout-tv .prepare-beam,
-html.layout-tv .prepare-halo,
-html.layout-tv .prepare-poster,
-html.layout-tv .prepare-sheen { animation: none; will-change: auto; }
+html.layout-tv .prepare-beam { animation: none; will-change: auto; }
 
 /* Focus on a TV keeps the card engine's rule (apple.css .fx-lift / .fx-shadow): only the move animates. These controls also eased their
    box-shadow / background / colour, which repaints them every frame of the ease; here those switch in one frame while the scale runs.

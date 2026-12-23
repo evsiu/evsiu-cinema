@@ -58,12 +58,6 @@ export function pending(kv: KV, now = Date.now(), profile?: string): QueuedRepor
     .filter((r) => now - r.at < MAX_AGE_MS && (profile === undefined || !r.profile || r.profile === profile))
     .sort((a, b) => a.at - b.at);
 }
-/** server and device each hold a position with a time: the later one wins (never "the bigger one": a rewatch from 0 is newer) */
-export function newest<T extends { at: number }>(a: T | undefined, b: T | undefined): T | undefined {
-  if (!a) return b;
-  if (!b) return a;
-  return b.at > a.at ? b : a;
-}
 
 // ---- diagnostics (Settings > About): the last position this device sent, whatever the server did with it ----
 const DIAG_KEY = 'evsiu-resume-diag';

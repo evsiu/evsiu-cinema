@@ -727,12 +727,3 @@ export function sameShow(a: PartyTitle, b: PartyTitle): boolean {
   return a.kind === 'show' && b.kind === 'show' && a.id === b.id && b.season !== undefined && b.episode !== undefined;
 }
 
-/** the next or previous episode of the same show (season boundaries: episode 1 of the next season, or any of the previous) */
-export function adjacentEpisode(a: PartyTitle, b: PartyTitle): boolean {
-  if (a.kind !== 'show' || b.kind !== 'show' || a.id !== b.id) return false;
-  if (a.season === undefined || a.episode === undefined || b.season === undefined || b.episode === undefined) return false;
-  if (a.season === b.season) return Math.abs(a.episode - b.episode) === 1;
-  if (b.season === a.season + 1) return b.episode === 1;
-  if (b.season === a.season - 1) return a.episode === 1;
-  return false;
-}

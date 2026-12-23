@@ -4,8 +4,8 @@
    Chromium 85 only: no inset, aspect-ratio, :is(), :has(), color-mix. Motion: transform and opacity. Text floors as elsewhere (14px; 22px / 28px on the TV). */
 .sx2, .sx2 * { font-weight: 400 !important; }
 .sx2 b, .sx2 strong, .sx2 th, .sx2 h1, .sx2 h2, .sx2 h3, .sx2 h4, .sx2 em, .sx2 dt, .sx2 .chip.on, .sx2 .seg.on { font-weight: 500 !important; }
-.sx2 .gm-score, .sx2 .gm-count, .sx2 .gm-clockline.big, .sx2 .gx-t b, .sx2 .oly-count strong, .sx2 .b4-tile strong, .sx2 .b4-qb-v, .sx2 .b4-run b, .sx2 .tm-rec, .sx2 .pp-num, .sx2 [class*="count-up"], .sx2 .ap-num,
-.sx2 .sg-score, .sx2 .sg-big, .sx2 .sx-score, .sx2 .lm-big { font-weight: 300 !important; font-family: var(--font-display, 'Jost', sans-serif); letter-spacing: -.01em; }
+.sx2 .gm-score, .sx2 .gm-count, .sx2 .gm-clockline.big, .sx2 .gx-t b, .sx2 .oly-count strong, .sx2 .b4-tile strong, .sx2 .b4-qb-v, .sx2 .b4-run b, .sx2 [class*="count-up"],
+.sx2 .sg-score, .sx2 .sg-big { font-weight: 300 !important; font-family: var(--font-display, 'Jost', sans-serif); letter-spacing: -.01em; }
 .sx2 h1, .sx2 .page-title { font-weight: 300 !important; font-family: var(--font-display, 'Jost', sans-serif); letter-spacing: -.01em; }
 .sx2 .gm-h, .sx2 .b4-sub, .sx2 .b4-ld-set > em, .sx2 .sm-sub { letter-spacing: .12em; }
 .sx2 .gm-score { text-shadow: 0 2px 30px rgba(0, 0, 0, .35); }
@@ -48,9 +48,6 @@
 
 /* ---------- cricket page ---------- */
 .ck-wrap { display: grid; gap: 1.4rem; }
-.ck-hero { position: relative; padding: 2rem 2.2rem; border-radius: 28px; background: linear-gradient(120deg, rgba(var(--ck-a, 12, 59, 46), .9), rgba(10, 14, 20, .85)); overflow: hidden; }
-.ck-hero h1 { margin: 0; font-size: 3.2rem; line-height: 1.05; }
-.ck-hero p { margin: .6rem 0 0; color: var(--sx-mute, #a3afc0); font-size: max(14px, 1.05rem); max-width: 46rem; line-height: 1.45; }
 .ck-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .ck-card { display: grid; gap: .5rem; padding: 1.1rem 1.3rem; border-radius: 22px; background: var(--sx-g1, rgba(255, 255, 255, .07)); border: 1px solid rgba(255, 255, 255, .1); min-width: 0; }
 .ck-meta { display: flex; flex-wrap: wrap; gap: .2rem .8rem; color: var(--sx-mute, #a3afc0); font-size: max(14px, .9rem); }
@@ -63,7 +60,7 @@
 .ck-credit { color: var(--sx-mute, #a3afc0); font-size: max(14px, .85rem); }
 .ck-bars { display: flex; height: .5rem; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, .08); }
 .ck-bars i { display: block; height: 100%; }
-@media (max-width: 860px) { .ck-list { grid-template-columns: minmax(0, 1fr); } .ck-hero { padding: 1.4rem 1.2rem; } .ck-hero h1 { font-size: 2.2rem; } }
+@media (max-width: 860px) { .ck-list { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- TV sizes ---------- */
 html.layout-tv .b5-rm b, html.layout-tv .b5-rail-axis span, html.layout-tv .b5-rail-key { font-size: var(--tv-lab, 22px); }

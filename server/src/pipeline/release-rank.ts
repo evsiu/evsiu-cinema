@@ -677,9 +677,6 @@ export class ReleaseRanker {
     return { list: pref.rows.map((r) => r.item), promoted: String(pref.promoted.item.title ?? '').slice(0, 140) };
   }
 
-  summary(): Record<string, unknown> {
-    return { mode: this.cfg.mode, counters: this.counters, cachedTitles: this.parsed.size };
-  }
 }
 
 /** anime candidates with the Japanese + English copies ahead of those they equal, ranks renumbered to the new order (a deep scan picks by rank) */

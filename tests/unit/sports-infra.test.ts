@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DiskCache, politeFetch, RateLimiter, UpstreamError, USER_AGENT } from '../../server/src/sports/sports-infra';
@@ -60,6 +60,19 @@ describe('disk cache', () => {
     await expect(c.get('other', 100, async () => { throw new Error('down'); })).rejects.toThrow('down');
     for (let i = 0; i < 30; i++) c.write(`big${i}`, Array.from({ length: 300 }, () => Math.random()).join(','));
     expect(readdirSync(dir).length).toBeLessThan(30);
+  });
+  it('stays under its cap through many writes, and rewriting one key never pushes the others out', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dc-'));
+    const c = new DiskCache(dir, 20_000);
+    const big = () => Array.from({ length: 100 }, () => Math.random()).join(',');
+    c.write('kept', 1);
+    for (let i = 0; i < 100; i++) c.write('same', big());
+    expect(c.read('kept')?.v).toBe(1);
+    for (let i = 0; i < 100; i++) {
+      c.write(`k${i}`, big());
+      expect(readdirSync(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0)).toBeLessThanOrEqual(20_000);
+    }
+    expect(c.read('k99')).toBeDefined();
   });
 });
 

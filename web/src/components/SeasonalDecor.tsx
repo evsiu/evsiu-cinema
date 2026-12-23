@@ -88,10 +88,6 @@ function askFilled(source: { getSeasonalFilled?: (o?: { date?: string }) => Prom
     .catch(() => undefined)
     .finally(() => (e.inflight = undefined));
 }
-/** tests: forget every cached answer */
-export function resetSeasonalFilled(): void {
-  filledAnswers.clear();
-}
 
 /**
  * The in-season collections that really have titles for this profile (asked of the server once per profile / day). undefined until it answers, or

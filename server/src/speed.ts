@@ -197,10 +197,6 @@ export class Snapshots<T> {
     if (rebuild) void this.refresh(key).catch(() => undefined);
   }
 
-  invalidatePrefix(prefix: string): void {
-    for (const k of [...this.store.keys()]) if (k.startsWith(prefix)) this.invalidate(k, false);
-  }
-
   keys(): string[] {
     return [...this.store.keys()];
   }

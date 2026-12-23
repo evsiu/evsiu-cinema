@@ -57,10 +57,6 @@ export class PosStore {
     return s;
   }
 
-  delete(key: string): void {
-    this.m.delete(key);
-  }
-
   clear(): void {
     this.m.clear();
   }
@@ -93,8 +89,6 @@ export function validSnapshot(s: unknown): s is PosSnapshot {
   const o = s as Record<string, unknown>;
   return typeof o.at === 'number' && typeof o.path === 'string' && typeof o.y === 'number' && !!o.scrollers && typeof o.scrollers === 'object' && !!o.ui && typeof o.ui === 'object' && (o.focus === null || typeof o.focus === 'string');
 }
-
-export const emptySnapshot = (path: string, at: number): PosSnapshot => ({ at, path, y: 0, scrollers: {}, focus: null, ui: {} });
 
 /** the routes that are tabs (top bar / phone bar): coming back to one with a tab press restores it like switching apps */
 export const TAB_ROOTS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];

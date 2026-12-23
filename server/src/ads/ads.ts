@@ -2,7 +2,7 @@
 // dropping a file in is enough. Files are served with Range support to the signed-in session only; ids are a hash of the file name,
 // so a request can never name a path.
 import { createHash } from 'node:crypto';
-import { createReadStream, readdirSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface AdFile { id: string; name: string; bytes: number }
@@ -43,4 +43,3 @@ export function parseRange(h: string | undefined, size: number): { start: number
   return start <= end && start < size ? { start, end } : null;
 }
 
-export const openAd = createReadStream;

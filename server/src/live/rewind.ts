@@ -166,15 +166,7 @@ export interface MasterPick {
 
 const HEVC = /hvc1|hev1|dvh1|dvhe/i;
 
-/**
- * Pick the rendition to keep and cut the master down to it. The kept one is the best H.264 rendition (by bandwidth; the best of all when
- * the device plays HEVC live: the Fire TV app's 4K channels): the one every player
- * on the home network starts and stays on (live starts on the best rendition: liveHlsConfig, Fire TV setInitialBitrateEstimate). The cut
- * master carries only that rendition, so no player can switch to one whose history isn't kept. Text renditions with their own playlist
- * are dropped (no free channel measured has any); captions carried inside the video (CLOSED-CAPTIONS) stay. `null` = keep nothing.
- */
 /** the saved-games quality setting as a picture height cap (Settings > Sports > Saved games quality); undefined = best available */
-export type SaveQuality = 'best' | '1080' | '720' | '540' | '360';
 export function saveCap(q: unknown): number | undefined {
   return q === '1080' || q === '720' || q === '540' || q === '360' ? Number(q) : undefined;
 }
@@ -212,6 +204,12 @@ export function masterForSound(text: string, sound: LiveSound | undefined): { te
 }
 
 /**
+ * Pick the rendition to keep and cut the master down to it. The kept one is the best H.264 rendition (by bandwidth; the best of all when
+ * the device plays HEVC live: the Fire TV app's 4K channels): the one every player
+ * on the home network starts and stays on (live starts on the best rendition: liveHlsConfig, Fire TV setInitialBitrateEstimate). The cut
+ * master carries only that rendition, so no player can switch to one whose history isn't kept. Text renditions with their own playlist
+ * are dropped (no free channel measured has any); captions carried inside the video (CLOSED-CAPTIONS) stay. `null` = keep nothing.
+ *
  * `maxHeight`: the video picked is the best one no taller than this (the smallest one when every rung is taller); the audio stays the
  * group of the uncapped best, so a saved copy and a full-quality watch share one set of audio tracks.
  */

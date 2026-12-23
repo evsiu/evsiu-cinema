@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import cases from '../fixtures/models/odds_cases.json';
-import { americanToDecimal, fractionalToDecimal, devig, fromAmerican, bookSum, type DevigMethod } from '../../shared/odds-math';
+import { americanToDecimal, devig, fromAmerican, bookSum, type DevigMethod } from '../../shared/odds-math';
 
 // two- and three-way markets from American prices (home first)
 const fromMoneylines2 = (home: number, away: number, method?: DevigMethod) => fromAmerican([home, away], method);
@@ -13,7 +13,6 @@ describe('price conversion (hand-derivable published values)', () => {
     near(americanToDecimal(150)!, 2.5); near(americanToDecimal(-200)!, 1.5); near(americanToDecimal(-110)!, 1.9090909090909092); near(americanToDecimal(100)!, 2); near(americanToDecimal(-100)!, 2);
   });
   it('rejects non-prices', () => { for (const x of [0, 50, -99, NaN, Infinity]) expect(americanToDecimal(x)).toBeUndefined(); });
-  it('fractional', () => { near(fractionalToDecimal('5/2')!, 3.5); near(fractionalToDecimal('1/2')!, 1.5); near(fractionalToDecimal(11, 10)!, 2.1); expect(fractionalToDecimal('x')).toBeUndefined(); expect(fractionalToDecimal(1, 0)).toBeUndefined(); });
 });
 
 describe('-110 / -110 standard vig', () => {

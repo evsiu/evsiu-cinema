@@ -60,8 +60,8 @@ describe('keyframes animate only the compositor properties', () => {
     for (const n of ['sx-shimmer', 'lg-sheen', 'tl-pulse', 'sg-flash', 'prep-node']) expect(names).not.toContain(n);
   });
   it('no keyframe animates box-shadow, background-position, filter, outline, size or position', () => expect(found).toEqual([]));
-  it('the kit defines its shimmer, ping and rise', () => {
-    for (const n of ['fx-sk', 'fx-ping', 'fx-rs', 'fx-d-in']) expect(names).toContain(n);
+  it('the kit defines its shimmer, ping and detail fade', () => {
+    for (const n of ['fx-sk', 'fx-ping', 'fx-d-in']) expect(names).toContain(n);
   });
 });
 

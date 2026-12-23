@@ -79,9 +79,6 @@ export class WantedList {
   get(key: string): WantedEntry | undefined {
     return this.m.get(key);
   }
-  get size(): number {
-    return this.m.size;
-  }
 }
 
 export interface WantedConfig {

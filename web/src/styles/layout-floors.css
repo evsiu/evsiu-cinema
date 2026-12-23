@@ -38,7 +38,6 @@ html:not(.layout-tv) .profile-tag,
 html:not(.layout-tv) .row-note,
 html:not(.layout-tv) .setting-label small,
 html:not(.layout-tv) .share-profile > span,
-html:not(.layout-tv) .side-h,
 html:not(.layout-tv) .small,
 html:not(.layout-tv) .sp-tool-label,
 html:not(.layout-tv) .step-label,
@@ -91,8 +90,7 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 }
 
 /* ---- the preparing screen: the poster fills a box whose size comes from the card alone, so a late image cannot move the card ---- */
-.prepare-hero > .prepare-poster { position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: auto; height: auto; }
-.prepare-leave, .prepare .btn { font-size: 14px !important; }
+.prepare .btn { font-size: 14px !important; }
 
 /* ---- "lighter animations" (html[data-lite]) trims decoration only: blur and the ambient wash; every tile stays ---- */
 html[data-lite] .amb, html[data-lite] .fx-shadow { display: none; }
@@ -110,7 +108,6 @@ html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: n
 .card-meta .card-title, .card-meta .card-caption { max-width: 100%; min-width: 0; }
 
 /* ---- the preparing card on a phone fills the screen: it is anchored at the top so a line that appears (the source, the speed) grows it downward instead of re-centring and nudging everything ---- */
-@media (max-width: 860px) { .prepare-card { align-self: flex-start; } }
 
 /* the floors' tokens, defined here as well as in sports-fit.css (that file only ships with the sports pages, and an undefined var() would drop the size) */
 html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
@@ -119,7 +116,6 @@ html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
 /* ---- TV floors: 22 px labels / 28 px figures (15 / 19 at a 1280x720 viewport) from the --tv-lab / --tv-dat tokens in sports-fit.css ---- */
 html.layout-tv .poster-chip,
 html.layout-tv .badge,
-html.layout-tv .side-h,
 html.layout-tv .tile-sub,
 html.layout-tv .seg,
 html.layout-tv .seg-label,
@@ -147,7 +143,6 @@ html.layout-tv .watched-mark,
 html.layout-tv .ep-num,
 html.layout-tv .ep-overview,
 html.layout-tv .prepare-numbers > span,
-html.layout-tv .prepare-eta,
 html.layout-tv .prepare-elapsed,
 html.layout-tv .hero-meta > span,
 html.layout-tv .hero-overview,
@@ -159,7 +154,6 @@ html.layout-tv .title-overview,
 html.layout-tv .btn-text,
 html.layout-tv .title-credits,
 html.layout-tv .link,
-html.layout-tv .ch-name,
 html.layout-tv .ch-star,
 html.layout-tv .genre-name,
 html.layout-tv .tile-title,
@@ -187,12 +181,10 @@ html.layout-tv .tm-bit,
 html.layout-tv .tm-score,
 html.layout-tv .info-pair p,
 html.layout-tv .step-time,
-html.layout-tv .vp-times > span,
-html.layout-tv .time-current { font-size: max(var(--tv-dat), 1em) !important; }
+html.layout-tv .vp-times > span { font-size: max(var(--tv-dat), 1em) !important; }
 /* a figure inside a label's span (.setting > span, .prepare-numbers > span) must not lose to the label size on specificity */
 html.layout-tv .setting .setting-val,
-html.layout-tv .prepare-numbers .prepare-pct,
-html.layout-tv .vp-times > span.time-current { font-size: max(var(--tv-dat), 1em) !important; }
+html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat), 1em) !important; }
 /* the VPN mark is a word, so it keeps the text floor (the guide gives it the room: it sits on the logo, not beside it) */
 html:not(.layout-tv) .ch-vpn { font-size: max(14px, 0.62rem) !important; }
 html.layout-tv .ch-vpn { font-size: max(var(--tv-lab), 1em) !important; }
@@ -206,8 +198,7 @@ html.layout-tv { --gutter: max(5rem, 5vw); }
 
 /* ---- a Settings row's help line and the guide's programme text on a TV; the seasonal tile title may take a third line instead of clipping ---- */
 html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
-html.layout-tv .gp-title,
-html.layout-tv .gd-sub { font-size: max(var(--tv-lab), 1em) !important; }
+html.layout-tv .gp-title { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 
 /* ---- Live guide (approved punch list): the NOW pill sits on the edge under the time ruler, not over the slot labels; channel names ellipsize before the star.
@@ -217,8 +208,6 @@ html.layout-tv .bt-title { -webkit-line-clamp: 2; }
 .guide2-slot { height: calc(var(--slot-h, 40px) - 6px); }
 .guide2-nowchip, .live-page .guide2-nowchip { top: calc(var(--slot-h, 40px) + 2px); bottom: auto; margin: 0 0 0 -2.2rem; line-height: 1.25; z-index: 3; }
 .guide2-ch .ch-num { flex: 0 0 auto; width: 4.2ch; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.guide2-ch .ch-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 2.2rem; margin-left: 0.2rem; }
-.lv-bar .b3-counts { margin: 0; }
 
 /* ---- approved punch list (current look) ---- */
 /* streaming-service marks: one optical height (40 px at 1080p) so no wordmark reads bigger than its neighbour */
@@ -301,7 +290,6 @@ html:not(.layout-tv) .psn-tl-label,
 html:not(.layout-tv) .psn-tl-ends > span,
 html:not(.layout-tv) .row-title .count,
 html:not(.layout-tv) .cast-tabs .count,
-html:not(.layout-tv) .sm-tile-blurb,
 html:not(.layout-tv) .bt-soon,
 html:not(.layout-tv) .ledger-fig { font-size: 14px !important; }
 /* touch: the person page's external links are a finger tall */

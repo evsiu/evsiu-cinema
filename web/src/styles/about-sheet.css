@@ -25,43 +25,10 @@
 .about-sheet .tagline { margin: 0; font-style: italic; font-size: 1.12rem; color: var(--ink2); }
 .about-sheet .as-overview { margin: 0; max-width: 40rem; color: var(--ink); }
 .about-sheet .as-cast { margin: 0; font-size: 0.9rem; color: var(--ink3); }
-.about-sheet .as-card {
-  padding: 1.1rem 1.2rem 1.15rem;
-  border-radius: 1.2rem;
-  background: rgba(255, 255, 255, 0.05);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.about-sheet .sheet-h {
-  margin: 0 0 0.85rem;
-  font-family: var(--font-ui);
-  font-size: 0.78rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink3);
-}
 /* Language rows: label | chips (stacked on a phone) */
-.about-sheet .playback-prefs, .about-sheet .playback-prefs .quality-chips, .about-sheet .pref-note { padding-left: 0; padding-right: 0; margin-left: 0; margin-right: 0; }
-.about-sheet .playback-prefs { padding: 0; border-radius: 0; background: none; box-shadow: none; }
-.about-sheet .playback-prefs .quality-chips {
-  display: grid;
-  grid-template-columns: 6rem minmax(0, 1fr);
-  align-items: start;
-  gap: 0.6rem 1rem;
-  padding: 0 0 0.9rem;
-  margin: 0 0 0.9rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-.about-sheet .playback-prefs .quality-chips:last-of-type { border-bottom: 0; margin-bottom: 0.2rem; padding-bottom: 0; }
-.about-sheet .pref-label { padding-top: 0.45rem; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; }
-.about-sheet .pref-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.about-sheet .playback-prefs .chip { min-height: 2.3rem; padding: 0.35rem 1rem; font-size: 0.92rem; }
-.about-sheet .pref-note { margin: 0.7rem 0 0; }
 .about-sheet .as-close { margin-top: 0.2rem; justify-content: center; }
 @media (max-width: 560px) {
   .modal.about-modal { padding: 1.2rem 1.1rem 1.1rem; border-radius: 1.4rem; }
-  .about-sheet .playback-prefs .quality-chips { grid-template-columns: 1fr; gap: 0.4rem; }
-  .about-sheet .pref-label { padding-top: 0; }
 }
 /* 10-foot: bigger type, inside the overscan-safe area (5 % / 3.5 %), the whole sheet scrolls with the focus */
 html.layout-tv .modal-scrim:has(.about-modal) { padding: 5vh 6vw; }
@@ -69,9 +36,6 @@ html.layout-tv .modal.about-modal { width: min(64rem, 100%); padding: 2.2rem 2.4
 html.layout-tv .about-modal .modal-title { font-size: 2.4rem; }
 html.layout-tv .about-sheet { font-size: 1.2rem; gap: 1.4rem; }
 html.layout-tv .about-sheet .as-overview { max-width: none; }
-html.layout-tv .about-sheet .playback-prefs .quality-chips { grid-template-columns: 8rem minmax(0, 1fr); }
-html.layout-tv .about-sheet .playback-prefs .chip { min-height: 3rem; font-size: 1.1rem; padding: 0.4rem 1.3rem; }
-html.layout-tv .about-sheet .sheet-h { font-size: 0.9rem; }
 
 /* Settings > About > Build */
 .build-about { margin: 0.4rem 0 1.2rem; }

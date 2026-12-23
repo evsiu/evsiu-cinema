@@ -1,7 +1,7 @@
 // Shared plumbing for the sports sources (batch 1): a polite request budget, a gzip disk cache with a TTL per endpoint class, and the
 // descriptive User-Agent every provider is sent. Nothing here knows about a particular provider.
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -85,6 +85,8 @@ interface DiskEntry<T> { at: number; v: T }
 
 /** gzip JSON files under one directory, atomic writes, a byte cap (oldest evicted). `get` serves the stored value while fresh, reloads when stale and falls back to the stale copy when the reload fails. */
 export class DiskCache {
+  /** bytes in the directory, at most (a rewritten file counts twice until the next look): the directory is only read again when this passes the cap */
+  private used?: number;
   constructor(private dir: string, private capBytes = 64 * 1024 * 1024, private now: () => number = Date.now) {}
   private file(key: string): string {
     return join(this.dir, `${createHash('sha1').update(key).digest('hex').slice(0, 20)}.json.gz`);
@@ -100,9 +102,11 @@ export class DiskCache {
     try {
       mkdirSync(this.dir, { recursive: true });
       const f = this.file(key);
-      writeFileSync(`${f}.tmp`, gzipSync(Buffer.from(JSON.stringify({ at: this.now(), v } satisfies DiskEntry<T>))));
+      const body = gzipSync(Buffer.from(JSON.stringify({ at: this.now(), v } satisfies DiskEntry<T>)));
+      writeFileSync(`${f}.tmp`, body);
       renameSync(`${f}.tmp`, f);
-      this.trim();
+      if (this.used !== undefined) this.used += body.length;
+      if (this.used === undefined || this.used > this.capBytes) this.trim();
     } catch { /* a cache that cannot write is just a cache miss */ }
   }
   async get<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<{ value: T; at: number; stale: boolean }> {
@@ -121,12 +125,14 @@ export class DiskCache {
     try {
       const files = readdirSync(this.dir).filter((n) => n.endsWith('.json.gz')).map((n) => ({ n, s: statSync(join(this.dir, n)) }));
       let total = files.reduce((a, f) => a + f.s.size, 0);
+      // over the cap: down to 90 % of it, or a full cache would read the directory again on every write
+      const keep = total > this.capBytes ? this.capBytes * 0.9 : this.capBytes;
       for (const f of files.sort((a, b) => a.s.mtimeMs - b.s.mtimeMs)) {
-        if (total <= this.capBytes) break;
+        if (total <= keep) break;
         rmSync(join(this.dir, f.n), { force: true });
         total -= f.s.size;
       }
+      this.used = total;
     } catch { /* best effort */ }
   }
-  exists(): boolean { return existsSync(this.dir); }
 }

@@ -1,7 +1,6 @@
 // @ts-nocheck
 // Renderer C: Canvas2D twin of the GL scene (same state vector, same 8 s loop). Original code.
 import { FLASH, flashPulse } from './wxFlash';
-const g:any = globalThis;
 
 var TAU=Math.PI*2;
 function hash(x,y){var s=Math.sin(x*127.1+y*311.7)*43758.5453;return s-Math.floor(s)}
