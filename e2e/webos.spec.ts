@@ -1,6 +1,6 @@
 // LG webOS app (clients/webos): the launcher from file:// asks for the server, then frames the server's own web app (so the TV always
 // runs what the NAS serves). Checks: the server screen refuses a dead address; the app shell may be framed by the file:// launcher (CSP
-// frame-ancestors file:); the web app knows it runs in the LG app (TV layout, glass-lite); Back on the profile picker and a quick double
+// frame-ancestors file:); the web app knows it runs in the LG app (TV layout, glass-lite); Back on the profile picker and a second
 // Back on Home close the app; Settings > Server address returns to the launcher; LG's Pause key (19) never moves the focus up; a relaunch
 // goes straight to the app. Run: npm run build && node clients/webos/build-webos.mjs && npx playwright test -c playwright.webos.config.ts
 import { expect, test, type Frame, type Page } from '@playwright/test';
@@ -77,11 +77,11 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await page.waitForTimeout(400);
   expect(await focusKey()).toBe(before);
 
-  // a single Back on Home stays; a quick double Back leaves the app (the Android TV app's rule)
+  // Back on Home says how to leave and stays; the second one leaves the app (the same on every TV: native/leave.ts)
   await lgKey(f, 461);
+  await expect(f.getByText('Press Back again to leave')).toBeVisible();
   await page.waitForTimeout(600);
   expect(await closes(page)).toBe(1);
-  await lgKey(f, 461);
   await lgKey(f, 461);
   await expect.poll(() => closes(page)).toBe(2);
 

@@ -31,6 +31,10 @@ Releases carry every app ([RELEASING.md](RELEASING.md)); friends' servers fetch 
 5. **Apple TV** is on hold (Edison, 22 Dec 2026), so nothing needs to be built for it now. When it is picked up again: it draws its own
    screens in Swift, so features have to be built there separately.
 
+6. **Back** follows one rule on every TV (`App.tsx`, `native/leave.ts`, tested by `e2e/back-rules.spec.ts`): it closes what is open, then
+   goes back a page, then to Home. On Home it says "Press Back again to leave" and the second press leaves. A title or film that evsiu
+   Home opened (the app marks the address `link=1`) goes back to evsiu Home. A page never closes the app on its own.
+
 If a device really can't do something (a decoder, an Android version), say which one and why in the pull request, and show the
 viewer something that works instead.
 

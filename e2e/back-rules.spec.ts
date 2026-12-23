@@ -1,0 +1,99 @@
+// Back in the TV app, the same everywhere (Edison, 23 Dec 2026: "it has some consistency issues"). A fake window.evsiuNative stands in for
+// the app and counts what the page asks of it: leaving, opening the player, closing it again.
+import { expect, test, type Page } from '@playwright/test';
+
+async function tvApp(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __app: { exits: number; plays: number; closes: number; spec: string }; evsiuNative: object };
+    w.__app = { exits: 0, plays: 0, closes: 0, spec: '' };
+    w.evsiuNative = {
+      capabilities: () => '{}', version: () => 'test (1)', features: () => '',
+      play: (s: string) => { w.__app.plays++; w.__app.spec = s; return true; },
+      closePlayer: () => void w.__app.closes++,
+      exitApp: () => void w.__app.exits++,
+    };
+  });
+  await page.goto('/profiles?layout=tv');
+  await page.getByTestId('profile-edison').click();
+  if (await page.getByTestId('pin-password').count()) {
+    await page.getByTestId('pin-password').fill('1234');
+    await page.getByTestId('pin-password-go').click();
+  }
+  await expect(page.getByTestId('home')).toBeVisible();
+}
+const app = (page: Page) => page.evaluate(() => (window as unknown as { __app: { exits: number; plays: number; closes: number; spec: string } }).__app);
+const path = (page: Page) => page.evaluate(() => location.pathname);
+const back = (page: Page) => page.keyboard.press('Escape');
+const event = (page: Page, e: object) =>
+  page.evaluate((o) => {
+    const w = window as unknown as { __app: { spec: string }; __evsiuNativeEvent?: (j: string) => void };
+    w.__evsiuNativeEvent?.(JSON.stringify({ playSessionId: JSON.parse(w.__app.spec).playSessionId, positionSec: 5, ...o }));
+  }, e);
+const ready = async (page: Page) => {
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuBackRule?: number }).__evsiuBackRule)).toBe(1);
+  await page.waitForTimeout(600);
+};
+
+test('two quick Backs from another tab end on Home, the app stays; Back on Home asks, and the next one leaves', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/movies?layout=tv');
+  await ready(page);
+  await back(page);
+  await expect.poll(() => path(page)).toBe('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect((await app(page)).exits).toBe(0);
+  await back(page);
+  await expect(page.getByText('Press Back again to leave')).toBeVisible();
+  expect((await app(page)).exits).toBe(0);
+  await back(page);
+  await expect.poll(async () => (await app(page)).exits).toBe(1);
+  expect(await path(page)).toBe('/');
+});
+
+test('a title evsiu Home opened: Back returns to evsiu Home; a page further in goes back one page first', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/title/movie/m-meridian?link=1&layout=tv');
+  await expect(page.getByTestId('title-more')).toBeVisible();
+  await ready(page);
+  await page.getByTestId('title-more').click();
+  await page.waitForTimeout(400);
+  await back(page); // closes the menu only
+  await page.waitForTimeout(400);
+  expect((await app(page)).exits).toBe(0);
+  await back(page);
+  await expect.poll(async () => (await app(page)).exits).toBe(1);
+});
+
+test('the same title opened inside the app goes to Home, as before', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/title/movie/m-meridian?layout=tv');
+  await expect(page.getByTestId('title-more')).toBeVisible();
+  await ready(page);
+  await back(page);
+  await expect.poll(() => path(page)).toBe('/');
+  expect((await app(page)).exits).toBe(0);
+});
+
+test('a film evsiu Home opened: closing the player returns to evsiu Home', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/play/m-meridian?link=1&layout=tv');
+  await expect.poll(async () => (await app(page)).plays, { timeout: 20_000 }).toBe(1);
+  await event(page, { type: 'start' });
+  await event(page, { type: 'closed' });
+  await expect.poll(async () => (await app(page)).exits).toBe(1);
+});
+
+test('Back while the film is still opening: the player is called back and never comes up over the page', async ({ page }) => {
+  await tvApp(page);
+  await page.goto('/play/m-meridian?layout=tv');
+  await expect.poll(async () => (await app(page)).plays, { timeout: 20_000 }).toBe(1);
+  await back(page);
+  await expect.poll(() => path(page)).not.toMatch(/^\/play/);
+  await expect.poll(async () => (await app(page)).closes).toBe(1);
+  const at = await path(page);
+  await event(page, { type: 'start' }); // an older app opens it all the same
+  await expect.poll(async () => (await app(page)).closes).toBe(2);
+  await event(page, { type: 'closed' });
+  await page.waitForTimeout(500);
+  expect(await path(page)).toBe(at);
+});

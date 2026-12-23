@@ -55,7 +55,7 @@ import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../pa
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
-import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
+import { dropNativePlay, handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
 import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
@@ -155,7 +155,11 @@ export default function PlayerPage() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
-    return () => void (alive.current = false);
+    return () => {
+      alive.current = false;
+      // Back while the native player was still opening (a next episode or a zap stays on /play)
+      if (!location.pathname.startsWith('/play')) dropNativePlay();
+    };
   }, []);
   // the dock keeps the ads already shown across its players (one per target, PlayDock playTargetKey); standalone, this player's own
   const adMem = useRef(dock?.adMem ?? new AdMemory());
@@ -538,9 +542,11 @@ export default function PlayerPage() {
   // Back leaves the player for the page it came from. Opened straight from a link (a watch-party invite in a new tab, a
   // shared link) there is no page of this app behind it: going "back" would leave the app or do nothing, and the person
   // is stuck in the player. Then it goes to the title's page instead (Home for live TV)
-  const back = () => {
+  const back = (failed = false) => {
     const idx = (window.history.state as { idx?: number } | null)?.idx;
     if (typeof idx === 'number' && idx > 0) return nav(-1);
+    // opened from evsiu Home: back to it (a play that failed stays, so its message can be read)
+    if (!failed && leaveLinkedVisit()) return;
     nav(title && !session?.live ? `/title/${title.kind}/${encodeURIComponent(title.id)}` : '/', { replace: true });
   };
   backRef.current = back;
@@ -558,7 +564,7 @@ export default function PlayerPage() {
     if (phase !== 'error') return;
     toast(error || 'Couldn’t play this right now', 'err');
     if (signInAgain) nav('/profiles', { replace: true });
-    else back();
+    else back(true);
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const playLower = (): void => {

@@ -2,6 +2,7 @@ package com.evsiu.cinema.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -67,6 +68,19 @@ class VoiceLinkTest {
     fun theShellKeepsItsTvLayoutFlag() {
         assertEquals("/voice?q=dune&layout=tv", VoiceLink.withTvLayout("/voice?q=dune"))
         assertEquals("/?layout=tv", VoiceLink.withTvLayout("/"))
+    }
+
+    @Test
+    fun aLinkFromAnotherAppIsMarkedSoBackReturnsThere() {
+        val url = "http://nas:8095" + VoiceLink.withTvLayout(VoiceLink.linked("/play/tmdb-tv-1"))
+        assertEquals("http://nas:8095/play/tmdb-tv-1?link=1&layout=tv", url)
+        assertTrue(VoiceLink.isLinked(url))
+        assertEquals("/profiles?pick=a&next=%2F&link=1", VoiceLink.linked("/profiles?pick=a&next=%2F"))
+        assertFalse(VoiceLink.isLinked("http://nas:8095/search?q=link%3D1&layout=tv"))
+        assertFalse(VoiceLink.isLinked("http://nas:8095/?layout=tv"))
+        assertFalse(VoiceLink.isLinked(null))
+        // the page opened again after a rescue is still the same visit
+        assertEquals("/title/movie/tmdb-1?link=1", PageRescue.path("http://nas:8095", "http://nas:8095/title/movie/tmdb-1?link=1&layout=tv"))
     }
 }
 

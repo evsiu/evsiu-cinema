@@ -483,6 +483,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
             closing = true
             finish()
         }
+        // Back was pressed while this player was still opening: its page is gone, so it never starts
+        if (PlayerHub.dropNext) {
+            PlayerHub.dropNext = false
+            closing = true
+            finish()
+            return
+        }
         if (spec.party && !isLive) startParty()
         initAds()
         if (isLive) startLive() else if (spec.resumePrompt && spec.startSec > 5) showResumePanel() else start(spec.startSec)

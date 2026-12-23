@@ -89,6 +89,15 @@ describe('page cross-fade', () => {
     await Promise.resolve();
   });
 
+  it('Back pressed before the browser calls back wins: the older page is never put over it', async () => {
+    fakeDoc(true);
+    const older = vi.fn();
+    expect(fadeLocation('/title/movie/1', '/mylist', older)).toBe(true);
+    expect(fadeLocation('/mylist', '/title/movie/1', vi.fn())).toBe(false); // the router shows this one at once
+    await done[0];
+    expect(older).not.toHaveBeenCalled();
+  });
+
   it('never holds the old screen longer than WAIT_MS', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fakeDoc(true);
