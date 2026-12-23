@@ -143,8 +143,14 @@ test('the sound that is picked is the sound that is heard, English first in both
   await hears(page, 'eng');
 });
 
-test('a film that stands still with everything loaded starts again by itself, at the same spot', async ({ page }) => {
+for (const said of [true, false]) test(`a film that stands still with everything loaded starts again by itself, at the same spot${said ? '' : ", also when the browser never said 'play'"}`, async ({ page }) => {
+  // (Firefox drops the 'play' event now and then when the stream is attached right after play(); the player then never knew the film had
+  // begun: it saved no spot and freed nothing)
+  if (!said) await page.addInitScript(() => window.addEventListener('play', (e) => e.stopImmediatePropagation(), true));
+  let reports = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/playback/report')) reports++; });
   await open(page);
+  await expect.poll(() => reports, 'the server hears that the film began').toBeGreaterThan(0);
   await expect.poll(() => time(page)).toBeGreaterThan(2.5).catch(explain(page));
   // the engine's clock stops, as WebKit's did after a language switch, until somebody seeks
   const at = await page.evaluate(() => {
@@ -195,6 +201,12 @@ test('a jump to where the sound is not ready in time: the player asks again and 
 });
 
 test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once, and gone when off', async ({ page }) => {
+  // (the styled drawing failed once in Safari on CI without a trace, 23 Dec 2026: the error now says what the page did for it)
+  const said: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') said.push(m.text()); });
+  page.on('pageerror', (e) => said.push(e.message));
+  page.on('requestfailed', (r) => said.push(`failed ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (/libass|octopus|whole\.ass/.test(r.url())) said.push(`${r.status()} ${r.url()}`); });
   await open(page);
   const pick = async (id: string) => (await panel(page)).getByTestId(id).click();
   await pick('sub-eng');
@@ -210,9 +222,42 @@ test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once
   await pick('sub-fre-ass');
   await expect.poll(() => cueText(page), { timeout: 2_800, intervals: [100] }).toContain('Every line on the map');
   await expect(page.getByTestId('pgs-canvas')).toHaveCount(0);
-  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1, { timeout: 15_000 }).catch(async (e: Error) => { throw new Error(`${e.message}\nplain lines: ${await cueText(page)}\n${said.join('\n')}`); });
   await expect.poll(() => cueText(page)).toBe('');
   await pick('sub-off');
   await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(0);
   expect(await cueText(page)).toBe('');
+});
+
+test('styled subtitles whose drawing breaks: the plain lines come back, and it is tried once more', async ({ page }) => {
+  // the page itself writes down what is on screen, 20 times a second: the plain lines are back for a few seconds only
+  await page.addInitScript(() => {
+    const w = window as unknown as { __seen: string[] };
+    w.__seen = [];
+    const W = window.Worker;
+    let n = 0;
+    window.Worker = class extends W {
+      constructor(u: string | URL, o?: WorkerOptions) {
+        super(u, o);
+        if (/octopus/.test(String(u)) && !n++) setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'lost' })), 300);
+      }
+    };
+    setInterval(() => {
+      const v = document.querySelector<HTMLVideoElement>('.vp video');
+      if (!v) return;
+      const plain = Array.from(v.textTracks).some((t) => t.mode === 'showing' && Array.from(t.activeCues ?? []).some((c) => (c as VTTCue).text.includes('Every line on the map')));
+      const now = [document.querySelector('.vp .libassjs-canvas-parent canvas') && 'drawn', plain && 'plain'].filter(Boolean).join('+') || 'nothing';
+      if (w.__seen[w.__seen.length - 1]?.split(' ')[0] !== now) w.__seen.push(`${now} ${v.currentTime.toFixed(2)}`);
+    }, 50);
+  });
+  await open(page);
+  await expect.poll(() => time(page)).toBeGreaterThan(2.5); // the line is on screen from 2 s
+  await (await panel(page)).getByTestId('sub-fre-ass').click();
+  const seen = () => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+  // drawn, lost, the plain line again, drawn again
+  await expect.poll(async () => (await seen()).map((x) => x.split(' ')[0]).filter((x) => x === 'drawn').length, { timeout: 25_000 }).toBe(2).catch(async (e: Error) => { throw new Error(`${e.message}\n${(await seen()).join(', ')}`); });
+  const all = (await seen()).map((x) => x.split(' ')[0]!);
+  expect(all.slice(all.indexOf('drawn') + 1, all.lastIndexOf('drawn')), (await seen()).join(', ')).toContain('plain');
+  await expect.poll(() => cueText(page)).toBe('');
+  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1);
 });
