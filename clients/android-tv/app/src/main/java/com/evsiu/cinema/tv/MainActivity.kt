@@ -83,6 +83,7 @@ class MainActivity : TvActivity(), PageHost {
         prefs = Prefs(this)
         val appCtx = applicationContext
         DiagSender.start(appCtx) { Prefs(appCtx).let { p -> p.server?.let { it to p.homeSession } } } // DiagSender.kt: logs, crashes, freezes to the server
+        SpotSender.flush(appCtx) // a place an earlier run could not save (SpotSender.kt)
         val server = prefs.server
         if (server == null) {
             startActivity(Intent(this, SetupActivity::class.java))

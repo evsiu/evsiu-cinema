@@ -222,6 +222,33 @@ if [ "$FLAVOR" = gecko ]; then
   fi
 fi
 
+# where you stopped is kept even when the page hears nothing from the player (the Zidoo's build of 22 Dec 2026 lost every place): the fake
+# server throws the page's reports away, so only the app's own copy (SpotSender.kt) can save it; the next play must start there
+if [ "$FLAVOR" = gecko ]; then adb shell am start -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 6; fi
+place() { curl -fs http://127.0.0.1:4319/__fake/place | python3 -c "
+import json,sys
+d=json.load(sys.stdin); r=[x for x in d['rows'] if x['key']=='movie:tmdb:900033']
+print($1)" 2>/dev/null; }
+play_harbor() {
+  adb shell am start -a android.intent.action.VIEW -d "evsiu://play/tmdb-movie-900033" $PKG > /dev/null
+  for i in $(seq 1 40); do case "$(top_activity)" in *PlayerActivity*) break;; esac; sleep 1; done
+}
+curl -fs -X POST "http://127.0.0.1:4319/__fake/progress/reset?item=$(curl -fs http://127.0.0.1:4319/__fake/harbor | grep -oE '"itemId":"[^"]+"' | cut -d'"' -f4)&tmdb=900033" > /dev/null
+curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=1" > /dev/null
+play_harbor; sleep 22
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 8
+kept=$(place "round(r[0]['positionSec']) if r else 0")
+if [ "${kept:-0}" -ge 8 ]; then note "ok: with a deaf page the app itself saved the place: ${kept} s ($(place "d['reports']"))"; else note "FAIL: with a deaf page the place was lost (${kept:-none}; $(place "d['reports']")): $(top_activity)"; fail=1; fi
+play_harbor; sleep 5; shot 7d-resumed
+from=$(place "round(d['lastStartSec'])")
+if [ "${from:-0}" -ge 4 ]; then note "ok: the next play started at ${from} s"; else note "FAIL: the next play started at ${from:-?} s, saved was ${kept:-none} s"; fail=1; fi
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 2
+curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=0" > /dev/null
+
 # audio and subtitle switching in the native player, with a two-language film
 bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
 

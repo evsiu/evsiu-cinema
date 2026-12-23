@@ -197,6 +197,21 @@ describe('subtileRegistry: what each real tile offers', () => {
     expect(ids(buildSubtiles('poster', { t: T.ashfall }, env()))).toEqual(['details', 'list']);
   });
 
+  it('part-way: "Start from beginning" is the second choice (film, Continue Watching, episode), and only then', () => {
+    const half = title({ id: 'h', title: 'Half', user: { progress: 0.4 }, runtimeMin: 100 });
+    const went: string[] = [];
+    const go = env({ go: (p) => void went.push(p) });
+    const film = buildSubtiles('poster', { t: half }, go);
+    expect(ids(film).slice(0, 2)).toEqual(['play', 'restart']);
+    expect(film[0]!.label).toBe('Resume');
+    expect(film[1]!.label).toBe('Start from beginning');
+    const cw = buildSubtiles('continue', { t: half }, go);
+    const ep = { id: 'e1', season: 1, number: 2, title: 'Two', user: { progress: 0.4 }, availability: { state: 'ready' } } as unknown as Episode;
+    for (const l of [film, cw, buildSubtiles('continue', { t: T.lowtide, ep }, go), buildSubtiles('episode', { t: T.lowtide, ep }, go)]) void l.find((i) => i.id === 'restart')!.run();
+    expect(went).toEqual(['/play/h?restart=1', '/play/h?restart=1', '/play/s1?episode=e1&restart=1', '/play/s1?episode=e1&restart=1']);
+    expect(ids(buildSubtiles('episode', { t: T.lowtide, ep: { ...ep, user: { played: true } } as Episode }, go))).not.toContain('restart');
+  });
+
   it('My List label follows the state', () => {
     const on = title({ id: 'x', title: 'X', user: { inMyList: true } });
     const items = buildSubtiles('poster', { t: on }, env());
@@ -223,7 +238,7 @@ describe('subtileRegistry: what each real tile offers', () => {
 
   it('Continue: Resume, Go to show, Mark watched, Remove only when removable; Remove runs removeFromContinue then onRemoved', async () => {
     const ep = { id: 'e1', season: 1, number: 2, title: 'Two', user: { progress: 0.4 }, availability: { state: 'ready' } } as unknown as Episode;
-    expect(ids(buildSubtiles('continue', { t: T.lowtide, ep }, env()))).toEqual(['play', 'details', 'watched']);
+    expect(ids(buildSubtiles('continue', { t: T.lowtide, ep }, env()))).toEqual(['play', 'restart', 'details', 'watched']);
     const calls: string[] = [];
     const items = buildSubtiles('continue', { t: T.lowtide, ep, removable: true, onRemoved: () => calls.push('removed') }, env({ removeFromContinue: async (id) => void calls.push(id) }));
     expect(items.at(-1)).toMatchObject({ id: 'remove', danger: true, testId: 'remove-continue' });

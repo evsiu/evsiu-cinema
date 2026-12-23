@@ -158,3 +158,37 @@ describe('diagnostics helpers', () => {
     expect(lastReport(kv)).toMatchObject({ itemId: 'a', positionSec: 1800, event: 'stop' });
   });
 });
+
+describe('beforePlay: what the ledger knows is not lost to Jellyfin', () => {
+  const T = 10_000_000;
+  const item = (ud: Record<string, unknown>) => ({ Id: 'i', Type: 'Movie', UserData: ud }) as unknown as BaseItemDto;
+  const later = () => new Date(clock + 5 * 3_600_000).toISOString();
+  const watched = (jf: Record<string, unknown>) => {
+    svc = new ProgressService(jf as never, st.ledger, 'k', () => clock);
+    svc.begin('a', 'u', 'i', film); clock += 1000; svc.report('u', 'a', 2322, 'progress');
+  };
+  it('Jellyfin refuses the write-back, or never answers: the play still resumes', async () => {
+    watched({ writeUserData: async () => { throw new Error('500'); } });
+    expect(await svc.beforePlay('u', 't', film, item({}))).toBe(2318);
+    watched({ writeUserData: () => new Promise(() => undefined) });
+    expect(await svc.beforePlay('u', 't', film, item({}))).toBe(2318);
+  });
+  it('a newer Jellyfin copy with no place in it does not wipe ours, and gets ours back', async () => {
+    const wrote: number[] = [];
+    watched({ writeUserData: async (_t: string, _u: string, _i: string, d: { PlaybackPositionTicks?: number }) => void wrote.push((d.PlaybackPositionTicks ?? 0) / T) });
+    expect(await svc.beforePlay('u', 't', film, item({ PlaybackPositionTicks: 0, Played: false, LastPlayedDate: later() }))).toBe(2318);
+    expect(wrote).toEqual([2322]);
+    expect(saved()).toBe(2322);
+  });
+  it('a newer real position (another Jellyfin app) is taken', async () => {
+    watched({ writeUserData: async () => undefined });
+    expect(await svc.beforePlay('u', 't', film, item({ PlaybackPositionTicks: 3000 * T, LastPlayedDate: later() }))).toBe(2996);
+  });
+  it('a newer Played: kept out when only this app’s own plays stopped, taken when another app finished it', async () => {
+    const jf = (c: { app: number; other: number }) => ({ writeUserData: async () => undefined, playbackStops: async () => new Map([['i', c]]) });
+    watched(jf({ app: 1, other: 0 }));
+    expect(await svc.beforePlay('u', 't', film, item({ PlaybackPositionTicks: 0, Played: true, LastPlayedDate: later() }))).toBe(2318);
+    watched(jf({ app: 0, other: 1 }));
+    expect(await svc.beforePlay('u', 't', film, item({ PlaybackPositionTicks: 0, Played: true, LastPlayedDate: later() }))).toBe(0);
+  });
+});
