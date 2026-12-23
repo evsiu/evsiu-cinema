@@ -68,3 +68,15 @@ html.glass-baked:not([data-theme='day']) { --atv-shadow-card: 0 0 transparent; }
 /* a page switch (nav/pageFade.ts noBlend) changes in one step: no blend of two 4K pictures */
 html.glass-baked::view-transition-group(*), html.glass-baked::view-transition-old(*), html.glass-baked::view-transition-new(*) { animation: none; }
 html.glass-baked::view-transition-old(*) { display: none; }
+
+/* the focused tile's glow, already drawn: the same light as --atv-glow (within 2 of 255 a pixel at 4K), but a small picture stretched around the
+   tile. As a live shadow it was blurred again for every frame of the tile's growth. focus-glow.webp = --atv-glow around a 162 px box with 22 px
+   corners and 60 px of room on each side, at half size: draw it again when the tint, the shadow or --atv-r-card changes. */
+html.glass-baked:not([data-theme='day']).kbd .page:not(.sx2) .fx.is-focused .fx-lift .card-art { box-shadow: none; }
+html.glass-baked:not([data-theme='day']).kbd .page:not(.sx2) .fx.is-focused .fx-shadow {
+  left: -60px; right: -60px; top: -60px; bottom: -60px; box-sizing: border-box; background: none;
+  border: 1px solid transparent; border-image: url('./focus-glow.webp?inline') 70 fill / 140px stretch;
+}
+/* Settings' category list: the focused name grows by 3 %. Growing it over 180 ms drew its text again at every size (the Zidoo's own self-check,
+   23 Dec 2026: the only stutter on that page); the colours still fade. */
+html.glass-baked body .settings-page.settings-calm .set-nav-item { transition-property: background-color, color; }

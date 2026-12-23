@@ -740,6 +740,7 @@ html.glass-lite .pb-layer.soft.on {
 .stack-health li { display: flex; align-items: center; gap: .6rem; }
 .stack-health li i { width: .6rem; height: .6rem; border-radius: 50%; background: #3ddc84; }
 .stack-health li.bad i { background: #ff5a4a; }
+.stack-health li.warn i { background: #ffd60a; }
 .stack-health li span { opacity: .7; flex: 1; }
 .stack-health li em { opacity: .5; font-style: normal; font-variant-numeric: tabular-nums; }
 .stack-health h3 .ok { color: #3ddc84; font-size: .7em; margin-left: .6rem; }

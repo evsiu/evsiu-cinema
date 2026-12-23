@@ -11,6 +11,8 @@ export interface TestResult {
   ok: boolean;
   /** short, plain words for the page */
   detail: string;
+  /** works, but not all of it (one of two indexers paused) */
+  warn?: boolean;
 }
 
 type Get = (name: string) => string | undefined;
@@ -114,9 +116,9 @@ export async function runSetupTest(group: string, get: Get, fetchImpl: typeof fe
       const status = st instanceof Response && st.ok ? ((await st.json().catch(() => [])) as Array<{ indexerId?: number; disabledTill?: string }>) : [];
       const now = Date.now();
       const paused = enabled.filter((x) => Array.isArray(status) && status.some((s) => s?.indexerId === x.id && s.disabledTill && Date.parse(s.disabledTill) > now));
-      if (paused.length === enabled.length) return { ok: false, detail: `${paused.map((x) => x.name ?? 'Indexer').join(', ')} paused by Prowlarr: check its API key and daily limit` };
+      if (paused.length === enabled.length) return { ok: false, detail: `${paused.map((x) => x.name ?? 'Indexer').join(', ')} paused by Prowlarr after errors (its connection, API key or daily limit)` };
       const on = enabled.length - paused.length;
-      return { ok: true, detail: `${on} indexer${on === 1 ? '' : 's'} on${paused.length ? ` (${paused.length} paused)` : ''}` };
+      return { ok: true, detail: `${on} indexer${on === 1 ? '' : 's'} on${paused.length ? ` (${paused.length} paused)` : ''}`, ...(paused.length ? { warn: true } : {}) };
     }
     case 'indexer': {
       const missing = need('PROWLARR_URL', 'PROWLARR_API_KEY');

@@ -769,8 +769,9 @@ let arrowPresses = 0;
 if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => e.key.startsWith('Arrow') && arrowPresses++, { capture: true, passive: true });
 
 /** Focus `key` once it exists (after async data renders) — unless the user has already moved the focus themselves
- * since the page asked (a remote press while the rows were still loading must not be undone by the initial focus). */
-export function useInitialFocus(key: string | null, deps: unknown[] = []): void {
+ * since the page asked (a remote press while the rows were still loading must not be undone by the initial focus).
+ * keep: true when the focus is already where the press that changed `deps` sent it (that press came before the page asked). */
+export function useInitialFocus(key: string | null, deps: unknown[] = [], keep?: (current: string) => boolean): void {
   const done = useRef(false);
   const presses = useRef(arrowPresses);
   useEffect(() => {
@@ -786,7 +787,7 @@ export function useInitialFocus(key: string | null, deps: unknown[] = []): void 
       if (restoringKey) return false; // wait for the restore to finish (its own time limit; the page's patience counts from then)
       tries++;
       const cur = getCurrentFocusKey();
-      if (arrowPresses !== presses.current && cur && doesFocusableExist(cur)) {
+      if (cur && doesFocusableExist(cur) && (arrowPresses !== presses.current || keep?.(cur))) {
         done.current = true;
         return true;
       }

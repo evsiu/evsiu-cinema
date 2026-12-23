@@ -3615,7 +3615,7 @@
     "best picture winner"
    ],
    "weak": [],
-   "blurb": "Every Best Picture, newest first.",
+   "blurb": "Every Best Picture there has been.",
    "related": [
     "cannes-winners",
     "classics"
@@ -3642,7 +3642,7 @@
     "palme d'or"
    ],
    "weak": [],
-   "blurb": "Every Palme d'Or, newest first.",
+   "blurb": "Every winner of the top prize at Cannes.",
    "related": [
     "oscar-winners",
     "foreign-language"

@@ -329,6 +329,10 @@ export interface ReportBody {
   /** this report was held on the device (offline / app killed) and is being delivered late: the server may not have the play session any more */
   queued?: boolean;
   durationSec?: number;
+  /** the TV app's own copy of the page's report (clients/android-tv SpotKeeper.kt): used only when the page has gone quiet, so a page fault never loses the place */
+  backup?: boolean;
+  /** a play nobody is watching (PlaybackSession.untracked): the place is not saved, whatever the server still knows about the play */
+  untracked?: boolean;
 }
 
 /**

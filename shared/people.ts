@@ -30,6 +30,8 @@ export interface RawCredit {
   /** TMDB department of a crew credit: Directing, Writing, Production, Sound, Camera, Editing, Art, Costume & Make-Up, Visual Effects, Crew */
   department?: string;
   episodeCount?: number;
+  /** how many episodes the show has, when known */
+  seriesEpisodes?: number;
   genres?: string[];
   /** TMDB genre ids: Talk (10767) and News (10763) have no app genre, and say "this is not a part" */
   genreIds?: number[];
@@ -112,7 +114,9 @@ export function classifyCredit(c: RawCredit): CreditClass {
   if ((c.genres ?? []).some((g) => g.toLowerCase() === 'animation') && !/guest/.test(ch)) return mk('Voice actor');
   if (c.mediaType === 'tv') {
     const eps = c.episodeCount;
-    if (/guest/.test(ch) || (eps !== undefined && eps < REGULAR_MIN_EPISODES)) return mk('Guest star', { regular: false });
+    // in at least half of a short series, they are its cast: a two-part drama's lead is no guest
+    const short = eps !== undefined && eps < REGULAR_MIN_EPISODES && !(c.seriesEpisodes && eps * 2 >= c.seriesEpisodes);
+    if (/guest/.test(ch) || short) return mk('Guest star', { regular: false });
     return mk('Actor', { regular: true });
   }
   return mk('Actor');

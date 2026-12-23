@@ -1,6 +1,6 @@
 // The person page reads TMDB's combined_credits directly (Seerr drops first_credit_air_date). Shapes are TMDB's real ones.
 import { describe, expect, it } from 'vitest';
-import { mapTmdbCredit, tmdbCombinedCredits } from '../../server/src/upstream/tmdb-credits';
+import { mapTmdbCredit, maybeShortSeriesLead, tmdbCombinedCredits } from '../../server/src/upstream/tmdb-credits';
 
 describe('TMDB combined_credits', () => {
   it('maps a TV cast credit with the person\'s own first episode date', () => {
@@ -24,5 +24,14 @@ describe('TMDB combined_credits', () => {
   it('an error answer throws (the page then falls back to Seerr)', async () => {
     const fake = (async () => new Response('no', { status: 401 })) as typeof fetch;
     await expect(tmdbCombinedCredits('https://api.example/3', 'bad', 1, fake)).rejects.toThrow('401');
+  });
+  it('asks for a show\'s length only when a few episodes began with its premiere', () => {
+    const c = (o: object) => maybeShortSeriesLead(mapTmdbCredit({ id: 1, media_type: 'tv', first_air_date: '2005-09-29', first_credit_air_date: '2005-09-29', episode_count: 2, genre_ids: [18], character: 'Elizabeth I', ...o })!);
+    expect(c({})).toBe(true);
+    expect(c({ episode_count: 4 })).toBe(false); // a regular already
+    expect(c({ first_credit_air_date: '2010-05-26' })).toBe(false); // joined years in: a guest
+    expect(c({ first_credit_air_date: undefined })).toBe(false);
+    expect(c({ genre_ids: [10767] })).toBe(false); // a talk show
+    expect(c({ media_type: 'movie' })).toBe(false);
   });
 });

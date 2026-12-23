@@ -165,3 +165,14 @@ export const UNSTICK_MS = 4_000;
 export function shouldUnstick(o: { stillMs: number; aheadSec: number; seeking: boolean; tries: number }): boolean {
   return !o.seeking && o.aheadSec >= 2 && o.tries < 2 && o.stillMs >= UNSTICK_MS;
 }
+
+/**
+ * Was the clock running at this look, one second after the last? Only a film that ran can get stuck; one that just landed after a jump
+ * may take its time. A slip back of a moment is not a jump: a clock that slipped back 0.06 s and then stood still was never freed
+ * (23 Dec 2026, after a Firefox run on CI ended that way).
+ * @param step seconds the clock moved since the last look (not 0)
+ * @param ran the answer at the last look
+ */
+export function clockRan(step: number, ran: boolean): boolean {
+  return step > 0 ? step < 5 : ran && step > -0.5;
+}

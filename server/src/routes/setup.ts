@@ -15,6 +15,7 @@ import { addIndexer, indexerWant, prowlarrIndexers } from '../setup/indexer';
 import { addProvider, altmountProviders, cleanProviderAdd, providerSummary, type ProviderLine } from '../setup/providers';
 import { serverValue, setupBootProblem, type SetupStore } from '../setup/store';
 import { guardUrl, runSetupTest } from '../setup/tests';
+import { ServiceHealth } from '../setup/health';
 import { measureLine, queueStorage, storageView, type StorageDeps } from '../setup/storage';
 
 export const SETUP_API = {
@@ -60,6 +61,8 @@ export interface SetupDeps {
   /** the updater's shared folder (deploy/updater): it writes status.json, reads auto */
   updaterDir: string;
   fetchImpl?: typeof fetch;
+  /** the services' real state, shared with System health (its own when left out) */
+  services?: ServiceHealth;
   /** restarts the server (the container's restart policy brings it back); undefined = can't here */
   restart?: () => void;
   /** the disk the caches share (the app's own cache folder sits beside them) */
@@ -209,7 +212,7 @@ export function readAway(dir: string): { url?: string; ip?: string } | undefined
 
 export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog: LiveCatalog, d: SetupDeps): void {
   let restartPending = false;
-  let health: { at: number; run: Promise<{ problem?: string; attention: Array<{ id: string; label: string; detail: string }>; update?: string }> } | undefined;
+  const services = d.services ?? new ServiceHealth((n) => d.store.get(n) ?? serverValue(n), d.fetchImpl);
   // what Prowlarr has switched on, for the Usenet indexer row (asked at most once a minute, and again after a Save)
   let indexers: { at: number; run: Promise<string[] | undefined> } | undefined;
   const liveIndexers = (): Promise<string[] | undefined> => {
@@ -321,7 +324,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     // only where an updater runs (a home install): it carries the provider into AltMount
     if (readUpdateStatus(d.updaterDir).present) queueProviderChange(d.updaterDir, changes, oldHost);
     restartPending = true;
-    health = undefined;
+    services.clear();
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.save', target: 'server', ip: d.ip(req), ok: true, detail: { fields: Object.keys(changes) } });
     void reply.header('Cache-Control', 'no-store');
     return view();
@@ -369,7 +372,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.indexer-add', target: 'prowlarr', ip: d.ip(req), ok: r.ok, detail: { name: name.slice(0, 60) } });
     if (!r.ok) throw new HttpError(400, r.detail);
     indexers = undefined;
-    health = undefined;
+    services.clear();
     void catalog.gaps?.refreshSources(true).catch(() => undefined);
     void reply.header('Cache-Control', 'no-store');
     return { ok: true, detail: r.detail, view: await view() };
@@ -401,36 +404,26 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.provider-add', target: 'altmount', ip: d.ip(req), ok: r.ok, detail: { host: want.host, backup: want.backup } });
     if (!r.ok) throw new HttpError(400, r.detail);
     providers = undefined;
-    health = undefined;
+    services.clear();
     void catalog.gaps?.refreshSources(true).catch(() => undefined);
     void reply.header('Cache-Control', 'no-store');
     return { ok: true, detail: r.detail, view: await view() };
   });
 
-  // what needs the admin's attention, for the Settings row: every required service, plus any optional one that has a value.
-  // Only when an admin opens Settings, at most once per 10 min, and never the Usenet provider (a test uses one of its
-  // connections, which playback needs)
-  const HEALTH_MS = 10 * 60_000;
+  // the state of every service (server/src/setup/health.ts): the lights on Settings › Setup, and what needs the admin's
+  // attention for the Settings row, from the same answers. Only while an admin has Settings open, and each service at most
+  // once every 2 min (20 s while something is wrong, so the light turns green soon after it is fixed)
   app.get(SETUP_API.health, async (req, reply) => {
     d.adminSession(req);
     void reply.header('Cache-Control', 'no-store');
-    const now = Date.now();
-    if (!health || now - health.at > HEALTH_MS) {
-      const at = now;
-      const run = (async () => {
-        const get = (n: string) => d.store.get(n) ?? serverValue(n);
-        const groups = SETUP_GROUPS.filter((g) => g.testable && g.id !== 'usenet' && g.id !== 'indexer' && (g.required || g.fields.some((f) => get(f.env))));
-        const results = await Promise.all(groups.map(async (g) => ({ g, r: await runSetupTest(g.id, get, d.fetchImpl).catch(() => ({ ok: false, detail: 'Not reachable' })) })));
-        const attention = results.filter((x) => !x.r.ok).map((x) => ({ id: x.g.id, label: x.g.label, detail: x.r.detail }));
-        // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
-        const u = readUpdateStatus(d.updaterDir);
-        if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
-        return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, update: updateAvailable(u), current: u.current || undefined, managed: u.present || u.expected ? 'updater' : 'deploys' };
-      })();
-      health = { at, run };
-      run.catch(() => { if (health?.run === run) health = undefined; });
-    }
-    return health.run;
+    const list = await services.all();
+    // the Prowlarr row already says it when every indexer is paused or missing: name it once
+    const prowlarrBad = list.some((x) => x.id === 'prowlarr' && x.state === 'bad');
+    const attention = list.filter((x) => x.state === 'bad' && !(x.id === 'indexer' && prowlarrBad)).map(({ id, label, detail }) => ({ id, label, detail }));
+    // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
+    const u = readUpdateStatus(d.updaterDir);
+    if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
+    return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, services: list, update: updateAvailable(u), current: u.current || undefined, managed: u.present || u.expected ? 'updater' : 'deploys' };
   });
 
   // Storage and speed: the playback storage plan for this machine, its estimates, and Save (handed to the updater)
@@ -488,7 +481,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     if (!u.present) throw new HttpError(409, 'The updater is not running: run the installer again (SELF-HOSTING.md)');
     mkdirSync(d.updaterDir, { recursive: true });
     writeFileSync(join(d.updaterDir, 'now'), `${Date.now()}\n`, { mode: 0o644 });
-    health = undefined;
+    services.clear();
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.update-now', target: 'server', ip: d.ip(req), ok: true });
     return readUpdateStatus(d.updaterDir);
   });
@@ -508,7 +501,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     if (t.ok) {
       mkdirSync(d.updaterDir, { recursive: true });
       writeFileSync(join(d.updaterDir, 'github-key'), `${key}\n`, { mode: 0o600 });
-      health = undefined;
+      services.clear();
     }
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.github-key', target: 'server', ip: d.ip(req), ok: t.ok });
     return { ...t, updates: readUpdateStatus(d.updaterDir) };

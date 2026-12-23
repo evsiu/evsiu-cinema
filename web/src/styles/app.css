@@ -1729,7 +1729,12 @@ html.kbd .setting.is-focused .setting-val {
 .vp-trick {
   position: absolute;
   z-index: 4;
-  bottom: 1.6rem;
+  /* above the whole bar (Player.tsx measures --vp-lift), and never past either end of the scrub line */
+  bottom: calc(var(--vp-lift, 5rem) + 0.75rem);
+  --half: min(calc(var(--w, 9rem) / 2), 50%);
+  left: clamp(var(--half), var(--at, 0%), calc(100% - var(--half)));
+  width: var(--w, 9rem);
+  max-width: 100%;
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -1737,6 +1742,8 @@ html.kbd .setting.is-focused .setting-val {
   gap: 0.35rem;
   pointer-events: none;
 }
+.vp-skip-wrap, .vp-next { transition: opacity 160ms var(--ease); }
+.vp.peeking .vp-skip-wrap, .vp.peeking .vp-next { opacity: 0; pointer-events: none; }
 .vp-trick-img {
   display: block;
   border-radius: 8px;
@@ -1751,17 +1758,40 @@ html.kbd .setting.is-focused .setting-val {
   padding: 0.1rem 0.5rem;
   border-radius: 4px;
 }
+.vp-trick-chap {
+  max-width: 100%;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(14, 15, 20, 0.84);
+  color: #d6d0c4;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .vp-times {
   display: flex;
   justify-content: space-between;
   font-family: var(--font-mono);
   font-size: 0.9rem;
   color: #e6e1d7;
-  margin: 0.2rem 0 0.6rem;
+  /* clear of the playhead, which reaches 19 px below the middle of the line */
+  margin: 0.65rem 0 0.5rem;
 }
+.vp:not(.is-live) .vp-times > span:first-child,
+.vp:not(.is-live) .vp-times > span:last-child {
+  flex: 1 0 0;
+  min-width: max-content;
+}
+.vp:not(.is-live) .vp-times > span:last-child { text-align: right; }
 .vp-chapter-name {
   font-family: var(--font-ui);
   color: #afa99b;
+  min-width: 0;
+  margin: 0 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .vp-buttons {
   display: flex;

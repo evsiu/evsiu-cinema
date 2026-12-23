@@ -97,6 +97,16 @@ describe('collections', () => {
     const row = await planCollection(new Backend(() => dates.map((date, i) => cand('movie', i + 1, { date }))), 'summer', at('2027-07-01'));
     expect(row!.items.map((m) => m.tmdbId).sort()).toEqual([2, 3, 4, 5, 6]);
   });
+  it('a shelf with a film rating asks TMDB for it; a Kids profile keeps the stricter of the two', async () => {
+    const asked = async (o: object) => {
+      const b = new Backend((q) => five(q.kind, { genreIds: [35, 10751], cert: q.kind === 'movie' ? 'PG' : 'TV-PG' }));
+      await planCollection(b, 'cozy', { ...at('2026-12-23'), ...o });
+      return Object.fromEntries(b.queries.map((q) => [q.kind, q.certLte]));
+    };
+    expect(await asked({})).toEqual({ movie: 'PG-13', tv: undefined });
+    expect(await asked({ kids: true, kidsMaxCert: 'PG' })).toEqual({ movie: 'PG', tv: 'TV-PG' });
+    expect(await asked({ kids: true, kidsMaxCert: 'R' })).toMatchObject({ movie: 'PG-13' });
+  });
   it('award lists are every winner in order, whatever their language, and hidden when the list is missing', async () => {
     const award: TitleRef[] = [['m', 'Newest', 2025, 9], ['m', 'Parasite', 2019, 8], ['m', 'Third', 2018, 7], ['m', 'Fourth', 1972, 6]];
     const titles = award.map((t) => cand('movie', t[3]!, { language: t[3] === 8 ? 'ko' : 'en' }));
