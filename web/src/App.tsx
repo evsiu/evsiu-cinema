@@ -249,11 +249,15 @@ function Shell() {
   // after a moment, so the first press moves something and OK does something (the safety net under every page's useInitialFocus)
   useEffect(() => {
     if (loc.pathname.startsWith('/play')) return;
-    const t = setTimeout(() => {
-      if (!document.documentElement.classList.contains('kbd')) return;
+    const lost = () => {
+      if (!document.documentElement.classList.contains('kbd')) return false;
       const cur = getCurrentFocusKey();
-      if (cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`)) return;
-      recoverFocus();
+      return !(cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`));
+    };
+    let t = setTimeout(() => {
+      // a menu or sheet that just closed hands the ring back to its tile a moment later (SubtileLayer: 30 ms): look twice, or the ring
+      // jumped to the page's first button and stayed there
+      if (lost()) t = setTimeout(() => lost() && recoverFocus(), 150);
     }, 1800);
     return () => clearTimeout(t);
   }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
