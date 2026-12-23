@@ -60,6 +60,14 @@ describe('theme pages', () => {
   });
 });
 
+describe('award searches', () => {
+  it('ask for the winners list; a person called Oscar does not', () => {
+    for (const q of ['oscar winners', 'Best Picture winners', 'oscar winning movies', 'academy award winners']) expect(matchThemes(q)[0], q).toMatchObject({ score: 1, theme: { id: 'oscar-winners' } });
+    for (const q of ["palme d'or", 'cannes winners']) expect(matchThemes(q)[0], q).toMatchObject({ score: 1, theme: { id: 'cannes-winners' } });
+    for (const q of ['oscar isaac', 'oscar wilde', 'oscar', 'academy', 'best', 'winners']) expect(matchThemes(q).map((x) => x.theme.id), q).not.toContain('oscar-winners');
+  });
+});
+
 describe('collections', () => {
   const at = (d: string) => ({ now: parseDateOverride(d, new Date()) });
   it('every keyword TMDB has counts, not only the first; one it dropped is skipped', async () => {
@@ -144,6 +152,9 @@ describe('rows on Home, Movies and Shows', () => {
     const bluey = cand('tv', 1, { genreIds: [16, 35, 10751, 10762] });
     for (const id of ['comedy', 'action', 'scifi', 'drama']) expect(categoryHygiene(cat(id))(bluey), id).toBe(false);
     for (const id of ['family', 'animation', 'anime']) expect(categoryHygiene(cat(id))(bluey), id).toBe(true);
+    const gumball = cand('tv', 3, { genreIds: [16, 10751, 10765, 35] }); // no Kids genre on TMDB
+    expect([categoryHygiene(cat('scifi'))(gumball), categoryHygiene(cat('family'))(gumball)]).toEqual([false, true]);
+    expect(categoryHygiene(cat('scifi'))(cand('movie', 4, { genreIds: [16, 10751, 878] })), 'a family film').toBe(true);
     expect(categoryHygiene(cat('comedy'))(cand('tv', 2, { genreIds: [35] }))).toBe(true);
   });
   it('HBO Max is HBO Max, not the channel inside Prime Video (used only where the service itself is not listed)', () => {
