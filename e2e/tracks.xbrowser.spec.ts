@@ -143,8 +143,14 @@ test('the sound that is picked is the sound that is heard, English first in both
   await hears(page, 'eng');
 });
 
-test('a film that stands still with everything loaded starts again by itself, at the same spot', async ({ page }) => {
+for (const said of [true, false]) test(`a film that stands still with everything loaded starts again by itself, at the same spot${said ? '' : ", also when the browser never said 'play'"}`, async ({ page }) => {
+  // (Firefox drops the 'play' event now and then when the stream is attached right after play(); the player then never knew the film had
+  // begun: it saved no spot and freed nothing)
+  if (!said) await page.addInitScript(() => window.addEventListener('play', (e) => e.stopImmediatePropagation(), true));
+  let reports = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/playback/report')) reports++; });
   await open(page);
+  await expect.poll(() => reports, 'the server hears that the film began').toBeGreaterThan(0);
   await expect.poll(() => time(page)).toBeGreaterThan(2.5).catch(explain(page));
   // the engine's clock stops, as WebKit's did after a language switch, until somebody seeks
   const at = await page.evaluate(() => {

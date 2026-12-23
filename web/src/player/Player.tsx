@@ -2998,6 +2998,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     : undefined;
   const sleepLabel = !sleep ? 'Off' : sleep.kind === 'episode' ? 'End of episode' : `${sleep.minutes} min`;
 
+  /** Playback has begun: from here on the spot is saved and a film that stops is put right. On 'play' or on 'playing', whichever comes: when
+   *  the stream is attached right after play(), the browser throws the waiting 'play' event away (Firefox on a busy computer, 23 Dec 2026) */
+  const begin = () => {
+    if (started.current) return;
+    started.current = true;
+    w.__evsiuFirstFrame = performance.now();
+    report('start');
+  };
   media.current = {
     timeupdate: (v) => {
       // the clock re-renders the whole player: 4 a second while something shows it, else once a second and at every mark (clockTick.ts)
@@ -3055,15 +3063,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPlaying(true);
       showControls();
       groupSend('unpause');
-      if (!started.current) {
-        started.current = true;
-        w.__evsiuFirstFrame = performance.now();
-        report('start');
-      }
+      begin();
     },
     playing: () => {
       setPlaying(true); // the icon follows the element, whatever started it (autoplay, a session swap, the OS)
       if (adHold.current) { pauseNow(); return; } // a pre-roll / break is up: the picture waits for it
+      begin();
       progressAt.current = Date.now();
       healthySince.current ??= Date.now();
       reconnectFrom.current = null;
