@@ -16,3 +16,24 @@
   .title-page .title-actions { flex-wrap: wrap; row-gap: 0.6rem; }
   .title-page .title-actions .btn-play-wide { max-width: 100%; }
 }
+/* "Start from beginning", beside Resume on a title that is part-way: words on a TV and a wide window, a round button elsewhere. With the
+   words in it the row is longer than the text column above; it runs on over the empty picture, so "Resume" is never squeezed out */
+.title-page .title-actions .btn-from-start { height: 3.6rem; min-height: 3.6rem; padding-block: 0; gap: 0.5rem; font-weight: 400; white-space: nowrap; }
+@media (min-width: 1280px) {
+  .title-page .title-actions.has-restart { width: max-content; max-width: 88vw; }
+  .title-page .title-actions.has-restart > .metal-pill { flex: 0 0 auto; }
+}
+html.layout-tv .title-page .title-actions.has-restart { width: max-content; max-width: 88vw; }
+html.layout-tv .title-page .title-actions.has-restart > .metal-pill { flex: 0 0 auto; }
+@media (max-width: 1279px) {
+  html:not(.layout-tv) .title-page .title-actions .btn-from-start { width: 3.6rem; min-width: 0; padding: 0; justify-content: center; border-radius: 50%; }
+  html:not(.layout-tv) .btn-from-start .from-start-word { display: none; }
+}
+@media (max-width: 760px) {
+  html:not(.layout-tv) .title-page .title-actions .btn-from-start { width: 2.55rem; height: 2.55rem; min-height: 0; }
+}
+/* an upright iPad: seven buttons on one row, so the gaps and the Play pill's own padding give way before its words do */
+@media (min-width: 761px) and (max-width: 1000px) {
+  html:not(.layout-tv) .title-page .title-actions.has-restart { gap: 0.6rem; }
+  html:not(.layout-tv) .title-page .title-actions.has-restart .btn-play-wide { min-width: 0; padding-inline: 1.3rem; }
+}

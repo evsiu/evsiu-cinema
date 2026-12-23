@@ -451,6 +451,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     ads,
     // a party plays films and episodes natively only on apps that carry it through (party:1); others keep the web player
     ...(withParty ? { party: true } : {}),
+    // the app keeps its own copy of the place (SpotKeeper.kt), but not of a play nobody is watching
+    ...(s.untracked ? { untracked: true } : {}),
     prefs: opts
       ? {
           flow: opts.flow,

@@ -1143,6 +1143,8 @@ export interface PlaybackSession {
   quality: string;
   /** trailers, extras, live channels: no resume point is written (the stop is still reported) */
   ephemeral?: boolean;
+  /** a test or measurement play: nothing it does moves the profile's saved places, here or in Jellyfin */
+  untracked?: boolean;
   /** a trailer / preview play: never counted against the profile's screen limit; reports only its stop */
   preview?: boolean;
   /** what reaches the screen and speakers, in words, plus why */

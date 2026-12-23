@@ -101,6 +101,13 @@ export function buildSubtiles<K extends SubtileKind>(kind: K, ctx: SubtileCtxMap
 const kindWord = (t: TitleSummary) => (t.kind === 'show' ? 'show' : 'movie');
 const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
 const playPath = (t: Pick<TitleSummary, 'id'>, ep?: string) => `/play/${encodeURIComponent(t.id)}${ep ? `?episode=${encodeURIComponent(ep)}` : ''}`;
+/** the second choice under Resume, wherever something is part-way */
+const fromStart = (t: Pick<TitleSummary, 'id'>, ep: string | undefined, env: SubtileEnv): SubtileItem => ({
+  id: 'restart',
+  label: 'Start from beginning',
+  icon: 'restart',
+  run: () => env.go(`${playPath(t, ep)}${ep ? '&' : '?'}restart=1`),
+});
 
 /** shared by poster / top10: the title's own actions */
 function titleItems(t: TitleSummary, env: SubtileEnv): SubtileItem[] {
@@ -109,6 +116,7 @@ function titleItems(t: TitleSummary, env: SubtileEnv): SubtileItem[] {
   // a film plays; a show opens its page (seasons and episodes live there, never mid-series): the tile's own rule for Play
   if (!isUnreleased(t) && isPlayable(t.availability) && t.kind === 'movie') {
     out.push({ id: 'play', label: cta.label, hint: cta.left || undefined, icon: 'play', run: () => env.go(playPath(t)) });
+    if (cta.kind === 'resume') out.push(fromStart(t, undefined, env));
   }
   out.push({ id: 'details', label: `Go to ${kindWord(t)}`, hint: t.year ? String(t.year) : undefined, icon: 'info', run: () => env.go(titlePath(t)) });
   const listed = isListed(t);
@@ -153,6 +161,7 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
   const runtime = (ep?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
   const cta = playCta({ progress, played: ep?.user?.played ?? t.user?.played, runtimeSec: runtime });
   if (!gated) out.push({ id: 'play', label: cta.label, hint: cta.left || undefined, icon: 'play', run: () => env.go(playPath(t, ep?.id)) });
+  if (!gated && cta.kind === 'resume') out.push(fromStart(t, ep?.id, env));
   out.push({ id: 'details', label: `Go to ${kindWord(t)}`, icon: 'info', run: () => env.go(titlePath(t)) });
   if (ep && !gated) {
     const watched = !!ep.user?.played;
@@ -194,6 +203,7 @@ registerSubtiles('episode', ({ t, ep }, env) => {
   const gated = isUnreleased(ep) || isUnreleased(t);
   const out: SubtileItem[] = [];
   if (!gated) out.push({ id: 'play', label: ep.user?.progress ? 'Resume' : 'Play', hint: `S${ep.season} · E${ep.number}`, icon: 'play', run: () => env.go(playPath(t, ep.id)) });
+  if (!gated && ep.user?.progress) out.push(fromStart(t, ep.id, env));
   out.push({ id: 'details', label: 'Go to show', icon: 'info', run: () => env.go(titlePath(t)) });
   if (!gated) {
     const watched = !!ep.user?.played;

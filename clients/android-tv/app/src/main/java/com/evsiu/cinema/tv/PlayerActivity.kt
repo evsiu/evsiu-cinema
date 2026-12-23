@@ -881,6 +881,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     private fun emit(type: String, extra: Map<String, Any?> = emptyMap(), at: Double = positionSec()) {
         PlayerHub.emit(PlayerEvents.json(type, spec.playSessionId, at, extra))
+        SpotSender.note(applicationContext, spec, type, at, creditsAtSec)
         // a saved copy keeps its own resume spot (there may be no web app or server to tell); the end of the film starts it over
         spec.offlineId?.let { id ->
             val pos = if (type == PlayerEvents.ENDED || (spec.durationSec > 0 && at > spec.durationSec - 90)) 0.0 else at
