@@ -104,6 +104,7 @@ function qualityHint(q: string): string {
 
 /** one short line each, only where the name alone doesn't say it */
 const HINTS: Record<string, string> = {
+  previewVolumeMode: 'On this device only',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'So those titles start at once',
   originalLanguage: 'Subtitles in your language when it isn’t',

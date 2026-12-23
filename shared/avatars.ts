@@ -3,8 +3,7 @@
 // per style (ids d-<style>-<seed>, stable), and a studio for customising one: any style, seed, colours, parts (ids c-<style>.<options>).
 // A stored id that no longer exists (the old movie-poster avatars) falls back to a stable default chosen from the profile's name.
 // Artwork per style is by its designer under the licence in its definition (https://www.dicebear.com/licenses/); the code is MIT.
-import './structured-clone-polyfill';
-import { Avatar, OptionsDescriptor, Style } from '@dicebear/core';
+import type { Descriptor } from './avatar-draw';
 import { AVATAR_STYLES, type AvatarStyleInfo } from './avatar-styles';
 
 export { AVATAR_STYLES };
@@ -177,9 +176,9 @@ export function searchAvatars(q: string, list: readonly AvatarEntry[] = AVATAR_C
 }
 
 // ---------- drawing ----------
-type Descriptor = ReturnType<OptionsDescriptor['toJSON']>;
 export interface LoadedStyle {
-  style: Style;
+  /** options → an SVG string */
+  draw: (options: Record<string, unknown>) => string;
   /** every option the style accepts (type / range / values) — the studio builds its controls from this */
   descriptor: Descriptor;
   definition: { components?: Record<string, { variants?: Record<string, unknown> }>; colors?: Record<string, { values?: string[] }>; meta?: { license?: { name?: string }; creator?: { name?: string } } };
@@ -198,10 +197,7 @@ export function loadAvatarStyle(key: string): Promise<LoadedStyle> {
   let p = STYLES.get(key);
   if (!p) {
     if (!STYLE_BY_KEY.has(key)) return Promise.reject(new Error(`unknown avatar style ${key}`));
-    p = defLoader(key).then((def) => {
-      const style = new Style(def as never);
-      return { style, descriptor: new OptionsDescriptor(style).toJSON(), definition: def as LoadedStyle['definition'] };
-    });
+    p = Promise.all([defLoader(key), import('./avatar-draw')]).then(([def, { buildStyle }]) => ({ ...buildStyle(def), definition: def as LoadedStyle['definition'] }));
     p.catch(() => STYLES.delete(key));
     STYLES.set(key, p);
   }
@@ -216,7 +212,7 @@ function drawOptions(e: Pick<AvatarEntry, 'seed' | 'face' | 'options'>, d: Descr
 }
 /** options → an SVG string with a loaded style (the studio redraws with this on every change) */
 export function renderAvatarSvg(s: LoadedStyle, e: Pick<AvatarEntry, 'seed' | 'face' | 'options'>, size = 96): string {
-  return new Avatar(s.style, drawOptions(e, s.descriptor, size) as never).toString();
+  return s.draw(drawOptions(e, s.descriptor, size));
 }
 
 const FACE_SVG = new Map<string, string>();

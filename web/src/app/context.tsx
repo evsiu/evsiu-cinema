@@ -1,5 +1,4 @@
 import { refreshMyList } from '../data/myList';
-import { sweepIntents } from './pendingRec';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { CinemaSource, Profile, Settings } from '../../../shared/types';
 import { LiveSource } from '../data/live/LiveSource';
@@ -11,6 +10,12 @@ import { savedServer } from './savedServer';
 import { setArtTheme } from '../art/procedural';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { setHoldMs } from '../nav/holdKeys';
+import { load, save } from '../data/store';
+import { pageVolumeControl } from '../components/previewGain';
+import { previewVolumeKey, splitPreviewVolume, withOwnPreviewVolume } from '../../../shared/previewVolume';
+
+/** the profile's settings with this device's own preview level (shared/previewVolume.ts) */
+const forDevice = (s: Settings, profileId?: string): Settings => withOwnPreviewVolume(s, load(previewVolumeKey(profileId), null), pageVolumeControl());
 
 const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'day' : 'night');
 
@@ -64,7 +69,7 @@ const Ctx = createContext<AppCtx | null>(null);
 
 export function AppProvider({ source, children }: { source: CinemaSource; children: ReactNode }) {
   const [profile, setProfileState] = useState<Profile | null>(source.currentProfile());
-  const [settings, setSettingsState] = useState<Settings>(source.getSettings());
+  const [settings, setSettingsState] = useState<Settings>(() => forDevice(source.getSettings(), source.currentProfile()?.id));
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [version, setVersion] = useState(0);
   const tid = useRef(0);
@@ -72,7 +77,7 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   const setProfile = useCallback(
     (p: Profile | null) => {
       setProfileState(p);
-      setSettingsState(source.getSettings());
+      setSettingsState(forDevice(source.getSettings(), p?.id));
     },
     [source],
   );
@@ -93,7 +98,7 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   useEffect(() => {
     const s = source as CinemaSource & { onSettingsChanged?: ((x: Settings) => void) | null; syncSettings?: () => Promise<void> };
     if (!('onSettingsChanged' in s)) return;
-    s.onSettingsChanged = (x) => setSettingsState(x);
+    s.onSettingsChanged = (x) => setSettingsState(forDevice(x, profile?.id));
     void s.syncSettings?.();
     return () => void (s.onSettingsChanged = null);
   }, [source, profile?.id]);
@@ -102,17 +107,24 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   // games asked to be recorded before the guide listed them: tried again now and every 30 minutes
   useEffect(() => {
     if (!profile?.id) return;
-    const run = () => void sweepIntents(source).then((d) => d.forEach((l) => toast(`Recording ${l}`, 'ok'))).catch(() => undefined);
+    // the code for it loads only when one is waiting (first-load budget)
+    const run = () => {
+      if (!load<unknown[]>('pending.records', []).length) return;
+      void import('./pendingRec').then((m) => m.sweepIntents(source)).then((d) => d.forEach((l) => toast(`Recording ${l}`, 'ok'))).catch(() => undefined);
+    };
     const first = setTimeout(run, 5000);
     const iv = setInterval(run, 30 * 60_000);
     return () => { clearTimeout(first); clearInterval(iv); };
   }, [source, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const setSettings = useCallback(
     (s: Settings) => {
-      source.saveSettings(s);
+      const stored = source.getSettings();
+      const { own, shared } = splitPreviewVolume(s, forDevice(stored, profile?.id), stored);
+      if (own) save(previewVolumeKey(profile?.id), own);
+      source.saveSettings(shared);
       setSettingsState(s);
     },
-    [source],
+    [source, profile?.id],
   );
   const toast = useCallback((text: string, kind?: Toast['kind'], action?: Toast['action']) => {
     const id = ++tid.current;

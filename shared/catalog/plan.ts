@@ -270,8 +270,11 @@ const inCategory = (cat: CategoryDef) => (c: Candidate) => {
 const TALK_NEWS = [10767, 10763];
 /** TV Reality (game and competition shows: Jeopardy!, wrestling) */
 const REALITY = 10764;
-/** TV Kids: preschool and cartoon series TMDB also tags Comedy, Action or Sci-Fi (Bluey, PAW Patrol) */
-const KIDS = 10762;
+/** a kids' series TMDB also tags Comedy, Action or Sci-Fi: its Kids genre (Bluey, PAW Patrol), or family animation (Phineas and Ferb, Gumball) */
+const kidsSeries = (c: Candidate): boolean => {
+  const g = c.genreIds ?? [];
+  return c.kind === 'tv' && (g.includes(10762) || (g.includes(16) && g.includes(10751)));
+};
 /**
  * What a category row must never show, whatever genre TMDB also gave the title: talk / news shows outside Reality and
  * Documentary; kids' series outside Family & Kids, Animation and Anime; in Family & Kids, game shows and grown-up sitcoms (TMDB tags Frasier, Bewitched and That '70s Show
@@ -281,10 +284,10 @@ const KIDS = 10762;
 export const categoryHygiene = (cat: CategoryDef) => (c: Candidate): boolean => {
   const g = c.genreIds ?? [];
   if (cat.id !== 'reality' && cat.id !== 'documentary' && g.some((x) => TALK_NEWS.includes(x))) return false;
-  if (g.includes(KIDS) && !KIDS_CATS.has(cat.id) && cat.id !== 'anime') return false;
+  if (kidsSeries(c) && !KIDS_CATS.has(cat.id) && cat.id !== 'anime') return false;
   if (cat.id === 'family') {
     if (g.includes(REALITY)) return false;
-    if (c.kind === 'tv' && !g.includes(KIDS) && !(g.includes(16) && g.includes(10751))) return false;
+    if (c.kind === 'tv' && !kidsSeries(c)) return false;
   }
   if (cat.international && c.language === 'ja' && g.includes(16)) return false;
   return true;
