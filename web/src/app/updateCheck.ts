@@ -140,7 +140,8 @@ let leavingUntil = 0;
 const LEAVING_MS = 10_000;
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => void (leavingUntil = Date.now() + LEAVING_MS));
-  window.addEventListener('pageshow', () => void (leavingUntil = 0)); // back from the browser's page cache
+  // back from the browser's page cache only: a page that finishes loading fires this too, also when it is already on its way out
+  window.addEventListener('pageshow', (e) => { if (e.persisted) leavingUntil = 0; });
 }
 
 /**
@@ -161,6 +162,7 @@ export function recoverFromStaleChunk(): boolean {
   }
   // never in the middle of a film
   if (document.querySelector('[data-testid="video-player"]')) return false;
+  console.info('[evsiu] a script did not load; reloading');
   location.reload();
   return true;
 }
