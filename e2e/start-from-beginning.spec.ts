@@ -66,5 +66,6 @@ test('a phone: the round button beside Resume', async ({ page }) => {
   await page.goto('/title/movie/m-glasshouse');
   const b = (await page.getByTestId('title-restart').boundingBox())!;
   expect(Math.abs(b.width - b.height)).toBeLessThan(2);
+  expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
   await expect(page.getByTestId('title-restart')).toHaveAttribute('aria-label', 'Start from beginning');
 });
