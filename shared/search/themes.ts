@@ -108,8 +108,10 @@ export function matchThemes(q: string, limit = 4): ThemeHit[] {
   // 3) the query is the start of a name ("hallo" → halloween) or one typo away from it ("chrismas", "halowen")
   if (folded.length >= 3 && ws.length <= 3) {
     for (const [key, ids] of ALIAS) {
-      if (key.startsWith(folded) && key !== folded && folded.length >= 3) for (const id of ids) put(id, 0.6, ws);
-      else if (folded.length >= 5 && Math.abs(key.length - folded.length) <= 2 && editDistance(folded, key, allowedTypos(folded.length)) <= Math.min(2, allowedTypos(folded.length))) for (const id of ids) put(id, 0.55, ws);
+      if (key.startsWith(folded) && key !== folded) {
+        // one plain word is not the start of a name that is only a name: "best", "academy" and "oscar" are searches of their own
+        for (const id of ids) if (ws.length > 1 || BY_ID.get(id)!.aliasWords !== false) put(id, 0.6, ws);
+      } else if (folded.length >= 5 && Math.abs(key.length - folded.length) <= 2 && editDistance(folded, key, allowedTypos(folded.length)) <= Math.min(2, allowedTypos(folded.length))) for (const id of ids) put(id, 0.55, ws);
       else if (ws.length === 1 && stem(key) === ws[0]) for (const id of ids) put(id, 0.9, ws);
     }
   }
