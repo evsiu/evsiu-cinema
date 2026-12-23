@@ -3,7 +3,7 @@
 export const PAGES = [
   '/', '/movies', '/shows', '/sports', '/live', '/live/channels', '/live/recordings', '/mylist', '/search', '/browse', '/collections',
   '/genre/scifi', '/brand/marvel', '/service/netflix', '/title/movie/m-meridian', '/title/show/s-lowtide', '/person/p-elias',
-  '/settings', '/settings/playback', '/settings/appearance', '/settings/about', '/settings/install', '/settings/picture', '/settings/setup',
+  '/settings', '/settings/playback', '/settings/appearance', '/settings/about', '/settings/install', '/settings/stats', '/settings/server', '/settings/picture', '/settings/setup',
   '/sports/f1', '/sports/olympics', '/sports/cricket', '/sports/league/nba', '/sports/event/f1/f1-1', '/sports/game/nhl/nhl-2026-10-25-0',
   '/sports/team/nba/1', '/sports/player/nba/100001', '/downloads', '/multiview', '/remote', '/theme/reality', '/collection/c-1', '/collections/anime',
   '/profiles', '/profiles/new', '/profiles/edit/edison', '/profiles/manage', '/invite', '/invite/ABCD', '/together/join', '/together/tv', '/party/none',

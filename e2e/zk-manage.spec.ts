@@ -68,7 +68,7 @@ test('Hold-Select style option: the Up Next card menu offers Remove (the older p
 
 test('Manage storage: admin sees the list, sorts, previews exactly what goes, deletes only after the confirm', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings/downloads');
+  await page.goto('/settings/server');
   const open = page.getByTestId('storage-manage');
   if (!(await open.count())) {
     // the admin step-up of the demo asks for the password first
@@ -100,7 +100,7 @@ test('Manage storage: admin sees the list, sorts, previews exactly what goes, de
 
 test('Manage storage is not offered to a kids profile', async ({ page }) => {
   await signIn(page, 'kids');
-  await page.goto('/settings/downloads');
+  await page.goto('/settings/server');
   await expect(page.getByTestId('storage-manage')).toHaveCount(0);
   await expect(page.getByTestId('storage-section')).toHaveCount(0);
 });

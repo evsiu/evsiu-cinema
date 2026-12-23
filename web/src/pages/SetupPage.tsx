@@ -4,7 +4,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
+import { FieldRow } from '../components/FieldRow';
 import { Icon } from '../components/Icon';
+import { isTvClient } from '../art/loader';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
@@ -306,10 +308,10 @@ function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) 
       <Steps steps={GITHUB_KEY_STEPS} />
       {busy && <WorkBar label="Testing the key with GitHub" />}
       <FocusSection focusKey="SETUP-form-github-key" className="setup-fields">
-        <label className="setup-field">
+        <FieldRow focusKey="SETUP-field-github-key" className="setup-field">
           <span>Key</span>
           <input className="setup-input mono" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={saved ? 'Saved ••••' : 'ghp_…'} autoComplete="new-password" spellCheck={false} data-testid="setup-input-github-key" aria-label="GitHub key" />
-        </label>
+        </FieldRow>
       </FocusSection>
       <FocusSection focusKey="SETUP-actions-github-key" className="setup-actions" row>
         <Focusable className="btn btn-pill btn-primary" testId="setup-save-github-key" disabled={busy || !key.trim()} onEnter={() => go(key.trim())}>
@@ -381,7 +383,7 @@ function ProviderAdd({ api, onSaved, onTested }: { api: Api; onSaved: (v: View, 
       {busy && <WorkBar label="Testing it and adding it to AltMount" testId="setup-busy-provider-add" />}
       <FocusSection focusKey="SETUP-provider-add-fields" className="setup-fields">
         {fields.map((f) => (
-          <label key={f.k} className="setup-field">
+          <FieldRow key={f.k} focusKey={`SETUP-field-provider-${f.k}`} className="setup-field">
             <span>{f.label}</span>
             <input
               className="setup-input mono"
@@ -394,7 +396,7 @@ function ProviderAdd({ api, onSaved, onTested }: { api: Api; onSaved: (v: View, 
               data-testid={`setup-provider-${f.k}`}
               aria-label={`New provider ${f.label}`}
             />
-          </label>
+          </FieldRow>
         ))}
       </FocusSection>
       <FocusSection focusKey="SETUP-provider-add-actions" className="setup-actions" row>
@@ -472,7 +474,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
       {busy && <WorkBar label={busy === 'test' ? `Testing ${g.label}` : g.id === 'indexer' ? 'Adding it to Prowlarr' : 'Saving'} testId={`setup-busy-${g.id}`} />}
       <FocusSection focusKey={`SETUP-form-${g.id}`} className="setup-fields">
         {g.fields.map((f) => (
-          <label key={f.env} className="setup-field">
+          <FieldRow key={f.env} focusKey={`SETUP-field-${f.env}`} className="setup-field">
             <span>{f.label}</span>
             <input
               className="setup-input mono"
@@ -485,7 +487,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
               data-testid={`setup-input-${f.env}`}
               aria-label={`${g.label} ${f.label}`}
             />
-          </label>
+          </FieldRow>
         ))}
       </FocusSection>
       <FocusSection focusKey={`SETUP-actions-${g.id}`} className="setup-actions" row>
@@ -548,7 +550,7 @@ function GroupForm({ g, api, note, onSaved, onTested }: { g: Group; api: Api; no
             Clear
           </Focusable>
         )}
-        {g.help && (
+        {g.help && !isTvClient() && (
           <a className="btn btn-pill setup-help" href={g.help} target="_blank" rel="noreferrer">
             Where to find it
           </a>

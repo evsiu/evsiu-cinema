@@ -1,4 +1,4 @@
-// Settings > Stats: quiet glass tiles in three short rows. What is on the NAS now, everything that can be got on demand (an estimate
+// Settings > Stats: one glass plate like every other list in Settings, a line per question. What is on the NAS now, everything that can be got on demand (an estimate
 // from the server's random sample, server/src/catalog/reach.ts; "Counting" until it can say something) and this profile's watching.
 // One cheap GET when Settings opens; the server answers from memory.
 import { useEffect, useState } from 'react';
@@ -10,19 +10,33 @@ const fmt = (n: number) => n.toLocaleString('en-US');
 export function roundEstimate(n: number): number {
   return n >= 10_000 ? Math.round(n / 1000) * 1000 : n >= 1000 ? Math.round(n / 100) * 100 : n;
 }
-const plural = (n: number, one: string) => `${fmt(n)} ${one}${n === 1 ? '' : 's'}`;
 
-function Tile({ k, big, label, sub }: { k: string; big: string; label: string; sub?: string }) {
+type Figure = { k: string; big: string; label: string; sub?: string };
+
+/** one line of the plate: what it counts on the left, up to three thin figures in the same columns on every line. One D-pad stop per line */
+export function StatRow({ k, label, hint, figures }: { k: string; label?: string; hint?: string; figures: Figure[] }) {
+  const said = figures.map((f) => `${f.big} ${f.label}${f.sub ? `, ${f.sub}` : ''}`).join('. ');
   return (
-    <Focusable focusKey={`STATS-${k}`} className="stat-tile" testId={`stat-${k}`} label={`${label}: ${big}${sub ? `. ${sub}` : ''}`}>
-      <span className="stat-big">{big}</span>
-      <span className="stat-label">{label}</span>
-      {sub && <span className="stat-sub">{sub}</span>}
+    <Focusable as="div" focusKey={`STATS-${k}`} className={`setting stat-row${label ? '' : ' stat-row-wide'}`} testId={`stat-${k}`} label={`${label ? `${label}: ` : ''}${said}`}>
+      {label && (
+        <span className="stat-name">
+          {label}
+          {hint && <span className="stat-sub">{hint}</span>}
+        </span>
+      )}
+      {figures.map((f) => (
+        <span key={f.k} className="stat-fig" data-testid={`stat-${f.k}`}>
+          <span className="stat-big">{f.big}</span>
+          <span className="stat-label">{f.label}</span>
+          {f.sub && <span className="stat-sub">{f.sub}</span>}
+        </span>
+      ))}
+      {label && figures.length < 3 && <span className="stat-fig" aria-hidden />}
     </Focusable>
   );
 }
 
-/** what the tile says under a sampled figure: "Estimate" once it is within ±10 %, its 95 % range until then (a thin sample can
+/** what is said about a sampled figure: "Estimate" once it is within ±10 %, its 95 % range until then (a thin sample can
  * move by tens of thousands from one day to the next, so the range is part of the number, not a footnote) */
 export function reachSub(r: ReachEstimate): string {
   if (r.precise) return 'Estimate';
@@ -31,13 +45,11 @@ export function reachSub(r: ReachEstimate): string {
   return lo === hi ? 'Estimate' : `Between ${fmt(lo)} and ${fmt(hi)}`;
 }
 
-/** the on-demand figure: an estimate once the sample can say something, "Counting" until then (never the NAS count in its place) */
-function reachTile(k: string, label: string, r: ReachEstimate | undefined) {
-  return r?.ready ? (
-    <Tile k={k} big={`≈ ${fmt(roundEstimate(r.estimate))}`} label={label} sub={reachSub(r)} />
-  ) : (
-    <Tile k={k} big="Counting" label={label} sub={r ? `${fmt(r.checked)} titles checked so far` : undefined} />
-  );
+/** the on-demand figure: an estimate once the sample can say something, "Counting" until then (never the library's count in its place) */
+function reachFigure(k: string, label: string, r: ReachEstimate): Figure {
+  if (!r.ready) return { k, big: 'Counting', label, sub: `${fmt(r.checked)} checked so far` };
+  const sub = reachSub(r);
+  return { k, big: `≈ ${fmt(roundEstimate(r.estimate))}`, label, sub: sub === 'Estimate' ? undefined : sub };
 }
 
 export function StatsSection({ source }: { source: CinemaSource }) {
@@ -49,28 +61,42 @@ export function StatsSection({ source }: { source: CinemaSource }) {
       live = false;
     };
   }, [source]);
-  if (s === null) return null;
   const lib = s?.library;
-  const dash = '–';
+  const n = (x: number | undefined) => (x === undefined ? '–' : fmt(x));
   return (
     <section className="settings-section stats-section" id="stats" data-testid="stats">
-      <h2 className="row-title">Stats</h2>
-      <FocusSection focusKey="SETTINGS-stats-nas" className="stat-tiles" row>
-        <Tile k="nas-movies" big={lib ? fmt(lib.movies) : dash} label="Movies in your library" />
-        <Tile k="nas-shows" big={lib ? fmt(lib.shows) : dash} label="Shows in your library" />
-        <Tile k="nas-episodes" big={lib ? fmt(lib.episodes) : dash} label="Episodes in your library" />
-      </FocusSection>
-      {s?.reach && (
-        <>
-          <FocusSection focusKey="SETTINGS-stats-get" className="stat-tiles" row>
-            {reachTile('get-movies', 'Movies you can get', s.reach.movie)}
-            {reachTile('get-shows', 'Shows you can get', s.reach.show)}
-          </FocusSection>
-        </>
+      {s === null ? (
+        <p className="muted" data-testid="stats-none">Stats aren’t available right now.</p>
+      ) : (
+        <FocusSection focusKey="SETTINGS-stats" className="settings-list stat-list">
+          <StatRow
+            k="library"
+            label="In your library"
+            figures={[
+              { k: 'nas-movies', big: n(lib?.movies), label: 'Movies' },
+              { k: 'nas-shows', big: n(lib?.shows), label: 'Shows' },
+              { k: 'nas-episodes', big: n(lib?.episodes), label: 'Episodes' },
+            ]}
+          />
+          {s?.reach && (
+            <StatRow
+              k="get"
+              label="You can get"
+              hint={s.reach.movie.ready || s.reach.show.ready ? 'Estimate' : undefined}
+              figures={[reachFigure('get-movies', 'Movies', s.reach.movie), reachFigure('get-shows', 'Shows', s.reach.show)]}
+            />
+          )}
+          <StatRow
+            k="you"
+            label="You’ve watched"
+            figures={[
+              { k: 'you-movies', big: n(s?.you.movies), label: s?.you.movies === 1 ? 'Movie' : 'Movies' },
+              { k: 'you-hours', big: n(s?.you.hours), label: s?.you.hours === 1 ? 'Hour' : 'Hours' },
+              { k: 'you-episodes', big: n(s?.you.episodes), label: s?.you.episodes === 1 ? 'Episode' : 'Episodes' },
+            ]}
+          />
+        </FocusSection>
       )}
-      <FocusSection focusKey="SETTINGS-stats-you" className="stat-tiles" row>
-        <Tile k="you" big={s ? `${fmt(s.you.hours)} h` : dash} label="You’ve watched" sub={s ? `${plural(s.you.movies, 'movie')} · ${plural(s.you.episodes, 'episode')}` : ' '} />
-      </FocusSection>
     </section>
   );
 }

@@ -20,7 +20,6 @@ html[data-theme='day'] .settings-page.settings-calm {
 html body .settings-page.settings-calm .settings-list,
 html body .settings-page.settings-calm .settings-profile,
 html body .settings-page.settings-calm .share-profiles,
-html body .settings-page.settings-calm .notes,
 html body .settings-page.settings-calm .build-about,
 html body .settings-page.settings-calm .settings-detail {
   border-radius: var(--sg-r);
@@ -36,7 +35,6 @@ html body .settings-page.settings-calm .settings-detail {
 html.glass-lite body .settings-page.settings-calm .settings-list,
 html.glass-lite body .settings-page.settings-calm .settings-profile,
 html.glass-lite body .settings-page.settings-calm .share-profiles,
-html.glass-lite body .settings-page.settings-calm .notes,
 html.glass-lite body .settings-page.settings-calm .build-about,
 html.glass-lite body .settings-page.settings-calm .settings-detail {
   -webkit-backdrop-filter: none;
@@ -155,15 +153,34 @@ html body .settings-page.settings-calm .invite-list {
   margin: 0.75rem 0 0 1.4rem;
 }
 
-/* ---------- notifications ---------- */
-html body .settings-page.settings-calm .notes {
-  margin: 0;
-  padding: 0.6rem 1.4rem;
-  list-style: none;
+/* ---------- notifications: rows like any other, a dot on the new ones ---------- */
+html body .settings-page.settings-calm .set-notes .setting.unread .setting-label::before {
+  content: '';
+  position: absolute;
+  left: 0.55rem;
+  top: 50%;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-top: -0.2rem;
+  border-radius: 50%;
+  background: #ff453a;
 }
-html body .settings-page.settings-calm .notes li {
-  padding: 0.45rem 0;
-  font-weight: 300;
+html body .settings-page.settings-calm .set-notes .setting-val {
+  white-space: nowrap;
+}
+
+/* ---------- a text field a remote can reach (components/FieldRow.tsx) ---------- */
+html body .settings-page.settings-calm .field-row {
+  outline: none;
+  box-shadow: none;
+  transform: none;
+}
+html body .settings-page.settings-calm .tmdb-key-row {
+  flex: 0 1 34rem;
+  min-width: 0;
+}
+html.kbd body .settings-page.settings-calm .field-row.is-focused input {
+  background-color: rgba(255, 255, 255, 0.2);
 }
 
 /* ---------- About ---------- */
@@ -225,20 +242,37 @@ html body .settings-page.settings-calm .set-split {
   padding: 1.5rem var(--gutter) 0;
 }
 html body .settings-page.settings-calm .set-nav {
-  flex: 0 0 17rem;
+  flex: 0 0 18rem;
   position: sticky;
   top: 6.5rem;
+  /* a list taller than the screen scrolls by itself, so its last categories are always reachable; the padding gives the lit pill room */
+  max-height: calc(100vh - 7.5rem);
+  box-sizing: border-box;
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+html body .settings-page.settings-calm .set-nav::-webkit-scrollbar {
+  display: none;
+}
+html body .settings-page.settings-calm .set-nav-in {
   display: flex;
   flex-direction: column;
   gap: 1.1rem;
 }
 html.layout-tv body .settings-page.settings-calm .set-nav {
-  flex-basis: 21rem;
+  flex-basis: 22rem;
+  max-height: calc(100vh - 14rem); /* it fits under the page title too, before anything has scrolled */
+}
+html.layout-tv body .settings-page.settings-calm .set-nav-in {
+  gap: 0.9rem;
 }
 html body .settings-page.settings-calm .set-nav-band {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem; /* two pills never closer than 6 px (r16-spacing) */
+  gap: 0.5rem; /* two pills never closer than 6 px (r16-spacing) */
 }
 html body .settings-page.settings-calm .set-nav-item,
 html body .settings-page.settings-calm .set-cat-row {
@@ -260,7 +294,7 @@ html body .settings-page.settings-calm .set-cat-row {
   transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-out);
 }
 html.layout-tv body .settings-page.settings-calm .set-nav-item {
-  min-height: 3.3rem;
+  min-height: 2.6rem;
   font-size: max(var(--tv-lab, 22px), 1.15rem);
 }
 html body .settings-page.settings-calm .set-cat-icon {
@@ -336,6 +370,23 @@ html body .settings-page.settings-calm .set-pane-title {
 }
 html.layout-tv body .settings-page.settings-calm .set-pane-title {
   font-size: 2.1rem;
+}
+/* a wide TV: the page title is smaller, so the whole list of categories fits under it */
+html.layout-tv body .settings-page.settings-calm.settings-split > .page-title {
+  font-size: 3rem;
+}
+html.layout-tv body .settings-page.settings-calm .set-split {
+  padding-top: 0.8rem;
+}
+/* Server: Setup, Storage, then the tools, each apart from the next */
+html body .settings-page.settings-calm .set-pane .settings-section > .settings-section {
+  padding: var(--sc-sec) 0;
+}
+html body .settings-page.settings-calm .about-credits > p.small a {
+  color: inherit;
+}
+html body .settings-page.settings-calm .about-credits > .settings-list {
+  margin-top: var(--sc-gap);
 }
 /* the list on phones: the same plates as the rows inside each category */
 html body .settings-page.settings-calm.settings-home .set-cats {

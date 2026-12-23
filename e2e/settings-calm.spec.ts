@@ -1,6 +1,7 @@
 // Settings, kept calm: short rows, follow-up rows only when their switch is on, diagnostics behind About > Device details,
 // and the Fire TV app's Soundbar audio + Check for updates in a "This TV" group (only when the app advertises them).
 import { expect, test, type Page } from '@playwright/test';
+import './support/dpadCrawl'; // the __evsiuNav type
 
 const CAPS = JSON.stringify({
   cls: 'generic',
@@ -129,7 +130,7 @@ test('Settings opens in categories: a side list beside one category on a wide sc
   await expect(page.getByTestId('settings-pane-profile')).toBeVisible();
   // every category opens its own pane, and the list never stacks Back entries
   const before = await page.evaluate(() => history.length);
-  for (const id of ['playback', 'language', 'appearance', 'downloads', 'sports', 'ads', 'together', 'family', 'install', 'server', 'about']) {
+  for (const id of ['playback', 'language', 'appearance', 'sports', 'ads', 'downloads', 'remote', 'together', 'family', 'install', 'stats', 'server', 'about']) {
     await page.getByTestId(`settings-nav-${id}`).click();
     await expect(page.getByTestId(`settings-pane-${id}`)).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`/settings/${id}$`));
@@ -198,4 +199,93 @@ test('TV remote: Right enters the open category, Left from its rows returns to i
   await expect.poll(focused).toMatch(/^setting-/);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(focused).toBe('settings-nav-language');
+});
+
+// 22 Dec 2026 (Edison, Zidoo): only the first group of a page could be reached; Down into the second one was swallowed because the side list sat level with it
+for (const ids of [['notifications', 'playback', 'appearance', 'family'], ['install', 'stats', 'server', 'about']]) {
+  test(`TV remote: every control of ${ids.join(', ')} is reached with the arrows alone, and Up leads back to the top bar`, async ({ page }) => {
+    await signIn(page);
+    const key = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-fk') ?? '');
+    const press = async (k: string) => {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(130);
+      return key();
+    };
+    for (const id of ids) {
+      await page.goto(`/settings/${id}?layout=tv&fx=off`);
+      const pane = page.getByTestId(`settings-pane-${id}`);
+      await expect(pane.locator('[data-fk]').first()).toBeVisible();
+      await expect.poll(key).toBe(`SET-nav-${id}`);
+      await page.waitForTimeout(700); // the lazy groups (storage, sharing) are in
+      const inPane = () => pane.locator('[data-fk]:not([data-nofocus])').evaluateAll((els) => els.map((e) => e.getAttribute('data-fk') ?? ''));
+      const all = await inPane();
+      const seen = new Set<string>();
+      let cur = await press('ArrowRight');
+      for (let row = 0; row < 40; row++) {
+        // the whole row, both ways, then the next one
+        for (const dir of ['ArrowRight', 'ArrowLeft']) {
+          for (let i = 0; i < 9; i++) {
+            seen.add(cur);
+            const left = dir === 'ArrowLeft' && (await page.evaluate(() => window.__evsiuNav.nextFocusKey(window.__evsiuNav.getCurrentFocusKey()!, 'left')));
+            if (dir === 'ArrowLeft' && (!left || !all.includes(left))) break; // the next Left goes to the side list
+            const next = await press(dir);
+            if (next === cur) break;
+            cur = next;
+          }
+        }
+        const next = await press('ArrowDown');
+        if (next === cur) break;
+        cur = next;
+      }
+      expect(all.filter((k) => !seen.has(k)), id).toEqual([]);
+      for (let i = 0; i < 40 && all.includes(cur); i++) cur = await press('ArrowUp');
+      expect(await page.evaluate(() => !!document.querySelector('.tabbar-wrap .is-focused')), id).toBe(true);
+    }
+  });
+}
+
+test('TV remote: Right on another category opens it and goes in; the whole list stays on screen; a long text scrolls', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings/playback?layout=tv&fx=off');
+  const key = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-fk') ?? '');
+  await expect.poll(key).toBe('SET-nav-playback');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(key).toBe('SET-nav-language');
+  await page.keyboard.press('ArrowRight');
+  await expect(page).toHaveURL(/\/settings\/language/);
+  await expect.poll(key).toBe('SET-defaultAudioLang');
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(key).toBe('SET-nav-language');
+  for (let i = 0; i < 25 && (await key()) !== 'SET-nav-about'; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(130);
+  }
+  await expect(page.getByTestId('settings-nav-about')).toBeInViewport({ ratio: 1 });
+  // device details: more text than fits under the last control is still read with Down
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(key).toBe('SET-details');
+  await page.setViewportSize({ width: 1920, height: 520 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('perf-diag')).toBeVisible();
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+  }
+  await expect(page.getByTestId('weather-credits')).toBeInViewport();
+});
+
+test('TV remote: a Setup field is a stop, OK puts the cursor in it and Down leaves it', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/settings/setup?layout=tv&fx=off');
+  await page.getByTestId('setup-open-jellyfin').click();
+  const field = page.locator('[data-testid="setup-form-jellyfin"] .field-row');
+  await expect(field.first()).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(field.first()).toHaveClass(/is-focused/);
+  await page.keyboard.press('Enter');
+  await expect(field.first().locator('input')).toBeFocused();
+  await page.keyboard.type('abc');
+  await expect(field.first().locator('input')).toHaveValue('abc');
+  await page.keyboard.press('ArrowDown');
+  await expect(field.first()).not.toHaveClass(/is-focused/);
 });

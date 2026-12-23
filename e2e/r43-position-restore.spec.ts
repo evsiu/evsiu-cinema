@@ -338,9 +338,9 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
 
 test('settings: a lower setting focused (page scrolled), leave and come back with history Back', async ({ page }) => {
   await signIn(page);
-  // a short window, so the Appearance pane's Previews rows sit below the fold
+  // a short window, so the Playback page's Previews rows sit below the fold
   await page.setViewportSize({ width: 1280, height: 600 });
-  await page.goto('/settings/appearance');
+  await page.goto('/settings/playback');
   await page.waitForTimeout(1200);
   await focusTo(page, 'SET-previewVolumeMode');
   await page.keyboard.press('ArrowUp');
