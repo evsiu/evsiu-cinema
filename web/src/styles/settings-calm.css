@@ -214,96 +214,86 @@ html body .settings-page.settings-calm .settings-update-ready .settings-list > .
   box-shadow: var(--atv-top-light, none) !important;
 }
 
-/* Stats (Settings > Stats, pages/StatsSection.tsx): three equal tiles on the section plate, a big thin number over a quiet label.
-   No borders; the focused tile lifts like a row. Phones stack them. */
-html body .settings-page.settings-calm .stat-tiles {
+/* Stats (Settings > Stats, pages/StatsSection.tsx): lines of the same plate as every other list. The name on the left, thin figures in
+   three fixed columns, so the columns line up from line to line. A line without a name (Can't get) spreads its figures over the row. */
+html body .settings-page.settings-calm .settings-list > .setting.stat-row {
   display: flex;
-  gap: 0.75rem;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 1rem;
+  padding-top: 1.1rem;
+  padding-bottom: 1.1rem;
+  cursor: default;
 }
-html body .settings-page.settings-calm .stat-tile {
+html body .settings-page.settings-calm .stat-name {
   flex: 1 1 0;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.2rem;
-  padding: 1.1rem 1.3rem 1rem;
-  border: 0;
-  border-radius: var(--atv-r-row, 18px);
-  background: var(--atv-plate, var(--surface));
-  box-shadow: var(--atv-top-light, none);
-  color: var(--ink);
-  text-align: left;
-  font: inherit;
+  font-weight: 400;
+}
+html body .settings-page.settings-calm .stat-fig {
+  flex: 0 0 23%;
+  min-width: 0;
+}
+html body .settings-page.settings-calm .stat-row-wide .stat-fig {
+  flex: 1 1 0;
+}
+html body .settings-page.settings-calm .stat-big,
+html body .settings-page.settings-calm .stat-label,
+html body .settings-page.settings-calm .stat-sub {
+  display: block;
 }
 html body .settings-page.settings-calm .stat-big {
-  font-size: 2.3rem;
-  font-weight: 200;
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  font-weight: 300;
   line-height: 1.1;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-html body .settings-page.settings-calm .stat-label {
-  font-size: 1rem;
-  font-weight: 500;
-}
-html body .settings-page.settings-calm .stat-sub {
-  font-size: 0.85rem;
-  color: var(--ink2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-html body .settings-page.settings-calm .stat-note {
-  margin: 0.6rem 0 0 0.25rem;
-  font-size: 0.85rem;
-  color: var(--ink2);
-}
-html.layout-tv body .settings-page.settings-calm .stat-big {
-  font-size: 2.8rem;
-}
-/* phones: the rows stay rows, the figures get smaller */
-@media (max-width: 640px) {
-  html body .settings-page.settings-calm .stat-tiles {
-    gap: 0.5rem;
-  }
-  html body .settings-page.settings-calm .stat-tile {
-    padding: 0.8rem 0.85rem 0.75rem;
-  }
-  html body .settings-page.settings-calm .stat-big {
-    font-size: 1.6rem;
-  }
-  html body .settings-page.settings-calm .stat-label {
-    white-space: normal;
-    line-height: 1.2;
-  }
-}
-/* focus: the tile lifts like a Settings row (brighter plate, soft glow), no ring */
-html body .settings-page.settings-calm .stat-tile.is-focused,
-html body .settings-page.settings-calm .stat-tile[data-focused="true"],
-html body .settings-page.settings-calm .stat-tile:focus-visible {
-  background: var(--atv-plate-hi, var(--surface));
-  box-shadow: var(--atv-top-light, none), var(--atv-glow, none);
-  transform: scale(1.015);
-  outline: 0;
-}
-html body .settings-page.settings-calm .stat-tile {
-  transition: transform 0.18s var(--ease-out), background-color 0.18s ease;
-}
-/* text floors (e2e appLayout): 14 px on web / phones, 22 px labels on a 1080p TV (15 px at 720p) */
+html body .settings-page.settings-calm .stat-label,
 html body .settings-page.settings-calm .stat-sub,
 html body .settings-page.settings-calm .stat-note {
-  font-size: max(14px, 0.875rem);
+  font-size: max(14px, 0.9rem); /* the 14 px text floor (e2e appLayout) */
+  font-weight: 300;
+  color: var(--ink2);
+}
+html body .settings-page.settings-calm .stat-label {
+  margin-top: 0.25rem;
+}
+html body .settings-page.settings-calm .stat-sub {
+  margin-top: 0.15rem;
+  opacity: 0.75;
+}
+html body .settings-page.settings-calm .stat-note {
+  margin: 0.9rem 1.4rem 0;
+}
+html.layout-tv body .settings-page.settings-calm .stat-big {
+  font-size: max(var(--tv-dat, 28px), 2.7rem);
 }
 html.layout-tv body .settings-page.settings-calm .stat-label,
 html.layout-tv body .settings-page.settings-calm .stat-sub,
 html.layout-tv body .settings-page.settings-calm .stat-note {
   font-size: max(var(--tv-lab, 22px), 1rem);
 }
-html.layout-tv body .settings-page.settings-calm .stat-big {
-  font-size: max(var(--tv-dat, 28px), 2.8rem);
+/* phones: the name on its own line, the figures in three columns under it (Can't get: two by two) */
+@media (max-width: 640px) {
+  html body .settings-page.settings-calm .settings-list > .setting.stat-row {
+    flex-wrap: wrap;
+    gap: 0.7rem 0.5rem;
+  }
+  html body .settings-page.settings-calm .stat-name {
+    flex: 1 0 100%;
+  }
+  html body .settings-page.settings-calm .stat-fig {
+    flex: 0 0 calc((100% - 1rem) / 3);
+  }
+  html body .settings-page.settings-calm .stat-row-wide .stat-fig {
+    flex: 0 0 calc((100% - 0.5rem) / 2);
+  }
+  html body .settings-page.settings-calm .stat-big {
+    font-size: 1.6rem;
+  }
 }
 /* Settings > Ads > Your ads (pages/AdLibrary.tsx): a row per ad with a 16:9 still, its name and length, and three quiet pills.
    The row itself is not a stop; its pills are (the pill lights, the row stays calm). No icons, no rings. */
@@ -366,31 +356,13 @@ html.layout-tv .ad-preview-close { display: none; } /* Back closes it on a TV */
   background: #ff453a;
   flex: 0 0 auto;
 }
-/* the three rows (on the NAS / you can get / you) sit apart by spacing alone */
-html body .settings-page.settings-calm .stat-tiles + .stat-tiles {
-  margin-top: 0.75rem;
-}
-/* one tile on its own row keeps a tile's width, not the whole row */
-html body .settings-page.settings-calm .stat-tiles > .stat-tile:only-child {
-  flex: 0 1 calc((100% - 1.5rem) / 3);
-}
-@media (max-width: 640px) {
-  html body .settings-page.settings-calm .stat-tiles > .stat-tile:only-child {
-    flex: 1 1 auto;
-  }
-}
-/* Settings > Can't get (pages/CantGetSection.tsx): the Stats tiles, one quiet sentence, then plain Settings rows. The year and the
+/* Settings > Can't get (pages/CantGetSection.tsx): a line of figures, one quiet sentence, then plain Settings rows. The year and the
    reason are the quiet colour; an "Available now" row says so in the ink colour, nothing louder. */
 html body .settings-page.settings-calm .cantget-section .stat-note + .settings-list { margin-top: 0.75rem; }
 /* the year is a <small> (a label, not a figure, for the text-floor check), kept inline at the title's size on every layout */
 html body .settings-page.settings-calm .cantget-row .setting-label small.cantget-year { display: inline; font-size: inherit; color: var(--ink2); font-weight: 300; }
 html body .settings-page.settings-calm .cantget-row .setting-val { color: var(--ink2); white-space: nowrap; }
 html body .settings-page.settings-calm .cantget-row.is-available .setting-val { color: var(--ink); }
-/* phones: the four cause tiles sit two by two */
-@media (max-width: 640px) {
-  html body .settings-page.settings-calm .cantget-section .stat-tiles { flex-wrap: wrap; }
-  html body .settings-page.settings-calm .cantget-section .stat-tile { flex: 1 1 calc(50% - 0.5rem); }
-}
 /* a long reason ("Not listed · posted elsewhere") never runs into the title on a narrow phone: both may wrap, the reason keeps right */
 html body .settings-page.settings-calm .cantget-row .setting-label > span { overflow-wrap: anywhere; }
 @media (max-width: 480px) {

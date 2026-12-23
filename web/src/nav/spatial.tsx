@@ -205,10 +205,13 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
   let to: string | null = null;
   // a lane (data-nav-lane: the Search page's results column beside the keyboard) keeps Up / Down inside it while it has a row
   // that way; only past its first / last row does the rest of the page (the top bar) take the press
-  let area: ParentNode = (vert(dir) && el.closest('[data-nav-lane]')) || scope;
+  const lane = el.closest('[data-nav-lane]');
+  let area: ParentNode = (vert(dir) && lane) || scope;
   // an unmounted row in the way is built and the press is worked out again (at most a few rows of them)
   for (let round = 0; round < 8; round++) {
     const c = collect(area, el, vert(dir));
+    // side-by-side columns (Settings: its list beside the open page): past a column's end Up / Down never drop into the other one
+    if (lane && area === scope && vert(dir)) c.cands = c.cands.filter((x) => !elementOf(x.key)?.closest('[data-nav-lane]'));
     // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
     const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
     const opts = { viewportW: window.innerWidth, prefer, anchor };
@@ -221,13 +224,16 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
     if (ph.isConnected) { skipPh.add(ph); } // would not build: leave it out of the next round
   }
   skipPh.clear();
-  if (to && to.startsWith('PH:')) return null;
+  if (to?.startsWith('PH:')) return null;
+  // a lane can name the control Left leaves it for (Settings: the open category), never whichever one happens to sit level
+  const exit = dir === 'left' && lane?.getAttribute('data-nav-lane');
+  if (exit && !(to && lane?.contains(elementOf(to)))) return exit;
   // Left / Right never hop from one shelf row to another: at the end of a row focus stays put (the fallback "about one row off" target
   // used to send Right from the last Seasons card to the first brand tile whenever the Seasons row was shorter than the screen)
   if (to && (dir === 'left' || dir === 'right')) {
     const track = el.closest('.row-track');
-    const target = track ? elementOf(to) : null;
-    if (track && target && target.closest('.row-track') && target.closest('.row-track') !== track) return null;
+    const target = track && elementOf(to)?.closest('.row-track');
+    if (target && target !== track) return null;
   }
   return to;
 }
@@ -253,9 +259,20 @@ function release(token: number): void {
   if (token !== lockToken || !busy) return; // already released by the other path (frame or watchdog)
   busy = false;
   // a press that has waited far too long is stale (the person has moved on): it is not replayed late
-  let p = pending.shift();
-  while (p && performance.now() - p.timeStamp > PENDING_MAX_MS) p = pending.shift();
+  let p: KeyboardEvent | undefined;
+  do p = pending.shift();
+  while (p && performance.now() - p.timeStamp > PENDING_MAX_MS);
   if (p) onArrowKey(p, performance.now() - p.timeStamp > QUEUED_MS);
+}
+/** the focused control's own arrow handler; true = it dealt with the key */
+function ownArrow(cur: string, dir: Dir): boolean {
+  const el = elementOf(cur);
+  arrowCtx = el ? { el, dir } : null;
+  try {
+    return arrowFns.get(cur)?.(dir) === false;
+  } finally {
+    arrowCtx = null;
+  }
 }
 /** OK: make every waiting move now, in order, so OK presses the control those moves end on */
 function flushPending(): void {
@@ -269,20 +286,9 @@ function flushPending(): void {
   for (const p of waiting) {
     const dir = dirOfKey(p);
     if (!dir || !cur || !elementOf(cur)) break;
-    const own = arrowFns.get(cur);
-    if (own) {
-      const curEl = elementOf(cur);
-      arrowCtx = curEl ? { el: curEl, dir } : null;
-      let handled = false;
-      try {
-        handled = own(dir) === false;
-      } finally {
-        arrowCtx = null;
-      }
-      if (handled) {
-        cur = getCurrentFocusKey();
-        continue;
-      }
+    if (ownArrow(cur, dir)) {
+      cur = getCurrentFocusKey();
+      continue;
     }
     const to = nextFocusKey(cur, dir, true);
     if (to) {
@@ -302,12 +308,12 @@ function lock(t0: number): void {
       const now = performance.now();
       frameMs = frameMs * 0.7 + Math.min(100, now - t0) * 0.15;
       const wait = Math.max(0, Math.min(GAP_REPEAT, frameMs * 2.5) - (now - t0));
-      if (wait > 4) setTimeout(() => release(token), wait);
+      if (wait > 4) setTimeout(release, wait, token);
       else release(token);
     }),
   );
   // a browser that holds back animation frames (a hidden tab, some TV engines, a starved page) must never leave the remote dead
-  setTimeout(() => release(token), 220);
+  setTimeout(release, 220, token);
 }
 
 /** html.nav-hold while a direction key is in use: decorative transitions and previews wait (tv.css, Hero, Preview), resumed 250 ms after the last key */
@@ -349,18 +355,9 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
     return;
   }
   // the focused control's own handler first: false = it dealt with the key (a slider, a seek bar, a custom jump)
-  const own = arrowFns.get(cur);
-  if (own) {
-    const curEl = elementOf(cur);
-    arrowCtx = curEl ? { el: curEl, dir } : null;
-    try {
-      if (own(dir) === false) {
-        lock(lastArrowAt);
-        return;
-      }
-    } finally {
-      arrowCtx = null;
-    }
+  if (ownArrow(cur, dir)) {
+    lock(lastArrowAt);
+    return;
   }
   const to = nextFocusKey(cur, dir, true);
   // a held or queued press stops at the page's edge: only a fresh press goes on into the top bar
@@ -373,11 +370,8 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
   const anchor = anchorFor(cur, dir);
   if (vert(dir)) {
     if (runX === null || anchor === null) {
-      const ce = elementOf(cur);
-      if (ce) {
-        const lr = layoutRect(ce);
-        runX = lr.left + lr.width / 2;
-      }
+      const lr = layoutRect(elementOf(cur)!); // (there: nextFocusKey just measured from it)
+      runX = lr.left + lr.width / 2;
     }
     if (rev) trail.pop();
     else {
@@ -390,9 +384,8 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
     runX = null;
   }
   lastMove = { from: cur, to, dir };
-  const toChrome = isChrome(to);
-  if (toChrome && !isChrome(cur)) chromeEntry = cur;
-  else if (!toChrome) chromeEntry = null;
+  if (!isChrome(to)) chromeEntry = null;
+  else if (!isChrome(cur)) chromeEntry = cur;
   // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
   if (vert(dir) && runX !== null) {
     const te = elementOf(to);
@@ -420,15 +413,7 @@ function layoutRect(node: HTMLElement) {
   const h = scaled ? oh : r.height;
   const left = r.left + r.width / 2 - w / 2;
   const top = r.top + r.height / 2 - h / 2;
-  return {
-    x: left, y: top, width: w, height: h, left, top,
-    get right() {
-      return this.left + this.width;
-    },
-    get bottom() {
-      return this.top + this.height;
-    },
-  };
+  return { x: left, y: top, width: w, height: h, left, top, right: left + w, bottom: top + h };
 }
 
 /** Keep the focused element visible TV-style: a horizontal rail moves just enough to clear its edge (with a peek of the next card), the
@@ -460,7 +445,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
   }
   const sheet = el.closest('.modal') as HTMLElement | null;
   const kbd = document.documentElement.classList.contains('kbd');
-  const scroller = (el.closest('[data-scroll]') as HTMLElement | null) ?? null;
+  const scroller = el.closest('[data-scroll]') as HTMLElement | null;
   const anchor = (el.closest('[data-row]') as HTMLElement | null) ?? el;
   // --- reads ---
   let railLeft: number | null = null;
@@ -491,7 +476,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
       const box = scroller.getBoundingClientRect();
       const want = box.top + box.height * ownLine;
       // (a row's own controls, opened under it, keep the row on the line: `data-line` marks the block, `data-line-at` the part that rests there)
-      const at = (el.closest('[data-line]')?.querySelector('[data-line-at]') as HTMLElement | null) ?? null;
+      const at = el.closest('[data-line]')?.querySelector('[data-line-at]');
       const top = at ? at.getBoundingClientRect().top : rect.top;
       if (Math.abs(top - want) > 3) pageTop = cur + top - want;
     } else {
@@ -500,7 +485,7 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
       if (byArrow && anchor.hasAttribute('data-row') && rect.height < vh * 0.62) {
         // a shelf row: its top rests on the line; within a few px of it nothing moves
         if (Math.abs(rect.top - line) > 6) pageTop = cur + rect.top - line;
-      } else if (byArrow ? rect.top < vh * 0.14 || rect.bottom > vh * 0.9 : rect.top < vh * 0.12 || rect.bottom > vh * 0.92) {
+      } else if (rect.top < vh * (byArrow ? 0.14 : 0.12) || rect.bottom > vh * (byArrow ? 0.9 : 0.92)) {
         // anything else (a settings line, a form field, a tall block; or a focus that did not come from an arrow, such as a position restore,
         // which must keep the page where it put it unless the focus is off screen): the least scroll that brings it back inside the band
         pageTop = byArrow ? (rect.top < vh * 0.14 ? cur + rect.top - vh * 0.24 : cur + rect.bottom - vh * 0.78) : cur + rect.top - vh * 0.3;
@@ -527,11 +512,13 @@ function focusDomAfterPaint(el: HTMLElement | null): void {
   const token = ++domFocusToken;
   requestAnimationFrame(() =>
     setTimeout(() => {
-      if (token !== domFocusToken || !el?.isConnected || document.activeElement === el) return;
-      // round 10: a sheet's text field being typed in keeps the caret when the sheet puts the D-pad ring on its button
       const a = document.activeElement;
+      if (token !== domFocusToken || !el?.isConnected || el.contains(a)) return; // (or in the field OK just opened inside it)
+      // round 10: a sheet's text field being typed in keeps the caret when the sheet puts the D-pad ring on its button
+      const sheet = a?.closest('.modal');
+      const own = el.closest('.modal');
       // (nor does a late focus move for something behind the sheet take the caret out of it)
-      if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && a.closest('.modal') && (a.closest('.modal') === el.closest('.modal') || !el.closest('.modal'))) return;
+      if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && sheet && (!own || own === sheet)) return;
       el.focus({ preventScroll: true });
     }, 0),
   );
@@ -572,8 +559,6 @@ type FocusableProps = {
   extraProps?: Record<string, string | undefined>;
 };
 
-/** the focus key that had focus before the current one (the sidebar uses it to restore content focus) */
-let currentKey: string | null = null;
 /** a control the ring moves to because it was clicked / tapped (not an arrow): it gets the ring without the reveal scroll or the focus kick */
 let quietKey: string | null = null;
 /**
@@ -671,17 +656,16 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
     },
     onFocus: () => {
       if (lastMove && lastMove.to !== realKey) lastMove = null; // focus moved by something other than an arrow press
-      if (currentKey !== realKey) {
-        currentKey = realKey;
-      }
       const quiet = quietKey === realKey; // moved here by a click / tap: the control is where the pointer is, nothing to reveal
-      if (quiet) quietKey = null;
       // while a position restore runs, it owns the page's y (it re-applies it as the rows above mount); a reveal here would re-centre the row on a transient layout
-      if (!quiet) revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
+      if (quiet) quietKey = null;
+      else revealFocused(ref.current as HTMLElement, !!lastMove && lastMove.to === realKey, !!restoringKey);
       noteFocus(realKey, ref.current as HTMLElement);
-      if (!quiet) focusKick(ref.current as HTMLElement);
-      // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
-      if (!quiet) focusDomAfterPaint(ref.current as HTMLElement);
+      if (!quiet) {
+        focusKick(ref.current as HTMLElement);
+        // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
+        focusDomAfterPaint(ref.current as HTMLElement);
+      }
       onFocused?.();
     },
     accessibilityLabel: label,
@@ -853,8 +837,5 @@ export { isBackKey, dirOfKey };
 
 /** Runs the top back handler; returns true when one consumed the event. */
 export function runBackStack(): boolean {
-  for (let i = backStack.length - 1; i >= 0; i--) {
-    if (backStack[i]() !== false) return true;
-  }
-  return false;
+  return [...backStack].reverse().some((back) => back() !== false);
 }

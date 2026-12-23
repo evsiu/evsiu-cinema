@@ -28,14 +28,8 @@ test('TV: a sheet takes the D-pad focus when it opens (invite) and gives it back
   await tvSignIn(page);
   await page.goto('/settings/family?layout=tv');
   await expect(page.getByTestId('settings-page')).toBeVisible();
-  await page.getByTestId('invite-open').scrollIntoViewIfNeeded();
-  // walk to "Invite someone" with the D-pad: down to its row, then right along it
-  const dy = () => page.evaluate(() => {
-    const f = document.querySelector('[data-focused="true"]')!.getBoundingClientRect();
-    const t = document.querySelector('[data-testid="invite-open"]')!.getBoundingClientRect();
-    return t.top + t.height / 2 - (f.top + f.height / 2);
-  });
-  for (let i = 0; i < 40 && Math.abs(await dy()) > 30; i++) await press(page, (await dy()) > 0 ? 'ArrowDown' : 'ArrowUp');
+  await expect(page.getByTestId('invite-open')).toBeVisible();
+  // Right goes from the side list into the page (its first row is the family's pictures), then along that row to "Invite someone"
   for (let i = 0; i < 8 && (await focused(page)) !== 'invite-open'; i++) await press(page, 'ArrowRight');
   expect(await focused(page)).toBe('invite-open');
   await page.keyboard.press('Enter');

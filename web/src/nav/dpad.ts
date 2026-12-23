@@ -72,14 +72,10 @@ export function pickNext(from: Box, dir: Dir, cands: Cand[], opts: PickOpts = {}
   // back the way you came: the element this move started from is taken whenever it is a valid target in the direction
   // (A → B by Down, B → A by Up), whatever the geometry would pick; vertical targets still must be in line or wholly beyond
   if (pref && (!vertical || pref.beam || pref.f.p0 >= a.p1 - 1)) return pref.key;
-  const byQ = (x: Scored, y: Scored) => x.q - y.q || x.gap - y.gap;
 
   if (!vertical) {
     const row = all.filter((s) => s.beam);
-    if (row.length) {
-      row.sort((x, y) => x.gap - y.gap || x.q - y.q);
-      return row[0].key;
-    }
+    if (row.length) return row.sort((x, y) => x.gap - y.gap || x.q - y.q)[0].key;
     // nothing in the row ahead: the nearest thing about one row off (not a far diagonal)
     const hA = a.s1 - a.s0;
     let pick: Scored | null = null;
@@ -110,9 +106,7 @@ export function pickNext(from: Box, dir: Dir, cands: Cand[], opts: PickOpts = {}
   });
   const aligned = band.filter((s) => s.beam);
   const pool = aligned.length ? aligned : band;
-  pool.sort(byQ);
-  const best = pool[0];
-  return best.key;
+  return pool.sort((x, y) => x.q - y.q || x.gap - y.gap)[0].key;
 }
 
 /** The control a press lands on when nothing is focused: the first one in reading order (top row, then left to right) that lies on screen.

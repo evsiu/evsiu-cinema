@@ -20,7 +20,7 @@ test.afterAll(async ({ request }) => { await request.post('/__fake/janitor/seed'
 
 test('Clear all downloaded media: the count comes first, nothing is deleted until the confirmation', async ({ page }) => {
   await signIn(page);
-  await page.goto('/settings/downloads');
+  await page.goto('/settings/server');
   await page.getByTestId('storage-open').click();
   await page.getByTestId('storage-clearall').click();
   await expect(page.getByTestId('clearall-summary')).toContainText(/\d+ films?/);

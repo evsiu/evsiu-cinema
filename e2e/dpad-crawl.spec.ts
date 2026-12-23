@@ -12,7 +12,7 @@ export const GROUPS: Record<string, [string, string][]> = {
   live: [['Live guide', '/live'], ['Live channels', '/live/channels'], ['Live recordings', '/live/recordings']],
   search: [['Search', '/search'], ['Search q', '/search?q=meridian'], ['Voice', '/voice']],
   lists: [['My List', '/mylist'], ['Downloads', '/downloads']],
-  settings: [['Settings', '/settings'], ['Change picture', '/settings/picture'], ['Remote', '/remote']],
+  settings: [['Settings', '/settings'], ['Settings playback', '/settings/playback'], ['Settings family', '/settings/family'], ['Settings stats', '/settings/stats'], ['Settings server', '/settings/server'], ['Change picture', '/settings/picture'], ['Remote', '/remote']],
   profiles: [['Profiles', '/profiles'], ['New profile', '/profiles/new'], ['Manage profiles', '/profiles/manage'], ['Invite', '/invite'], ['Not found', '/nope']],
 };
 const HARD: DefectKind[] = ['lost', 'hidden', 'offscreen', 'unreachable', 'noinitial', 'stuck', 'double'];

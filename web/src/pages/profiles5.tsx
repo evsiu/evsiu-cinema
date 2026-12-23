@@ -37,6 +37,7 @@ import { leavesPhrase } from "../../../shared/janitor-policy";
 import type { BreakSpanView, BreakSummaryView } from "../../../shared/types";
 import { AvatarTile, ProfileAvatar } from "../components/Avatar";
 import { load, save } from "../data/store";
+import { FieldRow } from "../components/FieldRow";
 import { Icon } from "../components/Icon";
 import { ErrorNote, Modal, Spinner } from "../components/ui";
 import {
@@ -1271,9 +1272,11 @@ export function SharingSection() {
                       : `${i.maxUses - i.uses} use${i.maxUses - i.uses === 1 ? "" : "s"} left · until ${new Date(i.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`}
               </span>
               {i.active && (
-                <button
-                  className="link"
-                  onClick={() =>
+                <Focusable
+                  className="btn btn-pill btn-sm"
+                  focusKey={`INV-withdraw-${i.id}`}
+                  label={`Withdraw the invite ${i.label ?? ""}`}
+                  onEnter={() =>
                     void run(() => source.revokeInvite(i.id))
                       .then(() => {
                         toast("Invite withdrawn", "info");
@@ -1285,7 +1288,7 @@ export function SharingSection() {
                   }
                 >
                   Withdraw
-                </button>
+                </Focusable>
               )}
             </li>
           ))}
@@ -1300,6 +1303,7 @@ export function SharingSection() {
       >
         {!made ? (
           <>
+            <FieldRow focusKey="INV-label" className="invite-label-row">
             <input
               className="name-input"
               value={opts.label}
@@ -1308,6 +1312,7 @@ export function SharingSection() {
               aria-label="Label"
               data-testid="invite-label"
             />
+            </FieldRow>
             <Chips
               k="INV-H"
               label="Valid for"
@@ -1566,9 +1571,7 @@ export function SecuritySection() {
 
 export function HistorySection() {
   const { source, profile, toast, bump } = useApp();
-  const { run, prompt } = useAdminCall();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [prot, setProt] = useState<ProtectedTitleView[] | null>(null);
   return (
     <section
       className="settings-section history"
@@ -1610,24 +1613,6 @@ export function HistorySection() {
             Merge <Icon name="chevronRight" size={16} />
           </span>
         </Focusable>
-        {profile?.isAdmin && (
-          <Focusable
-            className="setting"
-            testId="protected-open"
-            onEnter={() =>
-              void run(() => source.protectedTitles())
-                .then(setProt)
-                .catch((e: Error) =>
-                  toast(`Couldn’t load the protected list — ${e.message || "try again"}`, "err"),
-                )
-            }
-          >
-            <span>Kept while someone is watching</span>
-            <span className="setting-val">
-              Maintainerr <Icon name="chevronRight" size={16} />
-            </span>
-          </Focusable>
-        )}
       </FocusSection>
       <input
         ref={fileRef}
@@ -1648,37 +1633,6 @@ export function HistorySection() {
           e.target.value = "";
         }}
       />
-      {prot && (
-        <ul className="protected-list" data-testid="protected-list">
-          {prot.length === 0 && (
-            <li className="muted">Nothing is protected right now.</li>
-          )}
-          {prot.map((p) => (
-            <li key={p.title + p.kind}>
-              <span className="pt-title">{p.title}</span>
-              <span className="muted small">
-                {p.viewers
-                  .map(
-                    (v) =>
-                      `${v.name}: ${v.state}${v.place ? ` (${v.place})` : ""}`,
-                  )
-                  .join(" · ")}
-                {p.keepEpisodes.length
-                  ? ` · keeps ${p.keepEpisodes.map((e) => `S${e.season}E${e.episode}`).join(", ")}`
-                  : ""}
-              </span>
-              <span className="mono small muted">
-                until{" "}
-                {new Date(p.protectedUntil).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                })}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {prompt}
     </section>
   );
 }
@@ -1795,6 +1749,7 @@ export function StorageSection() {
   const [drop, setDrop] = useState<{ titleId: string; title: string; sizeBytes: number } | null>(null);
   const [clr, setClr] = useState<ClearMediaView | null>(null);
   const [manage, setManage] = useState(false);
+  const [prot, setProt] = useState<ProtectedTitleView[] | null>(null);
   if (!profile?.isAdmin || !source.janitor) return null;
   // "Clear all downloaded media": step 1 is a dry run (counts + a one-time token), step 2 the confirmed clear
   const previewClear = async () => {
@@ -1871,7 +1826,7 @@ export function StorageSection() {
       <p className="muted settings-intro">Titles leave by themselves when nobody is watching them. Resume points stay.</p>
       <FocusSection focusKey="STORE" className="settings-list">
         <Focusable className="setting" testId="storage-open" onEnter={load}>
-          <span>Storage</span>
+          <span>What’s stored</span>
           <span className="setting-val">
             {st ? fmtBytes(st.totalBytes) : "Show"} <Icon name="chevronRight" size={16} />
           </span>
@@ -1900,8 +1855,56 @@ export function StorageSection() {
             </span>
           </Focusable>
         )}
+        {source.protectedTitles && (
+          <Focusable
+            className="setting"
+            testId="protected-open"
+            onEnter={() =>
+              prot ? setProt(null) : void run(() => source.protectedTitles())
+                .then(setProt)
+                .catch((e: Error) =>
+                  toast(`Couldn’t load the protected list — ${e.message || "try again"}`, "err"),
+                )
+            }
+          >
+            <span>Kept while someone is watching</span>
+            <span className="setting-val">
+              {prot ? "Hide" : "Show"} <Icon name="chevronRight" size={16} />
+            </span>
+          </Focusable>
+        )}
       </FocusSection>
       {err && <ErrorNote error={new Error(err)} retry={load} />}
+      {prot && (
+        <ul className="protected-list" data-testid="protected-list">
+          {prot.length === 0 && (
+            <li className="muted">Nothing is protected right now.</li>
+          )}
+          {prot.map((p) => (
+            <li key={p.title + p.kind}>
+              <span className="pt-title">{p.title}</span>
+              <span className="muted small">
+                {p.viewers
+                  .map(
+                    (v) =>
+                      `${v.name}: ${v.state}${v.place ? ` (${v.place})` : ""}`,
+                  )
+                  .join(" · ")}
+                {p.keepEpisodes.length
+                  ? ` · keeps ${p.keepEpisodes.map((e) => `S${e.season}E${e.episode}`).join(", ")}`
+                  : ""}
+              </span>
+              <span className="mono small muted">
+                until{" "}
+                {new Date(p.protectedUntil).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
       {st && (
         <>
           <p className="muted small" data-testid="storage-summary">

@@ -250,14 +250,12 @@ function Shell() {
   useEffect(() => {
     if (loc.pathname.startsWith('/play')) return;
     const lost = () => {
-      if (!document.documentElement.classList.contains('kbd')) return false;
       const cur = getCurrentFocusKey();
-      return !(cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`));
+      return document.documentElement.classList.contains('kbd') && !(cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`));
     };
+    // (looked at twice: a sheet closing at that very moment is about to give the focus back to the control that opened it)
     let t = setTimeout(() => {
-      // a menu or sheet that just closed hands the ring back to its tile a moment later (SubtileLayer: 30 ms): look twice, or the ring
-      // jumped to the page's first button and stayed there
-      if (lost()) t = setTimeout(() => lost() && recoverFocus(), 150);
+      if (lost()) t = setTimeout(() => lost() && recoverFocus(), 200);
     }, 1800);
     return () => clearTimeout(t);
   }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
