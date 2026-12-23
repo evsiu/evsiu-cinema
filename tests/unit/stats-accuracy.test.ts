@@ -38,13 +38,13 @@ describe('Stats: a sampled figure says how sure it is', () => {
     expect(e.precise).toBe(false);
     expect(e.low).toBeLessThan(30_000);
     expect(e.high).toBeGreaterThan(140_000);
-    expect(reachSub(e)).toMatch(/^Between \d{2},000 and \d{3},000$/);
+    expect(reachSub(e)).toMatch(/^\d{2},000 to \d{3},000$/);
   });
 
   it('a figure within ±10 % is shown alone as an estimate', () => {
     expect(reachSub({ estimate: 61_000, low: 56_000, high: 66_000, checked: 900, ready: true, precise: true })).toBe('Estimate');
     // an older server without the flag: the range is shown
-    expect(reachSub({ estimate: 61_000, low: 40_000, high: 80_000, checked: 64, ready: true })).toBe('Between 40,000 and 80,000');
+    expect(reachSub({ estimate: 61_000, low: 40_000, high: 80_000, checked: 64, ready: true })).toBe('40,000 to 80,000');
   });
 
   it('becomes precise with enough answers (synthetic world shaped like the live one)', async () => {
