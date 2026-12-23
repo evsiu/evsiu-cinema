@@ -222,6 +222,9 @@
    "related": [
     "romcom",
     "date-night"
+   ],
+   "collections": [
+    "valentines"
    ]
   },
   {
@@ -252,6 +255,10 @@
    "related": [
     "family-night",
     "spring"
+   ],
+   "collections": [
+    "easter",
+    "easter-family"
    ]
   },
   {
@@ -288,6 +295,9 @@
    "related": [
     "christmas",
     "date-night"
+   ],
+   "collections": [
+    "new-year"
    ]
   },
   {
@@ -325,6 +335,9 @@
    "related": [
     "christmas",
     "holiday"
+   ],
+   "collections": [
+    "hanukkah"
    ]
   },
   {
@@ -356,6 +369,9 @@
    "related": [
     "foreign-language",
     "family-night"
+   ],
+   "collections": [
+    "diwali"
    ]
   },
   {
@@ -393,6 +409,9 @@
    "related": [
     "martial-arts",
     "family-night"
+   ],
+   "collections": [
+    "lunar-new-year"
    ]
   },
   {
@@ -432,6 +451,9 @@
    "related": [
     "war",
     "history"
+   ],
+   "collections": [
+    "fourth-of-july"
    ]
   },
   {
@@ -463,6 +485,9 @@
    "related": [
     "family-night",
     "feel-good"
+   ],
+   "collections": [
+    "mothers-day"
    ]
   },
   {
@@ -482,8 +507,7 @@
    ],
    "keywords": [
     "father's day",
-    "fatherhood",
-    "father son relationship"
+    "fatherhood"
    ],
    "season": {
     "event": "fathers-day",
@@ -494,6 +518,9 @@
    "related": [
     "family-night",
     "road-trip"
+   ],
+   "collections": [
+    "fathers-day"
    ]
   },
   {
@@ -525,6 +552,9 @@
    "blurb": "Ireland, leprechauns and pints.",
    "related": [
     "laugh-out-loud"
+   ],
+   "collections": [
+    "st-patricks"
    ]
   },
   {
@@ -584,6 +614,9 @@
    "blurb": "Stories of faith, family and festivity.",
    "related": [
     "family-night"
+   ],
+   "collections": [
+    "ramadan"
    ]
   },
   {
@@ -617,9 +650,7 @@
    ],
    "keywords": [
     "summer vacation",
-    "summer",
-    "summer camp",
-    "beach"
+    "summer camp"
    ],
    "season": {
     "from": "06-01",
@@ -630,6 +661,10 @@
     "road-trip",
     "coming-of-age",
     "adventure"
+   ],
+   "collections": [
+    "summer-camp",
+    "summer-romance"
    ]
   },
   {
@@ -671,6 +706,10 @@
    "related": [
     "christmas",
     "cozy"
+   ],
+   "collections": [
+    "snow-days",
+    "snow-days-family"
    ]
   },
   {
@@ -705,6 +744,10 @@
    "related": [
     "easter",
     "romcom"
+   ],
+   "collections": [
+    "spring-romcoms",
+    "spring-family"
    ]
   },
   {
@@ -731,8 +774,7 @@
     "college"
    ],
    "keywords": [
-    "autumn",
-    "school"
+    "autumn"
    ],
    "season": {
     "from": "09-01",
@@ -743,6 +785,10 @@
     "cozy",
     "halloween",
     "thanksgiving"
+   ],
+   "collections": [
+    "cozy-autumn",
+    "fall-romance"
    ]
   },
   {
@@ -780,14 +826,14 @@
     "Family",
     "Comedy"
    ],
-   "keywords": [
-    "small town"
-   ],
    "blurb": "Soft light, warm blankets, nothing too stressful.",
    "related": [
     "feel-good",
     "winter",
     "romcom"
+   ],
+   "collections": [
+    "cozy"
    ]
   },
   {
@@ -827,16 +873,14 @@
     "Comedy",
     "Family"
    ],
-   "keywords": [
-    "feel good",
-    "friendship",
-    "happy ending"
-   ],
    "blurb": "Leave the cares at the door.",
    "related": [
     "cozy",
     "underdog",
     "family-night"
+   ],
+   "collections": [
+    "feel-good"
    ]
   },
   {
@@ -873,14 +917,14 @@
    "genres": [
     "Drama"
    ],
-   "keywords": [
-    "grief",
-    "terminal illness"
-   ],
    "blurb": "Have tissues ready.",
    "related": [
     "date-night"
-   ]
+   ],
+   "collections": [
+    "tearjerkers"
+   ],
+   "kids": false
   },
   {
    "id": "mind-bending",
@@ -924,18 +968,17 @@
     "Sci-Fi",
     "Thriller"
    ],
-   "keywords": [
-    "twist ending",
-    "nonlinear timeline",
-    "dream",
-    "simulated reality"
-   ],
    "blurb": "Films that rearrange your brain.",
    "related": [
     "time-travel",
     "edge-of-seat",
     "whodunit"
-   ]
+   ],
+   "collections": [
+    "mind-bending",
+    "mind-bending-scifi"
+   ],
+   "kids": false
   },
   {
    "id": "dark-gritty",
@@ -1054,15 +1097,15 @@
    "genres": [
     "Comedy"
    ],
-   "keywords": [
-    "slapstick",
-    "spoof"
-   ],
    "blurb": "Comedies that earn the laughs.",
    "related": [
     "feel-good",
     "buddy-comedy"
-   ]
+   ],
+   "collections": [
+    "laugh-out-loud"
+   ],
+   "kids": false
   },
   {
    "id": "edge-of-seat",
@@ -1097,16 +1140,15 @@
    "genres": [
     "Thriller"
    ],
-   "keywords": [
-    "suspense",
-    "hostage"
-   ],
    "kids": false,
    "blurb": "Hold your breath.",
    "related": [
     "heist",
     "mind-bending",
     "whodunit"
+   ],
+   "collections": [
+    "edge-of-seat"
    ]
   },
   {
@@ -1140,16 +1182,15 @@
    "genres": [
     "Action"
    ],
-   "keywords": [
-    "car chase",
-    "shootout"
-   ],
    "blurb": "Big set pieces and bigger stakes.",
    "related": [
     "superhero",
     "revenge",
     "heist"
-   ]
+   ],
+   "tmdbGenres": {
+    "movie": 28
+   }
   },
   {
    "id": "romcom",
@@ -1186,17 +1227,16 @@
     "Romance",
     "Comedy"
    ],
-   "keywords": [
-    "romantic comedy",
-    "wedding",
-    "fake relationship"
-   ],
    "blurb": "Meet-cutes, mix-ups and happily ever after.",
    "related": [
     "date-night",
     "valentines",
     "feel-good"
-   ]
+   ],
+   "collections": [
+    "rom-com"
+   ],
+   "kids": false
   },
   {
    "id": "date-night",
@@ -1226,16 +1266,15 @@
    "genres": [
     "Romance"
    ],
-   "keywords": [
-    "romance",
-    "love"
-   ],
    "kids": false,
    "blurb": "Two seats, one remote.",
    "related": [
     "romcom",
     "valentines",
     "tearjerker"
+   ],
+   "collections": [
+    "date-night"
    ]
   },
   {
@@ -1274,15 +1313,14 @@
     "Family",
     "Animation"
    ],
-   "keywords": [
-    "family",
-    "children"
-   ],
    "blurb": "Everyone on the couch.",
    "related": [
     "kids",
     "animation",
     "feel-good"
+   ],
+   "collections": [
+    "family-night"
    ]
   },
   {
@@ -1321,15 +1359,14 @@
     "Animation",
     "Family"
    ],
-   "keywords": [
-    "children",
-    "talking animal"
-   ],
    "blurb": "Safe, silly and made for small viewers.",
    "related": [
     "family-night",
     "animation",
     "fantasy-quest"
+   ],
+   "collections": [
+    "kids-family"
    ]
   },
   {
@@ -1362,15 +1399,14 @@
    "genres": [
     "Comedy"
    ],
-   "keywords": [
-    "high school",
-    "teenager"
-   ],
    "kids": false,
    "blurb": "Snacks, blankets and teen drama.",
    "related": [
     "coming-of-age",
     "romcom"
+   ],
+   "collections": [
+    "teen"
    ]
   },
   {
@@ -1398,14 +1434,16 @@
     "franchise",
     "saga"
    ],
-   "keywords": [
-    "ensemble cast"
-   ],
    "blurb": "Movies for a crowd.",
    "related": [
     "laugh-out-loud",
     "heist"
-   ]
+   ],
+   "collections": [
+    "laugh-out-loud",
+    "cult-classics"
+   ],
+   "kids": false
   },
   {
    "id": "rainy-day",
@@ -1440,6 +1478,10 @@
     "cozy",
     "winter",
     "feel-good"
+   ],
+   "collections": [
+    "cozy",
+    "comfort-rewatches"
    ]
   },
   {
@@ -1465,12 +1507,12 @@
     "short",
     "anthology"
    ],
-   "keywords": [
-    "short film"
-   ],
    "blurb": "Quick watches under 90 minutes.",
    "related": [
     "laugh-out-loud"
+   ],
+   "collections": [
+    "short-sweet"
    ]
   },
   {
@@ -1505,14 +1547,14 @@
    "genres": [
     "Documentary"
    ],
-   "keywords": [
-    "nature",
-    "wildlife"
-   ],
    "blurb": "Easy company while you do something else.",
    "related": [
     "nature",
     "travel"
+   ],
+   "collections": [
+    "background",
+    "nature-docs"
    ]
   },
   {
@@ -1714,7 +1756,8 @@
    "keywords": [
     "dystopia",
     "artificial intelligence",
-    "cyberpunk"
+    "cyberpunk",
+    "space opera"
    ],
    "blurb": "What if?",
    "related": [
@@ -1722,7 +1765,10 @@
     "time-travel",
     "mind-bending"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 878
+   }
   },
   {
    "id": "alien-invasion",
@@ -1889,8 +1935,7 @@
    "keywords": [
     "natural disaster",
     "earthquake",
-    "tornado",
-    "volcano"
+    "tornado"
    ],
    "blurb": "Mother Nature has notes.",
    "related": [
@@ -2153,8 +2198,7 @@
     "Musical"
    ],
    "keywords": [
-    "musical",
-    "broadway"
+    "musical"
    ],
    "blurb": "Break into song.",
    "related": [
@@ -2219,7 +2263,10 @@
     "true-story",
     "fourth-of-july"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 10752
+   }
   },
   {
    "id": "superhero",
@@ -2288,9 +2335,7 @@
     "smoky"
    ],
    "genres": [
-    "Noir",
-    "Crime",
-    "Mystery"
+    "Noir"
    ],
    "keywords": [
     "film noir",
@@ -2303,8 +2348,7 @@
     "whodunit",
     "dark-gritty",
     "crime"
-   ],
-   "genreOnly": true
+   ]
   },
   {
    "id": "slasher",
@@ -2399,10 +2443,10 @@
     "Horror"
    ],
    "keywords": [
+    "horror",
     "haunted house",
     "possession",
-    "supernatural",
-    "ghost"
+    "supernatural horror"
    ],
    "kids": false,
    "blurb": "Lights off. Volume up.",
@@ -2411,7 +2455,10 @@
     "slasher",
     "zombie"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 27
+   }
   },
   {
    "id": "whodunit",
@@ -2700,17 +2747,16 @@
    "genres": [
     "Western"
    ],
-   "keywords": [
-    "western",
-    "cowboy",
-    "wild west"
-   ],
    "blurb": "High noon on the frontier.",
    "related": [
     "revenge",
     "adventure"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 37,
+    "tv": 37
+   }
   },
   {
    "id": "fantasy-quest",
@@ -2771,7 +2817,10 @@
     "adventure",
     "superhero"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 14
+   }
   },
   {
    "id": "animation",
@@ -2803,17 +2852,16 @@
    "genres": [
     "Animation"
    ],
-   "keywords": [
-    "anime",
-    "stop motion",
-    "computer animation"
-   ],
    "blurb": "Hand-drawn, computer-made, always colourful.",
    "related": [
     "family-night",
     "kids"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 16,
+    "tv": 16
+   }
   },
   {
    "id": "anime",
@@ -2952,10 +3000,7 @@
     "Crime"
    ],
    "keywords": [
-    "true crime",
-    "murder",
-    "serial killer",
-    "investigation"
+    "true crime"
    ],
    "kids": false,
    "blurb": "Real cases. Real consequences.",
@@ -2963,6 +3008,9 @@
     "whodunit",
     "documentary",
     "courtroom"
+   ],
+   "collections": [
+    "true-crime"
    ]
   },
   {
@@ -3054,17 +3102,17 @@
    "genres": [
     "Documentary"
    ],
-   "keywords": [
-    "documentary",
-    "docuseries"
-   ],
    "blurb": "Real people. Real places. Real stories.",
    "related": [
     "true-crime",
     "nature",
     "history"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "movie": 99,
+    "tv": 99
+   }
   },
   {
    "id": "nature",
@@ -3103,16 +3151,13 @@
    "genres": [
     "Documentary"
    ],
-   "keywords": [
-    "nature",
-    "wildlife",
-    "animal",
-    "ocean"
-   ],
    "blurb": "The natural world in 4K.",
    "related": [
     "documentary",
     "background-watch"
+   ],
+   "collections": [
+    "nature-docs"
    ]
   },
   {
@@ -3161,7 +3206,7 @@
     "History"
    ],
    "keywords": [
-    "historical",
+    "historical drama",
     "monarchy",
     "ancient rome"
    ],
@@ -3170,7 +3215,10 @@
     "war",
     "true-story",
     "fantasy-quest"
-   ]
+   ],
+   "tmdbGenres": {
+    "movie": 36
+   }
   },
   {
    "id": "travel",
@@ -3206,16 +3254,16 @@
     "tuscany",
     "bali"
    ],
-   "keywords": [
-    "travel",
-    "backpacking"
-   ],
    "blurb": "Pack a bag; leave the passport at home.",
    "related": [
     "summer-vacation",
     "road-trip",
     "documentary"
-   ]
+   ],
+   "collections": [
+    "travel"
+   ],
+   "kids": false
   },
   {
    "id": "food",
@@ -3252,16 +3300,13 @@
     "pastry",
     "menu"
    ],
-   "keywords": [
-    "cooking",
-    "chef",
-    "restaurant",
-    "baking"
-   ],
    "blurb": "Plates, passion and pressure.",
    "related": [
     "feel-good",
     "travel"
+   ],
+   "collections": [
+    "food"
    ]
   },
   {
@@ -3305,16 +3350,15 @@
    "genres": [
     "Music"
    ],
-   "keywords": [
-    "concert",
-    "rock band",
-    "musician"
-   ],
    "blurb": "Turn it up.",
    "related": [
     "musicals",
     "documentary"
-   ]
+   ],
+   "collections": [
+    "music-docs"
+   ],
+   "kids": false
   },
   {
    "id": "lgbtq",
@@ -3443,7 +3487,6 @@
    ],
    "keywords": [
     "cult film",
-    "b movie",
     "grindhouse"
    ],
    "blurb": "Beloved by the few who found them first.",
@@ -3451,6 +3494,9 @@
     "horror",
     "sci-fi",
     "laugh-out-loud"
+   ],
+   "collections": [
+    "cult-classics"
    ]
   },
   {
@@ -3488,15 +3534,15 @@
     "low-budget",
     "auteur"
    ],
-   "keywords": [
-    "independent film",
-    "sundance"
-   ],
    "blurb": "Underrated and undiscovered.",
    "related": [
     "cult-classics",
     "foreign-language"
-   ]
+   ],
+   "collections": [
+    "hidden-gems"
+   ],
+   "kids": false
   },
   {
    "id": "classics",
@@ -3537,16 +3583,16 @@
     "screwball",
     "hollywood"
    ],
-   "keywords": [
-    "black and white",
-    "silent film"
-   ],
    "blurb": "The ones that started it all.",
    "related": [
     "noir",
     "western",
     "musicals"
-   ]
+   ],
+   "collections": [
+    "classics"
+   ],
+   "kids": false
   },
   {
    "id": "feel-the-80s",
@@ -3585,17 +3631,17 @@
     "new wave",
     "boombox"
    ],
-   "keywords": [
-    "1980s",
-    "1990s",
-    "nostalgia"
-   ],
    "blurb": "Mixtapes, malls and big hair.",
    "related": [
     "coming-of-age",
     "cult-classics",
     "classics"
-   ]
+   ],
+   "collections": [
+    "80s",
+    "90s"
+   ],
+   "kids": false
   },
   {
    "id": "mockumentary",
@@ -3605,13 +3651,11 @@
     "mockumentary",
     "mock documentary",
     "mockumentaries",
-    "found footage",
     "spoof documentary"
    ],
    "strong": [
     "mockumentary",
-    "mock documentary",
-    "found footage"
+    "mock documentary"
    ],
    "weak": [
     "documentary crew",
@@ -3623,8 +3667,7 @@
     "Comedy"
    ],
    "keywords": [
-    "mockumentary",
-    "found footage"
+    "mockumentary"
    ],
    "blurb": "Deadpan, on camera.",
    "related": [
@@ -3735,17 +3778,16 @@
    "genres": [
     "Reality"
    ],
-   "keywords": [
-    "reality tv",
-    "competition"
-   ],
    "kids": false,
    "blurb": "Contestants, challenges and confessionals.",
    "related": [
     "food",
     "game-night"
    ],
-   "genreOnly": true
+   "genreOnly": true,
+   "tmdbGenres": {
+    "tv": 10764
+   }
   },
   {
    "id": "sitcom",

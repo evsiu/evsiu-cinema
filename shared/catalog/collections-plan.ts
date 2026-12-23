@@ -7,7 +7,7 @@ import { kidsCertOk, limiter, type CatalogBackend, type DiscoverQuery, type Page
 import { FLOORS, WEIGHTS } from './services';
 import { certLevel } from '../filters';
 import { companiesOf } from './owners';
-import { collectionById, collectionRowId, inWindow, kindsOf, localDay, type CollectionDef, type KindQuery, type Seed, type TitleRef } from './collections';
+import { XMAS, collectionById, collectionRowId, inWindow, kindsOf, localDay, type AwardId, type CollectionDef, type KindQuery, type Seed, type TitleRef } from './collections';
 
 export interface SeedResult<D> {
   /** the seed film's TMDB collection, every part */
@@ -25,6 +25,8 @@ export interface CollectionBackend<D = unknown> extends CatalogBackend<D> {
   seed?(s: Seed): Promise<SeedResult<D> | null>;
   /** curated titles resolved by exact title + year (unresolved ones are left out), in list order */
   titles?(list: readonly TitleRef[]): Promise<Candidate<D>[]>;
+  /** every winner of an award, newest first */
+  award?(id: AwardId): Promise<readonly TitleRef[]>;
   /** a hand-curated list for this collection (the demo snapshot); null = build it from the recipe */
   curated?(id: string, kind?: MediaKind): Promise<Candidate<D>[] | null>;
   /**
@@ -50,6 +52,8 @@ export interface CollectionPlanOptions {
   /** titles in the row */
   limit?: number;
   concurrency?: number;
+  /** a holiday's collection outside its window too (its theme page in Search is there all year) */
+  anySeason?: boolean;
 }
 
 /** how many more discover pages a list whose recipe filters after the fetch may read, and the size of a full page */
@@ -103,37 +107,47 @@ export class CollectionLookupError extends Error {
   }
 }
 
-/** resolve `a|b` alias entries: the first alias that resolves, per entry. An entry none of whose aliases could even be asked throws. */
-async function resolveAll(entries: string[] | undefined, fn: ((n: string) => Promise<number | null>) | undefined): Promise<number[] | null> {
+type Lookup = ((n: string) => Promise<number | null>) | undefined;
+
+/** company entries `a|b`: the first alias that resolves, per entry; `#90333` is a TMDB id, for houses whose name search is ambiguous. An entry
+ * none of whose aliases could even be asked throws. */
+async function resolveCompanies(entries: readonly string[] | undefined, fn: Lookup): Promise<number[] | null> {
   if (!entries?.length) return [];
-  // TMDB ids ("#4242") need no lookup; a name does
-  if (!fn && !entries.every((e) => /^#\d+$/.test(e.split('|')[0]!.trim()))) return null;
+  const pinned = (alias: string) => (/^#\d+$/.test(alias) ? Number(alias.slice(1)) : null);
+  if (!fn && !entries.every((e) => pinned(e.split('|')[0]!.trim()) !== null)) return null;
   const ids: number[] = [];
   for (const e of entries) {
-    let failed = 0;
-    let found = false;
-    const aliases = e.split('|');
+    let failed = false;
+    let id: number | null = null;
+    const aliases = e.split('|').map((a) => a.trim());
     for (const alias of aliases) {
-      // "#90333": a TMDB company id, for houses whose name search is ambiguous (never needs a lookup)
-      if (/^#\d+$/.test(alias.trim())) {
-        ids.push(Number(alias.trim().slice(1)));
-        found = true;
-        break;
-      }
-      const id = await fn!(alias.trim()).catch(() => {
-        failed++;
-        return null;
-      });
-      if (typeof id === 'number') {
-        ids.push(id);
-        found = true;
-        break;
-      }
+      id = pinned(alias) ?? (await fn!(alias).catch(() => ((failed = true), null)));
+      if (id !== null) break;
     }
-    // "no such keyword" (every alias answered, none matched) is a real answer; an alias that could not be asked leaves the entry unknown
-    if (!found && failed) throw new CollectionLookupError(`"${aliases[0]!.trim()}"`);
+    if (id !== null) ids.push(id);
+    // "no such company" (every alias answered, none matched) is a real answer; an alias that could not be asked leaves the entry unknown
+    else if (failed) throw new CollectionLookupError(`"${aliases[0]!}"`);
   }
   return [...new Set(ids)];
+}
+
+/**
+ * every keyword of the list that TMDB has. One it has dropped is skipped; one that could not be asked (after a second try) throws: a row
+ * built without it would pass for the whole answer with its titles missing.
+ */
+async function resolveKeywords(names: readonly string[] | undefined, fn: Lookup): Promise<number[] | null> {
+  if (!names?.length) return [];
+  if (!fn) return null;
+  const ids = await Promise.all(
+    names.map((n) =>
+      fn(n)
+        .catch(() => fn(n))
+        .catch(() => {
+          throw new CollectionLookupError(`"${n}"`);
+        }),
+    ),
+  );
+  return [...new Set(ids.filter((id): id is number => id !== null))];
 }
 
 const iso = (d: Date) => {
@@ -154,6 +168,11 @@ function fitsRecipe(def: CollectionDef, c: Candidate): boolean {
   const g = c.genreIds ?? [];
   if (kq.requireGenres?.length && !g.some((x) => kq.requireGenres!.includes(x))) return false;
   if (kq.excludeGenres?.length && g.some((x) => kq.excludeGenres!.includes(x))) return false;
+  const months = def.source.months;
+  if (months) {
+    const m = Number((c.date ?? '').slice(5, 7));
+    if (m < months[0] || m > months[1]) return false;
+  }
   const langs = def.source.languages;
   if (langs?.length && (!c.language || !langs.includes(c.language))) return false;
   return true;
@@ -169,7 +188,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   const def = typeof idOrDef === 'string' ? collectionById(idOrDef) : idOrDef;
   if (!def) return null;
   if (o.kids && !def.kids) return null;
-  if (def.window && !inWindow(def.window, o.now)) return null;
+  if (def.window && !o.anySeason && !inWindow(def.window, o.now)) return null;
   const kinds = kindsOf(def).filter((k) => !o.kind || k === o.kind);
   if (!kinds.length) return null;
   const s = def.source;
@@ -182,12 +201,17 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   const today = iso(o.now);
   const released = (c: Candidate) => !!c.date && c.date <= today;
   const lists: SourceList<D>[] = [];
+  /** titles listed by name (or by award): in the row whatever genre or language TMDB gives them */
+  const listed = new Set<string>();
 
+  // a season's shelves (Summer Family Movie Night, Snow Days in February) are never about Christmas, which has shelves of its own
+  const excluded = def.season && (s.keywords || s.movie?.genres || s.tv?.genres) ? [...(s.excludeKeywords ?? []), ...XMAS] : s.excludeKeywords;
   const curated = b.curated ? await b.curated(def.id, o.kind).catch(() => null) : null;
   if (curated) {
+    for (const c of curated) listed.add(c.key);
     lists.push({ source: `curated:${def.id}`, weight: WEIGHTS.category, items: curated.filter((c) => kinds.includes(c.kind) && certOk(c)) });
   } else {
-    const [kw, xkw, companies] = await Promise.all([resolveAll(s.keywords, b.keyword?.bind(b)), resolveAll(s.excludeKeywords, b.keyword?.bind(b)), resolveAll(companyRefs, b.company?.bind(b))]);
+    const [kw, xkw, companies] = await Promise.all([resolveKeywords(s.keywords, b.keyword?.bind(b)), resolveKeywords(excluded, b.keyword?.bind(b)), resolveCompanies(companyRefs, b.company?.bind(b))]);
     // a recipe whose keywords / companies can't be resolved is hidden, never shown as a plain genre list
     if (kw === null || companies === null || (s.keywords?.length && !kw.length)) return null;
     let networks: number[] = [];
@@ -203,17 +227,20 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
       });
       if (!partsFound && !networks.length) return null;
     }
-    if (s.titles?.length) {
+    const handPicked = s.award ? await b.award?.(s.award) : s.titles;
+    if (s.award && !handPicked?.length) return null;
+    if (handPicked?.length) {
       if (!b.titles) return null;
-      const ts = await b.titles(s.titles).catch(() => [] as Candidate<D>[]);
+      const ts = await b.titles(handPicked).catch(() => [] as Candidate<D>[]);
+      for (const c of ts) listed.add(c.key);
       lists.push({ source: 'titles', weight: WEIGHTS.category, items: ts.filter((c) => kinds.includes(c.kind) && certOk(c)) });
     }
-    // discover: films unless the seeds already gave the films (a saga) or the list is curated; series unless curated
+    // discover: what the recipe's rules find. A saga whose films all came from its TMDB collection and a list with no keywords beside it need none
     const queries: DiscoverQuery[] = [];
     const pages = Math.max(1, o.pages ?? 1);
     for (const kind of kinds) {
-      if (s.titles?.length) continue;
-      if (kind === 'movie' && s.seeds?.some((x) => x.take === 'collection')) continue;
+      if (handPicked?.length && !kw.length) continue;
+      if (kind === 'movie' && s.seeds?.some((x) => x.take === 'collection') && !companyRefs?.length) continue;
       if (kind === 'tv' && s.seeds?.some((x) => x.take === 'network') && !networks.length) continue;
       // Seerr's discover filters series by NETWORK only (a production company applies to films): a studio recipe's series query would be
       // plain popular TV (Love Boat on the National Geographic page). Series come in through a network seed or not at all.
@@ -293,7 +320,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
     const want = o.limit ?? 20;
     for (const kind of kinds) {
       const kq = kind === 'movie' ? s.movie : s.tv;
-      if (!kq?.excludeGenres?.length && !kq?.requireGenres?.length) continue;
+      if (!kq?.excludeGenres?.length && !kq?.requireGenres?.length && !s.months) continue;
       const fits = (c: Candidate<D>) => c.kind === kind && fitsRecipe(def, c) && released(c) && certOk(c);
       const survivors = () => new Set(lists.filter((l) => l.source.startsWith(`d:${kind === 'movie' ? 'movie' : 'tv'}:`)).flatMap((l) => l.items.filter(fits).map((c) => c.key))).size;
       let last = queries.map((q, i) => ({ q, n: got[i]!.length })).filter((x) => x.q.kind === kind && x.q.page === pages && x.q.voteCountGte !== 0);
@@ -316,10 +343,10 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
   // non-Christmas romances under "Festive Romance"; a row with fewer than 4 real matches is hidden instead.
   if (!lists.some((l) => l.items.length)) return null;
   const limit = o.limit ?? 20;
-  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && fitsRecipe(def, c), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || def.group === 'studios' || limit > 100 ? 99 : 2 });
+  let items = fuse(lists, { now: o.now, floors, languages: s.languages?.length ? s.languages : ['en'], filter: (c) => kinds.includes(c.kind) && (listed.has(c.key) || fitsRecipe(def, c)), limit: Math.max(limit, 40), maxPerCollection: s.order === 'release' || s.titles || s.award || def.group === 'studios' || limit > 100 ? 99 : 2 });
   if (s.order === 'release') items = items.slice().sort((a, b2) => (a.date ?? '9999') < (b2.date ?? '9999') ? -1 : (a.date ?? '9999') > (b2.date ?? '9999') ? 1 : 0);
-  else if (s.titles && !curated) {
-    // a curated list keeps its own order (most recent winner first)
+  else if ((s.titles || s.award) && !curated) {
+    // a curated list keeps its own order (most recent winner first); what its keywords found follows
     const order = new Map<string, number>();
     lists.filter((l) => l.source === 'titles').forEach((l) => l.items.forEach((c, i) => order.set(c.key, i)));
     items = items.slice().sort((a, b2) => (order.get(a.key) ?? 999) - (order.get(b2.key) ?? 999));

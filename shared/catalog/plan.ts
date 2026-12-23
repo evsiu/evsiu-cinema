@@ -192,8 +192,9 @@ class Planner<D> {
     return Promise.all([this.q({ ...q, page: 1 }), this.q({ ...q, page: 2 })]).then(([a, b]) => [...a, ...b]);
   }
   serviceNew(id: ServiceId | undefined, kind: MediaKind) {
-    // 45 days and two pages: a month's releases on one service can be a handful once the unreleased-on-it and the not-findable are filtered out
-    const since = new Date(this.o.now.getTime() - 45 * 86_400_000);
+    // one service: 45 days, since a month's releases on it can be a handful once the not-findable are filtered out. Every service together
+    // ("New This Month"): the month it says. Two pages each.
+    const since = new Date(this.o.now.getTime() - (id ? 45 : 31) * 86_400_000);
     const q = { kind, providers: id ? this.providers[id] : this.allIds(), dateGte: iso(since), dateLte: iso(this.o.now), voteCountGte: kind === 'movie' ? FLOORS.newMovie : FLOORS.newTv };
     return Promise.all([this.q({ ...q, page: 1 }), this.q({ ...q, page: 2 })]).then(([a, b]) => [...a, ...b]);
   }
@@ -206,8 +207,8 @@ class Planner<D> {
   /** `depth`: pages of 20 to read (a service / brand page reads 3 so a category is never a handful of titles) */
   category(c: CategoryDef, kind: MediaKind, providers?: number[], depth = 1) {
     const genres = kind === 'movie' ? c.movieGenres : c.tvGenres;
-    if (!genres && !c.international) return Promise.resolve([] as Candidate<D>[]);
-    return this.pages({ kind, providers: providers ?? this.allIds(), genres, keywords: c.keywords, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv }, depth);
+    if (!genres && !c.languages) return Promise.resolve([] as Candidate<D>[]);
+    return this.pages({ kind, providers: providers ?? this.allIds(), ...(genres ? { genres } : {}), ...(c.languages ? { language: c.languages } : {}), keywords: c.keywords, voteCountGte: kind === 'movie' ? FLOORS.movie : FLOORS.tv }, depth);
   }
   trending = (): Promise<Candidate<D>[]> => {
     const k = 'trending';
@@ -234,7 +235,7 @@ class Planner<D> {
     for (const k of kinds) for (const s of this.services()) void this.servicePopular(s, k);
     for (const k of kinds) void this.serviceNew(undefined, k);
     for (const cat of CATEGORIES) {
-      if (cat.international || (this.o.kids && !KIDS_CATS.has(cat.id))) continue;
+      if (this.o.kids && !KIDS_CATS.has(cat.id)) continue;
       for (const k of kinds) void this.category(cat, k, undefined, 2);
     }
   }
@@ -257,7 +258,7 @@ export function kidsCertOk(o: Pick<PlanOptions, 'kids' | 'kidsMaxCert'>): (c: Ca
 const opts = (o: PlanOptions, extra: Partial<Parameters<typeof fuse>[1]> = {}) => ({ now: o.now, floors: { movie: FLOORS.movie, tv: FLOORS.tv }, strictLanguage: true, ...extra });
 const ofKind = (o: PlanOptions) => (c: Candidate) => !o.kind || c.kind === o.kind;
 /** Anime has a section of its own: Japanese-language animation is not repeated in Animation (and the other way round it stays) */
-const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && !(cat.id === 'animation' && c.language === 'ja') && !(cat.id === 'anime' && (c.language ?? 'ja') !== 'ja') && categoryHygiene(cat)(c);
+const apart = (cat: CategoryDef, ok: (c: Candidate) => boolean) => (c: Candidate) => ok(c) && (!cat.international || inCategory(cat)(c)) && !(cat.id === 'animation' && c.language === 'ja') && !(cat.id === 'anime' && (c.language ?? 'ja') !== 'ja') && categoryHygiene(cat)(c);
 const inCategory = (cat: CategoryDef) => (c: Candidate) => {
   if (cat.international) return !!c.language && c.language !== 'en';
   if (!c.genreIds?.length || !cat.genreIds) return false;
@@ -269,18 +270,21 @@ const inCategory = (cat: CategoryDef) => (c: Candidate) => {
 const TALK_NEWS = [10767, 10763];
 /** TV Reality (game and competition shows: Jeopardy!, wrestling) */
 const REALITY = 10764;
+/** TV Kids: preschool and cartoon series TMDB also tags Comedy, Action or Sci-Fi (Bluey, PAW Patrol) */
+const KIDS = 10762;
 /**
  * What a category row must never show, whatever genre TMDB also gave the title: talk / news shows outside Reality and
- * Documentary; in Family & Kids, game shows and grown-up sitcoms (TMDB tags Frasier, Bewitched and That '70s Show
+ * Documentary; kids' series outside Family & Kids, Animation and Anime; in Family & Kids, game shows and grown-up sitcoms (TMDB tags Frasier, Bewitched and That '70s Show
  * "Family"): a series is a kids' one when TMDB says Kids, or it is family animation; in International, Japanese
  * animation (it has the Anime row).
  */
 export const categoryHygiene = (cat: CategoryDef) => (c: Candidate): boolean => {
   const g = c.genreIds ?? [];
   if (cat.id !== 'reality' && cat.id !== 'documentary' && g.some((x) => TALK_NEWS.includes(x))) return false;
+  if (g.includes(KIDS) && !KIDS_CATS.has(cat.id) && cat.id !== 'anime') return false;
   if (cat.id === 'family') {
     if (g.includes(REALITY)) return false;
-    if (c.kind === 'tv' && !g.includes(10762) && !(g.includes(16) && g.includes(10751))) return false;
+    if (c.kind === 'tv' && !g.includes(KIDS) && !(g.includes(16) && g.includes(10751))) return false;
   }
   if (cat.international && c.language === 'ja' && g.includes(16)) return false;
   return true;
@@ -382,15 +386,15 @@ export async function planHome<D>(b: CatalogBackend<D>, providers: ProviderMap, 
   for (const cat of CATEGORIES) {
     if (o.kids && !KIDS_CATS.has(cat.id)) continue;
     const lists: SourceList<D>[] = [];
+    for (const k of kinds) {
+      const items = await p.category(cat, k, undefined, 2);
+      if (items.length) lists.push({ source: `cat:${cat.id}:${k}`, weight: WEIGHTS.category, items });
+    }
     if (cat.international) {
-      for (const l of perService) lists.push({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) });
-      if (nf?.nonEnglish?.length && (!o.kind || nf.nonEnglish.some((c) => c.kind === o.kind)))
-        lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish.filter(ofKind(o)).filter(inCategory(cat)) });
+      for (const l of perService) lists.push({ ...l, source: `${l.source}:intl` });
+      if (nf?.nonEnglish?.length)
+        lists.push({ source: 'netflix-global-non-english', weight: WEIGHTS.official, service: 'netflix', items: nf.nonEnglish });
     } else {
-      for (const k of kinds) {
-        const items = await p.category(cat, k, undefined, 2);
-        if (items.length) lists.push({ source: `cat:${cat.id}:${k}`, weight: WEIGHTS.category, items });
-      }
       if (!lists.length) continue;
       lists.push({ source: 'trending', weight: WEIGHTS.trending, items: trendItems.filter((c) => ofKind(o)(c) && inCategory(cat)(c)) });
       for (const l of official) lists.push({ ...l, items: l.items.filter(inCategory(cat)) });
@@ -426,7 +430,7 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
     const kept = page.take(items, limit, group);
     if (kept) rows.push({ ...r, items: kept, eligible: items.length, cap: limit });
   };
-  p.prefetchService(service, kinds, CATEGORIES.filter((c) => !c.international && (!o.kids || KIDS_CATS.has(c.id))).map((cat) => ({ cat, ids })));
+  p.prefetchService(service, kinds, CATEGORIES.filter((c) => !o.kids || KIDS_CATS.has(c.id)).map((cat) => ({ cat, ids })));
   // kids never see the official charts (titles there carry no certification)
   const nf = service === 'netflix' && !o.kids ? await p.netflix() : null;
   const pop = await Promise.all(kinds.map(async (k) => ({ source: `svc:${service}:${k}`, weight: WEIGHTS.service, service, items: await p.servicePopular(service, k) } as SourceList<D>)));
@@ -453,17 +457,13 @@ export async function planService<D>(b: CatalogBackend<D>, providers: ProviderMa
   }
   for (const cat of CATEGORIES) {
     if (o.kids && !KIDS_CATS.has(cat.id)) continue;
-    if (cat.international) {
-      const intl = pop.map((l) => ({ ...l, source: `${l.source}:intl`, items: l.items.filter(inCategory(cat)) }));
-      push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(intl, opts(o, { international: true, filter: categoryHygiene(cat) })), 20);
-      continue;
-    }
     const lists: SourceList<D>[] = [];
     for (const k of kinds) {
       const items = await p.category(cat, k, ids, 4);
       if (items.length) lists.push({ source: `${service}:cat:${cat.id}:${k}`, weight: WEIGHTS.category, service, items });
     }
-    if (lists.length) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o, { filter: apart(cat, () => true), ...(cat.id === 'anime' ? { languages: ['ja', 'en'] } : {}) })), 20);
+    if (cat.international) for (const l of pop) lists.push({ ...l, source: `${l.source}:intl` });
+    if (lists.some((l) => l.items.length)) push({ id: `${service}-cat-${cat.id}`, title: cat.title, layout: 'poster', service, category: cat.id }, fuse(lists, opts(o, { international: !!cat.international, filter: apart(cat, () => true), ...(cat.id === 'anime' ? { languages: ['ja', 'en'] } : {}) })), 20);
   }
   return rows;
 }
