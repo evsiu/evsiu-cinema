@@ -238,7 +238,7 @@ html.layout-tv body .settings-page.settings-calm.settings-split {
 html body .settings-page.settings-calm .set-split {
   display: flex;
   align-items: flex-start;
-  gap: 2.5rem;
+  gap: 2rem; /* (the list's own 0.5rem padding is part of the space between them) */
   padding: 1.5rem var(--gutter) 0;
 }
 html body .settings-page.settings-calm .set-nav {
@@ -248,7 +248,7 @@ html body .settings-page.settings-calm .set-nav {
   /* a list taller than the screen scrolls by itself, so its last categories are always reachable; the padding gives the lit pill room */
   max-height: calc(100vh - 7.5rem);
   box-sizing: border-box;
-  margin: -0.5rem;
+  margin: -0.5rem 0 -0.5rem -0.5rem;
   padding: 0.5rem;
   overflow-x: hidden;
   overflow-y: auto;
