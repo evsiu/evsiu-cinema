@@ -36,3 +36,32 @@ export function resolvePreviewVolume(mode: PreviewVolumeMode | undefined, custom
   if (mode === 'custom') return Math.min(clamp(num(custom) ?? 60), playback.v);
   return playback.muted ? 0 : playback.v;
 }
+
+/** the preview level chosen on one device (localStorage, per profile) */
+export interface OwnPreviewVolume {
+  mode: PreviewVolumeMode;
+  v: number;
+}
+type PreviewSettings = { previewVolume: number; previewVolumeMode: PreviewVolumeMode };
+
+export const previewVolumeKey = (profileId: string | undefined): string => `preview.volume.${profileId ?? ''}`;
+
+/**
+ * The settings as this device uses them. The preview level belongs to the device, like the player's: a level dragged to 26 % on a
+ * computer used to follow the profile to the TV and play every banner trailer there 17 dB down (Edison, 23 Dec). A device that never
+ * chose one keeps the profile's older value where there is a slider (that is where it was set), and plays at full where there is none.
+ */
+export function withOwnPreviewVolume<S extends PreviewSettings>(s: S, own: OwnPreviewVolume | null, slider: boolean): S {
+  if (own) return { ...s, previewVolumeMode: own.mode, previewVolume: own.v };
+  // (60: where "Custom" starts on a TV, not the computer's old level)
+  return slider ? s : { ...s, previewVolumeMode: 'match', previewVolume: 60 };
+}
+
+/** A settings change made here: what is new for this device's own level (null = untouched) and the copy that goes to the profile, whose level stays as it was. */
+export function splitPreviewVolume<S extends PreviewSettings>(next: S, shown: S, profile: S): { own: OwnPreviewVolume | null; shared: S } {
+  const touched = next.previewVolumeMode !== shown.previewVolumeMode || next.previewVolume !== shown.previewVolume;
+  return {
+    own: touched ? { mode: next.previewVolumeMode, v: next.previewVolume } : null,
+    shared: { ...next, previewVolumeMode: profile.previewVolumeMode, previewVolume: profile.previewVolume },
+  };
+}
