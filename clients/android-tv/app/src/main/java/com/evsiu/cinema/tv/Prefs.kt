@@ -73,6 +73,11 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_AUDIO_SYNC, 0)
         set(v) = sp.edit().putInt(KEY_AUDIO_SYNC, v.coerceIn(-500, 500)).apply()
 
+    /** After a skip (player info panel), ms: silence sent ahead of Dolby sound so the soundbar is awake when the picture starts; 0 = off (core/LeadIn.kt) */
+    var leadInMs: Int
+        get() = sp.getInt(KEY_LEAD_IN, 0)
+        set(v) = sp.edit().putInt(KEY_LEAD_IN, v.coerceIn(0, 2000)).apply()
+
     val effectiveSoundOutput: SoundOutput
         get() = AudioHealth.effective(soundOutput, audioFallback)
 
@@ -112,6 +117,7 @@ class Prefs(context: Context) {
         const val DV_VS10 = "vs10"
         private const val KEY_DV_DECODER = "dv_decoder"
         private const val KEY_AUDIO_SYNC = "audio_sync_ms"
+        private const val KEY_LEAD_IN = "lead_in_ms"
         const val KEY_AD_GEO = "adgeo:"
         const val KEY_LIVE_CC = "live_cc"
         const val KEY_FX_DIALOGUE = "fx_dialogue"
