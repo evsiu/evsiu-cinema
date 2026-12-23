@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { vodBufferFor, chunkFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hls';
+import { chunkFor, vodBufferFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hlsTuning';
 
 describe('VOD buffer fits the browser buffer (vodBufferFor)', () => {
   it('keeps the 60 s ahead / 20 s behind defaults for ordinary bitrates', () => {

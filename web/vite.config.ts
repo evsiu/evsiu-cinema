@@ -115,7 +115,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rollupOptions: {
       output: {
-        manualChunks: { hls: ['hls.js'] },
+        manualChunks: { hls: ['hls.js', fileURLToPath(new URL('./src/player/hlsTuning.ts', import.meta.url))] },
       },
     },
   },
