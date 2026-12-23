@@ -56,7 +56,7 @@ import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -1488,7 +1488,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const step = v.currentTime - u.t;
       const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
       const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
-      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0, since: now };
+      if (step) unstuck.current = { t: v.currentTime, ran: clockRan(step, u.ran), n: 0, since: now };
       else if (v.seeking || aheadSec < 2) u.since = now;
       else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
         u.n++;
