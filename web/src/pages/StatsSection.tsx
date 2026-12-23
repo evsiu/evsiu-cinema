@@ -42,14 +42,14 @@ export function reachSub(r: ReachEstimate): string {
   if (r.precise) return 'Estimate';
   const lo = roundEstimate(r.low);
   const hi = roundEstimate(r.high);
-  return lo === hi ? 'Estimate' : `Between ${fmt(lo)} and ${fmt(hi)}`;
+  return lo === hi ? 'Estimate' : `${fmt(lo)} to ${fmt(hi)}`;
 }
 
 /** the on-demand figure: an estimate once the sample can say something, "Counting" until then (never the library's count in its place) */
 function reachFigure(k: string, label: string, r: ReachEstimate): Figure {
   if (!r.ready) return { k, big: 'Counting', label, sub: `${fmt(r.checked)} checked so far` };
   const sub = reachSub(r);
-  return { k, big: `≈ ${fmt(roundEstimate(r.estimate))}`, label, sub: sub === 'Estimate' ? undefined : sub };
+  return { k, big: fmt(roundEstimate(r.estimate)), label, sub: sub === 'Estimate' ? undefined : sub };
 }
 
 export function StatsSection({ source }: { source: CinemaSource }) {
