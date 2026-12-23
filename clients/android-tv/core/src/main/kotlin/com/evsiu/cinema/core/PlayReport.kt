@@ -33,6 +33,9 @@ class PlayReport(private val openedAtMs: Long) {
     /** what the viewer picked in the Audio and Subtitles panels and what came of it, in order (a pick that did nothing left no trace on 22 Dec 2026) */
     private val picks = ArrayList<String>()
 
+    /** picture and sound after each start and skip */
+    val skips = SkipTimes()
+
     fun pick(what: String) {
         if (picks.size < MAX_PICKS) picks += what
     }
@@ -65,6 +68,7 @@ class PlayReport(private val openedAtMs: Long) {
         "mode" to mode,
         "errors" to errors.toList(),
         "picks" to picks.toList(),
+        "skips" to skips.lines(),
     )
 
     companion object {

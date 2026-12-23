@@ -68,6 +68,7 @@ import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioCapabilities
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
@@ -108,6 +109,7 @@ import com.evsiu.cinema.core.FrameRateMatcher
 import com.evsiu.cinema.core.GuideRefresh
 import com.evsiu.cinema.core.KeyMap
 import com.evsiu.cinema.core.SelfFocus
+import com.evsiu.cinema.core.LeadIn
 import com.evsiu.cinema.core.LiveAdPlanner
 import com.evsiu.cinema.core.LiveBuffer
 import com.evsiu.cinema.core.LiveBarSmoother
@@ -697,6 +699,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .build(),
         )
         syncUs = prefs.audioSyncMs * 1000L
+        // not on live channels: changing channels has to stay quick
+        leadInMs = if (isLive) 0 else prefs.leadInMs
+        leadInPossible = false
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
         // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
         // decoder for DV 8.x (HDR10 + HDR10+ reach the TV untouched) instead of a conversion on the box (core/HdrEvidence.kt)
@@ -752,6 +757,14 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 playReport.underruns++
                 onAudioUnderrun()
             }
+            // how long picture and sound took after each start and skip (core/SkipTimes.kt)
+            override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) playReport.skips.begin(SystemClock.elapsedRealtime(), newPosition.positionMs)
+            }
+            override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+                val ago = (System.currentTimeMillis() - playoutStartSystemTimeMs).coerceAtLeast(0L)
+                playReport.skips.sound(SystemClock.elapsedRealtime() - ago, streamLeadMs)
+            }
             // the play report: what really decoded (core/PlayReport.kt)
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 playReport.videoDecoder = decoderName
@@ -771,6 +784,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
                 playReport.firstFrame(SystemClock.elapsedRealtime())
+                playReport.skips.picture(SystemClock.elapsedRealtime())
                 passthroughFormat()?.name?.let { playReport.passthrough = it }
             }
         })
@@ -865,6 +879,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun start(sec: Double) {
         val p = player ?: return
         hidePanel()
+        playReport.skips.begin(SystemClock.elapsedRealtime(), (sec * 1000).roundToLong())
         p.setMediaItem(mediaItem(), (sec * 1000).roundToLong())
         p.prepare()
         // a film's or episode's pre-roll: the picture is already loading and waits behind the ad
@@ -904,7 +919,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val full = DeviceProbe.adbLocalNow()?.let { r + ("adbLocal" to it) } ?: r
         // the same report straight to the server's diagnostics too (DiagSender.kt), with what the picture and sound settings were
         DiagSender.send(com.evsiu.cinema.core.Diag.KIND_PLAY, full + mapOf("title" to spec.title, "live" to isLive, "dvDecoder" to prefs.dvDecoder,
-            "sound" to prefs.soundOutput, "audioSyncMs" to prefs.audioSyncMs, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
+            "sound" to prefs.soundOutput, "audioSyncMs" to prefs.audioSyncMs, "leadInMs" to prefs.leadInMs, "afr" to prefs.frameRateMatching, "tunneling" to prefs.tunneling) + displayNow())
         return mapOf("report" to full)
     }
 
@@ -3059,8 +3074,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
             playReport.bareSink = r.bare
             checkSoundPlug(r.bare)
             if (r.added.isEmpty() && !r.bare) return object : DefaultRenderersFactory(this) {
-                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
-                    super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)?.let { SyncedSink(it) }
+                // Media3's own sink and stream provider, with the lead-in in between (LeadInOutput.kt)
+                override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink {
+                    val streams = AudioTrackAudioOutputProvider.Builder(context).build()
+                    leadInPossible = !isLive
+                    return SyncedSink(
+                        DefaultAudioSink.Builder(context)
+                            .setAudioOutputProvider(LeadInProvider(streams, { leadInMs }) { streamLeadMs = it })
+                            .setEnableFloatOutput(enableFloatOutput)
+                            .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                            .build(),
+                    ) { streams.audioCapabilities }
+                }
             }
             val enc = DeviceProbe.ENCODINGS.filterValues { it in r.formats }.keys
             return fixedSink(AudioCapabilities((enc + C.ENCODING_PCM_16BIT).toIntArray(), r.maxChannels))
@@ -3118,12 +3143,21 @@ class PlayerActivity : TvActivity(), Player.Listener {
     /** the lip-sync offset in µs, read by the playback thread on every clock read (Prefs.audioSyncMs, changed live in the info panel) */
     @Volatile private var syncUs = 0L
 
+    /** silence ahead of the sound after a start or skip, ms (Prefs.leadInMs, core/LeadIn.kt), read when a new sound stream opens */
+    @Volatile private var leadInMs = 0
+    /** what the stream now open really began with (0 = nothing: off, or not Dolby) */
+    @Volatile private var streamLeadMs = 0
+    private var leadInPossible = false
+
     /**
      * Lip sync (Edison, 20 Dec 2026: "there is audio delays"): the audio clock the video follows is moved by [syncUs], so with a
      * positive offset every frame is shown that much later (the picture waits for a soundbar that decodes Atmos / TrueHD late),
      * negative shows it earlier. Works the same for decoded sound and bitstreams (the clock, not the samples, moves).
      */
-    private inner class SyncedSink(sink: AudioSink) : androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
+    private inner class SyncedSink(sink: AudioSink, private val caps: (() -> AudioCapabilities?)? = null) : androidx.media3.exoplayer.audio.ForwardingAudioSink(sink) {
+        // the sink only knows its capabilities from Media3's own stream provider, not from a wrapped one
+        override fun getAudioCapabilities(): AudioCapabilities? = if (caps != null) caps.invoke() else super.getAudioCapabilities()
+
         override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
             val p = super.getCurrentPositionUs(sourceEnded)
             return if (p == AudioSink.CURRENT_POSITION_NOT_SET) p else (p - syncUs).coerceAtLeast(0L)
@@ -3221,7 +3255,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun audioName(f: Format): String? = AudioPick.codecName(f.sampleMimeType)
 
     /** What is really reaching the TV and soundbar (for the Fire TV test plan: Atmos, HDR, frame rate). */
-    /** [fromEnd]: which switch keeps the focus when the panel is redrawn (4 = frame rate ... 1 = audio sync) */
+    /** [fromEnd]: which switch keeps the focus when the panel is redrawn (4 = frame rate ... 1 = audio sync, 0 = after a skip) */
     private fun showInfoPanel(fromEnd: Int = 4) {
         val p = player ?: return
         val v = p.videoFormat
@@ -3272,7 +3306,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
             syncUs = prefs.audioSyncMs * 1000L
             showInfoPanel(1)
         }
-        showPanel(getString(R.string.info), items, items.size - fromEnd)
+        // After a skip: the soundbar gets silence first and the picture waits for it; heard from the next skip on
+        if (leadInPossible) items += "${getString(R.string.lead_in)}: ${if (prefs.leadInMs == 0) getString(R.string.lead_in_off) else getString(R.string.lead_in_on, prefs.leadInMs)}" to {
+            prefs.leadInMs = LeadIn.next(prefs.leadInMs)
+            leadInMs = prefs.leadInMs
+            showInfoPanel(0)
+        }
+        showPanel(getString(R.string.info), items, items.size - fromEnd - (if (leadInPossible) 1 else 0))
     }
 
     // ---------------------------------------------------------------- touch (phones / tablets; the D-pad path above is untouched)
