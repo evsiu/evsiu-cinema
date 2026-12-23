@@ -42,7 +42,9 @@ export function fadeSupported(): boolean {
  * new tab is marked and its underline slides for SLIDE_MS (zl-black-glass.css) with the old page still up, and only then the page changes.
  */
 const hasClass = (c: string): boolean => !!doc()?.documentElement?.classList?.contains(c);
-const barFirst = (): boolean => hasClass('layout-tv');
+/** the profile picker has no bar to slide: waiting there only left the old page answering the remote (Back on the picker counted as Back on Home, LG) */
+const NO_BAR = /^\/profiles(?:\/|$)/;
+const barFirst = (from: string, to: string): boolean => hasClass('layout-tv') && !NO_BAR.test(from) && !NO_BAR.test(to);
 export const SLIDE_MS = 150;
 /** a 4K TV box (the Zidoo): blending two full 3840 x 2160 pictures on every frame is too much, so a page changes in one step there. It still runs as a
  *  transition (without a fade, styles/glass-baked.css), so the old page shows until the new one's pictures are in; an in-page switch is applied at once */
@@ -180,7 +182,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     return false;
   }
   const needs = prepare?.(to, from) ?? null;
-  const ready = barFirst() ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
+  const ready = barFirst(from, to) ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
   if (!ready) {
     setPending(null);
     start(update, true, () => token !== prepToken);

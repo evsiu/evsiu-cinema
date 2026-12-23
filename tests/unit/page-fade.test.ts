@@ -247,6 +247,12 @@ describe('on a TV the top bar answers first (23 Dec 2026)', () => {
     expect(update).toHaveBeenCalledTimes(1);
     expect(fadePending()).toBeNull();
   });
+  it.each([['/', '/profiles'], ['/profiles', '/']])('no wait from %s to %s: the profile picker has no bar, and the remote must answer for the page on screen', (from, to) => {
+    fakeDoc(true, ['layout-tv']);
+    expect(fadeLocation(from, to, vi.fn())).toBe(true);
+    expect(fadePending()).toBeNull();
+    expect(done).toHaveLength(1);
+  });
   it('the slide is over before the page is built', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync(new URL('../../web/src/styles/zl-black-glass.css', import.meta.url), 'utf8');
