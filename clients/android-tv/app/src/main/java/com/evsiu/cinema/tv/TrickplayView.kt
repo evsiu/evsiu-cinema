@@ -68,7 +68,7 @@ class TrickplayView @JvmOverloads constructor(context: Context, attrs: Attribute
         invalidate()
     }
 
-    private fun labelH(): Float = (if (chapter.isNullOrEmpty()) 24 else 40) * dp
+    private fun labelH(): Float = (if (chapter.isNullOrEmpty()) 24 else 43) * dp
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val thumb = if (bitmap != null) thumbH + pad else 0f
@@ -90,7 +90,7 @@ class TrickplayView @JvmOverloads constructor(context: Context, attrs: Attribute
             y += thumbH + pad
         }
         canvas.drawText(time, width / 2f, y + 16 * dp, timePaint)
-        chapter?.takeIf { it.isNotEmpty() }?.let { canvas.drawText(ellipsize(it, chapterPaint, width - 2 * pad), width / 2f, y + 33 * dp, chapterPaint) }
+        chapter?.takeIf { it.isNotEmpty() }?.let { canvas.drawText(ellipsize(it, chapterPaint, width - 2 * pad), width / 2f, y + 34 * dp, chapterPaint) }
     }
 
     private fun ellipsize(s: String, p: Paint, maxPx: Float): String {

@@ -20,7 +20,7 @@ html.layout-tv .vp-ttl-sub { font-size: max(var(--tv-lab, 22px), calc(1.2rem * v
 html.layout-tv .vp-scrubber { padding: calc(1rem * var(--tvs, 1)) 0; border-radius: 12px; }
 html.layout-tv .vp-track { height: 8px; border-radius: 4px; }
 html.layout-tv .vp-fill { border-radius: 4px; }
-html.layout-tv .vp-times { margin: calc(0.3rem * var(--tvs, 1)) 0 calc(0.9rem * var(--tvs, 1)); }
+html.layout-tv .vp-times { margin: calc(0.8rem * var(--tvs, 1)) 0 calc(0.8rem * var(--tvs, 1)); }
 html.layout-tv .vp-times > span { font-weight: 400; }
 html.layout-tv .vp-buttons { gap: calc(0.7rem * var(--tvs, 1)); }
 html.layout-tv .vp-btn { width: calc(3.9rem * var(--tvs, 1)); height: calc(3.9rem * var(--tvs, 1)); }
@@ -33,7 +33,7 @@ html.layout-tv .vp-more-row .vp-btn { width: auto; min-width: calc(3.9rem * var(
 html.layout-tv .vp-more-row .vp-btn::after { font-size: max(var(--tv-lab, 22px), calc(1rem * var(--tvs, 1))); letter-spacing: 0.01em; }
 /* the scrub head and its time bubble: the same glass pill, one step larger */
 html.layout-tv .vp .vp-head { width: calc(12px * var(--tvs, 1)); height: calc(44px * var(--tvs, 1)); border-radius: 6px; }
-html.layout-tv .vp .vp-trick { bottom: calc(2.4rem * var(--tvs, 1)); }
+html.layout-tv .vp .vp-trick-chap { font-size: var(--tv-lab, 22px); padding: 0.15rem 0.9rem; }
 /* the tab strip (Info / InSight / Episodes / Subtitles / Audio) and its panel, same pill, bigger tabs, inside the top safe edge */
 html.layout-tv .vp-strip { top: calc(3.4rem * var(--tvs, 1)); padding: calc(0.5rem * var(--tvs, 1)); }
 html.layout-tv .vp-strip-tab { height: calc(3.6rem * var(--tvs, 1)); padding: 0 calc(1.8rem * var(--tvs, 1)); font-size: max(var(--tv-lab, 22px), calc(1.2rem * var(--tvs, 1))); font-weight: 400; }
