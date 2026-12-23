@@ -93,7 +93,7 @@ test('a level chosen on the TV holds on the TV', async ({ page }) => {
 
 test('Settings: choosing a level on the TV stays on that TV', async ({ page }) => {
   await openHome(page, null, PROFILE, 'tv');
-  await page.goto('/settings/appearance?layout=tv');
+  await page.goto('/settings/playback?layout=tv');
   const row = page.getByTestId('setting-previewVolumeMode');
   await expect(row).toContainText('Match playback', { timeout: 30_000 });
   await row.click();
