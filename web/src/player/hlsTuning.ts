@@ -84,16 +84,29 @@ export const VOD_LOAD_POLICIES = {
  *  sound (92 KB), so sound sent in 0.64 s parts (server/src/playback/audiohls.ts SEG_PARTS) still waited for its last one, and so did
  *  the picture beside it. Sound is passed on from 4 KB; everything else as hls.js does it. */
 export const SOUND_CHUNK = 4096;
-export function chunkFor(type: string | undefined, highWaterMark: number | undefined): number | undefined {
-  return type === 'audio' && highWaterMark !== undefined && Number.isFinite(highWaterMark) ? Math.min(SOUND_CHUNK, highWaterMark) : highWaterMark;
+export function chunkFor(type: string | undefined, highWaterMark: number | undefined, clockKnown = true): number | undefined {
+  if (type !== 'audio' || highWaterMark === undefined || !Number.isFinite(highWaterMark)) return highWaterMark;
+  return clockKnown ? Math.min(SOUND_CHUNK, highWaterMark) : Infinity;
 }
-export function soundFirstLoader(Base: typeof FetchLoader): HlsConfig['fLoader'] {
-  if (typeof fetch !== 'function' || typeof ReadableStream !== 'function') return undefined;
-  return class extends Base {
+/** what hls.js tells about the picture's clock (INIT_PTS_FOUND) */
+interface ClockHls {
+  on(ev: string, fn: (ev: string, data: { id?: string; frag?: { cc?: number } }) => void): void;
+}
+/** The sound's loader, and `watch`, which must be called right after `new Hls`.
+ *  Until the picture's clock is known (the first picture piece of a start) hls.js parks sound in a cache. A part that comes in after the
+ *  clock is found but before hls.js's next 100 ms tick overtakes the parked ones: the last part is lost, the piece never counts as
+ *  buffered and no further sound is asked for (23 Dec live, Ray Gunn: frozen at a start for 60 s; tests/av-sync/start-race.ts: 14 of 72
+ *  starts). So until then a sound piece is handed over whole, as without `progressive`; a jump knows the clock already. */
+export function soundFirstLoader(Base: typeof FetchLoader): { fLoader: HlsConfig['fLoader']; watch: (h: ClockHls, initPtsFound: string) => void } {
+  const known = new Set<number>();
+  const watch = (h: ClockHls, initPtsFound: string) => h.on(initPtsFound, (_e, d) => void (d.id === 'main' && known.add(d.frag?.cc ?? 0)));
+  if (typeof fetch !== 'function' || typeof ReadableStream !== 'function') return { fLoader: undefined, watch };
+  const fLoader = class extends Base {
     load(...[context, config, callbacks]: Parameters<FetchLoader['load']>): void {
-      const type = (context as Partial<FragmentLoaderContext>).frag?.type;
-      config.highWaterMark = chunkFor(type, config.highWaterMark) ?? 0; // (made for this one load; hls.js reads its timeout back from it)
+      const frag = (context as Partial<FragmentLoaderContext>).frag;
+      config.highWaterMark = chunkFor(frag?.type, config.highWaterMark, known.has(frag?.cc ?? 0)) ?? 0; // (made for this one load; hls.js reads its timeout back from it)
       super.load(context, config, callbacks);
     }
   } as unknown as HlsConfig['fLoader'];
+  return { fLoader, watch };
 }

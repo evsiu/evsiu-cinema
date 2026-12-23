@@ -73,7 +73,9 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
         v.src = url;
         return;
       }
-      h = new Ctor({ startPosition: o.startSec || -1, ...tuning.HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : { ...tuning.VOD_LOAD_POLICIES, fLoader: tuning.soundFirstLoader(FetchLoader) }), ...o.config });
+      const sound = tuning.soundFirstLoader(FetchLoader);
+      h = new Ctor({ startPosition: o.startSec || -1, ...tuning.HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : { ...tuning.VOD_LOAD_POLICIES, fLoader: sound.fLoader }), ...o.config });
+      sound.watch(h as never, Ctor.Events.INIT_PTS_FOUND);
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
         if (destroyed || !data.fatal) return;

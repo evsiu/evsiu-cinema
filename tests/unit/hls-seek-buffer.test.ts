@@ -79,4 +79,8 @@ describe('sound is passed on as it arrives', () => {
     expect(chunkFor('audio', Infinity)).toBe(Infinity);
     expect(chunkFor('audio', undefined)).toBeUndefined();
   });
+  it('whole until the picture\'s clock is known: a late part overtook the ones hls.js had parked and the start froze', () => {
+    expect(chunkFor('audio', 131072, false)).toBe(Infinity);
+    expect(chunkFor('main', 131072, false)).toBe(131072);
+  });
 });
