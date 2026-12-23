@@ -50,7 +50,7 @@ export function SetupPage() {
   const [restarting, setRestarting] = useState(false);
   const [storage, setStorage] = useState<StorageView | null>(null);
   const [saves, setSaves] = useState(0);
-  const { health, at: checkedAt, failed } = useSetupHealth(source, !!profile?.isAdmin, saves);
+  const { health, at: checkedAt, failed } = useSetupHealth(source, !!profile?.isAdmin, saves, true);
   const checks = new Map((health?.services ?? []).map((x) => [x.id, x]));
   useInitialFocus('SETUP-updates', [!!v]);
 

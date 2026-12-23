@@ -786,7 +786,8 @@ export default function SettingsPage() {
   // wide screens always show a pane (the first category when none is named); phones show the list until one is picked
   const open = known ?? (split ? cats[0] : undefined);
   // (the list on a phone starts with nothing lit: a touch screen has no focus to show)
-  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
+  // Right on another category opens it and goes in: on a slow TV the page's own focus came last and pulled it back to the list
+  useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id], (cur) => !!document.querySelector(`[data-testid="settings-pane-${open?.id}"] [data-fk="${CSS.escape(cur)}"]`));
   const go = (id: string) => nav(`/settings/${id}${loc.search}`, { replace: split });
   // D-pad between the side list and the pane (tvOS): both are `data-nav-lane` (nav/spatial.tsx), so Up / Down stay in their column
   // and Left past the pane's edge goes back to the open category.

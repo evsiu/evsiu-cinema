@@ -7,8 +7,9 @@ export type SetupHealth = { problem?: string; attention: Array<{ id?: string; la
 
 const EVERY_MS = 30_000;
 
-/** redo: a new value asks again at once (after a Save). at: when the answer came; failed: the last ask got no answer */
-export function useSetupHealth(source: unknown, on = true, redo: unknown = 0): { health: SetupHealth | null; at: number; failed: boolean } {
+/** redo: a new value asks again at once (after a Save). at: when the answer came; failed: the last ask got no answer.
+ * timed: the page needs `at` of every answer; without it the same answer again redraws nothing */
+export function useSetupHealth(source: unknown, on = true, redo: unknown = 0, timed = false): { health: SetupHealth | null; at: number; failed: boolean } {
   const [s, set] = useState<{ health: SetupHealth | null; at: number; failed: boolean }>({ health: null, at: 0, failed: false });
   useEffect(() => {
     const api = source as { setupHealth?: () => Promise<SetupHealth> };
@@ -17,7 +18,7 @@ export function useSetupHealth(source: unknown, on = true, redo: unknown = 0): {
     const ask = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       api.setupHealth!().then(
-        (health) => live && set({ health, at: Date.now(), failed: false }),
+        (health) => live && set((was) => (!timed && was.health && JSON.stringify(was.health.attention) === JSON.stringify(health.attention) && was.health.problem === health.problem && was.health.update === health.update && was.health.current === health.current ? was : { health, at: Date.now(), failed: false })),
         // an old answer is not shown as today's truth
         () => live && set({ health: null, at: 0, failed: true }),
       );
@@ -28,6 +29,6 @@ export function useSetupHealth(source: unknown, on = true, redo: unknown = 0): {
       live = false;
       clearInterval(t);
     };
-  }, [source, on, redo]);
+  }, [source, on, redo, timed]);
   return s;
 }
