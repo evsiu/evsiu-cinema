@@ -92,13 +92,16 @@ export function fadesBetween(from: string, to: string, zoomBack = false): boolea
 let inUpdate = false;
 let navInUpdate = false;
 
-function start(update: () => void, waitForPage: boolean): void {
+function start(update: () => void, waitForPage: boolean, stale: () => boolean = () => false): void {
   const d = doc()!;
   running = true;
   let applied = false;
   const apply = () => {
     if (applied) return;
     applied = true;
+    // the browser calls back a moment after it was asked: Back pressed in that gap is already on screen, and this older
+    // page must not be put over it (the address said one page, the screen showed another; 23 Dec 2026)
+    if (stale()) return;
     setPending(null);
     update();
   };
@@ -108,6 +111,7 @@ function start(update: () => void, waitForPage: boolean): void {
   try {
     vt = d.startViewTransition!(async () => {
       clearTimeout(safety);
+      if (stale()) return apply();
       const committed = new Promise<void>((res) => (commitWaiter = res));
       inUpdate = true;
       navInUpdate = false;
@@ -166,7 +170,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   const ready = prepare?.(to, from) ?? null;
   if (!ready) {
     setPending(null);
-    start(update, true);
+    start(update, true, () => token !== prepToken);
     return true;
   }
   // the new page's code / first answer is still coming: the screen stays live meanwhile (the top bar marks the new tab at once,
@@ -175,7 +179,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   setPending(to);
   void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
     if (token !== prepToken) return;
-    if (allowed()) start(update, true);
+    if (allowed()) start(update, true, () => token !== prepToken);
     else {
       setPending(null);
       update();
