@@ -87,14 +87,6 @@ export class SessionStore<S extends StoredSession> {
     this.prune();
   }
 
-  get size(): number {
-    return this.m.size;
-  }
-
-  has(id: string): boolean {
-    return !!this.get(id);
-  }
-
   get(id: string): S | undefined {
     if (!id) return undefined;
     const hit = this.m.get(id);
@@ -313,12 +305,6 @@ export class PlayTokenStore<T extends StoredPlayToken> {
     } catch {
       return undefined;
     }
-  }
-  take(t: string): T | undefined {
-    const v = this.get(t);
-    this.m.delete(t);
-    this.db.prepare('DELETE FROM play_tokens WHERE tok_hash = ?').run(sha(t));
-    return v;
   }
   revoke(pred: (v: T) => boolean): void {
     for (const [k, e] of this.m) if (pred(e.v)) {

@@ -6,6 +6,7 @@
 //   BASE=http://<server>:8473 SESSION=<admin session> node scripts/box-shell.mjs 'getprop | grep -i adb'
 //   BASE=... SESSION=... node scripts/box-shell.mjs --key down
 //   BASE=... SESSION=... node scripts/box-shell.mjs --probe          (the ADB / developer checks in one go)
+//   BASE=... SESSION=... node scripts/box-shell.mjs --bench          (the open page scrolls and measures itself for about two minutes; result: client log "bench")
 //   DEVICE=<test mode device id> picks one box when several are in test mode (default: the newest).
 const BASE = (process.env.BASE ?? '').replace(/\/$/, '');
 const SESSION = process.env.SESSION ?? '';
@@ -42,6 +43,11 @@ async function main() {
       await new Promise((r) => setTimeout(r, 4500)); // the box asks every 4 s
     }
     console.log(`pressed ${args.slice(1).join(' ')} on ${dev.name}`);
+    return;
+  }
+  if (args[0] === '--bench') {
+    await api('/api/testmode/send', { method: 'POST', body: JSON.stringify({ device: dev.id, cmd: { kind: 'bench' } }) });
+    console.log(`${dev.name} measures itself now; its "bench" line is in the server log in about two minutes`);
     return;
   }
   const cmd = args[0] === '--probe' ? PROBE : args.join(' ');

@@ -138,15 +138,12 @@ html.glass-lite .seasonal-backdrop { display: none; }
 
 /* ======================= Collections redesign ======================= */
 /* hub */
-.hub-head { padding: 0 var(--gutter); margin-bottom: 1.2rem; }
-.hub-head .page-title { margin-bottom: 0.3rem; }
 .hub-grid { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); grid-auto-flow: dense; }
 .collection-tile {
   position: relative; overflow: hidden; isolation: isolate; min-height: 5.6rem;
   border: 1px solid hsl(var(--ch, 200) 40% 40% / 0.45);
   background: linear-gradient(135deg, hsl(var(--ch, 200) 45% 22% / 0.9), hsl(calc(var(--ch, 200) + 30) 40% 12% / 0.95));
 }
-.collection-tile .tile-wash { position: absolute; inset: 0; z-index: -1; background: radial-gradient(120% 140% at 100% 0%, hsl(var(--ch, 200) 70% 55% / 0.28), transparent 60%); }
 .collection-tile .collection-glyph { position: relative; z-index: 1; }
 .collection-tile .tile-text { position: relative; z-index: 1; }
 .collection-tile .tile-title { line-height: 1.2; text-wrap: balance; }
@@ -189,8 +186,6 @@ html.layout-tv .curated-head { padding-top: calc(var(--tab-h) + 3rem); }
   .cp-fan { display: none; }
   .collection-tile.feature { grid-column: auto; }
 }
-.hub-head .page-title { padding: 0; margin: calc(var(--tab-h) + 5.4rem) 0 0.3rem; }
-html.layout-tv .hub-head .page-title { margin-top: calc(var(--tab-h) + 3rem); }
 .cp-bar .find-band { padding: 0; margin: 0; }
 
 /* ---- v2: covers, chapters, shelves, group personas ---- */

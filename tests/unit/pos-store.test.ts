@@ -2,11 +2,11 @@
 // focus fallbacks into changed content, and the tick-by-tick plan (scroll offsets wait for the content, focus waits for the offsets).
 import { describe, expect, it } from 'vitest';
 import {
-  PosStore, RESTORE_FALLBACK_MS, RESTORE_FINAL_MS, RESTORE_HARD_MS, RESTORE_NUDGE_MS, canApply, clampOffset, emptySnapshot, fallbackKeys, histKey, isContentKey, isTabRoot, planRestore,
+  PosStore, RESTORE_FALLBACK_MS, RESTORE_FINAL_MS, RESTORE_HARD_MS, RESTORE_NUDGE_MS, canApply, clampOffset, fallbackKeys, histKey, isContentKey, isTabRoot, planRestore,
   listPrefix, nearestSibling, resolveFocus, restoreKeyFor, sameSnapshot, tabKey, type PosSnapshot, type RestoreProbe,
 } from '../../web/src/nav/posStore';
 
-const snap = (over: Partial<PosSnapshot> = {}, at = 1000): PosSnapshot => ({ ...emptySnapshot('/title/show/x', at), ...over });
+const snap = (over: Partial<PosSnapshot> = {}, at = 1000): PosSnapshot => ({ at, path: '/title/show/x', y: 0, scrollers: {}, focus: null, ui: {}, ...over });
 
 describe('PosStore', () => {
   it('returns what was put, and nothing for an unknown key', () => {

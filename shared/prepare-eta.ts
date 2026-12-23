@@ -58,13 +58,6 @@ export function fmtBytes(n: number): string {
   return `${Math.round(n / 1e3)} KB`;
 }
 export const fmtSpeed = (bps: number): string => `${fmtBytes(bps)}/s`;
-export function fmtEta(sec: number): string {
-  if (sec < 45) return 'under a minute';
-  if (sec < 3600) return `about ${Math.max(1, Math.round(sec / 60))} min`;
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
-  return `about ${h} h${m ? ` ${m} min` : ''}`;
-}
 export function fmtElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

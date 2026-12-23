@@ -33,7 +33,6 @@
   .kind-actions .seg { flex: 0 0 auto; white-space: nowrap; min-width: 2.6rem; justify-content: center; padding-left: 0.7rem; padding-right: 0.7rem; }
   .kind-actions .seg .seg-label { display: none; }
   .kind-actions .page-find { order: -1; flex: 1 1 0; width: auto; min-width: 0; }
-  .kind-actions .kind-nomatch { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 
 /* ---- round 32: one Back control on every sub-screen ---- */
@@ -101,23 +100,7 @@
 .rec-del-wrap { display: contents; }
 
 /* ---- round 33: the Preparing screen in the glass look; numbers are real (shared/prepare-eta.ts) ---- */
-.prepare-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 1.1rem;
-  align-items: stretch;
-  width: min(44rem, 100%);
-  max-width: none;
-  padding: 2rem 2.2rem 1.6rem;
-  border-radius: 28px;
-  text-align: left;
-}
 .prepare-veil { background: linear-gradient(180deg, rgba(10, 11, 16, 0.55), rgba(10, 11, 16, 0.82)); }
-.prepare-head { display: flex; gap: 1.3rem; align-items: center; }
-.prepare-poster { flex: none; width: 5.6rem; aspect-ratio: 2 / 3; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
-@supports not (aspect-ratio: 1 / 1) { .prepare-poster { height: 8.4rem; } }
-.prepare-poster .art, .prepare-poster img { width: 100%; height: 100%; object-fit: cover; }
 .prepare-headtext { min-width: 0; }
 .prepare-title { font-size: clamp(1.7rem, 3.4vw, 2.6rem); margin: 0.2rem 0 0; line-height: 1.1; }
 .prepare-ep { display: block; margin-top: 0.3rem; color: var(--ink2, #cfc9ba); font-size: 1.05rem; }
@@ -126,15 +109,9 @@
 .prepare-numbers .prepare-pct { position: static; font-size: 1.5rem; font-weight: 500; color: #f5f1ea; }
 .prepare-elapsed { margin-left: auto; opacity: 0.8; }
 .prepare-msg { margin: 0; font-size: 1.05rem; }
-.prepare-steps { margin: 0.2rem 0 0.4rem; gap: 0.5rem; }
-.prepare-steps li { gap: 0.75rem; }
-.prepare-steps li .step-label { flex: 1; }
-.prepare-steps li .step-time { font-size: 0.85rem; opacity: 0.7; font-variant-numeric: tabular-nums; }
 .prepare-actions { margin-bottom: 0; }
 @media (max-width: 760px) {
   .prepare { padding: 1rem; align-items: end; }
-  .prepare-card { padding: 1.4rem 1.2rem 1.2rem; text-align: left; flex-direction: column; gap: 0.9rem; }
-  .prepare-steps { align-items: stretch; }
   .prepare-elapsed { margin-left: 0; }
 }
 
@@ -154,10 +131,9 @@
 
 /* TV: focus changes are instant. Measured at 6x CPU on the Home D-pad burst, the focus transitions alone cost
    ~40% of key-to-paint (p90 168 -> 104 ms); a remote moves faster than a 150 ms ease can finish anyway. */
-html.tv .card, html.tv .card-art, html.tv .card-art::after, html.tv .top10-card, html.tv .land-play,
-html.tv .tab, html.tv .tab-chip, html.tv .chip, html.tv .btn, html.tv .icon-btn, html.tv .avatar-btn,
-html.tv .osk-key, html.tv .setting, html.tv .typeahead-item, html.tv .profile-avatar,
-html.tv .prog, html.tv .vp-btn, html.tv .vp-opt { transition: none !important; }
+html.tv .card, html.tv .card-art, html.tv .card-art::after, html.tv .top10-card,
+html.tv .tab, html.tv .chip, html.tv .btn, html.tv .icon-btn, html.tv .avatar-btn,
+html.tv .osk-key, html.tv .setting, html.tv .typeahead-item, html.tv .profile-avatar, html.tv .vp-btn, html.tv .vp-opt { transition: none !important; }
 .rail-unstick { scroll-snap-type: none !important; scroll-behavior: auto !important; }
 /* the banner's buttons stay on one row too once the screen is big enough (Edison, 15 Dec 2026): round buttons keep their size,
    Play gives up room; on a phone (760 px and under) they may break onto a second line */

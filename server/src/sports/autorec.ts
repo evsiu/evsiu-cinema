@@ -75,10 +75,6 @@ export class AutoRecorder {
     return (this.d.now ?? Date.now)();
   }
 
-  rules(): AutoRecRules {
-    return this.d.store.rules();
-  }
-
   /** new rules from the page, stored (the route then runs a fresh pass, so the page shows what they scheduled) */
   setRules(x: unknown): AutoRecRules {
     const r = cleanAutoRecRules(x);

@@ -11,7 +11,8 @@ let film: RealFilm | undefined;
 let made: boolean | undefined;
 test.afterAll(() => film?.close());
 
-async function open(page: Page) {
+/** @param late says of a piece of the film whether the server gives up on it this time (504 audio_timeout) */
+async function open(page: Page, late?: (path: string) => boolean | Promise<boolean>) {
   await page.goto(`${LIVE}/profiles`);
   const h264 = await page.evaluate(() => { const M = window.MediaSource ?? (window as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource; return !M || (M.isTypeSupported('video/mp4;codecs="avc1.42C01E"') && M.isTypeSupported('audio/mp4;codecs="mp4a.40.2"')); });
   if (!film || made !== h264) film = realFilm((made = h264));
@@ -20,6 +21,7 @@ async function open(page: Page) {
     const path = new URL(r.request().url()).pathname.replace('/realfilm/', '');
     // the server reads a whole Blu-ray track out of the whole film first, minutes on a cold one: the first line must not wait for it
     if (path === 'whole.sup') return;
+    if (await late?.(path)) return r.fulfill({ status: 504, contentType: 'application/json', body: '{"code":"audio_timeout"}' }).catch(() => {});
     if (path === 'whole.ass') await new Promise((res) => setTimeout(res, 3000));
     const a = await film!.answer(path);
     await (a ? r.fulfill({ status: 200, contentType: a.type, body: a.body }) : r.fulfill({ status: 404 })).catch(() => {});
@@ -61,6 +63,20 @@ const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.messa
 /** the film goes on by itself */
 const runsOn = (page: Page, from: number) => expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(explain(page));
 
+/** the jumps the player made (a seek that lands more than 3 s from where the film was), since this was first called */
+const jumps = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { __jumps?: string[] };
+  if (!w.__jumps) {
+    const said: string[] = (w.__jumps = []);
+    const v = document.querySelector<HTMLVideoElement>('.vp video')!;
+    let last = v.currentTime;
+    v.addEventListener('seeking', () => { if (Math.abs(v.currentTime - last) > 3) said.push(`${last.toFixed(1)} to ${v.currentTime.toFixed(1)}`); });
+    // (a jump is marked at once, its event comes later: a sample in between would hide it)
+    setInterval(() => { if (!v.seeking) last = v.currentTime; }, 50);
+  }
+  return w.__jumps;
+});
+
 /** the strongest tone coming out of the player right now, in Hz (0 = silence) */
 const heard = (page: Page) => page.evaluate(async () => {
   const w = window as unknown as { __ear?: { ac: AudioContext; an: AnalyserNode; v: HTMLVideoElement } };
@@ -84,7 +100,7 @@ const heard = (page: Page) => page.evaluate(async () => {
 });
 const hears = (page: Page, language: string) => {
   const hz = VOICES.find((v) => v.language === language)!.hz;
-  return expect.poll(async () => Math.abs((await heard(page)) - hz) < 15, { timeout: 15_000, message: `${language} (${hz} Hz) is heard` }).toBe(true);
+  return expect.poll(async () => Math.abs((await heard(page)) - hz) < 15, { timeout: 15_000, message: `${language} (${hz} Hz) is heard` }).toBe(true).catch(explain(page));
 };
 
 async function panel(page: Page) {
@@ -100,8 +116,9 @@ const languages = async (page: Page, subs: boolean) =>
   (await (await panel(page)).locator(subs ? '.vp-opt[data-testid^="sub-"]:not([data-testid="sub-off"])' : '.vp-opt:not([data-testid^="sub-"])').allInnerTexts())
     .map((t) => /English|Portuguese|Japanese|French/.exec(t)?.[0]).filter(Boolean);
 
-test('the sound that is picked is the sound that is heard, English first in both lists', async ({ page }) => {
+test('the sound that is picked is the sound that is heard, English first in both lists', async ({ page, browserName }) => {
   await open(page);
+  await jumps(page);
   await hears(page, 'eng');
   expect(await languages(page, false)).toEqual(['English', 'Portuguese', 'Japanese']);
   expect(await languages(page, true)).toEqual(['English', 'French', 'Japanese', 'Portuguese']);
@@ -112,13 +129,17 @@ test('the sound that is picked is the sound that is heard, English first in both
     // at the same spot, still running, and English still leads the list
     const after = await time(page);
     expect(after).toBeGreaterThanOrEqual(before - 0.5);
-    expect(after - before).toBeLessThan(15);
+    expect(await jumps(page), 'the player jumped on a switch').toEqual([]);
+    // (WebKit on Linux plays sound that goes through Web Audio, as this test's listening does, as fast as it arrives after a switch, so its
+    // clock runs ahead with no seek: 22 s once on CI; in a loop here 9 times in 17 switches, and never in 34 without the listening. 23 Dec 2026)
+    if (browserName !== 'webkit') expect(after - before).toBeLessThan(15);
     await runsOn(page, after);
     expect((await languages(page, false))[0]).toBe('English');
   }
   // after a jump it is still the picked one
   await page.evaluate(() => { document.querySelector<HTMLVideoElement>('.vp video')!.currentTime = 40; });
   await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(40.5);
+  expect((await jumps(page)).length, 'this jump is noticed').toBe(1);
   await hears(page, 'eng');
 });
 
@@ -149,6 +170,28 @@ const painted = (page: Page) => page.evaluate(() => {
   let n = 0;
   for (let i = 3; i < d.length; i += 4) if (d[i]! > 0) n++;
   return n;
+});
+
+test('a jump to where the sound is not ready in time: the player asks again and plays there, with sound', async ({ page }) => {
+  // the server gives up on a piece after 25 s (504 audio_timeout) and goes on making it: on the real server a jump into a part nobody had
+  // played needed 29 s (The Odyssey, 22 Dec 2026)
+  let jump = () => {};
+  let jumped = false;
+  const pressed = new Promise<void>((r) => (jump = r));
+  let refused = 0;
+  await open(page, async (path) => {
+    if (Number(/^a\d\/(\d+)\.m4s$/.exec(path)?.[1] ?? 0) < 8) return false;
+    // still being made when the jump comes: that request is dropped by the player
+    if (!jumped) return pressed.then(() => true);
+    return refused < 2 && !!++refused;
+  });
+  jumped = true;
+  jump();
+  await page.evaluate(() => { document.querySelector<HTMLVideoElement>('.vp video')!.currentTime = 40; });
+  await expect.poll(() => time(page), { timeout: 30_000 }).toBeGreaterThan(40.5).catch(explain(page));
+  await hears(page, 'eng');
+  await runsOn(page, await time(page));
+  expect(refused, 'the sound was refused twice').toBe(2);
 });
 
 test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once, and gone when off', async ({ page }) => {

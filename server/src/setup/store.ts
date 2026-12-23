@@ -62,9 +62,6 @@ export class SetupStore {
   names(): string[] {
     return Object.keys(this.data.values);
   }
-  savedAt(name: string): number | undefined {
-    return this.data.at[name];
-  }
 
   /** set (string) or remove (null) several values at once, then write the file */
   update(changes: Record<string, string | null>, now = Date.now()): void {

@@ -3595,6 +3595,65 @@
    "kids": false
   },
   {
+   "id": "oscar-winners",
+   "label": "Oscar winners",
+   "group": "styles",
+   "aliases": [
+    "best picture",
+    "best picture winners",
+    "best picture winner",
+    "academy award winners",
+    "academy awards",
+    "oscar winning movies",
+    "oscar winning films",
+    "oscar winning",
+    "oscar movies",
+    "oscar films",
+    "oscar winner"
+   ],
+   "strong": [
+    "best picture winner"
+   ],
+   "weak": [],
+   "blurb": "Every Best Picture, newest first.",
+   "related": [
+    "cannes-winners",
+    "classics"
+   ],
+   "collections": [
+    "oscar-winners"
+   ],
+   "aliasWords": false,
+   "kids": false
+  },
+  {
+   "id": "cannes-winners",
+   "label": "Cannes winners",
+   "group": "styles",
+   "aliases": [
+    "palme d'or",
+    "palme dor",
+    "palme d'or winners",
+    "palme dor winners",
+    "cannes winner",
+    "cannes film festival"
+   ],
+   "strong": [
+    "palme d'or"
+   ],
+   "weak": [],
+   "blurb": "Every Palme d'Or, newest first.",
+   "related": [
+    "oscar-winners",
+    "foreign-language"
+   ],
+   "collections": [
+    "festival-favourites"
+   ],
+   "aliasWords": false,
+   "kids": false
+  },
+  {
    "id": "feel-the-80s",
    "label": "80s & 90s nostalgia",
    "group": "styles",

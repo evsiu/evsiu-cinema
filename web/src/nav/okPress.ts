@@ -96,9 +96,6 @@ export const SELF_FOCUS_QUIET_MS = 700;
 let keyAt = -1e9;
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => void (keyAt = performance.now()), true);
 
-/** the last key press of any kind (performance.now() time) */
-export const lastKeyAt = (): number => keyAt;
-
 /** may a control that just appeared by itself take the ring now? */
 export function selfFocusAllowed(shownAt: number, now = performance.now(), last = keyAt): 'now' | 'wait' | 'never' {
   if (last > shownAt) return 'never';

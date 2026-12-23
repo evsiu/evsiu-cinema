@@ -14,7 +14,6 @@ import { spawn } from 'node:child_process';
 export const SYNC_FS = 4000;
 const WIN = 20;
 const SEARCH = 60;
-export const RATIOS = [1, 25 / 23.976, 23.976 / 25, 24 / 23.976, 23.976 / 24, 25 / 24, 24 / 25];
 
 /** decoded mono samples at SYNC_FS from `start` (seconds, clamped at 0) for `len` seconds, played `ratio` times faster */
 export type Decode = (file: string, stream: string, start: number, len: number, ratio: number) => Promise<Float32Array>;

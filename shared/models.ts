@@ -1,7 +1,6 @@
 // Pure model functions (batch 1). Parameters come from server/src/models/params/*.json (trained offline, models-report 2026-11-04) and are passed in,
 // so this file stays free of I/O and JSON. Every output is an ESTIMATE: callers label it "est." with method and sample size (shared/sports-data.ts ModelBadge).
 export interface NbaParams { A: { sigma: number; eps: number; home_adv: number }; C: { sigma: number; eps: number; home_const: number; spread_scale: number } }
-export interface NflParams { intercept: number; coef: number[] }
 export interface NhlVariant { rate_per60: number; kappa: number; home_edge: number; q_tiebreak_home: number }
 export interface NhlParams { full: NhlVariant; lead_only: NhlVariant }
 export interface MlbParams { c: number; intercept: number; coef: number[]; RE24: Record<string, number> }
@@ -41,15 +40,6 @@ export function wpNba(P: NbaParams, diff: number, tMin: number, homeSpread?: num
   if (homeSpread === undefined || !Number.isFinite(homeSpread)) return clamp01(normCdf((diff + A.home_adv * t) / (A.sigma * Math.sqrt(t + A.eps))));
   const mu = -homeSpread; return clamp01(normCdf((diff + (C.home_const + C.spread_scale * mu) * t) / (C.sigma * Math.sqrt(t + C.eps))));
 }
-// ---------- NFL ----------
-export interface NflState { scoreDiffPos: number; secondsLeft: number; posSpread: number; down: 1 | 2 | 3 | 4; ydstogo: number; yardline100: number; posTimeouts: number; defTimeouts: number }
-/** P(possession team wins). posSpread: spread from the possession team's view, positive = favoured. */
-export function wpNfl(P: NflParams, s: NflState): number {
-  const el = (3600 - s.secondsLeft) / 3600; const ex = Math.exp(-4 * el); const yl = (100 - s.yardline100) / 100;
-  const x = [s.scoreDiffPos / ex, s.posSpread * ex, yl * (1 - el), yl, s.down === 1 ? 1 : 0, s.down === 2 ? 1 : 0, s.down === 3 ? 1 : 0, Math.log(Math.min(40, Math.max(1, s.ydstogo))), s.posTimeouts - s.defTimeouts, el];
-  let z = P.intercept; for (let i = 0; i < x.length; i++) z += P.coef[i]! * x[i]!;
-  return 1 / (1 + Math.exp(-z));
-}
 // ---------- NHL ----------
 /** P(home wins incl. OT/shootout). pregameHome: fair pregame home win prob (de-vigged) or undefined for the lead-only fit. */
 export function wpNhl(P: NhlParams, diff: number, minLeft: number, pregameHome?: number): number {
@@ -87,23 +77,6 @@ export function xgSoccer(P: LogitParams, s: SoccerShot): number {
   const dx = 120 - s.x, dy = 40 - s.y; const dist = Math.max(1, Math.hypot(dx, dy)); let ang = Math.atan2(8 * dx, dx * dx + dy * dy - 16); if (ang < 0) ang += Math.PI;
   const ld = Math.log(dist); const f = [ld, ang, s.head ? 1 : 0, s.freeKick ? 1 : 0, s.corner ? 1 : 0, s.counter ? 1 : 0, ld * (s.head ? 1 : 0)];
   let z = P.intercept; for (let i = 0; i < f.length; i++) z += P.coef[i]! * f[i]!; return 1 / (1 + Math.exp(-z));
-}
-export interface NhlShot { x: number; y: number; attackRight: boolean; shotType: string; powerPlay: boolean; shortHanded: boolean; rebound: boolean }
-const NHL_TYPES = ['wrist', 'snap', 'slap', 'backhand', 'tip-in', 'deflected', 'wrap-around'];
-/** api-web coordinates in feet. Caller excludes empty-net, shootout and blocked shots (not modelled). */
-export function xgNhl(P: LogitParams, s: NhlShot): number {
-  const dx = s.attackRight ? 89 - s.x : 89 + s.x; const dist = Math.max(1, Math.hypot(dx, s.y)); let ang = Math.atan2(6 * dx, dx * dx + s.y * s.y - 9); if (ang < 0) ang += Math.PI;
-  const f = [Math.log(dist), ang, s.powerPlay ? 1 : 0, s.shortHanded ? 1 : 0, s.rebound ? 1 : 0, ...NHL_TYPES.map((t) => (s.shotType === t ? 1 : 0))];
-  let z = P.intercept; for (let i = 0; i < f.length; i++) z += P.coef[i]! * f[i]!; return 1 / (1 + Math.exp(-z));
-}
-// ---------- Elo ----------
-export const eloExpected = (diff: number): number => 1 / (1 + 10 ** (-diff / 400));
-export function eloUpdate(rh: number, ra: number, homeScore: number, awayScore: number, o: { K: number; hfa: number; mov: 'none' | '538' | 'soccer'; neutral?: boolean }): [number, number] {
-  const hf = o.neutral ? 0 : o.hfa; const d = rh + hf - ra; const e = eloExpected(d); const s = homeScore > awayScore ? 1 : homeScore === awayScore ? 0.5 : 0; const m = Math.abs(homeScore - awayScore);
-  let mult = 1;
-  if (o.mov === '538' && m > 0) { const wd = s === 1 ? d : -d; mult = (Math.log(m + 1) * 2.2) / (wd * 0.001 + 2.2); }
-  if (o.mov === 'soccer') mult = m <= 1 ? 1 : m === 2 ? 1.5 : (11 + m) / 8;
-  const dl = o.K * mult * (s - e); return [rh + dl, ra - dl];
 }
 /** soccer 1X2 from the Elo diff (incl. home advantage) by an ordered logit */
 export function eloSoccer1x2(diff: number, scale: number, cut: number): [number, number, number] {

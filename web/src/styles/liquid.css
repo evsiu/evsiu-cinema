@@ -33,29 +33,6 @@
   }
 }
 
-/* ---------- How to Watch: lanes and playback preferences on one grid ---------- */
-.playback-prefs {
-  display: block;
-  margin: 1.4rem var(--gutter) 0;
-}
-.playback-prefs .quality-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0 0 0.8rem;
-}
-.playback-prefs .quality-chips .pref-label {
-  flex: 0 0 6.5rem;
-  min-width: 0;
-  font-weight: 400;
-  color: var(--ink2);
-}
-.playback-prefs .pref-note {
-  margin: 0.6rem 0 0;
-  padding: 0;
-}
-
 /* ---------- volume: the track opens clear of the speaker button, as its own glass pill ---------- */
 .vol-track-wrap {
   left: calc(100% + 0.6rem);
@@ -188,7 +165,6 @@ h2,
 h3,
 .row-title,
 .row-title-link,
-.title-h1,
 .hero-title {
   font-family: var(--font-display);
   font-weight: 500;
@@ -202,11 +178,6 @@ h3,
 }
 
 /* ---------- brand pages: the logo sits top-left, no overlay, no motif, no chips ---------- */
-.bp-wash,
-.bp-motif,
-.bs-motif,
-.bt-motif,
-.bs-chips,
 .brand-page .hero-art::before,
 .brand-natgeo .hero-art::after,
 .brand-page .row-head .row-title::before {
@@ -255,8 +226,7 @@ h3,
 
 /* a hairline between title-page sections, no ornament */
 .title-section::before,
-.title-sections > .title-rule,
-.title-section .section-mark {
+.title-sections > .title-rule {
   display: none !important;
 }
 .hero-title,
@@ -410,7 +380,7 @@ html.kbd .setting.is-focused,
 html.glass-lite .amb i { animation: none; will-change: auto; }
 html.glass-lite .amb::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .amb i { animation: none; } }
-html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
+html[data-theme='light'] .amb { opacity: 0.22; }
 
 /* collection / season tiles: a round icon on a tinted rounded square (replaces the old geometric compositions) */
 .collection-glyph { flex: none; display: inline-grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; color: #fff;
@@ -422,51 +392,9 @@ html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
 /* phones: the wordmark gives its room to the search field; person page rows leave room for the lifted poster */
 @media (max-width: 520px) { .brand-sub { display: none; } }
 .person-page .row-track { padding-top: 16px; }
-.person-page .person-life, .person-page .person-aka { margin: 2px 0; }
+.person-page .person-aka { margin: 2px 0; }
 .settings-section .settings-list { padding: 0; }
 .settings-section { padding-top: 1.6rem; }
-
-/* ---------- title page: audio / subtitles / quality as one tidy card; the chosen option is plainly marked ---------- */
-.playback-prefs {
-  padding: 1rem 1.1rem 0.9rem;
-  border-radius: 1.2rem;
-  background: rgba(255, 255, 255, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-}
-.playback-prefs .quality-chips {
-  align-items: flex-start;
-  padding-bottom: 0.8rem;
-  margin-bottom: 0.8rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-}
-.playback-prefs .quality-chips:last-of-type {
-  border-bottom: 0;
-  margin-bottom: 0;
-  padding-bottom: 0;
-}
-.playback-prefs .quality-chips .pref-label {
-  padding-top: 0.5rem;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-}
-.playback-prefs .chip {
-  min-height: 2.2rem;
-  padding: 0.35rem 0.9rem;
-  font-size: 0.9rem;
-}
-.playback-prefs .chip.on {
-  background: #fff;
-  color: #0b0b0f;
-  font-weight: 500;
-  box-shadow: 0 0 0 2px var(--seal), 0 6px 18px rgba(0, 0, 0, 0.35);
-}
-.playback-prefs .chip.on::before {
-  content: '✓';
-  margin-right: 0.4rem;
-  font-weight: 500;
-  color: var(--seal);
-}
 
 /* ---------- player Audio / Subtitles menus: the chosen track is a lit row, the rest stay quiet ---------- */
 .vp-panel .vp-opt {
@@ -488,4 +416,4 @@ html[data-theme='light'] .amb, html.theme-day .amb { opacity: 0.22; }
 
 /* ---- batch 20: the Apple TV weight. Body copy, captions, secondary labels, synopsis text and list rows are Regular (400) on purpose;
    Medium (500) is for titles, headings and buttons only. (Roboto on a Fire TV ships 400 / 500 / 700: nothing here asks for 600+.) ---- */
-body, p, li, dd, td, small, .muted, .small, .page-sub, .card-caption, .title-overview, .overview, .tagline, .tile-sub, .smart-sub, .vp-sub, .vp-ttl-sub, .svc-sub, .ta-sub, .sg-sub, .sm-sub, .b4-sub, .f1h-sub, .tl-sub, .prepare-msg, .setting-label small, .setting, .setting-val, .notes li, .gp-sub, .row-note, .ch-name, .ch-num, .step-label, .step-time, .prepare-numbers, .prepare-ep { font-weight: 400; }
+body, p, li, dd, td, small, .muted, .small, .page-sub, .card-caption, .title-overview, .overview, .tagline, .tile-sub, .smart-sub, .vp-sub, .vp-ttl-sub, .svc-sub, .ta-sub, .sg-sub, .sm-sub, .b4-sub, .f1h-sub, .tl-sub, .prepare-msg, .setting-label small, .setting, .setting-val, .notes li, .gp-sub, .row-note, .ch-num, .step-label, .step-time, .prepare-numbers, .prepare-ep { font-weight: 400; }

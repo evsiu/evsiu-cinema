@@ -44,7 +44,3 @@ export function startMotionRest(): void {
   wake();
 }
 
-/** tests */
-export function isResting(): boolean {
-  return resting;
-}

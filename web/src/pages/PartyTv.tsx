@@ -11,7 +11,7 @@ import { decodeInvite, type PartyTitle } from '../../../shared/party';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { usePartyView } from '../party/PartyChat';
+import { usePartyView } from '../party/usePartyView';
 import { ChatLineView, Composer } from '../party/ChatBits';
 import { panelKey } from '../party/keys';
 import { longPartyLink, openShortLink, partyHub, shortPartyLink } from '../party/session';

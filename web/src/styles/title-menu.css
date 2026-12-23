@@ -29,7 +29,6 @@
 
 .tmenu {
   --tm-base: clamp(11px, min(1.02vw, 1.86vh), 21px);
-  --tm-rim: rgba(255, 255, 255, 0.55);
   position: relative;
   font-size: calc(var(--tm-base) * var(--tm-k, 1));
   width: 86em;

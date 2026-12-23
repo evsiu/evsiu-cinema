@@ -88,11 +88,6 @@ export class ReplayStore {
     return { ...base, itemIds, lastPlayedAt: last || null, playingNow: itemIds.some((id) => playing.has(id)) || !!this.o.playingInApp?.(itemIds) };
   }
 
-  /** the copy with this Manage storage id, read fresh */
-  async find(id: string): Promise<ReplayCopy | undefined> {
-    return (await this.list()).find((c) => c.id === id);
-  }
-
   /**
    * Remove one replay everywhere it lives: Sportarr forgets the event file, Jellyfin deletes the item and the file behind it, the league's
    * show is refreshed. Then Sportarr is read again: a file it still lists as present is an error (nothing is reported removed that isn't).

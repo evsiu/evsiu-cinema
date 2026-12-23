@@ -89,12 +89,6 @@ export class PrepareTracker {
     return at !== undefined && this.now() - at < READY_MEMORY_MS ? at : undefined;
   }
 
-  /** the Ready was withdrawn (the file failed its check): the next Ready counts as a new one */
-  unready(key: string): void {
-    const r = this.recs.get(key);
-    if (r) { r.doneAt = undefined; r.furthest = Math.min(r.furthest, idx('library')); }
-  }
-
   /** a request just went out: that is the true start (a poll that finds nothing recorded starts the clock only then) */
   start(key: string): void {
     const t = this.now();

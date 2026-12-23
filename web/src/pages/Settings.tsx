@@ -25,7 +25,10 @@ import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
-import { Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useInitialFocus } from '../nav/spatial';
+import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useInitialFocus } from '../nav/spatial';
+import { dirOfKey } from '../nav/keys';
+import { scrollTo as glideTo } from '../nav/scrollAnim';
+import { FieldRow } from '../components/FieldRow';
 import { ProfileAvatar } from '../components/Avatar';
 import { notificationPath } from '../../../shared/links';
 import { VoiceSettings } from '../voice/VoiceSettings';
@@ -34,7 +37,8 @@ import { TilesSection } from './TilesSection';
 import { CantGetSection } from './CantGetSection';
 import { AdLibrary } from './AdLibrary';
 import { InstallSection } from './InstallSection';
-import { perfLine, perfReset } from '../nav/perfProbe';
+import { perfLine } from '../nav/perfLine';
+import { perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
@@ -70,7 +74,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
-  { key: 'prewarm', label: 'Background downloads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'prewarm', label: 'Load Continue Watching early', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'downloadKeepDays', label: 'Downloads expire', opts: [7, 14, 30].map((v) => ({ v, label: `${v} days` })) },
   { key: 'downloadAfterPlayHours', label: 'After you start watching', opts: [{ v: 48, label: '2 days' }, { v: 168, label: '7 days' }] },
   { key: 'ads', label: 'Your own ads', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
@@ -100,8 +104,9 @@ function qualityHint(q: string): string {
 
 /** one short line each, only where the name alone doesn't say it */
 const HINTS: Record<string, string> = {
+  previewVolumeMode: 'On this device only',
   prepareNext: 'Loads one episode ahead',
-  prewarm: 'Loads Continue Watching titles early',
+  prewarm: 'So those titles start at once',
   originalLanguage: 'Subtitles in your language when it isn’t',
   extraAudioLang: 'Ready on new titles before you press play',
   ads: 'Plays the videos in Your ads',
@@ -263,7 +268,8 @@ function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | n
   const [sound, setSound] = useState(nativeSound);
   // LG / Samsung (the TV's own engine): the manual choice, kept on this TV (quality/tvSound.ts)
   const [webSound, setWebSound] = useState(() => (!sound && tvWebSoundAvailable() ? tvSound() : null));
-  if (!sound && !update && !webSound) return null;
+  const address = import.meta.env.VITE_SERVER_SETUP === '1' ? (savedServer() ?? '—') : inWebOsShell() ? location.origin : null;
+  if (!sound && !update && !webSound && !address) return null;
   return (
     <section className="settings-section" id="this-tv" data-testid="this-tv">
       {heading && <h2 className="row-title">This TV</h2>}
@@ -311,6 +317,21 @@ function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | n
             </span>
           </Focusable>
         )}
+        {address && (
+          <Focusable
+            className="setting"
+            focusKey="SET-server-address"
+            onEnter={() => {
+              if (inWebOsShell()) return webOsChangeServer();
+              forgetServer();
+              location.reload();
+            }}
+            testId="change-server"
+          >
+            <span>Server address</span>
+            <span className="setting-val">{address}</span>
+          </Focusable>
+        )}
       </FocusSection>
     </section>
   );
@@ -322,7 +343,6 @@ function WatchPartySection() {
   const tv = isTvClient() || inNativeShell();
   return (
     <section className="settings-section" id="watch-party" data-testid="settings-watch-party">
-      <h2 className="row-title">Watch party</h2>
       <FocusSection focusKey="SETTINGS-watch-party" className="settings-list">
         <Focusable focusKey="SET-party" className="setting" testId={tv ? 'setting-party-tv' : 'setting-party-send'} onEnter={() => nav(tv ? '/together/tv' : '/together/pair')}>
           <span className="setting-label">
@@ -503,7 +523,6 @@ function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof
                 </span>
               </Focusable>
               {s.key === 'glass' && <EffectsSetting />}
-              {s.key === 'glass' && <HoldSpeedSetting />}
             </Fragment>
           );
         })}
@@ -532,7 +551,7 @@ function useSplit(): boolean {
 }
 
 /** old in-page anchors (#notifications from the bell, #tmdb from a service page) open the category that holds them */
-const ANCHOR_TO_CATEGORY: Record<string, string> = { notifications: 'notifications', tmdb: 'demo', stats: 'server', 'cant-get': 'server', install: 'install' };
+const ANCHOR_TO_CATEGORY: Record<string, string> = { notifications: 'notifications', tmdb: 'demo', stats: 'stats', 'cant-get': 'stats', install: 'install' };
 
 /** Settings › Server: the Setup row says which service needs attention; the side list shows the same as a dot */
 function useSetupAttention(source: CinemaSource, admin: boolean): boolean {
@@ -565,7 +584,7 @@ export default function SettingsPage() {
     void get.then((a) => a && setAdLib(a)).catch(() => undefined);
   }, [settings.ads, admin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
-  const tv = !!nativeSound() || !!update || tvWebSoundAvailable();
+  const tv = !!nativeSound() || !!update || tvWebSoundAvailable() || import.meta.env.VITE_SERVER_SETUP === '1' || inWebOsShell();
   const setupDot = useSetupAttention(source, admin);
   const split = useSplit() && !new URLSearchParams(loc.search).has('setlist');
 
@@ -622,54 +641,56 @@ export default function SettingsPage() {
       dot: notes.some((n) => !n.read),
       body: (
         <section className="settings-section" id="notifications">
-          <ul className="notes">
+          <FocusSection focusKey="SET-NOTES" className="settings-list set-notes">
             {notes.map((n) => (
-              <li key={n.id} className={n.read ? '' : 'unread'}>
-                <span className="avail avail-ready">
-                  <span className="avail-mark" />
-                </span>
-                <button className="link" onClick={() => nav(notificationPath(n))} data-testid={`note-${n.id}`}>
-                  {n.message}
-                </button>
-                <span className="muted"> · {new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-              </li>
+              <Focusable key={n.id} className={`setting${n.read ? '' : ' unread'}`} focusKey={`SET-note-${n.id}`} testId={`note-${n.id}`} onEnter={() => nav(notificationPath(n))}>
+                <span className="setting-label">{n.message}</span>
+                <span className="setting-val">{new Date(n.at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+              </Focusable>
             ))}
-          </ul>
+          </FocusSection>
         </section>
       ),
     });
   }
-  cats.push({ id: 'playback', title: 'Playback', icon: 'play', band: 1, body: group('Playback', false) });
+  cats.push({ id: 'playback', title: 'Playback', icon: 'play', band: 1, body: <>{group('Playback', false)}{group('Previews')}</> });
   cats.push({ id: 'language', title: 'Language & subtitles', icon: 'subtitles', band: 1, body: group('Language & subtitles', false) });
-  cats.push({ id: 'appearance', title: 'Appearance', icon: 'sparkle', band: 1, body: <>{group('Appearance', false)}{group('Previews')}</> });
-  if (groups.some((g) => g.title === 'Downloads') || admin) {
-    cats.push({ id: 'downloads', title: 'Downloads', icon: 'download', band: 1, body: <>{group('Downloads', false)}<Suspense fallback={null}><StorageSection /></Suspense></> });
-  }
+  cats.push({ id: 'appearance', title: 'Appearance', icon: 'sparkle', band: 1, body: group('Appearance', false) });
   if (groups.some((g) => g.title === 'Sports')) cats.push({ id: 'sports', title: 'Sports', icon: 'trophy', band: 1, body: group('Sports', false) });
   if (groups.some((g) => g.title === 'Ads')) {
     cats.push({ id: 'ads', title: 'Ads', icon: 'trailer', band: 1, body: <>{group('Ads', false)}{settings.ads && admin && adLib && <AdLibrary api={adLib} />}</> });
   }
-  if (tv) cats.push({ id: 'this-tv', title: 'This TV', icon: 'shows', band: 2, body: <ThisTvSection update={update} heading={false} /> });
+  if (groups.some((g) => g.title === 'Downloads')) cats.push({ id: 'downloads', title: 'Downloads', icon: 'download', band: 1, body: group('Downloads', false) });
   cats.push({
-    id: 'together',
-    title: 'Watch together',
-    icon: 'people',
+    id: 'remote',
+    title: 'Remote',
+    icon: 'remote',
     band: 2,
     body: (
       <>
-        <WatchPartySection />
         <section className="settings-section" id="group-more">
-          <h2 className="row-title">Remote</h2>
           <FocusSection focusKey="SETTINGS-more" className="settings-list">
+            <HoldSpeedSetting />
             <Focusable className="setting" onEnter={() => nav('/remote')} testId="open-remote">
-              <span>Use as a remote</span>
-              <Icon name="remote" size={16} />
+              <span className="setting-label">
+                Use as a remote
+                <small>Control what plays on another screen</small>
+              </span>
+              <span className="setting-val"><Icon name="chevronRight" size={16} /></span>
             </Focusable>
           </FocusSection>
         </section>
         <VoiceSettings />
       </>
     ),
+  });
+  if (tv) cats.push({ id: 'this-tv', title: 'This TV', icon: 'shows', band: 2, body: <ThisTvSection update={update} heading={false} /> });
+  cats.push({
+    id: 'together',
+    title: 'Watch together',
+    icon: 'people',
+    band: 2,
+    body: <WatchPartySection />,
   });
   cats.push({
     id: 'family',
@@ -685,6 +706,8 @@ export default function SettingsPage() {
     ),
   });
   cats.push({ id: 'install', title: 'Install the app', icon: 'download', band: 2, body: <InstallSection /> });
+  // the library in numbers: everyone's (each part hides itself when the server doesn't share it)
+  cats.push({ id: 'stats', title: 'Stats', icon: 'speed', band: 3, body: <><StatsSection source={source} /><CantGetSection source={source} /></> });
   if (admin) {
     cats.push({
       id: 'server',
@@ -697,8 +720,7 @@ export default function SettingsPage() {
           <FocusSection focusKey="SETTINGS-setup" className="settings-list">
             <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
           </FocusSection>
-          <StatsSection source={source} />
-          <CantGetSection source={source} />
+          <Suspense fallback={null}><StorageSection /></Suspense>
           {source.getTiles && (
             <Disclosure id="tile-changes" label="Tile changes">
               <TilesSection source={source} />
@@ -714,9 +736,6 @@ export default function SettingsPage() {
         </section>
       ),
     });
-  } else {
-    // not an admin: Stats and Can't get still show when the server shares them (each hides itself when it has nothing)
-    cats.push({ id: 'server', title: 'Stats', icon: 'grid', band: 3, body: <><StatsSection source={source} /><CantGetSection source={source} /></> });
   }
   if (source.mode === 'mock') cats.push({ id: 'demo', title: 'Demo', icon: 'sparkle', band: 3, body: <>{group('Demo', false)}<ConnectTmdb /></> });
   cats.push({
@@ -727,55 +746,6 @@ export default function SettingsPage() {
     body: (
       <section className="settings-section about-credits" id="about" data-testid="licenses">
         <BuildAbout />
-        {(import.meta.env.VITE_SERVER_SETUP === '1' || inWebOsShell()) && (
-          <FocusSection focusKey="SETTINGS-server-address" className="settings-list">
-            {import.meta.env.VITE_SERVER_SETUP === '1' && (
-              <Focusable
-                className="setting"
-                onEnter={() => {
-                  forgetServer();
-                  location.reload();
-                }}
-                testId="change-server"
-              >
-                <span>Server address</span>
-                <span className="setting-val">{savedServer() ?? '—'}</span>
-              </Focusable>
-            )}
-            {inWebOsShell() && (
-              <Focusable className="setting" onEnter={webOsChangeServer} testId="change-server">
-                <span>Server address</span>
-                <span className="setting-val">{location.origin}</span>
-              </Focusable>
-            )}
-          </FocusSection>
-        )}
-        <FocusSection focusKey="SETTINGS-browse" className="settings-list">
-          <Focusable className="setting" onEnter={() => nav('/browse')} focusKey="SET-browse">
-            <span>Browse categories</span>
-            <Icon name="chevronRight" size={16} />
-          </Focusable>
-          {source.testModeArm && <TestModeRow />}
-          {nativeDebugProbe() !== null && <DebugProbeRow />}
-        </FocusSection>
-        <p className="small muted" data-testid="avatar-credits">
-          Pictures and details from{' '}
-          <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
-            TMDB
-          </a>
-          ; this product uses the TMDB API but is not endorsed or certified by TMDB.
-        </p>
-        <p className="small muted" data-testid="weather-credits">
-          Weather by{' '}
-          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
-            Open-Meteo.com
-          </a>{' '}
-          (CC BY 4.0); shader shapes after Inigo Quilez (
-          <a href="https://iquilezles.org/" target="_blank" rel="noreferrer">
-            iquilezles.org
-          </a>
-          ).
-        </p>
         <Disclosure id="details" label="Device details">
           <div className="mono muted settings-diag">
             <p>
@@ -795,6 +765,30 @@ export default function SettingsPage() {
             <p>Build {__BUILD_TIME__}</p>
           </div>
         </Disclosure>
+        {(source.testModeArm || nativeDebugProbe() !== null) && (
+          <FocusSection focusKey="SETTINGS-tests" className="settings-list">
+            {source.testModeArm && <TestModeRow />}
+            {nativeDebugProbe() !== null && <DebugProbeRow />}
+          </FocusSection>
+        )}
+        <p className="small muted" data-testid="avatar-credits">
+          Pictures and details from{' '}
+          <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+            TMDB
+          </a>
+          ; this product uses the TMDB API but is not endorsed or certified by TMDB.
+        </p>
+        <p className="small muted" data-testid="weather-credits">
+          Weather by{' '}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+            Open-Meteo.com
+          </a>{' '}
+          (CC BY 4.0); shader shapes after Inigo Quilez (
+          <a href="https://iquilezles.org/" target="_blank" rel="noreferrer">
+            iquilezles.org
+          </a>
+          ).
+        </p>
       </section>
     ),
   });
@@ -811,39 +805,47 @@ export default function SettingsPage() {
   // (the list on a phone starts with nothing lit: a touch screen has no focus to show)
   useInitialFocus(split ? `SET-nav-${open?.id ?? ''}` : null, [split, open?.id]);
   const go = (id: string) => nav(`/settings/${id}${loc.search}`, { replace: split });
-  // D-pad between the side list and the pane (tvOS): Right from the list enters the pane at its first control, Left from the pane's left
-  // edge returns to the open category, never to whichever list row happens to sit level with the row you were on
-  const intoPane = (): boolean => {
-    const k = document.querySelector('.set-pane [data-fk]')?.getAttribute('data-fk');
-    if (!k) return true;
-    setFocus(k);
+  // D-pad between the side list and the pane (tvOS): both are `data-nav-lane` (nav/spatial.tsx), so Up / Down stay in their column
+  // and Left past the pane's edge goes back to the open category.
+  // Right from any row of the list opens that category and enters it at its first control (its rows may still be loading: wait for them)
+  const enterPane = (id: string): boolean => {
+    if (id !== open?.id) go(id);
+    let tries = 0;
+    const attempt = () => {
+      if (getCurrentFocusKey() !== `SET-nav-${id}`) return; // moved on meanwhile
+      const k = document.querySelector(`[data-testid="settings-pane-${id}"] [data-fk]:not([data-nofocus])`)?.getAttribute('data-fk');
+      if (k && doesFocusableExist(k)) setFocus(k);
+      else if (tries++ < 40) setTimeout(attempt, 50);
+    };
+    attempt();
     return false;
   };
   useEffect(() => {
     if (!split || !open) return;
     const at = (k: string | null) => (k ? document.querySelector(`[data-fk="${k.replace(/["\\]/g, '\\$&')}"]`) : null);
     const onKey = (e: KeyboardEvent) => {
+      const dir = dirOfKey(e);
       const cur = getCurrentFocusKey();
       const el = at(cur);
-      if (!cur || !el) return;
-      // Up / Down stay in their column: the pane's last row doesn't drop into the side list (or the list's last row into the pane)
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const from = el.closest('.set-pane') ? '.set-pane' : el.closest('.set-nav') ? '.set-nav' : null;
-        const to = from ? at(nextFocusKey(cur, e.key === 'ArrowDown' ? 'down' : 'up')) : null;
-        if (from && to && (to.closest('.set-pane') || to.closest('.set-nav')) && !to.closest(from)) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        return;
-      }
-      if (e.key !== 'ArrowLeft' || e.repeat) return;
-      const pane = el.closest('.set-pane');
-      if (!pane) return;
-      // a control further in (the second chip of a row, a button beside a name) keeps its own Left
-      if (el.getBoundingClientRect().left - pane.getBoundingClientRect().left > 40) return;
+      const pane = el?.closest('.set-pane');
+      if ((dir !== 'up' && dir !== 'down') || !cur || !el || !pane) return;
+      const to = at(nextFocusKey(cur, dir));
+      const mine = to?.closest('.set-pane') ? to : null;
+      // text with no control in it (the activity log, a long list, the health report): Up / Down scroll through it before moving on
+      const vh = window.innerHeight;
+      const here = el.getBoundingClientRect();
+      const by =
+        dir === 'down'
+          ? mine
+            ? mine.getBoundingClientRect().top > vh * 1.6 ? vh * 0.6 : 0
+            : Math.min(vh * 0.6, pane.getBoundingClientRect().bottom - vh * 0.92)
+          : here.bottom < vh * 0.1
+            ? -Math.min(vh * 0.6, vh * 0.3 - here.top)
+            : mine && mine.getBoundingClientRect().bottom < -vh * 0.6 ? -vh * 0.6 : 0;
+      if (Math.abs(by) < 8 || (dir === 'down' && by < 0)) return;
       e.preventDefault();
       e.stopPropagation();
-      setFocus(`SET-nav-${open.id}`);
+      glideTo(window, 'y', Math.max(0, window.scrollY + by));
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
@@ -863,7 +865,7 @@ export default function SettingsPage() {
       className={asRow ? 'setting set-cat-row' : `set-nav-item${open?.id === c.id ? ' is-selected' : ''}`}
       selected={!asRow && open?.id === c.id}
       onEnter={() => go(c.id)}
-      onArrow={asRow ? undefined : (dir) => (dir === 'right' && open?.id === c.id ? intoPane() : true)}
+      onArrow={asRow ? undefined : (dir) => (dir === 'right' ? enterPane(c.id) : true)}
       testId={`settings-nav-${c.id}`}
       label={c.title}
     >
@@ -883,14 +885,16 @@ export default function SettingsPage() {
         <h1 className="page-title">Settings</h1>
         {updateBanner}
         <div className="set-split">
-          <FocusSection focusKey="SET-NAV" className="set-nav" testId="settings-nav" preferredChild={`SET-nav-${open.id}`}>
-            {bands.map((b) => (
-              <div key={b} className="set-nav-band">
-                {cats.filter((c) => c.band === b).map((c) => navItem(c, false))}
-              </div>
-            ))}
-          </FocusSection>
-          <div className="set-pane" key={open.id} data-testid={`settings-pane-${open.id}`}>
+          <div className="set-nav" data-nav-lane="" data-scroll="">
+            <FocusSection focusKey="SET-NAV" className="set-nav-in" testId="settings-nav" preferredChild={`SET-nav-${open.id}`}>
+              {bands.map((b) => (
+                <div key={b} className="set-nav-band">
+                  {cats.filter((c) => c.band === b).map((c) => navItem(c, false))}
+                </div>
+              ))}
+            </FocusSection>
+          </div>
+          <div className="set-pane" data-nav-lane={`SET-nav-${open.id}`} key={open.id} data-testid={`settings-pane-${open.id}`}>
             {open.id !== 'profile' && <h2 className="set-pane-title">{open.title}</h2>}
             {open.body}
           </div>
@@ -964,7 +968,7 @@ function ConnectTmdb() {
         </FocusSection>
       ) : (
         <FocusSection focusKey="TMDB" className="tmdb-row" row>
-          <input className="tmdb-key mono" value={key} onChange={(e) => setKey(e.target.value)} placeholder="TMDB API key (v3) or read access token (v4)" aria-label="TMDB API key or read access token" data-testid="tmdb-key" autoComplete="off" spellCheck={false} />
+          <FieldRow focusKey="SET-tmdb-key" className="tmdb-key-row"><input className="tmdb-key mono" value={key} onChange={(e) => setKey(e.target.value)} placeholder="TMDB API key (v3) or read access token (v4)" aria-label="TMDB API key or read access token" data-testid="tmdb-key" autoComplete="off" spellCheck={false} /></FieldRow>
           <Focusable
             className="btn btn-pill"
             testId="tmdb-connect-btn"

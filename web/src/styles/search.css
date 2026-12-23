@@ -72,8 +72,7 @@ html.kbd .osk-key.is-focused,
   transform: scale(1.12);
   transition-duration: var(--t-focus-in);
 }
-html.layout-web .osk-grid,
-html.layout-phone .osk-grid {
+html.layout-web .osk-grid {
   display: none;
 }
 @media (max-width: 760px) {

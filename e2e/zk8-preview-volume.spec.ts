@@ -66,3 +66,37 @@ test('the player writes the value the previews read: change it in the player, th
   await page.mouse.click(5, 5); // a user activation, as a person at a desktop has
   await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(30), 2);
 });
+
+// Edison, 23 Dec: "the trailer banner preview audio seems super quiet": 26 % dragged on a computer had followed the profile to the TV
+const PROFILE = { 'evsiu.cinema.state.u-edison': JSON.stringify({ settings: { previewVolumeMode: 'custom', previewVolume: 26 } }) };
+
+test('a preview level set on a computer holds there and never turns a TV down', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openHome(page, null, PROFILE, 'tv');
+  // the profile really holds the computer's level (else this proves nothing)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.state.u-edison')!).settings.previewVolume)).toBe(26);
+  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000, message: 'the TV plays at full' }).toBeCloseTo(1, 2);
+});
+
+test('the computer keeps the level it was set to', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openHome(page, null, PROFILE);
+  await page.mouse.click(5, 5);
+  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(26), 2);
+});
+
+test('a level chosen on the TV holds on the TV', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openHome(page, null, { ...PROFILE, 'evsiu.cinema.preview.volume.u-edison': JSON.stringify({ mode: 'custom', v: 40 }) }, 'tv');
+  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(40), 2);
+});
+
+test('Settings: choosing a level on the TV stays on that TV', async ({ page }) => {
+  await openHome(page, null, PROFILE, 'tv');
+  await page.goto('/settings/playback?layout=tv');
+  const row = page.getByTestId('setting-previewVolumeMode');
+  await expect(row).toContainText('Match playback', { timeout: 30_000 });
+  await row.click();
+  await expect(row).toContainText('Custom');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.preview.volume.u-edison') ?? 'null'))).toEqual({ mode: 'custom', v: 60 });
+});

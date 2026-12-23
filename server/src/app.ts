@@ -1367,7 +1367,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const s = session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
     const cmd = parseTestCommand(req.body?.cmd);
-    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app), "play" (a title), "key" (a remote key) or "shell" (a command on the TV app)');
+    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app), "play" (a title), "key" (a remote key), "shell" (a command on the TV app) or "bench" (the page measures its own frames)');
     if (!testModes.send(deviceId(req.body?.device), cmd)) throw new HttpError(409, 'That device is not in test mode');
     req.log.info({ device: req.body?.device, cmd, by: s.profile.id }, 'test mode command');
     return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };

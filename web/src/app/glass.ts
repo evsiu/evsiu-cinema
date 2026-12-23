@@ -7,7 +7,7 @@ export type LiteReason = 'tv' | 'software' | 'weak' | null;
 /**
  * Why Auto picks lite on this device (null = full Liquid Glass). Decided once per load from the device, never from frame timing.
  *  tv        a TV layout or TV browser (Fire TV, Tizen, webOS): one blurred layer at 4K costs more than the stick can spare
- *  software  the browser draws without a graphics card (see softwareRendering): every blur is painted by the CPU
+ *  software  the browser draws without a graphics card (see SOFTWARE): every blur is painted by the CPU
  *  weak      <= 4 cores or <= 2 GB, unless it is a desktop browser drawing on a real graphics card: the glass is GPU work there, so a
  *            4-core laptop with a GPU keeps the clear look (phones and tablets with few cores still get lite)
  */
@@ -29,6 +29,12 @@ export function lowEndDevice(): boolean {
 
 /** Zidoo players by model name in the user agent (the system web view names the model; the Gecko build adds evsiuModel/<model>) (Z9X 8K, Z9X Pro, Z10 Pro, Z2000 Pro, UHD3000/5000/8000) */
 const ZIDOO = /(^|[^A-Za-z0-9])(Z9X|Z10|Z2000|UHD[358]000)(?![0-9])/;
+/**
+ * The browser draws without a graphics card (Chrome's SwiftShader, Mesa llvmpipe, Windows' basic display driver / WARP): GPU acceleration
+ * is off, blocklisted or missing. Every blurred glass layer is then painted by the CPU: a friend's fresh install scrolled at 12-20 fps in
+ * full glass and 60 fps in lite on such a Chrome (11 Dec 2026). Edison's Vivaldi had "Use hardware acceleration" off (ANGLE d3d11-warp)
+ * and showed the lite look on an RTX 4090 PC (11 Dec): turning acceleration on in the browser brings the clear glass back.
+ */
 const SOFTWARE = /SwiftShader|llvmpipe|softpipe|Software Rasterizer|Basic Render Driver|WARP/i;
 let rendererName: string | undefined;
 /** The WebGL renderer string, asked once per load ('' when WebGL is off or hidden: that says nothing certain either way). */
@@ -46,16 +52,6 @@ export function renderer(): string {
     /* no canvas */
   }
   return rendererName;
-}
-
-/**
- * The browser draws without a graphics card (Chrome's SwiftShader, Mesa llvmpipe, Windows' basic display driver / WARP): GPU acceleration
- * is off, blocklisted or missing. Every blurred glass layer is then painted by the CPU: a friend's fresh install scrolled at 12-20 fps in
- * full glass and 60 fps in lite on such a Chrome (11 Dec 2026). Edison's Vivaldi had "Use hardware acceleration" off (ANGLE d3d11-warp)
- * and showed the lite look on an RTX 4090 PC (11 Dec): turning acceleration on in the browser brings the clear glass back.
- */
-export function softwareRendering(): boolean {
-  return SOFTWARE.test(renderer());
 }
 
 /**

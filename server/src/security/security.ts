@@ -69,9 +69,6 @@ export class TokenStore<T> {
     this.m.delete(t);
     return v;
   }
-  revoke(pred: (v: T) => boolean): void {
-    for (const [k, e] of this.m) if (pred(e.v)) this.m.delete(k);
-  }
   sweep(): void {
     const n = this.now();
     for (const [k, e] of this.m) if (e.exp < n) this.m.delete(k);

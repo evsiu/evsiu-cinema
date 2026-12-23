@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fmtEta, measure } from '../../shared/prepare-eta';
+import { measure } from '../../shared/prepare-eta';
 import type { PrepareEvent } from '../../shared/types';
 
 const dl = (left: number, extra: Partial<PrepareEvent> = {}): PrepareEvent => ({ step: 'found', stage: 'downloading', progress: 0.5, message: '', sizeBytes: 1000e6, leftBytes: left, ...extra });
@@ -32,10 +32,5 @@ describe('prepare time is measured, not made up', () => {
     const m = measure([{ e: dl(800e6), at: 0 }, { e: dl(800e6), at: 30_000 }]);
     expect(m.speedBps).toBeUndefined();
     expect(m.etaSec).toBeUndefined();
-  });
-  it('words', () => {
-    expect(fmtEta(20)).toBe('under a minute');
-    expect(fmtEta(600)).toBe('about 10 min');
-    expect(fmtEta(5400)).toBe('about 1 h 30 min');
   });
 });

@@ -54,7 +54,6 @@ html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
 .psn-grid { margin-top: 1.2rem; }
 .psn-decade { grid-column: 1 / -1; margin: 0.8rem 0 -0.6rem; font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; color: var(--ink); }
 .psn-decade .count { margin-left: 0.4rem; font-size: 0.9rem; color: var(--ink2); }
-.psn-showmore { grid-column: 1 / -1; justify-self: start; }
 .psn-tile .card-meta { gap: 0.1rem; }
 .psn-tile .psn-role { color: var(--ink1); }
 .psn-tile .psn-sub { color: var(--ink2); }

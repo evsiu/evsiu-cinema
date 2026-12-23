@@ -12,8 +12,9 @@ const MIN_GAP_MS = 30_000;
 const IDLE_FLUSH_MS = 30_000;
 let idleT: ReturnType<typeof setTimeout> | undefined;
 
-interface Acc { keys: number[]; frames: number[]; routes: Map<string, number> }
-const acc: Acc = { keys: [], frames: [], routes: new Map() };
+interface Acc { keys: number[]; frames: number[]; routes: Map<string, number>; /** the same frames by kind of press: up / down moves the page, left / right one row, OK opens something */ by: Record<string, number[]> }
+const acc: Acc = { keys: [], frames: [], routes: new Map(), by: {} };
+let kind = '';
 let until = 0;
 let raf = 0;
 let lastFrame = 0;
@@ -52,6 +53,8 @@ function flush(force = false): void {
   sendClientLog('perf', {
     ...summarise(acc.keys, acc.frames),
     routes,
+    // "v 96 100 41": presses' frames, 95 % gap, share over 25 ms
+    by: Object.entries(acc.by).map(([k, f]) => { const x = summarise([], f); return `${k} ${x.frames} ${x.frameP95} ${x.over25}`; }).join(', '),
     vw: innerWidth,
     vh: innerHeight,
     dpr: devicePixelRatio,
@@ -61,10 +64,15 @@ function flush(force = false): void {
   acc.keys = [];
   acc.frames = [];
   acc.routes.clear();
+  acc.by = {};
 }
 
 function tick(t: number): void {
-  if (lastFrame) acc.frames.push(Math.round((t - lastFrame) * 10) / 10);
+  if (lastFrame) {
+    const gap = Math.round((t - lastFrame) * 10) / 10;
+    acc.frames.push(gap);
+    (acc.by[kind] ??= []).push(gap);
+  }
   lastFrame = t;
   if (t < until) raf = requestAnimationFrame(tick);
   else {
@@ -91,6 +99,7 @@ export function startJankProbe(): void {
         requestAnimationFrame(() => setTimeout(() => acc.keys.push(Math.round(performance.now() - t0)), 0));
         const path = location.pathname.split('/')[1] ?? '';
         acc.routes.set('/' + path, (acc.routes.get('/' + path) ?? 0) + 1);
+        kind = e.key === 'Enter' ? 'ok' : e.key === 'ArrowUp' || e.key === 'ArrowDown' ? 'v' : 'h';
         until = t0 + WINDOW_MS;
         if (!raf) raf = requestAnimationFrame(tick);
       },

@@ -701,11 +701,6 @@ export class JellyfinAdapter {
     this.invalidate('users');
     await getImageApi(this.serverApi()).postUserImage({ userId, body: png.toString('base64') as unknown as File }, { headers: { 'Content-Type': 'image/png' } });
   }
-  /** DELETE /UserImage?userId= */
-  async deleteUserImage(userId: string): Promise<void> {
-    this.invalidate('users');
-    await getImageApi(this.serverApi()).deleteUserImage({ userId });
-  }
 
   // ---------- round 5: Live TV ----------
   liveTv(token: string) {

@@ -394,7 +394,6 @@ html.kbd .avatar-grid .avatar-choice.is-focused .avatar-tile,
   --t-backdrop: 600ms;
   --t-sheet: 400ms;
   --t-fade: 300ms;
-  --t-press: 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
@@ -529,9 +528,6 @@ html.layout-tv .hero-img.h1st.in.art-fade, html.glass-lite .hero-img.h1st.in.art
   z-index: 3;
   top: 2.4rem;
   left: var(--gutter);
-}
-.hero-search {
-  gap: 0.6rem;
 }
 @media (max-width: 760px) {
   .avatar-grid {

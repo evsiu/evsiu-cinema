@@ -247,12 +247,6 @@ export class ResolveAhead {
     return r.bg ? Math.max(this.cfg.freshMs, this.cfg.freshBgMs ?? 0) : this.cfg.freshMs;
   }
 
-  forget(key: string): void {
-    this.done.delete(key);
-    this.failed.delete(key);
-    this.failRun.delete(key);
-  }
-
   summary(): Record<string, unknown> {
     return { mode: this.cfg.mode, enabled: this.enabled, held: this.done.size, inflight: this.inflight.size, counters: this.counters, hedgeDeadlineMs: hedgeConfigFromEnv().deadlineMs };
   }

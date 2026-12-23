@@ -25,32 +25,13 @@
   transition: transform var(--t-focus) var(--ease), box-shadow var(--t-focus);
   filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.3));
 }
-.avatar-choice .avatar-name {
-  white-space: nowrap;
-  max-width: 6.6rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .avatar-choice.selected .avatar-tile {
   box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent, var(--seal));
-}
-.avatar-choice.selected .avatar-name {
-  color: var(--ink);
 }
 html.kbd .avatar-choice.is-focused .avatar-tile,
 .avatar-choice:hover .avatar-tile {
   transform: scale(1.12);
   box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--ink);
-}
-html.kbd .avatar-choice.is-focused .avatar-name {
-  color: var(--ink);
-}
-.upload-tile {
-  display: grid !important;
-  place-items: center;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 2px var(--line2);
-  color: var(--ink2);
 }
 
 /* ---------- profile editor ---------- */
@@ -408,9 +389,6 @@ table.audit tr.fail td {
 }
 
 /* ---------- Live TV: the guide ---------- */
-.live-head {
-  margin-bottom: 1.2rem;
-}
 .src-mark {
   display: inline-block;
   width: 0.62rem;
@@ -528,12 +506,6 @@ html.layout-tv .guide2-scroll {
 .guide2-ch .ch-num {
   min-width: 3.1rem;
   color: var(--ink);
-}
-.guide2-ch .ch-name {
-  font-family: var(--font-display);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .ch-fav {
   color: var(--wait);
@@ -743,9 +715,6 @@ html:not(.kbd) .channel-tile:hover {
   .guide2-scroll {
     height: calc(100vh - 15rem);
   }
-  .guide2-ch .ch-name {
-    display: none;
-  }
   .channel-tiles {
     grid-template-columns: minmax(0, 1fr);
     padding: 0 0.6rem; /* room for the focus lift's scale */
@@ -768,28 +737,10 @@ html:not(.kbd) .channel-tile:hover {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* the Guide / Channels / Recordings / Favourites / Multiview chips wrap on narrow screens (no page-wide scroll) */
-.live-page .page-tools {
-  flex-wrap: wrap;
-  min-width: 0;
-}
 
 .channel-tile,
 .channel-tile > * {
   min-width: 0;
-}
-
-/* round 6: an 8K file on a 4K screen — the player offers the 4K version */
-.vp-offer {
-  margin: 0 auto;
-  align-self: center;
-  border: 0;
-  border-radius: 999px;
-  padding: 0.35rem 0.9rem;
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.85rem;
-  cursor: pointer;
 }
 
 /* ---------- Recording tiles: a real frame over a designed fallback (logo + title on a neutral ground) ---------- */

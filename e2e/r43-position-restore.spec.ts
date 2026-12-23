@@ -218,7 +218,7 @@ test('tabs: Movies -> My List -> Movies via the top bar with the D-pad (focus on
   expect(after.rails).toEqual({});
 });
 
-test('held D-pad: a held Down, a tab hop, then Back keeps the cursor row', async ({ page }) => {
+test('held D-pad: a held Down, a tab hop, then Back keeps the cursor row and its place on the screen', async ({ page }) => {
   await signIn(page);
   await page.waitForTimeout(800);
   for (let i = 0; i < 24; i++) {
@@ -229,6 +229,9 @@ test('held D-pad: a held Down, a tab hop, then Back keeps the cursor row', async
   await page.waitForTimeout(900);
   const before = await st(page);
   expect(before.focus).toMatch(/^ROW-|^BRAND|^SEASON|^COLL|^LANE/);
+  // the rows above are placeholders after Back: each must take exactly the room of the built row, or the card lands lower on the screen
+  const cardTop = () => page.evaluate(() => Math.round(document.querySelector('[data-focused="true"]')!.getBoundingClientRect().top));
+  const topBefore = await cardTop();
   await page.getByTestId('tab-shows').click();
   await expect(page).toHaveURL(/\/shows/);
   await page.waitForTimeout(800);
@@ -239,6 +242,7 @@ test('held D-pad: a held Down, a tab hop, then Back keeps the cursor row', async
   const after = await st(page);
   report('held-down-tab-roundtrip', before, after);
   sameState(before, after);
+  expect(Math.abs((await cardTop()) - topBefore), 'the card is where it was on the screen').toBeLessThanOrEqual(12);
 });
 
 test('browse: scroll the grid, open a title, Back lands on the same card and scroll', async ({ page }) => {
@@ -338,9 +342,9 @@ test('brand page: scroll + rail + focus survive opening a title and Back', async
 
 test('settings: a lower setting focused (page scrolled), leave and come back with history Back', async ({ page }) => {
   await signIn(page);
-  // a short window, so the Appearance pane's Previews rows sit below the fold
+  // a short window, so the Playback page's Previews rows sit below the fold
   await page.setViewportSize({ width: 1280, height: 600 });
-  await page.goto('/settings/appearance');
+  await page.goto('/settings/playback');
   await page.waitForTimeout(1200);
   await focusTo(page, 'SET-previewVolumeMode');
   await page.keyboard.press('ArrowUp');

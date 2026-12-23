@@ -6,12 +6,10 @@ const F = fx as any;
 describe('normCdf vs scipy', () => { for (const c of F.cdf) it(`x=${c.x.toFixed(2)}`, () => near(M.normCdf(c.x), c.p, 1e-13)); });
 describe('python/TS equivalence', () => {
   F.nba.forEach((c: any, i: number) => it(`nba ${i}`, () => near(M.wpNba(c.diff, c.t, c.sp ?? undefined), c.p, 1e-10)));
-  F.nfl.forEach((c: any, i: number) => it(`nfl ${i}`, () => near(M.wpNfl(c.s), c.p, 1e-12)));
   F.nhl.forEach((c: any, i: number) => it(`nhl ${i}`, () => near(M.wpNhl(c.diff, c.m, c.pre ?? undefined), c.p, 1e-9)));
   F.mlb.forEach((c: any, i: number) => it(`mlb ${i}`, () => near(M.wpMlb(c.inn, c.top, c.outs, c.bases, c.diff), c.p, 1e-12)));
   F.soccer.forEach((c: any, i: number) => it(`soccer ${i}`, () => { const r = M.wpSoccer(c.m, c.diff); c.p.forEach((v: number, j: number) => near(r[j]!, v, 1e-9)); near(r[0] + r[1] + r[2], 1, 1e-9); }));
   F.xgs.forEach((c: any, i: number) => it(`xg soccer ${i}`, () => near(M.xgSoccer(c.s), c.p, 1e-12)));
-  F.xgn.forEach((c: any, i: number) => it(`xg nhl ${i}`, () => near(M.xgNhl(c.s), c.p, 1e-12)));
 });
 describe('behavioural properties (what a user would notice)', () => {
   it('NBA: more lead -> higher; less time with a lead -> higher; symmetric tie near 50%', () => {
@@ -30,14 +28,9 @@ describe('behavioural properties (what a user would notice)', () => {
     const base = { head: false, penalty: false, freeKick: false, corner: false, counter: false };
     expect(M.xgSoccer({ x: 110, y: 40, ...base })).toBeGreaterThan(M.xgSoccer({ x: 90, y: 40, ...base })); expect(M.xgSoccer({ x: 110, y: 40, ...base })).toBeGreaterThan(M.xgSoccer({ x: 110, y: 60, ...base }));
     expect(M.xgSoccer({ x: 110, y: 40, ...base, head: true })).toBeLessThan(M.xgSoccer({ x: 110, y: 40, ...base })); expect(M.xgSoccer({ x: 108, y: 40, ...base, penalty: true })).toBeGreaterThan(0.7);
-    const nb = { attackRight: true, shotType: 'wrist', powerPlay: false, shortHanded: false, rebound: false }; expect(M.xgNhl({ x: 80, y: 0, ...nb })).toBeGreaterThan(M.xgNhl({ x: 40, y: 0, ...nb }));
   });
 });
-describe('Elo', () => {
-  it('equal teams: home expected 50% at diff 0, ~64% at +100 hfa', () => { near(M.eloExpected(0), 0.5); near(M.eloExpected(100), 0.6401, 1e-4); });
-  it('zero-sum update, home win by 10 vs by 1 (538 MOV): bigger win moves more', () => {
-    const o = { K: 20, hfa: 48, mov: '538' as const }; const [a, b] = M.eloUpdate(1500, 1500, 24, 14, o); const [c, d] = M.eloUpdate(1500, 1500, 15, 14, o); near(a + b, 3000, 1e-9); expect(a - 1500).toBeGreaterThan(c - 1500);
-  });
+describe('percentages shown', () => {
   it('display never shows 0% or 100% for an undecided game', () => { expect(M.showPct(0.9996)).toBe('99%'); expect(M.showPct(0.0001)).toBe('1%'); expect(M.showPct(1, true)).toBe('100%'); });
 });
 describe('runtime (target < 5 ms/update on a NAS; budget check on this box)', () => {

@@ -870,9 +870,6 @@ export class Warmer {
     };
   }
 
-  get activeJobs(): number {
-    return this.running;
-  }
 }
 
 /** start of the first range beginning after `at` (or Infinity): a read never runs into bytes that were already read */

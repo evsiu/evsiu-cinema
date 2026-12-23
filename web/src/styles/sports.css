@@ -1,15 +1,10 @@
 /* Sports hub (pages/sportsHub.tsx): league chips, day strip, game cards, standings grid, headlines, detail sheet */
-.sports-hub { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; padding-inline: var(--gutter); }
-.sports-hub .row, .sports-hub .row-head { padding-left: 0; margin-left: 0; padding-right: 0; }
 .sg-days { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .sg-days::-webkit-scrollbar { display: none; }
-.sg-leagues .chip { flex: none; }
-.sg-tabs .chip[aria-pressed="true"], .sg-leagues .chip[aria-pressed="true"] { background: var(--accent, #4aa3ff); color: #fff; }
 .sg-day { flex: none; display: grid; justify-items: center; gap: 1px; min-width: 56px; padding: 6px 10px; border-radius: 14px; background: rgba(255,255,255,.06); color: inherit; border: 0; font: inherit; }
 .sg-day small { font-size: .72rem; opacity: .7; } .sg-day b { font-size: 1.1rem; }
 .sg-day.on { background: rgba(255,255,255,.18); }
 .sg-day[data-focused="true"] { outline: 2px solid rgba(142, 193, 255, 0.55); outline-offset: 2px; }
-.sg-section .row-head { margin-bottom: 6px; }
 .sg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .sg-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 18px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); text-align: left; color: inherit; }
 .sg-card.wide { grid-column: span 2; }
@@ -62,7 +57,6 @@ html .tb.tb-fallback { display: inline-flex; align-items: center; justify-conten
   .sg-grid { grid-template-columns: 1fr; } .sg-card.wide { grid-column: auto; }
   .st-grid { grid-template-columns: 1.6rem minmax(7rem, 1fr) repeat(var(--cols), 2.3rem); font-size: .85rem; padding: 6px; } .sg-vs { gap: 8px; }
 }
-@media (max-width: 640px) { .sports-hub { padding-inline: 16px; } }
 
 /* ---- organised header: title + tools, league rail, one toolbar (tabs + days). The rail / segment / chip shapes are in segmented.css (first paint) ---- */
 .sp-titlebar { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-inline: var(--gutter); margin-top: calc(var(--tab-h) + 3rem); }
@@ -79,17 +73,13 @@ html .tb.tb-fallback { display: inline-flex; align-items: center; justify-conten
 
 /* ---- game page ---- */
 .game-page { padding: 0 0 80px; }
-.gp-back { margin-bottom: 14px; } .gp-side.lose { opacity: .6; } .gp-side.win .gp-score { color: #fff; } .gp-side:not(.win) .gp-score { opacity: .85; } .gp-state.live { color: #ff5a5f; }
-.gp-body > .gp-panel:nth-child(-n+3), .gp-body > .gp-panel[data-testid="timeline"], .gp-body > .gp-panel[data-testid="boxscore"] { grid-column: 1 / -1; }
+.gp-back { margin-bottom: 14px; }
 .gp-panel { padding: 16px 18px; border-radius: 22px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.07); min-width: 0; }
-.gp-panel h3 { margin: 0 0 10px; font-size: .78rem; text-transform: uppercase; letter-spacing: .09em; opacity: .65; } .gp-perf.empty { opacity: .4; } .gp-face.ph { display: grid; place-items: center; font-weight: 500; font-size: .9rem; }
-.gp-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; margin-bottom: 8px; } .gp-box-row.head { opacity: .6; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; } .gp-box-row.tot { border-top: 1px solid rgba(255,255,255,.12); font-weight: 400; }
+.gp-panel h3 { margin: 0 0 10px; font-size: .78rem; text-transform: uppercase; letter-spacing: .09em; opacity: .65; }
+.gp-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; margin-bottom: 8px; }
 
 /* Live TV header: same segmented control + icon tools as Sports */
-.lv-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 10px var(--gutter) 0; }
-.live-groups { margin: 10px var(--gutter) 0; max-width: 100%; }
 .chip.icon.on { background: rgba(255,255,255,.92); color: #0b0b0f; }
-@media (max-width: 640px) { .lv-bar { gap: 8px; } }
 .live-page .channel-tiles { padding-inline: var(--gutter); }
 .chip.icon[aria-pressed="true"] { background: rgba(255,255,255,.92); color: #0b0b0f; }
 
@@ -163,12 +153,8 @@ html .tb.tb-fallback { display: inline-flex; align-items: center; justify-conten
 .sg-dot { animation: sg-blink 1.2s ease-in-out infinite; }
 @keyframes sg-blink { 50% { opacity: .35; } }
 
-/* matchup panel: projection bar, line, last five, season series */
-.gp-dots .r-W { background: #34c759; } .gp-dots .r-L { background: #ff5a4d; } .gp-dots .r-D { background: #aeb4c4; }
-
 .gp-tabs { display: flex; gap: .5rem; flex-wrap: wrap; margin: .2rem 0 .4rem; }
 .gp-rec { margin: 0 0 14px 10px; }
-.gp-hero > .gp-back, .gp-hero > .gp-rec { display: inline-flex; vertical-align: top; }
 
 /* shot map (rink / half court) */
 .gp-shots { grid-column: 1 / -1; }

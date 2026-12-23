@@ -1,10 +1,11 @@
 // Settings > Can't get: titles that were looked for and had no usable copy, why, and what would fill the most of them
-// (server/src/catalog/gaps.ts). Three quiet tiles (by cause), one sentence of advice, then the titles as plain Settings rows:
+// (server/src/catalog/gaps.ts). One line of figures (by cause), one sentence of advice, then the titles as plain Settings rows:
 // a person's tries first, a handful shown, the rest one press away. One cheap GET when Settings opens; the server answers from memory.
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CantGet, CantGetEntry, CinemaSource } from '../../../shared/types';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { StatRow } from './StatsSection';
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const SHOWN = 8;
@@ -43,16 +44,6 @@ export function hintText(e: CantGetEntry): string {
   return e.origin === 'tried' ? 'You tried this one' : 'Found while sampling';
 }
 
-function Tile({ k, big, label, sub }: { k: string; big: string; label: string; sub: string }) {
-  return (
-    <Focusable focusKey={`CANTGET-${k}`} className="stat-tile" testId={`cantget-${k}`} label={`${label}: ${big}. ${sub}`}>
-      <span className="stat-big">{big}</span>
-      <span className="stat-label">{label}</span>
-      <span className="stat-sub">{sub}</span>
-    </Focusable>
-  );
-}
-
 export function CantGetSection({ source }: { source: CinemaSource }) {
   const [g, setG] = useState<CantGet | null | undefined>(undefined);
   const [all, setAll] = useState(false);
@@ -75,11 +66,16 @@ export function CantGetSection({ source }: { source: CinemaSource }) {
   return (
     <section className="settings-section stats-section cantget-section" id="cant-get" data-testid="cant-get">
       <h2 className="row-title">Can’t get</h2>
-      <FocusSection focusKey="SETTINGS-cantget-tiles" className="stat-tiles" row>
-        <Tile k="indexer" big={fmt(c.indexer)} label="Not listed" sub="No indexer of ours has it" />
-        <Tile k="provider" big={fmt(c.provider)} label="Taken down" sub="Gone from our provider" />
-        <Tile k="lq" big={fmt(c.lqOnly)} label="Poor copies only" sub="Skipped on purpose" />
-        {c.availableNow > 0 && <Tile k="now" big={fmt(c.availableNow)} label="Available now" sub="Found on a re-check" />}
+      <FocusSection focusKey="SETTINGS-cantget-tiles" className="settings-list stat-list">
+        <StatRow
+          k="cantget"
+          figures={[
+            { k: 'cantget-indexer', big: fmt(c.indexer), label: 'Not listed' },
+            { k: 'cantget-provider', big: fmt(c.provider), label: 'Taken down' },
+            { k: 'cantget-lq', big: fmt(c.lqOnly), label: 'Poor copies only' },
+            ...(c.availableNow > 0 ? [{ k: 'cantget-now', big: fmt(c.availableNow), label: 'Available now' }] : []),
+          ]}
+        />
       </FocusSection>
       <p className="stat-note" data-testid="cantget-advice">{g.recommendation.text}</p>
       <FocusSection focusKey="SETTINGS-cantget-list" className="settings-list cantget-list">

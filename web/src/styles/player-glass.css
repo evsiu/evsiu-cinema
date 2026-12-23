@@ -6,7 +6,6 @@
    html.glass-lite and html.layout-tv: no backdrop-filter anywhere in this file, denser fills, the same lit edge (cheap box-shadows).
    Chromium 85: no :is / :where / :has / aspect-ratio. Key handling is untouched (these are visual rules only). */
 :root {
-  --pg-ring: rgba(255, 255, 255, 0.98);
   --pg-ring-w: 3px;
   --pg-focus-fill: linear-gradient(145deg, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.32) 100%);
   --pg-focus-fill-lite: linear-gradient(145deg, rgba(120, 128, 150, 0.92) 0%, rgba(78, 84, 104, 0.95) 100%);

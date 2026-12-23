@@ -11,7 +11,7 @@ html.glass-lite .pw-resume, html.glass-lite .pw-again { animation: none; }
 /* inside the big Play capsules the wheel sits where the icon was, a touch larger than the old play glyph */
 .btn .pw { width: 1.7em; height: 1.7em; margin: -.1em 0; }
 .btn-capsule .pw { width: 2.8rem; height: 2.8rem; margin: -.55rem 0; }
-html.layout-tv .btn-capsule .pw { width: 3.3rem; height: 3.3rem; margin: -.7rem 0; } /* the triangle is about half the capsule's height (appletv.css must not size svg.pw: scripts/appletv.src.css :not(.pw)) */
+html.layout-tv .btn-capsule .pw { width: 3.3rem; height: 3.3rem; margin: -.7rem 0; } /* the triangle is about half the capsule's height (appletv.css must not size svg.pw: it says :not(.pw)) */
 @media (max-width: 760px) { .btn-capsule .pw { width: 2.8rem; height: 2.8rem; margin: -.55rem 0; } }
 .play-main .pw { margin-right: -.05rem; }
 .play-progress .play-left { font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: .55rem; } /* the ' · ' run is a flex item, so its trailing space collapsed: "S1 E3 ·31m left"; this matches the gap before the dot */
