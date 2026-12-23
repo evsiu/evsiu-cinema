@@ -83,6 +83,14 @@ describe('planRace', () => {
     expect(p.map((x) => x.url)).toEqual(['c', 'd', 'a', 'b']);
     expect(p[0]!.delayMs).toBe(0);
   });
+  it('a last-resort stream never leads, even as the best one or the one that won last time (CNN with Cartoon Network\'s card, 23 Dec 2026)', () => {
+    const p = planRace(O, { winner: 'a', winnerMs: 500, lastResort: (u) => u === 'a' });
+    expect(p.map((x) => x.url)).toEqual(['b', 'c', 'd', 'a']);
+    expect(p[0]).toMatchObject({ rank: 0, delayMs: 0 });
+    expect(p[3]!.rank).toBe(3);
+    expect(planRace(['a', 'b'], { lastResort: (u) => u === 'a' }).map((x) => [x.url, x.delayMs])).toEqual([['b', 0], ['a', 5000]]);
+    expect(planRace(['a'], { lastResort: () => true })[0]).toMatchObject({ url: 'a', delayMs: 0 });
+  });
   it('drops duplicates and nothing in -> nothing out', () => {
     expect(planRace(['a', 'a', 'b']).map((x) => x.url)).toEqual(['a', 'b']);
     expect(planRace([])).toEqual([]);
@@ -103,6 +111,17 @@ describe('raceCandidates (fake timers)', () => {
     return { value: p.url, full: s.res === 'full', ms: s.ms };
   };
 
+  it('the last-resort stream takes over at once when the others fail, and not before', async () => {
+    const lastResort = (u: string) => u === 'card';
+    const dead = raceCandidates(planRace(['card', 'clean'], { lastResort }), script({ clean: { ms: 80, res: 'fail' }, card: { ms: 100, res: 'full' } }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await dead)?.url).toBe('card');
+    const started: string[] = [];
+    const slow = raceCandidates(planRace(['card', 'clean'], { winner: 'card', lastResort }), script({ clean: { ms: 4000, res: 'full' }, card: { ms: 100, res: 'full' } }, started));
+    await vi.advanceTimersByTimeAsync(4500);
+    expect((await slow)?.url).toBe('clean');
+    expect(started).toHaveLength(1);
+  });
   it('the first full answer wins and the others are aborted', async () => {
     const started: string[] = [];
     const sig: AbortSignal[] = [];

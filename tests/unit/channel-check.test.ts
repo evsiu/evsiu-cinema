@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ChannelCheck, fetchSample, ffmpegCheckArgs, ffmpegSoundArgs, hasProgrammeSound, judgeFrames, mediaSegments, parseSignalStats, spawnCheckRunner, type FrameStat } from '../../server/src/live/channelcheck';
-import { feedFamily, misfiledStreams, selectChannels, streamKey } from '../../server/src/live/iptvorg';
+import { feedFamily, isCardFeed, misfiledStreams, selectChannels, urlRank } from '../../server/src/live/iptvorg';
 import { hideCheckedChannels } from '../../shared/channel-health';
 import { orderByNumber } from '../../shared/live/channelOrder';
 import type { LiveChannel } from '../../shared/types';
 
-// the real iptv-org rows of 8 Dec 2026: Cartoon Network's West feed was filed under CNN, so CNN played Cartoon Network's break card
+// the real iptv-org rows of 8 Dec 2026. toonwest, listed under CNN, is CNN with Cartoon Network's card over its ad breaks (watched 23 Dec 2026)
 const TURNER = [
   { channel: 'CartoonNetwork.us', url: 'https://turnerlive.warnermediacdn.com/hls/live/2023160/tooneast/noslate/VIDEO_3_1928000.m3u8' },
   { channel: 'CartoonNetwork.us', url: 'https://turnerlive.warnermediacdn.com/hls/live/2023160/tooneast/noslate/VIDEO_1_5128000.m3u8' },
@@ -28,36 +28,27 @@ describe('misfiled twin feeds', () => {
     expect(feedFamily(TURNER[0]!.url)).not.toBe(feedFamily(TURNER[4]!.url));
     expect(feedFamily('https://p13.usnlive.com/stream/cnn.m3u8')).toBeUndefined();
   });
-  it('drops only the stream a minority channel claims from another channel\'s family', () => {
-    expect([...misfiledStreams(TURNER)]).toEqual([streamKey('CNN.us', TURNER[2]!.url)]);
-  });
-  // iptv-org's rows of 23 Dec 2026: two toonwest rows under CNN, two tooneast rows under Cartoon Network
-  const TIE = [TURNER[0]!, TURNER[1]!, TURNER[2]!, { channel: 'CNN.us', url: 'https://turnerlive.warnermediacdn.com/hls/live/2023181/toonwest/noslate/VIDEO_3_1928000.m3u8' }];
-  it('CNN loses Cartoon Network West on a 2-2 tie, as the majority, and with no Cartoon Network row left to compare', () => {
-    const cnn = [streamKey('CNN.us', TIE[2]!.url), streamKey('CNN.us', TIE[3]!.url)];
-    expect([...misfiledStreams(TIE)]).toEqual(cnn);
-    expect([...misfiledStreams(TIE.slice(1))]).toEqual(cnn);
-    expect([...misfiledStreams(TIE.slice(2))]).toEqual(cnn);
-  });
   const row = (channel: string, path: string) => ({ channel, url: `https://cdn.example/${path}/index.m3u8` });
-  it('any other channel: the address\'s own word decides before the count does', () => {
-    expect([...misfiledStreams([row('TBS.us', '1/tbseast'), row('HLN.us', '2/tbswest'), row('HLN.us', '3/tbswest')])]).toEqual([streamKey('HLN.us', 'https://cdn.example/2/tbswest/index.m3u8'), streamKey('HLN.us', 'https://cdn.example/3/tbswest/index.m3u8')]);
+  it('drops only the stream a minority channel claims from another channel\'s family', () => {
+    expect([...misfiledStreams([row('TBS.us', '1/tbseast'), row('TBS.us', '2/tbseast'), row('HLN.us', '3/tbswest')])]).toEqual(['https://cdn.example/3/tbswest/index.m3u8']);
   });
-  it('a tie the address says nothing about is no evidence: both keep their streams', () => {
-    expect(misfiledStreams([row('A.us', '1/feedeast'), row('B.us', '2/feedwest')]).size).toBe(0);
-    expect(misfiledStreams([row('CNN.us', '1/cnneast'), row('CNNInternational.us', '2/cnnwest')]).size).toBe(0);
+  it('a tie is no evidence: both keep their streams', () => {
+    expect(misfiledStreams([row('TBS.us', '1/tbseast'), row('HLN.us', '3/tbswest')]).size).toBe(0);
   });
-  it('an address listed under both channels stays with the right one', () => {
-    expect([...misfiledStreams([TURNER[0]!, { ...TURNER[0]!, channel: 'CNN.us' }])]).toEqual([streamKey('CNN.us', TURNER[0]!.url)]);
+  it('CNN\'s feed with Cartoon Network\'s card is kept, as a spare', () => {
+    expect(misfiledStreams(TURNER).size).toBe(0);
+    expect(isCardFeed(TURNER[2]!.url)).toBe(true);
+    expect(isCardFeed(TURNER[0]!.url)).toBe(false);
+    expect(urlRank(TURNER[2]!.url)).toBeGreaterThan(urlRank(TURNER[3]!.url));
   });
-  it('CNN is published with its own feed, not Cartoon Network West', () => {
+  it('CNN keeps both of its feeds', () => {
     const channels = [
       { id: 'CNN.us', name: 'CNN', country: 'US', categories: ['news'] },
       { id: 'CartoonNetwork.us', name: 'Cartoon Network', country: 'US', categories: ['animation'] },
     ];
     const out = selectChannels(channels as never, TURNER as never, [], [], { countries: [], languages: [], excludeCategories: [], maxChannels: 100 }, new Map());
     const cnn = out.find((e) => e.id === 'CNN.us')!;
-    expect([cnn.url, ...(cnn.alts ?? [])]).toEqual(['https://p13.usnlive.com/stream/cnn.m3u8']);
+    expect([cnn.url, ...(cnn.alts ?? [])].sort()).toEqual([TURNER[3]!.url, TURNER[2]!.url].sort());
     expect(out.find((e) => e.id === 'CartoonNetwork.us')!.alts).toHaveLength(1);
   });
 });

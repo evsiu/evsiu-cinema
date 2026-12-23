@@ -135,6 +135,8 @@ export interface PlanOpts {
   /** how long it took to first segment then */
   winnerMs?: number;
   failedRecently?: (url: string) => boolean;
+  /** a stream to play only when no other one does (iptvorg.ts isCardFeed): it never leads, whatever won last time */
+  lastResort?: (url: string) => boolean;
   /** first stream's head start when nothing is known about the channel */
   defaultBudgetMs?: number;
   staggerMs?: number;
@@ -151,13 +153,19 @@ export function headStartMs(winnerMs: number | undefined, def = 2500): number {
 /**
  * Who starts when. `order` is the quality order (best first). The remembered winner starts at once; if it is not the best stream,
  * the best starts at once too (a stream that did not fail recently keeps its chance, and the race prefers it, see raceCandidates).
- * Everyone else joins after the head start, one every `staggerMs`. Streams that failed recently go last.
+ * Everyone else joins after the head start, one every `staggerMs`. Streams that failed recently go last. A last-resort stream starts when
+ * the others have all failed, or after LAST_RESORT_MS when they are still silent, and ranks below them.
  */
+const LAST_RESORT_MS = 5000;
 export function planRace(order: string[], o: PlanOpts = {}): PlanItem[] {
-  const uniq = order.filter((u, i, a) => a.indexOf(u) === i);
+  const all = order.filter((u, i, a) => a.indexOf(u) === i);
+  const clean = all.filter((u) => !o.lastResort?.(u));
+  // (with nothing but last-resort streams, they are the channel)
+  const spare = clean.length ? all.filter((u) => !clean.includes(u)) : [];
+  const uniq = clean.length ? clean : all;
   if (!uniq.length) return [];
   const failed = (u: string) => !!o.failedRecently?.(u);
-  const rank = new Map(uniq.map((u, i) => [u, i]));
+  const rank = new Map([...uniq, ...spare].map((u, i) => [u, i]));
   const good = uniq.filter((u) => !failed(u));
   const bad = uniq.filter(failed);
   const w = o.winner && uniq.includes(o.winner) && !failed(o.winner) ? o.winner : undefined;
@@ -169,11 +177,11 @@ export function planRace(order: string[], o: PlanOpts = {}): PlanItem[] {
   const budget = w ? headStartMs(o.winnerMs, o.defaultBudgetMs) : headStartMs(undefined, o.defaultBudgetMs);
   const stagger = o.staggerMs ?? 2000;
   const [mid, lastT, lone] = o.timeouts ?? [6000, 10_000, 15_000];
-  const seq = [...first, ...rest];
+  const seq = [...first, ...rest, ...spare];
   return seq.map((url, k) => ({
     url,
     rank: rank.get(url)!,
-    delayMs: k < first.length ? 0 : budget + (k - first.length) * stagger,
+    delayMs: k < first.length ? 0 : Math.max(spare.includes(url) ? LAST_RESORT_MS : 0, budget + (k - first.length) * stagger),
     timeoutMs: seq.length === 1 ? lone : k === seq.length - 1 ? lastT : mid,
   }));
 }

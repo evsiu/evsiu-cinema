@@ -50,7 +50,7 @@ import { clientIp, inAny, networkOf, RateLimiter } from './security/ratelimit';
 import { ProfileAdmin, renderAvatarPng } from './catalog/profiles';
 import { GUEST_HEADER, GuestKeys, isGuest, listenGuestPort, PartyTickets, safePlayPath } from './security/guest';
 import { ChannelCheck } from './live/channelcheck';
-import { IptvOrg, iptvConfigFromEnv, isRestream } from './live/iptvorg';
+import { IptvOrg, iptvConfigFromEnv, isCardFeed, isRestream } from './live/iptvorg';
 import { EspnSports } from './sports/espn';
 import { F1Source } from './sports/f1';
 import { AdTracker } from './ads/adtrack';
@@ -2746,7 +2746,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const startChannel = (name: string, order: string[], deep: boolean, deadlineMs: number, maxBw?: number, take?: number) => {
     const h = history();
     const w = name ? h.winner(name) : undefined;
-    const plan = planRace(order.filter((c) => !!allowedUpstream(c)), { winner: w?.url, winnerMs: w?.ms, failedRecently: h.failedRecently, timeouts: deep ? [8_000, 10_000, 12_000] : undefined });
+    const plan = planRace(order.filter((c) => !!allowedUpstream(c)), { winner: w?.url, winnerMs: w?.ms, failedRecently: h.failedRecently, lastResort: isCardFeed, timeouts: deep ? [8_000, 10_000, 12_000] : undefined });
     return raceCandidates<Resolved>(
       plan,
       async (p, signal, partial) => {
