@@ -64,21 +64,32 @@ function Open({ layer }: { layer: LayerState }) {
 
   // measure the tile and the panel, place the stack (or the sheet), clone the tile
   useLayoutEffect(() => {
-    const vp = { w: window.innerWidth, h: window.innerHeight };
-    const b = origin.getBoundingClientRect();
-    const safeX = Math.max(24, Math.round(vp.w * 0.04));
-    const safeY = Math.max(24, Math.round(vp.h * 0.05));
-    // the tile as it is drawn: its own box plus anything its focus look scales or draws outside it (a genre tile's art grows well past its box)
-    const vis = visualRect(origin, b);
-    const sheet = isPhone() || env.isKids;
-    const p = panel.current;
-    const size = p ? { w: p.offsetWidth, h: p.offsetHeight } : { w: 0, h: 0 };
-    setSpot(vis);
-    // the stack is placed from the tile's rectangle brought inside the safe band (a tile half off screen on a rail)
-    const anchor = sheet ? vis : liftedRect(vis, vp, safeX, safeY);
-    // opened from the "..." button or a right-click: right next to that; a D-pad hold: beside the tile
-    const near = layer.near;
-    setPl(near && !sheet ? placeNear(near, size, vp, { safeX, safeY, tile: vis }) : placeStack(anchor, size, vp, { safeX, forceSheet: sheet }));
+    const measure = (b: DOMRect) => {
+      const vp = { w: window.innerWidth, h: window.innerHeight };
+      const safeX = Math.max(24, Math.round(vp.w * 0.04));
+      const safeY = Math.max(24, Math.round(vp.h * 0.05));
+      // the tile as it is drawn: its own box plus anything its focus look scales or draws outside it (a genre tile's art grows well past its box)
+      const vis = visualRect(origin, b);
+      const sheet = isPhone() || env.isKids;
+      const p = panel.current;
+      const size = p ? { w: p.offsetWidth, h: p.offsetHeight } : { w: 0, h: 0 };
+      setSpot(vis);
+      // the stack is placed from the tile's rectangle brought inside the safe band (a tile half off screen on a rail)
+      const anchor = sheet ? vis : liftedRect(vis, vp, safeX, safeY);
+      // opened from the "..." button or a right-click: right next to that; a D-pad hold: beside the tile
+      const near = layer.near;
+      setPl(near && !sheet ? placeNear(near, size, vp, { safeX, safeY, tile: vis }) : placeStack(anchor, size, vp, { safeX, forceSheet: sheet }));
+    };
+    let last = origin.getBoundingClientRect();
+    measure(last);
+    // held while the row was still sliding or the tile still growing (a slow TV): follow the tile until it rests, or the list would cover it
+    const until = performance.now() + 1000;
+    let raf = requestAnimationFrame(function follow() {
+      const b = origin.getBoundingClientRect();
+      if (b.width > 0 && [b.left - last.left, b.top - last.top, b.width - last.width, b.height - last.height].some((d) => Math.abs(d) > 1)) measure((last = b));
+      if (performance.now() < until) raf = requestAnimationFrame(follow);
+    });
+    return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

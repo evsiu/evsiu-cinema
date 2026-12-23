@@ -431,8 +431,9 @@ function certForScore(score: number): string | undefined {
 
 /** a Jellyfin user + our meta → the app's Profile (avatar — legacy ids resolved —, uploaded picture, version) */
 export function withMeta(p: Profile, u: UserDto, m?: ProfileMeta): Profile {
-  const image = m?.hasImage && u.PrimaryImageTag && u.Id ? { kind: 'url' as const, url: `/api/img?src=${encodeURIComponent(`jfu:${u.Id}:${u.PrimaryImageTag}`)}` } : undefined;
-  return { ...p, avatar: resolveAvatarId(m?.avatar, p.name), image, avatarVersion: m?.avatarVer ?? 0 };
+  const tile = u.PrimaryImageTag && u.Id ? { kind: 'url' as const, url: `/api/img?src=${encodeURIComponent(`jfu:${u.Id}:${u.PrimaryImageTag}`)}` } : undefined;
+  const image = m?.hasImage ? tile : undefined;
+  return { ...p, avatar: resolveAvatarId(m?.avatar, p.name), image, ...(tile ? { tile } : {}), avatarVersion: m?.avatarVer ?? 0 };
 }
 
 /**

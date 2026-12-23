@@ -7,7 +7,7 @@ import { API } from '../../../shared/api';
 import { resolveMode, type BootWaiting } from './boot';
 import { invalidateTitles } from '../data/prefetch';
 import { isPartial, loadPage, PARTIAL_REFETCH_MS, peekPage, sameData, setPageScope } from '../data/pages';
-import { savedServer } from './ServerSetup';
+import { savedServer } from './savedServer';
 import { setArtTheme } from '../art/procedural';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { setHoldMs } from '../nav/holdKeys';

@@ -195,6 +195,34 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+  # every TV app from the newest release (Fire TV / Android TV, the Zidoo's build, evsiu Home), checksums verified, served by the app
+  # above; the installed apps offer the update from there (Edison, 21 Dec 2026: from now on, with every release)
+  apk-fetch:
+    image: evsiu-cinema:local
+    pull_policy: never
+    container_name: evsiu-apk-fetch
+    restart: unless-stopped
+    user: "568:568"
+    entrypoint: ["node", "/app/setup/dist/cli.js", "fetch-apk", "--loop"]
+    environment:
+      GITHUB_RELEASE_REPO: evsiu/evsiu-cinema
+      APK_RELEASE_TAGS: latest
+      APK_ANONYMOUS: "on"      # a private repository later: GITHUB_RELEASE_TOKEN, a read-only key
+      APK_FETCH_INTERVAL: 3h
+      APK_DIR: /apk
+    volumes:
+      - /mnt/apps/appdata/evsiu-cinema/apk:/apk
+    healthcheck:
+      test: ["CMD", "node", "/app/setup/dist/cli.js", "fetch-apk", "--check"]
+      interval: 5m
+      timeout: 10s
+      retries: 3
+      start_period: 10m
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
 COMPOSE_EOF
 in_use() { ss -Hltn "sport = :$1" | grep -q . ; }
 current=$(docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{(index $b 0).HostPort}}{{end}}' evsiu-cinema 2>/dev/null || true)

@@ -62,6 +62,40 @@ jobs:
         run: npx tsx clients/server/apk-routes.check.ts
       - name: clients/server typecheck
         run: npx tsc -p clients/server/tsconfig.json --noEmit
+      # friends' installs run deploy/setup/dist as committed: a change to src that was not built never reaches them
+      # (the Setup progress lines of 15 Dec 2026 sat in src only)
+      - name: The setup tool's built copy matches its source, and the TV app fetcher's tests
+        working-directory: deploy/setup
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- dist || { echo "::error::deploy/setup/dist is not built from src: run 'npm run build' in deploy/setup and commit dist"; exit 1; }
+          npx vitest run test/ops-fetch-apk.test.ts
+
+  engines:
+    # the TV layout on the engines Zidoo-class boxes use: Gecko (the gecko build of the TV app) and Chromium 83 (the Z9X 8K's
+    # own web view). Every page opens without a script error and every flex row keeps its gap (e2e-engines/engines.spec.ts)
+    name: TV layout on Gecko + Chromium 83
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Firefox for Playwright
+        run: npx playwright install --with-deps firefox
+      - name: Chromium 83 (snapshot 756066 = 83.0.4103.0, the Zidoo's web view major)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/c83.zip" https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/756066/chrome-linux.zip
+          unzip -q "$RUNNER_TEMP/c83.zip" -d "$RUNNER_TEMP/c83"
+          echo "CHROMIUM_83=$RUNNER_TEMP/c83/chrome-linux/chrome" >> "$GITHUB_ENV"
+      - name: Every page on Gecko and Chromium 83
+        run: npx playwright test -c playwright.engines.config.ts --trace off
+        env:
+          CI: "true"
 
   e2e:
     # ~640 tests on one worker take about 100 min, so the suite is split across machines (each runs its own BFF build)

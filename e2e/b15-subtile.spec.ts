@@ -219,6 +219,23 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     expect(opened).toEqual(['brand', 'season', 'genre', 'group', 'collection']);
   });
 
+  test('menu pressed while the tile is still gliding into place: the hole and the list follow it and never cover it', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/movies?mockSpeed=6&layout=tv');
+    const k = 'ROW-trending-1';
+    await focusTile(page, k);
+    const tile = page.locator(`[data-fk="${k}"]`);
+    // the row's glide, made slow enough to be caught halfway on any machine
+    await tile.evaluate((e) => { (e as HTMLElement).animate([{ translate: '-420px 0' }, { translate: '0 0' }], { duration: 500, easing: 'linear' }); });
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toBeVisible();
+    await page.waitForTimeout(900);
+    const { lift } = await geometry(page);
+    const at = (await tile.boundingBox())!;
+    expect(lift!.l, 'the hole is where the tile came to rest').toBeLessThanOrEqual(at.x);
+    expect(lift!.r).toBeGreaterThanOrEqual(at.x + at.width);
+  });
+
   test('TV: none of the libraries.dev pieces exist, even with ?fx=full (the Stick pays nothing)', async ({ page }) => {
     await signIn(page, '&layout=tv&fx=full');
     await focusTile(page, 'ROW-trending-1').catch(() => undefined);

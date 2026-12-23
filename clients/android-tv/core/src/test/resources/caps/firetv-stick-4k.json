@@ -15,7 +15,8 @@
     "hdr10plus": true,
     "hlg": true,
     "dv": true,
-    "dvRequiresFallback": false
+    "dvRequiresFallback": false,
+    "baseLayer": true
   },
   "audio": {
     "aac": true,

@@ -1,7 +1,7 @@
 // Round 9: the width the app asks the image proxy for is ≥ CSS px × DPR × the largest on-screen scale, rounded up to
 // one of the proxy's size classes (which must match server/src/images/images.ts).
 import { describe, expect, it, vi } from 'vitest';
-import { IMAGE_WIDTHS, measureWidth, requestWidth } from '../../web/src/art/sizes';
+import { IMAGE_WIDTHS, measureWidth, requestWidth, tvDpr, tvWidth } from '../../web/src/art/sizes';
 import { readFileSync } from 'node:fs';
 
 describe('measureWidth (hover panel mid-"grow" animation)', () => {
@@ -11,6 +11,21 @@ describe('measureWidth (hover panel mid-"grow" animation)', () => {
     expect(measureWidth(el)).toBe(480); // 432 css px at 1x; the 216 px rect would have asked for 240
     const noLayout = { offsetWidth: 0, offsetHeight: 0, getBoundingClientRect: () => ({ width: 300, height: 170 }), closest: () => null } as unknown as HTMLElement;
     expect(measureWidth(noLayout)).toBe(320); // elements without layout fall back to the rect
+  });
+});
+
+describe('a TV asks for what its page really draws', () => {
+  const zidoo = 'Mozilla/5.0 (Android 11; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0 evsiuCinemaTV/0.18.7 evsiuModel/Z9X_8K';
+  const stick = 'Mozilla/5.0 (Linux; Android 9; AFTKA Build/PS7633; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 evsiuCinemaTV/0.18.7';
+  it('the Zidoo on 4K menus: twice the pixels, up to the whole screen; on 1080p menus once', () => {
+    expect(tvWidth(302, tvDpr(zidoo, 2))).toBe(640);
+    expect(tvWidth(1920, tvDpr(zidoo, 2))).toBe(3840);
+    expect(tvWidth(1920, tvDpr(zidoo, 1))).toBe(1920);
+  });
+  it('a stick says 2 or 4 and draws at 1080p: unchanged', () => {
+    expect(tvDpr(stick, 4)).toBe(1);
+    expect(tvWidth(302, tvDpr(stick, 2))).toBe(320);
+    expect(tvWidth(2200, tvDpr(stick, 2))).toBe(1920);
   });
 });
 

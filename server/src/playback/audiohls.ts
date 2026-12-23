@@ -43,6 +43,12 @@ export interface AudioRendition {
    *  index: external files next to the video (downloaded .srt subtitles) are numbered first and push every embedded stream
    *  up (Spider-Man: Jellyfin's English track 3 was the file's Portuguese stream 3). */
   map?: string;
+  /** the channels this language is sent with (renditionplan.ts); unset = the play's own number */
+  out?: number;
+  /** the file's own track, untouched (renditionplan.ts): nothing is encoded, Atmos stays Atmos */
+  copy?: boolean;
+  /** FLAC's sample depth, the same for every language (renditionplan.ts) */
+  bits?: 16 | 24;
   /** a companion (server/src/pipeline/companions.ts): the language comes from ANOTHER copy of the title, lined up as tB = k * tA + c */
   file?: string;
   timeMap?: TimeMap;
@@ -113,7 +119,7 @@ export function withAudioRenditions(master: string, renditions: AudioRendition[]
   let attached = false;
   const media = renditions.map((r) => {
     const on = r.index === selected;
-    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="${channels}",URI="${audioUri(r.index)}"`;
+    return `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="evsiu-aud",NAME="${quote(r.name) || `Track ${r.index}`}",LANGUAGE="${/^[a-z]{2,3}$/i.test(r.lang) && r.lang !== 'und' ? r.lang.toLowerCase() : 'und'}",DEFAULT=${on ? 'YES' : 'NO'},AUTOSELECT=YES,CHANNELS="${r.out ?? channels}",URI="${audioUri(r.index)}"`;
   });
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
@@ -124,7 +130,7 @@ export function withAudioRenditions(master: string, renditions: AudioRendition[]
       }
       // the picture's codec plus the codec of OUR renditions (what Jellyfin muxes into the video no longer plays): the player
       // creates its audio buffer from this, so a missing or different audio codec here breaks the switch
-      let a = l.replace(/CODECS="([^"]*)"/, (_m, c: string) => `CODECS="${[...c.split(',').filter((x) => !/^(mp4a|ac-3|ec-3|opus|flac|mp3|dts|alac)/i.test(x.trim())), audioCodec].join(',')}"`);
+      let a = l.replace(/CODECS="([^"]*)"/, (_m, c: string) => `CODECS="${[...c.split(',').filter((x) => !/^(mp4a|ac-3|ec-3|opus|flac|mp3|dts|alac|mlpa)/i.test(x.trim())), audioCodec].join(',')}"`);
       a = `${a},AUDIO="evsiu-aud"`;
       out.push(a);
       const uri = lines[i + 1];
@@ -187,22 +193,28 @@ export interface SidecarOpts {
 /** ffmpeg command for one job: audio track `index` of `file`, from segment `startSeg` on */
 // The codec follows the device (profile.ts transcodeAudioTarget): E-AC-3 where it passes through to the TV / soundbar,
 // Dolby Digital where only that does ("Soundbar audio: Dolby Digital 5.1"), AAC elsewhere.
-export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3';
-/** bitrates: AAC 64 kbps a channel (384 kbps for 5.1: at the old 192 kbps a 5.1 track had 32 kbps a channel), Dolby at disc rates */
-export function audioCodecArgs(c: AudioCodec, channels = 2): string[] {
+// FLAC for a lossless stereo track in a browser.
+export type AudioCodec = 'aac' | 'opus' | 'eac3' | 'ac3' | 'flac';
+/** bitrates: AAC about 107-128 kbps a channel (256 stereo, 640 for 5.1, the same as Dolby at disc rate) */
+export function audioCodecArgs(c: AudioCodec, channels = 2, bits?: 16 | 24): string[] {
   if (c === 'opus') return ['-c:a', 'libopus', '-b:a', '160k'];
   if (c === 'eac3') return ['-c:a', 'eac3', '-b:a', channels > 2 ? '640k' : '256k'];
   if (c === 'ac3') return ['-c:a', 'ac3', '-b:a', channels > 2 ? '640k' : '224k'];
-  return ['-c:a', 'aac', '-b:a', `${Math.max(192, 64 * channels)}k`];
+  // 45 whole frames per piece, so every job cuts at the same places. 24 bits said out loud: ffmpeg otherwise writes 32-bit FLAC, which
+  // older engines (Samsung's 2022 TVs) can't decode: the film stopped with an error
+  if (c === 'flac') return ['-c:a', 'flac', '-frame_size', '4096', '-strict', '-2', ...(bits === 16 ? ['-sample_fmt', 's16'] : ['-sample_fmt', 's32', '-bits_per_raw_sample', '24'])];
+  return ['-c:a', 'aac', '-b:a', channels > 2 ? '640k' : channels === 2 ? '256k' : '160k'];
 }
 
 /** the HLS CODECS string of a rendition */
-export const CODEC_STRING: Record<AudioCodec, string> = { aac: 'mp4a.40.2', eac3: 'ec-3', ac3: 'ac-3', opus: 'opus' };
+// ('flac', not the standard's 'fLaC': hls.js drops the audio tracks of a codec name the browser doesn't know, and engines before 2022 only
+// know this one. The film then played in silence, with no error)
+export const CODEC_STRING: Record<AudioCodec, string> = { aac: 'mp4a.40.2', eac3: 'ec-3', ac3: 'ac-3', opus: 'opus', flac: 'flac' };
 
 /** ffmpeg's AAC encoder delay: 1024 samples at 48 kHz (Opus carries its pre-skip in dOps, which decoders apply) */
 export const AAC_PRIMING_SEC = 1024 / 48000;
 /** encoder delay per codec (measured with a click at a known sample: AAC 1024, AC-3 / E-AC-3 256) */
-export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0 };
+export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, eac3: 256 / 48000, ac3: 256 / 48000, opus: 0, flac: 0 };
 
 /**
  * The fold-down: more channels than the device takes, every one of them still heard (22 Dec: Edison heard "only dialogue, no background";
@@ -235,7 +247,7 @@ export function companionRead(t: number, tm: TimeMap): { seek: number; tempo: nu
   return { seek: Math.max(0, tB), tempo: tm.k, delaySec: tB < 0 ? -tB / tm.k : 0 };
 }
 
-export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number, tm?: TimeMap): string[] {
+export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number, codec: AudioCodec = 'aac', channels = 2, srcChannels?: number, tm?: TimeMap, bits?: 16 | 24): string[] {
   const t = startSeg * SEG_SEC;
   const ch = codec === 'opus' ? 2 : channels;
   const cr = tm ? companionRead(t, tm) : null;
@@ -248,7 +260,7 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
     '-i', file,
     '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
     '-af', [...pre, audioFilter(srcChannels, ch)].join(','),
-    ...audioCodecArgs(codec, ch), '-ac', String(ch), '-ar', '48000',
+    ...audioCodecArgs(codec, ch, bits), '-ac', String(ch), '-ar', '48000',
     '-f', 'hls', '-hls_time', String(SEG_SEC / SEG_PARTS), '-hls_list_size', '4',
     '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
     '-start_number', String(startSeg * SEG_PARTS), '-hls_segment_filename', join(dir, '%d.m4s'),
@@ -260,6 +272,26 @@ export function ffmpegArgs(file: string, index: StreamRef, startSeg: number, dir
  *  (never below 0: with no video delay the first 21 ms of priming stay at the very start of the file) */
 export function audioShiftTicks(startSeg: number, primingSec: number, videoShiftSec: number): number {
   return Math.max(0, Math.round((startSeg * SEG_SEC + videoShiftSec - primingSec) * 48000));
+}
+
+/**
+ * ffmpeg command for a language copied as it is. Its pieces carry the film's own times (-copyts, and frag_discont keeps them in the
+ * fragments), and nothing from before the start is written (-copypriorss 0: a copy otherwise starts at the picture's keyframe before it),
+ * so every job, wherever it starts, cuts the track at the same frames.
+ */
+export function copyArgs(file: string, index: StreamRef, startSeg: number, dir: string, readRate: number): string[] {
+  return [
+    '-hide_banner', '-loglevel', 'error', '-nostdin',
+    ...(readRate > 0 ? ['-readrate', String(readRate), '-readrate_initial_burst', '40'] : []),
+    '-ss', (startSeg * SEG_SEC).toFixed(3), '-copyts',
+    '-i', file,
+    '-map', `0:${index}`, '-vn', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
+    '-c:a', 'copy', '-copypriorss', '0',
+    '-f', 'hls', '-hls_time', String(SEG_SEC / SEG_PARTS), '-hls_list_size', '4',
+    '-hls_segment_type', 'fmp4', '-hls_segment_options', 'movflags=+frag_discont', '-hls_fmp4_init_filename', 'init.mp4', '-hls_flags', 'independent_segments+temp_file',
+    '-start_number', String(startSeg * SEG_PARTS), '-hls_segment_filename', join(dir, '%d.m4s'),
+    join(dir, 'out.m3u8'),
+  ];
 }
 
 /** one part as it goes out: ffmpeg's segment type and index boxes describe a file of its own, and a part is a piece of one */
@@ -314,7 +346,7 @@ export class AudioSidecar {
     const dir = this.dirFor(key);
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
-    const proc = spawn(this.ffmpeg, ffmpegArgs(file, index, seg, dir, warm ? 1 : this.readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key)), { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = spawn(this.ffmpeg, this.args(key, file, index, seg, dir, warm ? 1 : this.readRate), { stdio: ['ignore', 'ignore', 'pipe'] });
     const job: Job = { key, dir, start: seg, proc, done: false, lastUse: this.now(), by, warm };
     let err = '';
     proc.stderr?.on('data', (c: Buffer) => {
@@ -359,7 +391,7 @@ export class AudioSidecar {
         const dir = `${this.dirFor(key)}-init`;
         await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        const args = ffmpegArgs(file, index, 0, dir, 0, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key));
+        const args = this.args(key, file, index, 0, dir, 0);
         args.splice(args.indexOf('-i') + 2, 0, '-t', '1');
         await new Promise<void>((resolve) => {
           const proc = spawn(this.ffmpeg, args, { stdio: 'ignore' });
@@ -379,22 +411,32 @@ export class AudioSidecar {
     return p;
   }
 
+  /** languages copied from the file instead of made (copyArgs) */
+  private copies = new Set<string>();
+  private args(key: string, file: string, index: StreamRef, seg: number, dir: string, readRate: number): string[] {
+    if (this.copies.has(key)) return copyArgs(file, index, seg, dir, readRate);
+    return ffmpegArgs(file, index, seg, dir, readRate, this.codecOf(key), this.chans.get(key) ?? 2, this.src.get(key), this.maps.get(key), this.depths.get(key));
+  }
+
   private priming = new Map<string, number>();
   private chans = new Map<string, number>();
   private maps = new Map<string, TimeMap>();
   private src = new Map<string, number>();
   private codecs = new Map<string, AudioCodec>();
+  private depths = new Map<string, 16 | 24>();
   private codecOf(key: string): AudioCodec {
     return this.codecs.get(key) ?? this.o.codec ?? 'aac';
   }
   /** the channel count a rendition is made with (what Jellyfin would have sent: 2, or up to 6 for a surround setup), the
    *  track's own channel count (for the fold-down) and the codec; set before its first read */
-  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap } = {}): void {
+  layout(key: string, channels: number, o: { srcChannels?: number; codec?: AudioCodec; timeMap?: TimeMap; copy?: boolean; bits?: 16 | 24 } = {}): void {
     if (o.timeMap) this.maps.set(key, o.timeMap);
     if (this.chans.has(key)) return;
+    if (o.copy) this.copies.add(key);
     this.chans.set(key, Math.max(1, Math.min(6, Math.round(channels) || 2)));
     if (o.srcChannels) this.src.set(key, o.srcChannels);
     if (o.codec) this.codecs.set(key, o.codec);
+    if (o.bits) this.depths.set(key, o.bits);
   }
 
   /**
@@ -489,9 +531,10 @@ export class AudioSidecar {
       if (ask.each) ask.until = this.now() + 25_000;
       const buf = await readFile(r.path);
       const shiftSec = await videoShift;
-      // every job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N x 3.84 s, the
+      // a copied track's pieces already sit at the film's own times: only the picture's delay is added. Every other
+      // job's fragments start at 0 (the MP4 muxer re-bases them): move a job that began at segment N to N x 3.84 s, the
       // priming out of the way and onto the picture's presentation delay
-      const out = onlyFragments(shiftTfdt(buf, audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec)));
+      const out = onlyFragments(shiftTfdt(buf, this.copies.has(key) ? Math.round(shiftSec * 48000) : audioShiftTicks(r.startSeg, this.priming.get(key) ?? 0, shiftSec)));
       if (out.length) yield out; // (at the film's end ffmpeg can close with an empty one)
     }
   }
@@ -594,6 +637,8 @@ export class AudioSidecar {
       this.chans.delete(k);
       this.src.delete(k);
       this.codecs.delete(k);
+      this.depths.delete(k);
+      this.copies.delete(k);
       this.maps.delete(k);
       void rm(`${this.dirFor(k)}-init`, { recursive: true, force: true }).catch(() => undefined);
     }

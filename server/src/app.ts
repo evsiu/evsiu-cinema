@@ -1,5 +1,8 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
+import { TestModes } from './testmode';
+import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
+import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
 import { PartyGifs, registerGifs } from './party/gifs';
 import { CHANNEL_DOWN_MESSAGE, favKey } from '../../shared/channel-health';
@@ -118,7 +121,7 @@ import { HealthBook } from './sports/source-health';
 import { registerSportsDataRoutes } from './sports/sports-routes';
 import { rollSnap, withMovement, type RankSnap } from '../../shared/standings-move';
 import { allowPlutoSelf, allowedUpstream, decodeUpstream, dropIncompleteTail, expectedLength, isPlaylistResponse, looksLikePlaylist, markAdSegments, mediaContentType, relayPath, rewritePlaylist, SegmentCache, segmentUrls } from './live/livehls';
-import { joinedPlaylist, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
+import { joinedPlaylist, masterForSound, pickMaster, rewindConfigFromEnv, rewindRole, RewindStore, saveCap, stitchedPlaylist, stitchPlan, trackId, type RewindTrack } from './live/rewind';
 import { GameKeeper, stillOnByScores } from './live/gamekeep';
 import { alignToVideo, audioIdsOfInit, dropEdits, shiftTracks, stripAudioInit, stripAudioSegment, trackEdits } from './playback/fmp4';
 import { streamPiece } from './playback/piecestream';
@@ -579,6 +582,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       setHeaders: (res, path) => {
         if (/\/assets\//.test(path)) res.header('Cache-Control', 'public, max-age=31536000, immutable');
         else res.header('Cache-Control', 'no-cache');
+        // the Samsung app's own page (file://) loads its current version from here (scripts/build-tizen.mjs); its fonts need this
+        if (/[\\/]tv[\\/]samsung[\\/]/.test(path)) res.header('Access-Control-Allow-Origin', '*');
       },
     });
     app.setNotFoundHandler((req, reply) => {
@@ -1322,6 +1327,51 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
   });
+  // Device diagnostics (diag.ts): the TV apps' own logs, crash / freeze reports and what each play really used; admins read them back
+  const diag = new DiagStore(join(cfg.cacheDir, 'diag'));
+  app.post<{ Body: Record<string, unknown> }>('/api/diag', { bodyLimit: DIAG_MAX_BODY + 4096 }, async (req) => {
+    const s = session(req);
+    const r = parseDiag(req.body, s.profile.id, Date.now());
+    if (!r) throw new HttpError(400, 'bad report');
+    const kept = await diag.add(r);
+    req.log.info({ diag: r.kind, device: r.device, app: r.app, version: r.version, bytes: JSON.stringify(r.body ?? null).length, kept }, 'device diagnostics');
+    return { ok: true };
+  });
+  app.get<{ Querystring: { device?: string; kind?: string; app?: string; since?: string; limit?: string } }>('/api/diag', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const q = req.query;
+    return {
+      devices: diag.devices(),
+      reports: diag.list({ device: q.device, kind: q.kind, app: q.app, since: q.since ? Number(q.since) : undefined, limit: q.limit ? Number(q.limit) : undefined }),
+    };
+  });
+  // Test mode (shared/testmode.ts): a device the viewer switched on (max 1 h) takes "open this screen" / "play this title"
+  // from an admin, nothing else. The device polls; commands for a device not in test mode are refused.
+  const testModes = new TestModes();
+  const deviceId = (v: unknown) => { const d = String(v ?? ''); if (!/^[A-Za-z0-9_-]{8,64}$/.test(d)) throw new HttpError(400, 'bad device'); return d; };
+  app.post<{ Body: { device?: string; name?: string; minutes?: number } }>('/api/testmode/arm', { bodyLimit: 1024 }, async (req) => {
+    const s = session(req);
+    const d = testModes.arm(deviceId(req.body?.device), String(req.body?.name ?? 'device'), s.profile.id, Number(req.body?.minutes ?? 0) || 0);
+    req.log.info({ device: req.body?.device, name: req.body?.name, until: d?.until ?? null }, d ? 'test mode on' : 'test mode off');
+    return { until: d?.until ?? null };
+  });
+  app.get<{ Querystring: { device?: string } }>('/api/testmode/next', async (req) => {
+    session(req);
+    return testModes.next(deviceId(req.query.device)) ?? { until: null };
+  });
+  app.get('/api/testmode/devices', async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    return { devices: testModes.list() };
+  });
+  app.post<{ Body: { device?: string; cmd?: unknown } }>('/api/testmode/send', { bodyLimit: 4096 }, async (req) => {
+    const s = session(req);
+    if (!s.profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const cmd = parseTestCommand(req.body?.cmd);
+    if (!cmd) throw new HttpError(400, 'Only "open" (a screen of this app), "play" (a title), "key" (a remote key) or "shell" (a command on the TV app)');
+    if (!testModes.send(deviceId(req.body?.device), cmd)) throw new HttpError(409, 'That device is not in test mode');
+    req.log.info({ device: req.body?.device, cmd, by: s.profile.id }, 'test mode command');
+    return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };
+  });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
   const audioLang = (l: unknown) => {
     const v = String(l ?? '').trim().toLowerCase();
@@ -1426,6 +1476,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       ledgerRows: () => cat.state.ledger.all(),
       // in progress / queued-next from the ledger, plus anything being played or downloaded right now (no position reported yet, or a device download)
       keepEntries: (sinceDays, now) => [...cat.progress.keepSet(sinceDays, now), ...cat.inUseKeepEntries()],
+      playingNow: () => cat.inUseKeepEntries(120_000),
       // zk-manage: read-only size of the app's own cache folders (shown in Manage storage; pictures are never deleted from there)
       cacheSizes: async () => {
         const { readdir, stat } = await import('node:fs/promises');
@@ -1492,7 +1543,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     registerJanitorRoutes(app, jan, { adminSession: r5.adminSession, ip, limit: r5.limit });
-    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); }
+    { const jj = jan; cat.offloader = (kind, tmdbId, actor, forProfile) => jj.removeTitle(kind, tmdbId, actor, { forProfile, action: 'row.offload' }); cat.removalOf = (kind, tmdbId) => jj.removalOf(kind, tmdbId); }
     app.decorate('janitor', jan);
     const j = jan;
     // watched state / resume points are copied from Jellyfin into the ledger every 20 min for every profile (not only at login):
@@ -2072,7 +2123,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   catalog.audioPrestart = (tok, rend, m, startSec) => {
     if (!rend.map) return;
     const key = `${tok}-${rend.index}`;
-    audioSidecar.layout(key, m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap });
+    audioSidecar.layout(key, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     audioSidecar.prestart(key, rend.file ?? m.file, rend.map, segmentOf(startSec));
   };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
@@ -2123,7 +2174,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rend = m.renditions.find((r) => r.index === idx);
     // only a track found inside the file can be made here: Jellyfin's own number would name another stream (external files shift it)
     if (!rend?.map) return reply.code(404).send({ error: 'No such audio track' });
-    audioSidecar.layout(`${tok}-${idx}`, m.channels ?? 2, { srcChannels: rend?.channels, codec: m.codec, timeMap: rend?.timeMap });
+    audioSidecar.layout(`${tok}-${idx}`, rend.out ?? m.channels ?? 2, { srcChannels: rend.channels, codec: m.codec, timeMap: rend.timeMap, copy: rend.copy, bits: rend.bits });
     // ?warm=1: start this language at the playhead ahead of a possible switch (the Fire TV's Audio panel); answers at once
     if (seg !== 'init' && (req.query as Record<string, string> | undefined)?.warm === '1') {
       const started = await audioSidecar.warm(`${tok}-${idx}`, rend.file ?? m.file, rend.map, seg).catch(() => false);
@@ -2166,11 +2217,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
     // fast text subtitles (server/src/playback/subwindow.ts): one window of cues read from the file at the playback position
-    const sw = /^evsiu\/s\/(\d+)\/(\d+)\.vtt$/.exec(rest);
+    const sw = /^evsiu\/s\/(\d+)\/(\d+)\.(vtt|sup)$/.exec(rest);
     if (sw) {
       const spec = pt.subs?.map[Number(sw[1])];
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
+      if (sw[3] === 'sup') {
+        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]));
+        if (sup === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+        return reply.header('content-type', 'application/octet-stream').header('cache-control', 'private, max-age=600').send(sup);
+      }
       const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
@@ -2743,13 +2799,15 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (got.text.includes('#EXT-X-STREAM-INF')) {
         const clean = pruneDominated(got.text, got.url);
         const text = dropIncompleteTail(pt.liveCap ? capMaster(clean, got.url, pt.liveCap.maxHeight, pt.liveCap.maxBw) : clean);
-        const pick = pickMaster(text, got.url, (role) => rwLink(tok, ch, role), !!pt.liveHevcOk);
+        const heard = masterForSound(text, pt.liveSound);
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight, heard.role);
+        const pick = pickMaster(heard.text, got.url, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
         if (!pick) return;
-        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, 'v', pick.video)]]);
-        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, `a${i}`, a.uri)));
+        const roles = new Map<string, RewindTrack>([['v', rewind.track(ch, rr('v'), pick.video)]]);
+        pick.audio.forEach((a, i) => roles.set(`a${i}`, rewind.track(ch, rr(`a${i}`), a.uri)));
         rewindRoles.set(tok, roles);
       } else {
-        const t = rewind.track(ch, 'v', got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
+        const t = rewind.track(ch, rewindRole('v', pt.liveCap?.maxHeight), got.url, { text: markAdSegments(dropIncompleteTail(got.text), got.url), url: got.url });
         rewindRoles.set(tok, new Map([['v', t]]));
       }
       if (rewindRoles.size > 500) rewindRoles.delete(rewindRoles.keys().next().value as string);
@@ -2972,9 +3030,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         const ch = pt.liveName || pt.liveUrl;
         const tok = req.params.tok;
         // one kept copy per Streaming quality step (live/rewind.ts rewindRole): a 480p viewer never shares the full-quality copy
-        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight);
+        // ...and a device without Dolby gets the channel's AAC version, kept apart from the Dolby one
+        const heard = masterForSound(text, pt.liveSound);
+        const rr = (role: string) => rewindRole(role, pt.liveCap?.maxHeight, heard.role);
         if (text.includes('#EXT-X-STREAM-INF')) {
-          const pick = pickMaster(text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
+          const pick = pickMaster(heard.text, finalUrl, (role) => rwLink(tok, ch, rr(role)), !!pt.liveHevcOk);
           if (pick) {
             const roles = new Map<string, RewindTrack>();
             const seed = pc.takeVariant(pick.video);

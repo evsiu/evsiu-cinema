@@ -37,6 +37,16 @@ GitHub Actions (android.yml)          NAS                                      T
    the request came through the Cloudflare tunnel: updates are a home-network thing (the app only accepts a LAN address anyway).
 4. **The app** (`Updater.kt`, pure logic in `core/AppUpdate.kt`) asks the server it is configured for.
 
+## The Zidoo and evsiu Home
+
+One release holds three apps, and each asks for its own: Fire TV / Google TV ask for the `standard` build, the Zidoo's app asks with
+`?engine=gecko`, evsiu Home with `?engine=home`. If the server doesn't have that build the answer is `404`, never another
+app's build, and the Zidoo's app refuses a `standard` build on its own as well. Before anything is published, `scripts/apk-gate.ts` checks the
+signing key, package, version code, Android level and processors of all three.
+
+The creator's own server fetches them with every release too (`apk-fetch` in `deploy/truenas/compose.yml`, run from the app's image). A build
+that is not in a release still goes there by hand and only with Edison's OK; `deploy/truenas/apk-publish.sh` shows what is served and fetches at once.
+
 ## What the user sees
 
 - **Automatic check**: when the app starts or is resumed, at most once per ~6 h, never while a video plays. If a newer

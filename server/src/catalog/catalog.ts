@@ -51,17 +51,18 @@ import { loadSecret } from '../security/security';
 import { PlayTokenStore, SessionStore } from '../security/sessions';
 import { PrewarmLedger } from '../playback/prewarm-ledger';
 import type { ClientClass } from '../../../shared/quality/caps';
+import { planRenditions } from '../playback/renditionplan';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
-import { fileSubSpec, WINDOW_CODECS } from '../playback/subwindow';
+import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
-import { allowedRanges, transcodeAudioTarget } from '../../../shared/quality/profile';
+import { allowedRanges, liveDolby, nativeDirectOk } from '../../../shared/quality/profile';
 import {
   creditsFromJellyfin, episodeFrom, fromJellyfin, fromSeerr, jfImg, parsePersonId, parseTitleId, pickTrailer, type TrailerVideo, profileFrom, segmentsFrom, tmdbImg, tmdbPersonId,
-  tmdbTitleId, tracksFrom, sourceInfoFrom,
+  tmdbTitleId, tracksFrom, sourceInfoFrom, noQualityBadges,
 } from './map';
 import { candidateFromSeerr, CERT_BUDGET_MS, MergedCatalog, type PlanBounds, type SeerrMedia } from './merged';
 import { classifySeasonal, CollectionsService, ROW_SNAPSHOT_NS, type RowStore } from './collections';
@@ -69,6 +70,7 @@ import { SearchService, tmdbDiscoverParams } from './search-service';
 import { libraryView, pageFromLegacy } from '../../../shared/search/page';
 import { Wikidata } from '../upstream/wikidata';
 import { TmdbClient } from '../upstream/tmdb';
+import { Awards } from './awards';
 import { McuPhases, PHASE_NAMES } from './mcu-phases';
 import { THEMES, themesInSeason } from '../../../shared/search/themes';
 import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } from '../../../shared/types';
@@ -112,11 +114,12 @@ import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, resumable, rowActivity, rowProgress, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, movieKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
+import { logDeviceCaps } from '../playback/devicecaps';
 
 export interface Session {
   id: string;
@@ -161,6 +164,8 @@ export interface PlayToken {
   liveRewind?: boolean;
   /** the device plays HEVC live (the Fire TV / Android TV app): the kept rendition may be the channel's 4K HEVC one */
   liveHevcOk?: boolean;
+  /** the Dolby sound this device plays (live/rewind.ts masterForSound) */
+  liveSound?: { ac3: boolean; eac3: boolean };
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
@@ -190,14 +195,14 @@ export interface MultiAudio {
 }
 
 /** the live fields of a play token: a restart (deploy, friend's auto-update) must not cut a live channel that is playing */
-type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk'>;
+type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCap' | 'liveRewind' | 'liveHevcOk' | 'liveSound'>;
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
 export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
-    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}) }
+    ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
   return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
 }
@@ -223,6 +228,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(cap && Number.isFinite(cap.maxHeight) && Number.isFinite(cap.maxBw) ? { liveCap: { maxHeight: cap.maxHeight, maxBw: cap.maxBw } } : {}),
           ...(l.liveRewind === true ? { liveRewind: true } : {}),
           ...(l.liveHevcOk === true ? { liveHevcOk: true } : {}),
+          ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
     return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
@@ -232,6 +238,9 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
 }
 
 export interface PlayOptions {
+  /** with `download`: the TV app's saver stores the file itself (it writes to disk as it reads and carries on by byte range), when the device
+   *  plays it as it is: every sound track and subtitle of the file stays in the copy and nothing is remuxed */
+  wholeFile?: boolean;
   /** set by the server only (app.ts, from the user agent): the request comes from the Fire TV / Android TV app, whose native player (Media3)
    *  decodes HEVC in MPEG-TS HLS, so a live channel's 4K HEVC source may be played there */
   nativeTv?: boolean;
@@ -467,8 +476,13 @@ export class LiveCatalog {
       providers: () => (this.merged ? (this.merged.providers() as Promise<Record<string, number[]>>) : Promise.resolve({})), region: cfg.catalog.region,
       mapSeerr: (r) => this.mapSeerr(r, undefined as unknown as Session), kidsSafe: (sess, ts) => this.kidsSafe(sess as unknown as Session, ts),
       // a studio / franchise named in a search: exactly the titles its brand page lists (same collections, same availability rules)
-      collectionTitles: async (sess, ids, limit = 100) => {
-        const rows = await Promise.all(ids.map((id) => this.collectionRow(sess as unknown as Session, id, { limit, budgetMs: 7000 }).then((r) => r.row?.items ?? [], () => [])));
+      collectionTitles: async (sess, ids, limit, o) => {
+        const read = async (id: string) => {
+          const r = await this.collectionRow(sess as unknown as Session, id, { limit, anySeason: o?.anySeason, budgetMs: 7000 }).catch(() => ({ row: null, partial: true }));
+          if (r.partial) o?.failed?.();
+          return r.row?.items ?? [];
+        };
+        const rows = await Promise.all(ids.map(read));
         const seen = new Set<string>();
         return rows.flat().map((it) => it.title).filter((t): t is TitleSummary => !!t && !seen.has(t.id) && !!seen.add(t.id));
       },
@@ -1197,7 +1211,20 @@ export class LiveCatalog {
       return tr ? { ...t, trailer: tr } : t;
     };
     value = { ...value, hero: value.hero.map(withTrailer), rows: value.rows.map((r) => ({ ...r, items: r.items.map((i) => ({ ...i, title: withTrailer(i.title) })) })) };
+    // the personal rows (Ready to play, Up Next, My List, Because you watched ...) show the same picture as each title's page, like the shared rows
+    value = { ...value, rows: await this.matchBackdrops(value.rows, new Set(merged.rows.map((r) => r.id)), Math.min(1200, Math.max(150, deadline - Date.now()))) };
     return { value, partial: partial || merged.partial };
+  }
+
+  /**
+   * Rows built outside the shared page (ids not in `done`): the first tiles wait up to `ms` for their backdrop verdict (a known one answers at
+   * once), then every tile takes the title page's picture when it is known (lookups queued only for the first six of a row).
+   */
+  private async matchBackdrops(rows: Row[], done: Set<string>, ms: number): Promise<Row[]> {
+    const own = rows.filter((r) => !done.has(r.id));
+    const keys = [...new Set(own.flatMap((r) => r.items.slice(0, 6).map((i) => this.logoKey(i.title))).filter((x): x is string => !!x))];
+    if (keys.length) await Promise.all(keys.map((k) => this.logos.warmBackdrop(k, ms)));
+    return rows.map((r) => (done.has(r.id) ? r : { ...r, items: r.items.map((i, n) => ({ ...i, title: this.withBackdrop(i.title, n < 6) })) }));
   }
 
   private headTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1229,10 +1256,6 @@ export class LiveCatalog {
   }
 
   /** A service page: that service's Top 10 (Netflix: fused with its official chart), what's new on it, its categories. */
-  async servicePage(s: Session, id: string): Promise<ServicePage> {
-    return (await this.servicePageWithMeta(s, id)).value as ServicePage;
-  }
-
   servicePageWithMeta(s: Session, id: string) {
     const svc = serviceById(id);
     if (!svc) throw new HttpError(404, 'Unknown service');
@@ -1266,7 +1289,8 @@ export class LiveCatalog {
       ]);
       // this page's titles in the library, right under Trending (as on Home)
       const at = merged.rows.findIndex((r) => r.id === 'trending');
-      const rows = ready ? [...merged.rows.slice(0, at + 1), ready, ...merged.rows.slice(at + 1)] : merged.rows;
+      const [readyM] = ready ? await this.matchBackdrops([ready], new Set(), Math.min(1200, Math.max(150, deadline - Date.now()))) : [null];
+      const rows = readyM ? [...merged.rows.slice(0, at + 1), readyM, ...merged.rows.slice(at + 1)] : merged.rows;
       return { value: { hero: merged.hero, rows: filterRowsForProfile(rows, s.profile.isKids ? s.profile : null), attribution: merged.attribution }, partial: merged.partial };
     }
     const svc = serviceById(page.slice(4))!;
@@ -1377,11 +1401,15 @@ export class LiveCatalog {
     const keyOf = (t: TitleSummary) => this.logoKey(t);
     const heroKeys = heroPick.map(keyOf).filter((x): x is string => !!x);
     const rowKeys = rows.slice(0, 8).flatMap((r) => r.items.slice(0, 5).map((i) => keyOf(i.title))).filter((x): x is string => !!x && !heroKeys.includes(x));
-    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200)]);
+    // the hero's and the first row tiles' pictures must be the ones their title pages will show (the page waits for the same backdrop
+    // verdict): read them in the same waits as the logos (a known verdict answers at once, so a warm Home waits for nothing)
+    await Promise.all([this.logos.warm(heroKeys, 2500), this.logos.warm([...new Set(rowKeys)], 1200), ...heroKeys.map((k) => this.logos.warmBackdrop(k, 2500)), ...[...new Set(rowKeys)].map((k) => this.logos.warmBackdrop(k, 1200))]);
     const hero = heroPick.map((t) => this.withLogo(t));
     for (const r of rows) {
       const wide = r.layout === 'landscape' || r.layout === 'episode';
-      r.items = r.items.map((i, n) => (wide || n < 6 ? { ...i, title: this.withLogo(i.title) } : i));
+      // past the first six of a poster row: no logo lookup, but a backdrop verdict already known still applies (the peek / title page
+      // shows that picture), without queueing new lookups for every tile
+      r.items = r.items.map((i, n) => ({ ...i, title: wide || n < 6 ? this.withLogo(i.title) : this.withBackdrop(i.title, false) }));
     }
     const nf = rows.some((r) => r.id.includes('netflix'));
     return { rows, hero, attribution: [ATTRIBUTION.tmdb, ATTRIBUTION.justwatch, ...(nf ? [ATTRIBUTION.netflix] : [])], partial };
@@ -1427,29 +1455,32 @@ export class LiveCatalog {
   private collectionsSvc: CollectionsService | null = null;
   get collections(): CollectionsService | null {
     if (!this.collectionsSvc && this.seerr) {
-      this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region);
+      this.collectionsSvc = new CollectionsService(this.seerr, this.merged, this.cfg.catalog.region, undefined, new Awards(this.cfg.cacheDir, this.wikidataFetch()));
       this.collectionsSvc.useTmdb(this.sharedTmdb);
     }
     return this.collectionsSvc;
   }
 
   /** one collection's row for this profile (kids: certifications checked like every catalog row); null = hidden */
-  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
+  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; anySeason?: boolean; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
     const svc = this.collections;
     if (!svc) return { row: null, partial: false };
     // a collection's own page (and the seasonal list built from them) waits for the real answer on a cold cache (right after a restart a
     // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
     const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
-    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, ...b }).then((x) => (x ? [x] : [])), deadline);
+    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, anySeason: o.anySeason, ...b }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
 
   private phases: McuPhases | null = null;
   private mcuPhases(): McuPhases {
-    // tests and the fake stack never call Wikidata: they use the copy saved with the app
+    return (this.phases ??= new McuPhases(this.cfg.cacheDir, this.wikidataFetch()));
+  }
+  /** tests and the fake stack never call Wikidata: they use the copies saved with the app */
+  private wikidataFetch(): typeof fetch {
     const offline = process.env.NODE_ENV === 'test' || !!process.env.VITEST;
-    return (this.phases ??= new McuPhases(this.cfg.cacheDir, offline ? ((() => Promise.reject(new Error('offline'))) as unknown as typeof fetch) : this.fetchImpl));
+    return offline ? () => Promise.reject(new Error('offline')) : this.fetchImpl;
   }
 
   /** a film's TMDB collection (film series), remembered for a week: a tile's series rows read hundreds of films and the answer rarely changes */
@@ -1835,6 +1866,12 @@ export class LiveCatalog {
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
     if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    // a copy Jellyfin never probed (on-demand files on the streaming mount; every series item): Radarr / Sonarr's read of the
+    // file(s) gives the 4K / Dolby Vision / Atmos labels. A real Jellyfin read wins; a page without a copy gets none.
+    if (base.tmdbId && (base.availability.state === 'ready' || base.availability.state === 'partial') && noQualityBadges(base.badges)) {
+      const arr = await this.truth.badges(base.kind === 'show' ? 'tv' : 'movie', base.tmdbId).catch(() => undefined);
+      if (arr?.length) base = { ...base, badges: [...new Set([...(base.badges ?? []), ...arr])] };
+    }
     {
       const k = this.logoKey(base);
       if (k) await this.logos.warm([k], 2500);
@@ -2784,7 +2821,8 @@ export class LiveCatalog {
     const k = `${s.userId}|${dismissKey}`;
     clearTimeout(this.offloadTimers.get(k));
     const run = async (): Promise<void> => {
-      this.offloadTimers.delete(k);
+      // taken back (Undo, or the person pressed Play after all) while it waited its turn
+      if (!this.offloadQueued.delete(k)) return;
       const kind = m[1] === 'movie' ? 'movie' : 'tv';
       const target = tmdbTitleId(kind, Number(m[2]));
       try {
@@ -2795,7 +2833,12 @@ export class LiveCatalog {
       }
       this.touchHome(s.userId, true);
     };
-    const t = setTimeout(() => void run(), Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
+    const t = setTimeout(() => {
+      this.offloadTimers.delete(k);
+      this.offloadQueued.add(k);
+      // one title after another: "Clear all" ends every wait at the same moment, and the arrs are asked several things per title
+      this.offloadChain = this.offloadChain.then(run);
+    }, Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
     t.unref?.();
     this.offloadTimers.set(k, t);
   }
@@ -2803,7 +2846,17 @@ export class LiveCatalog {
     const k = `${userId}|${dismissKey}`;
     clearTimeout(this.offloadTimers.get(k));
     this.offloadTimers.delete(k);
+    this.offloadQueued.delete(k);
   }
+  private offloadQueued = new Set<string>();
+  private offloadChain: Promise<void> = Promise.resolve();
+  /** Play / Get / Download on a title this profile just took off a row: the person wants it after all, so it is not taken off the NAS */
+  private async wantAfterAll(s: Session, titleId: string): Promise<void> {
+    if (!this.offloadTimers.size && !this.offloadQueued.size) return;
+    this.cancelOffload(s.userId, await this.dismissKeyOf(titleId).catch(() => ''));
+  }
+  /** the removal of a title that is running right now (Janitor.removalOf, wired by app.ts): a new request waits for its end */
+  removalOf?: (kind: 'movie' | 'tv', tmdbId: number) => Promise<void> | undefined;
 
   async restoreTo(s: Session, _scope: 'upnext' | 'recent', titleIds: string[]): Promise<void> {
     for (const id of titleIds.slice(0, 200)) {
@@ -2854,6 +2907,9 @@ export class LiveCatalog {
     this.findable.hold();
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
+    await this.wantAfterAll(s, titleId);
+    const leaving = this.removalOf?.(pid.kind, pid.tmdbId);
+    if (leaving) await withTimeout(leaving, 20_000, undefined);
     // round 9: one episode → Sonarr, that episode only
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
@@ -3751,6 +3807,7 @@ export class LiveCatalog {
     const gone = this.liveTv.goneName(s.userId, titleId);
     if (gone !== undefined) throw new HttpError(503, offAirMessage(gone), undefined, 'channel_unavailable');
     const pid = parseTitleId(titleId);
+    if (!o.extra && !o.preview) await this.wantAfterAll(s, titleId);
     const ch = pid?.src === 'jf' ? await this.jf.itemCached(s.token, s.userId, pid.itemId).then((it) => (it?.Type === BaseItemKind.TvChannel ? it : undefined), () => undefined) : undefined;
     // a channel the picture check hid (no picture: a dead feed, or the source's own "not available" card, 14 Dec 2026 ESPN) still sits in
     // the guide when it is a favourite, greyed: a press looks at it right then (LIVE_LOOK_MS at most) and plays it when it is back,
@@ -3838,13 +3895,17 @@ export class LiveCatalog {
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
     // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
-    const meta = o.extra === 'trailer' || o.download || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    const known = o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    // a device download writes no progress and is no screen, but the file must stay until it is whole on the device (inUseKeepEntries)
+    const meta = o.download ? null : known;
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
     const jfStart = item.UserData?.PlaybackPositionTicks ? resumeStart(item.UserData.PlaybackPositionTicks / 10_000_000) : 0;
     let startSec = o.download ? 0 : o.startSec ?? jfStart;
     const caps = resolveCaps(o.caps, o.clientClass);
+    // a TV app's measured device (once per distinct report): how a new box (Zidoo Z9X 8K) is read without a debugging connection
+    if (!o.preview) logDeviceCaps(o.caps);
     // an item that merges several versions: never an 8K version for a device that can't decode 8K when a 4K one exists
     const chosenSourceId = this.sourceFor(item, caps);
     // the audio track: chosen here and sent explicitly (Jellyfin would take the file's default track) — language first,
@@ -3886,12 +3947,17 @@ export class LiveCatalog {
     const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
-    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || compAsk ? ':nd' : ''}`;
+    const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || (o.download && !o.wholeFile) || compAsk ? ':nd' : ''}`;
     // PBINFO_CACHE=off: every Play asks Jellyfin (TTFF measurements of a first play)
     // a track other than the file's default can't be direct played: ask for the transcode at once instead of asking twice
+    // (the TV app's own player reads the file itself and selects the track there, so any track direct plays: a remux would lose TrueHD / DTS-HD)
+    const nativePlayer = !!o.nativeTv && !!caps.hdr.baseLayer;
     const needNoDirect = (() => {
-      if ((o.noDirect || compAsk) && !isLive) return true;
-      if (isLive || audioIndex === undefined) return false;
+      // a download is always cut into segments (the video itself is copied where the device plays it): one multi-GB file can't be held in a
+      // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
+      if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
+      if (o.download) return false;
+      if (isLive || audioIndex === undefined || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
       const def = auds.find((x) => x.IsDefault) ?? auds[0];
       return !!def && def.Index !== audioIndex;
@@ -3963,7 +4029,7 @@ export class LiveCatalog {
     // A direct play (static file) always plays the file's own default audio track — whatever AudioStreamIndex was asked for.
     // When another track is wanted (English over an Italian-first file, a switch in the player) the file is served through
     // Jellyfin's remux / transcode instead, which honours the index (video is still copied).
-    if (!isLive && !liveUp && audioIndex !== undefined) {
+    if (!isLive && !liveUp && audioIndex !== undefined && !nativePlayer && !o.download) {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
@@ -3974,6 +4040,21 @@ export class LiveCatalog {
     const src = info.MediaSources?.[0];
     if (!src?.Id || !info.PlaySessionId) dropEarly();
     if (!src?.Id || !info.PlaySessionId) throw new HttpError(502, 'Jellyfin returned no playable media source');
+    // Jellyfin refused a direct play the TV app can do (nativeDirectOk: every fact measured on the device): the file is served as it is.
+    // Never against a person's lower quality, a remote cap, burned-in subtitles or a session asked for as a remux.
+    const refused = src.TranscodingUrl && !src.SupportsDirectPlay ? /[?&]TranscodeReasons=([^&]*)/i.exec(src.TranscodingUrl)?.[1] : undefined;
+    let forcedDirect = false;
+    if (nativePlayer && src.TranscodingUrl && !src.SupportsDirectPlay && !needNoDirect && !isLive && !liveUp && !o.burnInSubtitles && !(maxBitrateMbps && Number.isFinite(maxBitrateMbps))) {
+      const ms = src.MediaStreams ?? chosenSource?.MediaStreams ?? [];
+      const v = ms.find((x) => x.Type === 'Video');
+      const auds = audioTracksFromStreams(ms);
+      const audio = auds.find((x) => x.index === audioIndex) ?? auds.find((x) => x.isDefault) ?? auds[0];
+      if (nativeDirectOk(caps, { container: src.Container, video: v ? { codec: v.Codec, width: v.Width, profile: v.Profile, bitDepth: v.BitDepth, range: v.VideoRangeType ? String(v.VideoRangeType) : undefined } : null, audio })) {
+        src.SupportsDirectPlay = true;
+        src.TranscodingUrl = undefined;
+        forcedDirect = true;
+      }
+    }
     // Dolby Vision 8.1 on an HDR10 TV: copy the HDR10 base layer instead of a full tone-map (see allowBaseLayerCopy)
     if (src.TranscodingUrl) {
       const v = (src.MediaStreams ?? []).find((x) => x.Type === 'Video');
@@ -4020,7 +4101,8 @@ export class LiveCatalog {
     const direct = src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl);
     // the RAM head store: a direct play from its head/tail is spliced by the stream proxy
     const head = direct && src.Path && src.Size && !isLive ? this.heads?.lookup(src.Path, src.Size) : undefined;
-    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
+    const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, liveSound: liveDolby(caps), ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
+    if (o.download) this.downloadStarted(s, info.PlaySessionId, known);
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
@@ -4072,11 +4154,12 @@ export class LiveCatalog {
     // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
     // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
     // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
-    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format === 'vtt') && (await access(src.Path).then(() => true, () => false))) {
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await access(src.Path).then(() => true, () => false))) {
       const ptok = this.playTokens.get(token);
       const map: Record<number, string> = {};
       for (const t of tracks.subs) {
-        const spec = t.format === 'vtt' && WINDOW_CODECS.has((t.codec ?? '').toLowerCase()) ? fileSubSpec(streams, t.index) : undefined;
+        const codec = (t.codec ?? '').toLowerCase();
+        const spec = t.format !== 'burn-in' && (WINDOW_CODECS.has(codec) || SUP_CODECS.has(codec)) ? fileSubSpec(streams, t.index) : undefined;
         if (!spec) continue;
         map[t.index] = spec;
         t.cues = `${streamBase}/evsiu/s/${t.index}`;
@@ -4123,12 +4206,19 @@ export class LiveCatalog {
       const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
       if (ptok && m && dur > 0 && (await access(mPath).then(() => true, () => false))) {
+        const inFile = tracks.audio.filter((a) => fileAudioSpec(streams, a.index));
+        const streamOf = (index: number) => streams.find((x) => x.Type === 'Audio' && x.Index === index);
+        // which languages are copied out of the file as they are, and what the others are made into (playback/renditionplan.ts)
+        const plan = process.env.AUDIO_SIDECAR_CODEC === 'aac' ? undefined : planRenditions(
+          inFile.map((a) => { const x = streamOf(a.index); return { index: a.index, codec: x?.Codec ?? '', profile: x?.Profile, channels: x?.Channels, sampleRate: x?.SampleRate, bitDepth: x?.BitDepth }; }),
+          compAsk ? -1 : chosen, caps, { maxChannels: transcodeChannels(src.TranscodingUrl) ?? 2, carry: hlsCarryOf(src.TranscodingUrl)?.codecs ?? [], container: src.Container },
+        );
         ptok.multi = {
           file: mPath,
           durationSec: dur,
           // only tracks inside the file (an external audio file can't be read by the sidecar's -map): fileAudioSpec is undefined for those
           renditions: [
-            ...tracks.audio.filter((a) => fileAudioSpec(streams, a.index)).map((a) => ({ index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streams.find((x) => x.Type === 'Audio' && x.Index === a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index) })),
+            ...inFile.map((a) => { const how = plan?.tracks.get(a.index); return { index: a.index, name: a.label, lang: a.language, isDefault: !compAsk && a.index === chosen, channels: streamOf(a.index)?.Channels ?? undefined, map: fileAudioSpec(streams, a.index), ...(how ? { out: how.channels, ...(how.copy ? { copy: true } : {}), ...(plan?.bits ? { bits: plan.bits } : {}) } : {}) }; }),
             ...comps.map((c, i) => ({ index: COMPANION_BASE + i, name: companionLabel(c.lang), lang: c.lang, isDefault: compAsk === c, map: c.stream, file: c.path, timeMap: { k: c.k!, c: c.c! } })),
           ],
           selected: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : chosen,
@@ -4136,7 +4226,7 @@ export class LiveCatalog {
           jfQuery: m[2].replace(/(^|&)(api_key|ApiKey)=[^&]*/gi, ''),
           channels: Math.min(transcodeChannels(src.TranscodingUrl) ?? 2, streams.find((x) => x.Type === 'Audio' && x.Index === chosen)?.Channels ?? 2, 6),
           // AUDIO_SIDECAR_CODEC=aac: every rendition AAC, as before E-AC-3 / Dolby Digital renditions
-          codec: process.env.AUDIO_SIDECAR_CODEC === 'aac' ? 'aac' : transcodeAudioTarget(caps).codec,
+          codec: plan?.codec ?? 'aac',
         };
         url = `${streamBase}/evsiu/master.m3u8`;
         multiGate = 'ok';
@@ -4150,7 +4240,7 @@ export class LiveCatalog {
     if (!isLive && item.Type !== BaseItemKind.TvChannel) {
       // which audio track was asked for and which one Jellyfin put in the stream URL (one line per Play), and whether the BFF AAC sidecar
       // (audiohls: every language as its own rendition) carries the audio, or why not — enough to diagnose a silent stream from the logs
-      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, prestart: prestartState }));
+      console.warn('[play-audio]', JSON.stringify({ item: itemId, askIndex: o.audioIndex ?? null, askLang: o.audioLang ?? null, ...(o.audioLang === ORIGINAL_AUDIO ? { original: original ?? null } : {}), sessionLang: s.audioLanguage ?? null, picked: audioChoice?.index ?? null, sent: audioIndex ?? null, urlIndex: /[?&]AudioStreamIndex=(\d+)/i.exec(src.TranscodingUrl ?? '')?.[1] ?? null, direct: !!(src.SupportsDirectPlay || (src.SupportsDirectStream && !src.TranscodingUrl)), cached: !!cached, cacheKind: hlsHit ? 'hls' : directHit ? 'direct' : null, audiohls: multiGate === 'ok', multiAudio: multiGate, audioTracks: tracks.audio.length, clientClass: o.clientClass ?? null, native: nativePlayer, forcedDirect, refused: refused ?? null, remote: !!s.remote, capMbps: maxBitrateMbps && Number.isFinite(maxBitrateMbps) ? maxBitrateMbps : null, prestart: prestartState }));
     }
     const tpInfo = item.Trickplay?.[src.Id] ?? Object.values(item.Trickplay ?? {})[0];
     const tpWidth = tpInfo ? Object.keys(tpInfo).map(Number).sort((a, b) => a - b).find((w) => w >= 240) ?? Number(Object.keys(tpInfo)[0]) : undefined;
@@ -4219,6 +4309,7 @@ export class LiveCatalog {
       subtitle,
       segments: segmentsFrom(segs),
       chapters: (item.Chapters ?? []).map((c) => ({ name: c.Name ?? '', startSec: (c.StartPositionTicks ?? 0) / 10_000_000 })),
+      frameRate: isLive ? undefined : video?.RealFrameRate || video?.AverageFrameRate || undefined,
       audioTracks: tracks.audio,
       subtitleTracks: tracks.subs,
       trickplay: tp
@@ -4237,8 +4328,9 @@ export class LiveCatalog {
       warm,
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
       headCached: !!head,
+      ...(o.download && src.Size ? { fileBytes: src.Size } : {}),
       // an asked-for track has no `audioChoice`: without this the player would guess, and show (then ask for) another language
-      audioIndex: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : isLive ? undefined : audioIndex,
+      audioIndex: compAsk ? COMPANION_BASE + comps.indexOf(compAsk) : isLive ? undefined : audioIndex ?? audioChoice?.index,
       audioChoice: compAsk ? { index: COMPANION_BASE + comps.indexOf(compAsk), reason: 'picked (second copy)', mode: 'decode' } : audioChoice ? { index: audioChoice.index, reason: audioChoice.reason, mode: audioChoice.mode } : undefined,
       ...(original ? { originalLanguage: original } : {}),
       ...(isLive ? { ephemeral: true, live: await liveInfoSoon(liveP, { channelId: `jf-${item.Id}`, number: item.ChannelNumber ?? '', name: chName || item.Name || '' }), ...(liveUp && this.liveStartSafe?.(chName) ? { liveSafeStart: true } : {}), ...(liveUp && remoteCap && Number.isFinite(remoteCap) ? { liveLinkCapMbps: remoteCap } : {}) } : {}),
@@ -4315,21 +4407,52 @@ export class LiveCatalog {
     void this.jf.stopEncoding(prev.token, prev.playSessionId).catch(() => {});
   }
   readonly keepAlive = new TranscodeKeepAlive((token, id) => this.jf.ping(token, id), { idleMs: Number(process.env.TRANSCODE_KEEPALIVE_IDLE_MIN || 10) * 60_000 });
-  /** the stream proxy saw bytes for this play: it counts as a screen whether or not its player sends reports */
-  /** a trailer / live-tile preview play (it never counts as a screen) */
-  isPreviewPlay(playSessionId: string): boolean {
-    return this.previewPlays.has(playSessionId);
-  }
 
   /** titles being played or downloaded right now (bytes or a report within IN_USE_MIN, 30 min): retention never removes them */
   inUseKeepEntries(windowMs = Number(process.env.IN_USE_MIN || 30) * 60_000): KeepEntry[] {
     const t = Date.now();
     const last = new Map<string, number>();
     for (const m of this.activeStreams.values()) for (const [id, at] of m) last.set(id, Math.max(at, last.get(id) ?? 0));
-    return this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs);
+    const saving = [...this.downloadPlays.values()].filter((d) => d.meta && t - d.at < windowMs).map(({ profile, meta: m }): KeepEntry => ({ profile, key: m!.key, titleKey: titleKeyOf(m!.key), kind: m!.kind, tmdb: m!.tmdb, tvdb: m!.tvdb, season: m!.season, episode: m!.episode, reason: 'playing' }));
+    return [...this.progress.openPlays((id) => t - (last.get(id) ?? 0) < windowMs), ...saving];
+  }
+
+  /** streams being saved to a device now (playSessionId -> whose, what, the last bytes) */
+  private readonly downloadPlays = new Map<string, { profile: string; token: string; meta: PlayMeta | null; at: number }>();
+  private downloadStarted(s: Session, playSessionId: string, meta: PlayMeta | null): void {
+    this.downloadPlays.set(playSessionId, { profile: s.userId, token: s.token, meta, at: Date.now() });
+    if (this.downloadPlays.size > 500) this.downloadPlays.delete(this.downloadPlays.keys().next().value as string);
+  }
+  /** what a download's stream shows, for its licence row (the resume point it shares with normal watching) */
+  downloadKey(playSessionId: string): string | undefined {
+    return this.downloadPlays.get(playSessionId)?.meta?.key;
+  }
+  /** where this profile is in a title, by its ledger key; nothing when it never started or already finished it */
+  resumeOfKey(userId: string, key: string): { positionSec: number; at: number } | undefined {
+    const r = this.progress.positionOf(userId, [key]);
+    return r ? { positionSec: r.played ? 0 : r.positionSec, at: r.updatedAt } : undefined;
+  }
+  /** watched on a device's own copy, often days ago with no network: the ledger takes it as any late report (the newer spot wins) */
+  reportOffline(s: Session, key: string, itemId: string, b: { positionSec: number; durationSec?: number; at?: number; sentAt?: number; creditsAtSec?: number }): boolean {
+    const k = parseKey(key);
+    if (!k) return false;
+    const meta: PlayMeta = { key, keys: [key], kind: k.kind, [k.db]: k.id, season: k.season, episode: k.episode };
+    const r = this.progress.reportLateChecked(s.userId, meta, itemId, b.positionSec, b.at, { durationSec: b.durationSec, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
+    if (r.accepted) this.touchHome(s.userId, true);
+    return r.accepted;
+  }
+  /** a download ended (saved, paused, cancelled, failed): its transcode stops now instead of running on unread, and the title is free to go again */
+  endDownloadStream(playSessionId: string): void {
+    const d = this.downloadPlays.get(playSessionId);
+    if (!d) return;
+    this.downloadPlays.delete(playSessionId);
+    this.previewPlays.delete(playSessionId);
+    void this.jf.stopEncoding(d.token, playSessionId).catch(() => undefined);
   }
 
   streamActive(s: Session, playSessionId: string): void {
+    const dl = this.downloadPlays.get(playSessionId);
+    if (dl) dl.at = Date.now();
     if (this.previewPlays.has(playSessionId)) return;
     const stop = this.stoppedAt.get(playSessionId);
     if (stop !== undefined && Date.now() - stop < 20_000) return;
@@ -4869,13 +4992,23 @@ export class LiveCatalog {
       const logo = this.logos.peek(k);
       if (logo) out = { ...out, logo };
     }
-    // the same backdrop rule on the carousel, the rows and the page (see pickBackdrop): known once the title's art list has been read
-    if (t.backdrop.kind === 'url') {
-      const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(decodeURIComponent(t.backdrop.url))?.[1];
-      const bd = cur ? this.logos.peekBackdrop(k, cur, 'w1280') : undefined;
-      if (bd) out = { ...out, backdrop: bd };
-    }
-    return out;
+    return this.withBackdrop(out, true);
+  }
+  /**
+   * The same backdrop rule on the carousel, the rows and the page (see pickBackdrop), known once the title's art list has been read.
+   * Whatever the summary came with (TMDB's default, the library's own Jellyfin backdrop, a drawn placeholder): the title page
+   * replaces any of them with the pick, so the rows must too, or Home and the page show two different pictures of one film.
+   */
+  private withBackdrop<T extends TitleSummary>(t: T, queue: boolean): T {
+    const k = this.logoKey(t);
+    if (!k) return t;
+    const raw = t.backdrop.kind === 'url' ? decodeURIComponent(t.backdrop.url) : '';
+    const cur = /tmdb:[^:]+:(\/[A-Za-z0-9_-]+\.(?:jpg|png|webp))/.exec(raw)?.[1];
+    // only a title-level picture is swapped: an episode still or a thumb (Continue Watching's episode tiles) stays what it is
+    const titleArt = t.backdrop.kind === 'proc' || !!cur || /(^|[?&]src=)jf:[^:]+:Backdrop:/.test(raw);
+    if (!titleArt) return t;
+    const bd = this.logos.peekBackdrop(k, cur, 'w1280', queue);
+    return bd ? { ...t, backdrop: bd } : t;
   }
 
   // ---------- round 9: availability from the truth ----------

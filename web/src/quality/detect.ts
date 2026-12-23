@@ -1,7 +1,7 @@
 // Capability detection: MediaCapabilities.decodingInfo (codec + HDR transfer/gamut) with canPlayType fallbacks and
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
 import { capsFromProbe, classifyClient, isWebOsUa, webOsCaps, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
-import { nativeCaps } from '../native/bridge';
+import { nativeCaps, nativeReady } from '../native/bridge';
 import { preferHlsJs } from '../player/hls';
 import { hdrDirect, uhdCapable } from './display';
 import { applyTvSound } from './tvSound';
@@ -44,6 +44,7 @@ async function decodeInfo(cfg: DecodeCfg, kind: 'video' | 'audio'): Promise<Deco
 export async function detectCaps(): Promise<MediaCaps> {
   // inside the Android TV / Fire TV shell: the device's measured decode / HDR / passthrough abilities, asked again on
   // every play (the shell caches them and measures again after an HDMI change or a Soundbar audio change)
+  await nativeReady();
   const nc = nativeCaps();
   if (nc) return (detected = nc);
   if (detected) return applyTvSound(detected);

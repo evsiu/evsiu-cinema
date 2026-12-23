@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { pgsParts, pgsPlace } from '../../web/src/player/subs';
+import { activeCue, parsePgs } from '../../shared/subs/pgs';
 import { fileSubSpec, parseVtt, SubWindows, vttOf, WIN_SEC, windowArgs, windowCues } from '../../server/src/playback/subwindow';
 import { windowOf } from '../../shared/subs/cuewindow';
 
@@ -61,4 +63,29 @@ describe('subtitle windows', () => {
     expect(cues.map((c) => c.text)).toEqual(['Line 12', 'Line 13', 'Line 14', 'Line 15', 'Line 16', 'Line 17']);
     expect(cues[0]!.start).toBeCloseTo(61, 3);
   }, 30_000);
+
+  // Blu-ray bitmaps: a pick used to read the whole film before the first line showed
+  it.skipIf(!ffmpeg)('reads one window of Blu-ray bitmaps, untouched, in the film\'s own time', async () => {
+    const d = mkdtempSync(join(tmpdir(), 'subp-'));
+    const sup = 'web/src/assets/media/reel.en.sup';
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=24', '-itsoffset', '58', '-i', sup, '-map', '0:v', '-map', '1:s', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '48', '-c:s', 'copy', '-t', '120', join(d, 't.mkv')]);
+    const whole = parsePgs(readFileSync(sup)).filter((c) => c.objects.length);
+    const sw = new SubWindows();
+    // the first line runs from 58 to 70 s: across the edge of two windows, whole in both, once in the merged list
+    const parts = pgsParts();
+    // (read out of order, as after a jump back; the last line is wiped in window 3 only)
+    for (const w of [3, 1, 2]) parts.add((await sw.readSup(join(d, 't.mkv'), 's:0', w))!);
+    const all = parts.cues;
+    expect(all.map((c) => Math.round(c.start))).toEqual(whole.map((c) => Math.round(c.start + 56)));
+    expect(all.map((c) => Math.round(c.end))).toEqual(whole.map((c) => Math.round(c.end + 56)));
+    const line = activeCue(all, 65)!.objects[0]!;
+    expect([line.x, line.y, line.width, line.height]).toEqual([whole[0]!.objects[0]!.x, whole[0]!.objects[0]!.y, whole[0]!.objects[0]!.width, whole[0]!.objects[0]!.height]);
+    expect(Buffer.from(line.rgba).equals(Buffer.from(whole[0]!.objects[0]!.rgba))).toBe(true);
+  }, 30_000);
+
+  it('Blu-ray bitmaps keep their shape on a picture cropped to its own shape', () => {
+    // a 2.40:1 encode of a 1920x1080 disc: same scale both ways, centred
+    expect(pgsPlace({ x: 0, y: 0, w: 1920, h: 800 }, { w: 1920, h: 1080 })).toEqual({ x: 0, y: -140, scale: 1 });
+    expect(pgsPlace({ x: 0, y: 0, w: 3840, h: 2160 }, { w: 1920, h: 1080 })).toEqual({ x: 0, y: 0, scale: 2 });
+  });
 });

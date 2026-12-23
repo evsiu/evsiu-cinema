@@ -3,6 +3,8 @@ package com.evsiu.cinema.tv
 import android.content.Context
 import android.content.SharedPreferences
 import com.evsiu.cinema.core.AudioHealth
+import com.evsiu.cinema.core.Passthrough
+import com.evsiu.cinema.core.PassthroughResolver
 import com.evsiu.cinema.core.SoundOutput
 
 /** Small persistent settings (server address, player options). */
@@ -35,6 +37,41 @@ class Prefs(context: Context) {
     var audioFallback: Boolean
         get() = sp.getBoolean(KEY_AUDIO_FALLBACK, false)
         set(v) = sp.edit().putBoolean(KEY_AUDIO_FALLBACK, v).apply()
+
+    /** bitstream formats whose AudioTrack failed to open on this box (core/PassthroughEvidence.kt): never claimed again;
+     *  cleared when the person picks a Soundbar audio output in the info panel */
+    var refusedPassthrough: Set<Passthrough>
+        get() = PassthroughResolver.parseRefused(sp.getString(KEY_PT_REFUSED, null))
+        set(v) = sp.edit().putString(KEY_PT_REFUSED, PassthroughResolver.formatRefused(v)).apply()
+
+    /** this box has had a soundbar / TV that took more than Dolby Digital (PlayerActivity.tellBareSink) */
+    var richSinkSeen: Boolean
+        get() = sp.getBoolean(KEY_RICH_SINK, false)
+        set(v) = sp.edit().putBoolean(KEY_RICH_SINK, v).apply()
+
+    /** the Zidoo's debugging check (core/AdbProbe.kt); Settings > About > Debugging check switches it */
+    var debugProbe: Boolean
+        get() = sp.getBoolean(KEY_DEBUG_PROBE, true)
+        set(v) = sp.edit().putBoolean(KEY_DEBUG_PROBE, v).apply()
+
+    /** the web app's signed-in session, for the home screen's Continue watching (NativeBridge.setSession); null = signed out */
+    var homeSession: String?
+        get() = sp.getString(KEY_HOME_SESSION, null)
+        set(v) = sp.edit().apply { if (v == null) remove(KEY_HOME_SESSION) else putString(KEY_HOME_SESSION, v) }.apply()
+
+
+    /** Dolby Vision on a TV without it (Zidoo + S95C): "base" = the HEVC decoder shows the HDR10 / HDR10+ base layer (default);
+     *  "vs10" = the box's own Dolby decoder runs and its VS10 engine turns the picture into HDR10. For the side-by-side test
+     *  (evsiu Home's Control Center > Dolby Vision, through HomeLinkProvider). */
+    var dvDecoder: String
+        get() = sp.getString(KEY_DV_DECODER, DV_BASE) ?: DV_BASE
+        set(v) = sp.edit().putString(KEY_DV_DECODER, if (v == DV_VS10) DV_VS10 else DV_BASE).apply()
+
+    /** lip sync (player info panel > Audio sync), ms: positive = the sound reaches the room late (a soundbar decoding Atmos), so the
+     *  picture waits that long; negative = the picture is late. Applied live through the player's clock (PlayerActivity.SyncedSink). */
+    var audioSyncMs: Int
+        get() = sp.getInt(KEY_AUDIO_SYNC, 0)
+        set(v) = sp.edit().putInt(KEY_AUDIO_SYNC, v.coerceIn(-500, 500)).apply()
 
     val effectiveSoundOutput: SoundOutput
         get() = AudioHealth.effective(soundOutput, audioFallback)
@@ -70,7 +107,11 @@ class Prefs(context: Context) {
         sp.edit().putString(KEY_AD_GEO + channel, json).apply()
     }
 
-    private companion object {
+    companion object {
+        const val DV_BASE = "base"
+        const val DV_VS10 = "vs10"
+        private const val KEY_DV_DECODER = "dv_decoder"
+        private const val KEY_AUDIO_SYNC = "audio_sync_ms"
         const val KEY_AD_GEO = "adgeo:"
         const val KEY_LIVE_CC = "live_cc"
         const val KEY_FX_DIALOGUE = "fx_dialogue"
@@ -83,5 +124,9 @@ class Prefs(context: Context) {
         const val KEY_AFR = "afr"
         const val KEY_SOUND = "sound_output"
         const val KEY_AUDIO_FALLBACK = "audio_fallback"
+        const val KEY_PT_REFUSED = "pt_refused"
+        const val KEY_RICH_SINK = "rich_sink"
+        const val KEY_DEBUG_PROBE = "debug_probe"
+        const val KEY_HOME_SESSION = "home_session"
     }
 }

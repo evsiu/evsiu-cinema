@@ -8,7 +8,8 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
-import { effectivePrefs, ORIGINAL_AUDIO, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
+import { inYourOrder } from '../../../shared/track-order';
+import { effectivePrefs, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { audioWarmUrls } from '../../../shared/audio-warm';
@@ -24,7 +25,7 @@ import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, typ
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
 import type { AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
-import { attachAss, attachCueWindows, attachPgs, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
+import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -54,8 +55,8 @@ import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../pa
 import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
-import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
+import { backoffMs, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -77,6 +78,7 @@ import { useTitleLoaderPalette } from '../fx/useTitleLoaderPalette';
 import { behindOf, type Behind } from '../fx/loaderPalette';
 import type { FxInput } from '../fx/swarmFx';
 import { MetalPill } from '../fx/Libs';
+import { engineOf, watchPlay } from './playReport';
 
 // consecutive autoplayed episodes, for "Still watching?"
 let autoplayStreak = 0;
@@ -151,7 +153,10 @@ export default function PlayerPage() {
   const finishRef = useRef<(() => void) | null>(null);
   const [bufferLeft, setBufferLeft] = useState(0);
   const alive = useRef(true);
-  useEffect(() => () => void (alive.current = false), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
   // the dock keeps the ads already shown across its players (one per target, PlayDock playTargetKey); standalone, this player's own
   const adMem = useRef(dock?.adMem ?? new AdMemory());
   // ---- recovery (shared/player-recovery.ts): one policy per play, surviving the re-created sessions ----
@@ -175,6 +180,13 @@ export default function PlayerPage() {
 
   /** the native player gave up on a session (past its own retries): resession() below carries on from `pos` */
   const nativeFault = useRef<NativeHandoffOpts['onFault']>(undefined);
+  /** leaves the player the right way (set below, once the title is known) */
+  const backRef = useRef<() => void>(() => leavePlay(navRef.current));
+  /** a language picked in the native player: remembered for this title like a pick in the web player */
+  const rememberAudio = useRef((s: PlaybackSession, index: number) => {
+    const t = s.audioTracks.find((a) => a.index === index);
+    if (t?.language && lang3(t.language) !== 'und') setSettings(withTitlePref(outerSettings.current, s.titleId, { audioLang: lang2(t.language) }));
+  });
   /** what the last native hand-off was told, so a recovered session is handed over the same way */
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
@@ -188,6 +200,9 @@ export default function PlayerPage() {
     return i === null ? {} : { subtitleIndex: i, burnInSubtitles: true };
   };
   const afterStart = useCallback((s: PlaybackSession) => {
+    // left (Back) while the server was still answering: the play ends here. It used to open the native player anyway, over whatever
+    // page was on screen by then, and closing that player went back once too often
+    if (!alive.current) return void source.reportPlayback(s, s.startSec, 'stop').catch(() => {});
     unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     const opts: NativeHandoffOpts = {
@@ -204,6 +219,8 @@ export default function PlayerPage() {
       },
       onFault: (f) => nativeFault.current?.(f),
       onLiveChange: () => bumpRef.current(),
+      onExit: () => (alive.current ? backRef.current() : location.pathname.startsWith('/play') ? leavePlay(navRef.current) : undefined),
+      onAudio: (i) => rememberAudio.current(s, i),
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
@@ -526,6 +543,7 @@ export default function PlayerPage() {
     if (typeof idx === 'number' && idx > 0) return nav(-1);
     nav(title && !session?.live ? `/title/${title.kind}/${encodeURIComponent(title.id)}` : '/', { replace: true });
   };
+  backRef.current = back;
   useBackHandler(() => back(), phase !== 'playing' && !dock?.mini);
   // while the NAS measures how fast the file arrives, the <video> element already opens the stream (header, first
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
@@ -1333,6 +1351,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [session]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // one "play-report" line in the server log per play (player/playReport.ts): decision, first frame, stalls, dropped frames
+  useEffect(() => {
+    const v = video.current;
+    if (!v || session.ephemeral) return;
+    const ua = navigator.userAgent;
+    const watch = watchPlay(v, { decision, protocol: session.protocol, live: !!session.live, audioOut: session.audioOut, engine: useAvPlay ? 'avplay' : engineOf(ua) });
+    return () => watch.end();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const v = video.current;
     if (!v || useAvPlay) return;
@@ -1433,6 +1460,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ---- stall watchdog + "healthy again": no progress for stallMs while playing → recover; healthyMs of good
   //      playback → reset the counters and drop the Reconnecting toast ----
   const progressAt = useRef(Date.now());
+  /** the clock at the last check, whether it was running then (not just landed after a jump), and the unstick tries at this spot */
+  const unstuck = useRef({ t: -1, ran: false, n: 0, since: 0 });
   const noPicture = useRef(false);
   const noAudio = useRef(false);
   const silentSamples = useRef(0);
@@ -1450,8 +1479,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!v || holdPaused || !started.current) return;
       const now = Date.now();
       if (v.paused || v.ended) {
-        progressAt.current = now;
+        progressAt.current = unstuck.current.since = now;
         return;
+      }
+      // stuck = the clock was running (not just landed after a jump), then stands still while the next seconds are loaded. It has its own
+      // timer: 'playing' events, which restart the watchdog's, can come over and over from an engine whose clock does not move
+      const u = unstuck.current;
+      const step = v.currentTime - u.t;
+      const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
+      const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
+      if (step) unstuck.current = { t: v.currentTime, ran: step > 0 && step < 5, n: 0, since: now };
+      else if (v.seeking || aheadSec < 2) u.since = now;
+      else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
+        u.n++;
+        u.since = now;
+        breadcrumb('unstick', { t: v.currentTime, ready: v.readyState, n: u.n, ahead: aheadSec, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+        v.currentTime = u.t;
       }
       if (now - progressAt.current > policy.opts.stallMs) {
         breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
@@ -1762,18 +1805,21 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       const dispose = attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
       return () => dispose();
     }
-    if (useAvPlay && t?.url && (t.format ?? 'vtt') !== 'vtt') {
-      toast('These subtitles need the web player (Stream info → Playback engine)');
-      return;
-    }
+    // Samsung's own player draws under the page: text and picture subtitles are drawn over it; styled ones come as plain text
+    const host = useAvPlay ? avObject.current?.parentElement ?? undefined : undefined;
+    if (t?.cues && host && t.format !== 'pgs') return attachCueOverlay(v, host, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
+    if (t?.cues && t.format === 'pgs') return attachPgsWindows(v, t.cues, { host, onWaiting: setSubsWaiting });
     if (!t?.url || (!useAvPlay && t.format !== 'pgs' && t.format !== 'ass')) return;
     let dispose: Dispose | undefined;
     let stop = false;
-    (useAvPlay ? attachVttOverlay(v, avObject.current!.parentElement!, t.url) : t.format === 'pgs' ? attachPgs(v, t.url) : attachAss(v, t.url))
-      .then((d) => (stop ? d() : (dispose = d)))
-      .catch((e: Error) => toast(`Couldn’t show these subtitles: ${e.message}`));
+    // styled subtitles need the whole track, which the server reads out of the film first: their plain lines show until it is here
+    const plain = t.cues && t.format === 'ass' ? attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting }) : undefined;
+    (t.format === 'pgs' ? attachPgs(v, t.url, host) : host ? attachVttOverlay(v, host, t.url.replace(/\/Stream\.(ass|ssa)(?=$|\?)/i, '/Stream.vtt')) : attachAss(v, t.url))
+      .then((d) => { if (stop) return d(); dispose = d; plain?.(); })
+      .catch((e: Error) => { if (!stop && !plain) toast(`Couldn’t show these subtitles: ${e.message}`); });
     return () => {
       stop = true;
+      plain?.();
       dispose?.();
     };
   }, [sub, session]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2534,23 +2580,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   useEffect(() => () => clearTimeout(wdtsTimer.current), []);
 
-  /** an in-player pick is remembered for this show (every episode follows it), like the choice on its page */
-  /** subtitles, the viewer's language first, then English, then A–Z — a film can carry 30+ tracks */
-  const subRows = (() => {
-    const want = lang3(prefs.subtitleLang && prefs.subtitleLang !== 'off' ? prefs.subtitleLang : 'en');
-    const rank = (t: { language: string }) => (lang3(t.language) === want ? 0 : lang3(t.language) === 'eng' ? 1 : 2);
-    return session.subtitleTracks.filter((t) => !t.dup).sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
-  })();
+  /** the lists: your language on top, then English (shared/track-order.ts), never the language last picked */
+  const mine = yourLanguage(settings);
+  const subRows = inYourOrder(session.subtitleTracks.filter((t) => !t.dup), mine, true);
   /** audio choices: the session's own list, else whatever tracks the stream itself carries (a live channel with several languages) */
   const audioRows: { index: number; label: string }[] =
     session.audioTracks.length > 0
-      ? // English on top (then the viewer's language), the rest in the file's order
-        [...session.audioTracks].sort((a, b) => {
-          const want = lang3(prefs.audioLang && prefs.audioLang !== ORIGINAL_AUDIO ? prefs.audioLang : 'en');
-          const rank = (t: { language?: string }) => (lang3(t.language ?? '') === 'eng' ? 0 : lang3(t.language ?? '') === want ? 1 : 2);
-          return rank(a) - rank(b);
-        })
-      : (hls.current?.audioTracks ?? []).map((t, i) => ({ index: i, label: t.name || t.lang || `Track ${i + 1}` }));
+      ? inYourOrder(session.audioTracks, mine)
+      : inYourOrder((hls.current?.audioTracks ?? []).map((t, i) => ({ index: i, label: t.name || t.lang || `Track ${i + 1}`, language: t.lang })), mine);
+  /** an in-player pick is remembered for this show (every episode follows it), like the choice on its page */
   const rememberLang = (patch: { audioLang?: string; subtitleLang?: string }) => setSettings(withTitlePref(settingsRef.current, session.titleId, patch));
   /** a pick in the audio / subtitles panel closes it a moment later (another pick in between keeps it open) */
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();

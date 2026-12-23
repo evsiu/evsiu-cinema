@@ -118,7 +118,7 @@ object Updater {
             when (val r = fetchLatest(app, base)) {
                 is Latest.Found -> {
                     prefs.lastUpdateCheck = System.currentTimeMillis()
-                    if (AppUpdate.isOfferable(r.info, installed, app.packageName, Build.VERSION.SDK_INT)) {
+                    if (AppUpdate.isOfferable(r.info, installed, app.packageName, Build.VERSION.SDK_INT, BuildConfig.ENGINE)) {
                         set(State.Available(r.info))
                     } else {
                         deleteDownloads(app, keep = null)
@@ -143,7 +143,7 @@ object Updater {
     private fun fetchLatest(app: Context, base: String): Latest {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL("$base/api/app/android/latest").openConnection() as HttpURLConnection).apply {
+            conn = (URL("$base/api/app/android/latest?engine=${AppUpdate.wantedEngine(BuildConfig.ENGINE, DeviceProbe.webViewVersion())}").openConnection() as HttpURLConnection).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
                 setRequestProperty("Accept", "application/json")

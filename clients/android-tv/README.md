@@ -79,16 +79,17 @@ clients/android-tv/
 ```bash
 cd clients/android-tv
 ./gradlew :core:test                   # pure-Kotlin unit tests
-./gradlew :app:lintDebug               # Android lint (lint.xml lists the deliberate exceptions)
-./gradlew :app:assembleDebug           # app/build/outputs/apk/debug/app-debug.apk  (id com.evsiu.cinema.tv.debug)
-EVSIU_KEYSTORE=… EVSIU_KEYSTORE_PASSWORD=… EVSIU_KEY_ALIAS=… EVSIU_KEY_PASSWORD=… ./gradlew :app:assembleRelease
+./gradlew :app:lintStandardDebug       # Android lint (lint.xml lists the deliberate exceptions)
+./gradlew :app:assembleStandardDebug   # app/build/outputs/apk/standard/debug/app-standard-debug.apk  (id com.evsiu.cinema.tv.debug)
+./gradlew :app:assembleGeckoRelease    # the build with its own page engine (GeckoView) for boxes whose web view is too old (Zidoo)
+EVSIU_KEYSTORE=… EVSIU_KEYSTORE_PASSWORD=… EVSIU_KEY_ALIAS=… EVSIU_KEY_PASSWORD=… ./gradlew :app:assembleStandardRelease
 # without EVSIU_KEYSTORE the release APK is signed with the debug key
 ```
 
 Offline check of the pure module (no Gradle, no network):
 `GRADLE_HOME=/opt/gradle clients/android-tv/core/localtest/run-local-tests.sh`.
 
-CI (`.github/workflows/android.yml`) runs `:core:test :app:lintDebug :app:assembleDebug :app:assembleRelease` and
+CI (`.github/workflows/android.yml`) runs `:core:test`, lint and the standard debug/release + gecko release builds, and
 uploads `evsiu-cinema-androidtv-<version>.apk`. On `v*` or `android-v*` tags it also attaches the APK to a GitHub
 Release. Release signing uses the `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
 `ANDROID_KEY_PASSWORD` secrets.

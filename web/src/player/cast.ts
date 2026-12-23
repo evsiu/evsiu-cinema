@@ -11,13 +11,11 @@
 // - The receiver must reach the stream URL: it uses the page's own origin, so media.evsiu.com has to resolve to the
 //   NAS on the LAN for the Chromecast too (router/AdGuard DNS rewrite — ACCESS.md). Through the Cloudflare tunnel video
 //   is blocked by design.
-import { capsFromProbe, type MediaCaps } from '../../../shared/quality/caps';
 import type { CinemaSource, PlaybackSession } from '../../../shared/types';
 
 const SDK = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
 
-/** a conservative profile every Cast receiver plays (1080p Chromecast 3rd gen and up) */
-export const CAST_CAPS: MediaCaps = { ...capsFromProbe('generic', { h264: true, aac: true, nativeHls: true, uhd: false }), nativeHls: true };
+export { CAST_CAPS } from './castCaps';
 
 type CastNs = {
   framework: {

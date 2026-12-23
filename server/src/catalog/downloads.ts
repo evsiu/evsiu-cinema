@@ -10,6 +10,7 @@ import {
   DEFAULT_DOWNLOAD_QUALITY, DOWNLOAD_QUALITY, estimateBytes, expiryAfterPlay, issueExpiry, pickAfterPlayHours, pickKeepDays, policyFor, policyFromEnv, renewedExpiry, toView,
   type DownloadPolicy, type DownloadQuality, type DownloadRecord, type DownloadState, type DownloadView,
 } from '../../../shared/downloads';
+import { resolveClientClass, type ClientClass } from '../../../shared/quality/caps';
 import type { PlaybackSession } from '../../../shared/types';
 import type { LiveCatalog, Session } from './catalog';
 import { HttpError } from '../errors';
@@ -29,6 +30,10 @@ export class DownloadLedger {
     const cols = new Set((db.prepare('PRAGMA table_info(downloads)').all() as Row[]).map((c) => String(c.name)));
     if (!cols.has('keep_days')) db.exec('ALTER TABLE downloads ADD COLUMN keep_days INTEGER');
     if (!cols.has('after_play_hours')) db.exec('ALTER TABLE downloads ADD COLUMN after_play_hours INTEGER');
+    // the title's key in the progress ledger and the library item it was cut from: the copy shares its resume point with normal watching,
+    // also after the title has left the library
+    if (!cols.has('progress_key')) db.exec('ALTER TABLE downloads ADD COLUMN progress_key TEXT');
+    if (!cols.has('item_id')) db.exec('ALTER TABLE downloads ADD COLUMN item_id TEXT');
   }
 
   private rec(r: Row): DownloadRecord {
@@ -48,6 +53,13 @@ export class DownloadLedger {
     this.db.prepare(`INSERT INTO downloads (id,profile,title_id,episode_id,kind,title,subtitle,poster,device_id,device_name,quality,issued_at,expires_at,duration_sec,state,keep_days,after_play_hours)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'issued',?,?)`).run(id, r.profile, r.titleId, r.episodeId ?? null, r.kind, r.title, r.subtitle ?? null, r.poster ?? null, r.deviceId, r.deviceName, r.quality, r.issuedAt, r.expiresAt, r.durationSec ?? null, r.keepDays ?? null, r.afterPlayHours ?? null);
     return this.get(id)!;
+  }
+  link(id: string, progressKey: string | undefined, itemId: string | undefined): void {
+    this.db.prepare('UPDATE downloads SET progress_key=COALESCE(?, progress_key), item_id=COALESCE(?, item_id) WHERE id=?').run(progressKey ?? null, itemId ?? null, id);
+  }
+  linkOf(id: string): { key?: string; itemId?: string } {
+    const r = this.db.prepare('SELECT progress_key, item_id FROM downloads WHERE id = ?').get(id) as Row | undefined;
+    return { key: r?.progress_key ? String(r.progress_key) : undefined, itemId: r?.item_id ? String(r.item_id) : undefined };
   }
   get(id: string): DownloadRecord | undefined {
     const r = this.db.prepare('SELECT * FROM downloads WHERE id = ?').get(id) as Row | undefined;
@@ -119,6 +131,8 @@ export interface CreateBody {
   caps?: unknown;
   clientClass?: string;
   audioLang?: string;
+  /** the TV app's saver: an Original copy may be the file itself (PlayOptions.wholeFile) */
+  wholeFile?: boolean;
   /** Settings › Downloads (7 / 14 / 30 days; 48 or 168 hours after the first Play) */
   keepDays?: number;
   afterPlayHours?: number;
@@ -128,12 +142,31 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
   const ledger = new DownloadLedger(catalog.state.db);
   const policy = d.policy ?? policyFromEnv(process.env);
   const now = d.now ?? Date.now;
-  const view = (r: DownloadRecord): DownloadView => toView(r, now());
+  const view = (r: DownloadRecord): DownloadView => {
+    const key = ledger.linkOf(r.id).key;
+    const resume = key ? catalog.resumeOfKey(r.profile, key) : undefined;
+    return { ...toView(r, now()), ...(resume ? { resume } : {}) };
+  };
+  // the stream each unfinished copy is being cut from: it ends with the copy (saved, paused, removed), not when Jellyfin gives up on it
+  const streams = new Map<string, string>();
+  const streamStarted = (id: string, session: PlaybackSession): void => {
+    endStream(id);
+    if (session.playSessionId) streams.set(id, session.playSessionId);
+    ledger.link(id, catalog.downloadKey(session.playSessionId), session.itemId);
+  };
+  const endStream = (id: string): void => {
+    const p = streams.get(id);
+    streams.delete(id);
+    if (p) catalog.endDownloadStream(p);
+  };
   // the stream a copy is cut from: the normal Play path, capped to the copy's bitrate (H.264/AAC unless the device says more)
-  const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'>): Promise<PlaybackSession> =>
-    catalog.play(s, titleId, {
-      episodeId, download: true, maxBitrateMbps: DOWNLOAD_QUALITY[quality].mbps, caps: (b.caps as never) ?? ({ h264: true, aac: true } as never), clientClass: (b.clientClass as never) ?? 'chromium', audioLang: b.audioLang,
+  const cut = (s: Session, titleId: string, episodeId: string | undefined, quality: DownloadQuality, b: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang' | 'wholeFile'>, ua?: string): Promise<PlaybackSession> => {
+    const q = DOWNLOAD_QUALITY[quality];
+    return catalog.play(s, titleId, {
+      episodeId, download: true, ...(q.uncapped ? { original: true, ...(b.wholeFile === true && b.caps ? { wholeFile: true, nativeTv: true } : {}) } : { maxBitrateMbps: q.mbps }), caps: (b.caps as never) ?? ({ h264: true, aac: true } as never),
+      clientClass: resolveClientClass(b as { caps?: { cls?: ClientClass }; clientClass?: ClientClass }, ua) ?? 'chromium', audioLang: b.audioLang,
     });
+  };
   const own = (req: FastifyRequest, id: string): { s: Session; r: DownloadRecord } => {
     const s = d.session(req);
     const r = ledger.get(id);
@@ -166,7 +199,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
     // the same title already on THIS device and still valid: refuse (the device deletes it first to re-download)
     const dup = ledger.list(s.userId).find((r) => r.deviceId === deviceId && r.titleId === b.titleId && (r.episodeId ?? '') === (b.episodeId ?? '') && toView(r, now()).state !== 'expired' && toView(r, now()).state !== 'revoked' && toView(r, now()).state !== 'failed');
     if (dup) throw new HttpError(409, 'This is already downloaded on this device.', undefined, 'download_exists');
-    const session = await cut(s, b.titleId, b.episodeId, quality, b);
+    const session = await cut(s, b.titleId, b.episodeId, quality, b, req.headers['user-agent']);
     const keepDays = pickKeepDays(b.keepDays);
     const afterPlayHours = pickAfterPlayHours(b.afterPlayHours);
     const t = now();
@@ -176,23 +209,49 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
       deviceId, deviceName: clean(b.deviceName, 60) || 'This device', quality, issuedAt: t, expiresAt: issueExpiry(t, policyFor({ keepDays }, policy)), durationSec: session.durationSec, keepDays, afterPlayHours,
     });
     d.audit?.(s, 'download.create', `${b.titleId}${b.episodeId ? `/${b.episodeId}` : ''}`, req);
+    streamStarted(rec.id, session);
     return { download: view(rec), session, estimateBytes: estimateBytes(session.durationSec, quality) };
   });
 
   // a download that stopped part-way (the app was closed, the device ran out of space): a fresh stream to carry on from. The copy keeps
   // its licence and quality; the files it already holds are skipped (the same cut gives the same segment list)
-  app.post<{ Params: { id: string }; Body: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang'> }>('/api/downloads/:id/session', { bodyLimit: 16 * 1024 }, async (req) => {
+  app.post<{ Params: { id: string }; Body: Pick<CreateBody, 'caps' | 'clientClass' | 'audioLang' | 'wholeFile'> }>('/api/downloads/:id/session', { bodyLimit: 16 * 1024 }, async (req) => {
     const { s, r } = own(req, req.params.id);
     d.limit('request', s.userId);
     if (isEnded(r, now())) throw new HttpError(410, 'This download has ended.', undefined, 'download_ended');
     if (r.state === 'ready') throw new HttpError(409, 'This download is already complete.', undefined, 'download_exists');
     if (d.tunnelBlocked(req)) throw new HttpError(403, 'Downloads don’t go through the Cloudflare tunnel. Use home Wi-Fi/Ethernet or Tailscale.');
     if (r.state === 'failed') ledger.reissue(r.id);
-    return { download: view(ledger.get(r.id)!), session: await cut(s, r.titleId, r.episodeId, r.quality, req.body ?? {}) };
+    const session = await cut(s, r.titleId, r.episodeId, r.quality, req.body ?? {}, req.headers['user-agent']);
+    // removed while the stream was being made: nothing will read it
+    if (ledger.get(r.id)?.revokedAt) {
+      if (session.playSessionId) catalog.endDownloadStream(session.playSessionId);
+      throw new HttpError(410, 'This download has ended.', undefined, 'download_ended');
+    }
+    streamStarted(r.id, session);
+    return { download: view(ledger.get(r.id)!), session };
+  });
+
+  // paused on the device: nobody reads the stream any more, so its transcode stops (Resume asks for a fresh one)
+  app.post<{ Params: { id: string } }>('/api/downloads/:id/stop', async (req, reply) => {
+    endStream(own(req, req.params.id).r.id);
+    return reply.code(204).send();
+  });
+
+  // where the device's copy was watched to, sent as soon as the device is online again. A copy that has ended still counts: the watching happened
+  app.post<{ Params: { id: string }; Body: { positionSec?: number; durationSec?: number; at?: number; sentAt?: number; creditsAtSec?: number } }>('/api/downloads/:id/position', { bodyLimit: 4 * 1024 }, async (req) => {
+    const { s, r } = own(req, req.params.id);
+    const n = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+    const positionSec = n(req.body?.positionSec);
+    if (positionSec === undefined) throw new HttpError(400, 'positionSec is required');
+    const l = ledger.linkOf(r.id);
+    const accepted = !!l.key && catalog.reportOffline(s, l.key, l.itemId ?? '', { positionSec, durationSec: n(req.body?.durationSec) ?? r.durationSec, at: n(req.body?.at), sentAt: n(req.body?.sentAt), creditsAtSec: n(req.body?.creditsAtSec) });
+    return { accepted, download: view(ledger.get(r.id)!) };
   });
 
   app.post<{ Params: { id: string }; Body: { bytes?: number } }>('/api/downloads/:id/complete', async (req) => {
     const { r } = own(req, req.params.id);
+    endStream(r.id);
     if (toView(r, now()).state === 'expired' || r.revokedAt) throw new HttpError(410, 'This download has ended.', undefined, 'download_ended');
     ledger.complete(r.id, Number(req.body?.bytes) || 0, now());
     return { download: view(ledger.get(r.id)!) };
@@ -200,6 +259,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
 
   app.post<{ Params: { id: string } }>('/api/downloads/:id/failed', async (req) => {
     const { r } = own(req, req.params.id);
+    endStream(r.id);
     ledger.fail(r.id);
     return { download: view(ledger.get(r.id)!) };
   });
@@ -222,6 +282,7 @@ export function registerDownloads(app: FastifyInstance, catalog: LiveCatalog, d:
 
   app.delete<{ Params: { id: string } }>('/api/downloads/:id', async (req, reply) => {
     const { s, r } = own(req, req.params.id);
+    endStream(r.id);
     ledger.revoke(r.id, now());
     d.audit?.(s, 'download.delete', r.titleId, req);
     return reply.code(204).send();

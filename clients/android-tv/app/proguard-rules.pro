@@ -4,3 +4,5 @@
 }
 -keepattributes JavascriptInterface
 # Media3 ships its own consumer rules.
+# Made by name from res/drawable (<drawable class="...">): resource shrinking does not see those names.
+-keep class com.evsiu.cinema.tv.GlassDrawable { <init>(); }

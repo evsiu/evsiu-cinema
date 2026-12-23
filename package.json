@@ -6,7 +6,7 @@
   "description": "evsiu Media - self-hosted streaming front-end for Jellyfin + Seerr",
   "scripts": {
     "dev": "vite --config web/vite.config.ts",
-    "build": "npm run build:web && npm run build:server",
+    "build": "npm run build:web && npm run build:tizen && npm run build:server",
     "build:web": "vite build --config web/vite.config.ts && node scripts/precompress.mjs",
     "build:server": "node scripts/build-server.mjs",
     "build:demo": "vite build --config web/vite.demo.config.ts",

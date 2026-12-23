@@ -39,6 +39,38 @@ export function pendingApproved(prs, base = 'integration') {
   }
   return { held, elsewhere };
 }
+/** the checksum of one app in a SHA256SUMS text ("" when it isn't listed) */
+export function sumOf(text, name) {
+  for (const l of text.split(/\r?\n/)) {
+    const m = /^([a-f0-9]{64})\s+\*?(\S+)$/i.exec(l.trim());
+    if (m && name.test(m[2])) return m[1].toLowerCase();
+  }
+  return '';
+}
+// evsiu Home lives in its own repository but reaches the boxes inside our releases: a newer build of it is a change to ship
+async function homeChanged(prev) {
+  const text = async (repo, tag, file) => {
+    const r = await fetch(`https://github.com/${repo}/releases/download/${tag}/${file}`);
+    return r.ok ? r.text() : '';
+  };
+  const [ours, theirs] = await Promise.all([text(env.GITHUB_REPOSITORY, prev, 'SHA256SUMS-android'), text('evsiu/evsiu-home', 'home-latest', 'SHA256SUMS-home')]);
+  const now = sumOf(theirs, /^evsiu-home\.apk$/);
+  return !!now && !!ours && now !== sumOf(ours, /^evsiu-home-/);
+}
+
+// The TV apps build in their own workflows, which run only when their files change: the newest run on integration must have
+// passed, or the release would go out without that app and its devices would stay on the old one.
+export const TV_WORKFLOWS = { 'android.yml': 'Android apps (Fire TV, Google TV, Zidoo)', 'tizen-webos.yml': 'Samsung and LG apps' };
+export function tvAppsProblem(newest) {
+  for (const [wf, who] of Object.entries(TV_WORKFLOWS)) {
+    const r = newest[wf];
+    if (!r) continue; // never ran on integration: the tag's own run decides
+    if (r.status !== 'completed') return `${who}: still building`;
+    if (r.conclusion !== 'success' && r.conclusion !== 'skipped') return `${who}: the last build ${r.conclusion}`;
+  }
+  return '';
+}
+
 const prLine = (p) => `#${p.number} "${p.title}" by ${p.author}${p.base === 'integration' ? '' : ` (into ${p.base})`}`;
 
 async function gh(path) {
@@ -80,12 +112,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const changes = prev ? git('rev-list', '--no-merges', '--count', `${prev}..HEAD`) : git('rev-list', '--count', 'HEAD');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   const skip = (why) => { say(`No release: ${why}.`); out({ tag: '', prev, count: changes }); process.exit(0); };
-  if (Number(changes) === 0) skip(`nothing changed since ${prev}`);
+  const home = prev ? await homeChanged(prev).catch(() => false) : false;
+  if (home) say('evsiu Home has a newer build than the last release.');
+  if (Number(changes) === 0 && !home) skip(`nothing changed since ${prev}`);
   const ageDays = prev ? (Date.now() / 1000 - Number(git('log', '-1', '--format=%ct', prev))) / 86400 : Infinity;
   const every = Number(env.RELEASE_EVERY_DAYS || 7);
   if (!manual && ageDays < every) skip(`${prev} is ${ageDays.toFixed(1)} days old (a release goes out every ${every} days; "Run workflow" ships now)`);
   const ci = await ciPassed(head);
   if (ci) skip(`integration ${head.slice(0, 7)}: ${ci} (tried again tomorrow)`);
+  const newest = {};
+  for (const wf of Object.keys(TV_WORKFLOWS)) {
+    try { newest[wf] = (await gh(`actions/workflows/${wf}/runs?branch=integration&per_page=1`)).workflow_runs[0]; }
+    catch (e) { skip(`couldn't read the TV app builds (${e.message}); tried again tomorrow`); }
+  }
+  const tv = tvAppsProblem(newest);
+  if (tv) skip(`${tv} (tried again tomorrow)`);
   let pending;
   try { pending = pendingApproved(await openApprovedPrs()); }
   catch (e) { skip(`couldn't list open pull requests to check for approved work (${e.message}); tried again tomorrow`); }

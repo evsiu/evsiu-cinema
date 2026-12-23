@@ -56,15 +56,18 @@ export interface Seed {
 /** [kind, title, year, tmdbId?]: the optional TMDB id pins a title the name search cannot tell apart (it is fetched by id, never searched) */
 export type TitleRef = readonly [kind: 'm' | 's', title: string, year: number, tmdbId?: number];
 
+/** the awards a collection can list */
+export type AwardId = 'best-picture' | 'palme-dor';
+
 export interface CollectionSource {
   /** offered for films (with this part of the recipe); absent = not for films */
   movie?: KindQuery;
   /** offered for series */
   tv?: KindQuery;
-  /** keyword NAMES (any of them, OR-ed); each entry may list aliases `a|b` (the first that resolves wins) */
+  /** keyword NAMES, OR-ed: every one TMDB has counts (a name it has dropped is skipped). */
   keywords?: string[];
   excludeKeywords?: string[];
-  /** company NAMES (films only — Seerr's TV discover has no studio filter); one discover list per company, fused */
+  /** company NAMES, or `#id` where a name is ambiguous; `a|b` aliases: the first that resolves wins. Series by company need TMDB's own discover (Seerr's filters films only) */
   companies?: string[];
   /**
    * a studio from the ownership catalog (shared/catalog/owners.ts): its TMDB companies AND those of everything it owns on
@@ -75,8 +78,10 @@ export interface CollectionSource {
   /** TMDB watch-provider ids in the region, for a big streaming service the server added on its own (tile-scout.ts) */
   providers?: number[];
   seeds?: Seed[];
-  /** a curated list (Best Picture winners …), resolved by exact title + year through search */
+  /** a curated list, resolved by exact title + year through search. With `keywords` beside it, what TMDB tags for them follows the list, so it keeps growing */
   titles?: readonly TitleRef[];
+  /** every winner of an award, newest first (Wikidata, server/src/catalog/awards.ts) */
+  award?: AwardId;
   /** original languages (ISO 639-1), one discover list each; results must match */
   languages?: string[];
   runtime?: { gte?: number; lte?: number };
@@ -85,6 +90,8 @@ export interface CollectionSource {
   votes?: { movie?: number; tv?: number; lte?: number };
   /** release / first-air window (ISO dates) */
   released?: { gte?: string; lte?: string };
+  /** released in these months of any year, inclusive (summer blockbusters: May to August) */
+  months?: readonly [from: number, to: number];
   sortBy?: 'popularity.desc' | 'vote_average.desc' | 'vote_count.desc';
   /** franchise rows read in release order */
   order?: 'release';
@@ -141,32 +148,19 @@ const BOTH = (movie?: string, tv?: string) => ({ movie: M(movie), tv: M(tv) });
 const KIDS_TV = '10751|10762|16';
 /** Christmas as TMDB tags it (Dec 2026 check of 92 well-known Christmas films: "christmas" alone missed Die Hard, Carry-On, Falling for
  * Christmas...; these narrower tags catch them). Never the generic "holiday" tag: that is Coco, Groundhog Day and Thanksgiving too. */
-const XMAS = 'christmas|santa claus|christmas eve|christmas party|christmas spirit|christmas tree|xmas|saving christmas|christmas romance|christmas music';
-const NOT_KIDS_UNSAFE = [27, 53, 80];
+export const XMAS: string[] = ['christmas', 'santa claus', 'christmas eve', 'christmas party', 'christmas spirit', 'christmas tree', 'xmas', 'saving christmas', 'christmas romance', 'christmas music'];
+/** series about Christmas are comedies, animation or family shows; one Christmas scene gets a crime drama the tag too (Coyote) */
+const FESTIVE_TV = '35|16|10751|10762';
+const PRIDE = ['gay theme', 'gay relationship', 'gay romance', 'lesbian relationship', 'transgender', 'coming out', 'lgbt teen', 'sapphic', 'gay rights', 'lgbt rights'];
+/** horror, thriller, crime */
+const DARK = [27, 53, 80];
 
-/** Best Picture winners (Academy Awards) — title as TMDB lists it, release year. */
-const BEST_PICTURE: readonly TitleRef[] = [
-  ['m', 'Anora', 2024], ['m', 'Oppenheimer', 2023], ['m', 'Everything Everywhere All at Once', 2022], ['m', 'CODA', 2021], ['m', 'Nomadland', 2020],
-  ['m', 'Parasite', 2019], ['m', 'Green Book', 2018], ['m', 'The Shape of Water', 2017], ['m', 'Moonlight', 2016], ['m', 'Spotlight', 2015],
-  ['m', 'Birdman or (The Unexpected Virtue of Ignorance)', 2014], ['m', '12 Years a Slave', 2013], ['m', 'Argo', 2012], ['m', 'The Artist', 2011],
-  ['m', "The King's Speech", 2010], ['m', 'The Hurt Locker', 2008], ['m', 'Slumdog Millionaire', 2008], ['m', 'No Country for Old Men', 2007],
-  ['m', 'The Departed', 2006], ['m', 'Million Dollar Baby', 2004], ['m', 'The Lord of the Rings: The Return of the King', 2003], ['m', 'Chicago', 2002],
-  ['m', 'A Beautiful Mind', 2001], ['m', 'Gladiator', 2000], ['m', 'Titanic', 1997], ['m', 'Forrest Gump', 1994], ['m', "Schindler's List", 1993],
-  ['m', 'The Silence of the Lambs', 1991], ['m', 'The Godfather', 1972], ['m', 'Casablanca', 1942],
-];
 
-/** Palme d'Or winners (Cannes). */
 const NEON_HITS: readonly TitleRef[] = [
   ['m', 'Anora', 2024], ['m', 'Parasite', 2019], ['m', 'Longlegs', 2024], ['m', 'Anatomy of a Fall', 2023], ['m', 'Triangle of Sadness', 2022], ['m', 'Titane', 2021],
   ['m', 'Portrait of a Lady on Fire', 2019], ['m', 'I, Tonya', 2017], ['m', 'Spencer', 2021], ['m', 'Pig', 2021], ['m', 'Flee', 2021], ['m', 'Memoria', 2021],
   ['m', 'The Monkey', 2025], ['m', 'Immaculate', 2024], ['m', 'Infinity Pool', 2023], ['m', 'Crimes of the Future', 2022], ['m', 'Palm Springs', 2020],
   ['m', 'Three Identical Strangers', 2018], ['m', 'Border', 2018], ['m', 'Colossal', 2016], ['m', 'Ingrid Goes West', 2017], ['m', 'Cuckoo', 2024],
-];
-const PALME_DOR: readonly TitleRef[] = [
-  ['m', 'Anora', 2024], ['m', 'Anatomy of a Fall', 2023], ['m', 'Triangle of Sadness', 2022], ['m', 'Titane', 2021], ['m', 'Parasite', 2019],
-  ['m', 'Shoplifters', 2018], ['m', 'The Square', 2017], ['m', 'I, Daniel Blake', 2016], ['m', 'Dheepan', 2015], ['m', 'Winter Sleep', 2014],
-  ['m', 'Blue Is the Warmest Color', 2013], ['m', 'Amour', 2012], ['m', 'The Tree of Life', 2011], ['m', 'The White Ribbon', 2009],
-  ['m', 'Pulp Fiction', 1994], ['m', 'Taxi Driver', 1976], ['m', 'Apocalypse Now', 1979],
 ];
 
 /** midnight movies and word-of-mouth favourites (TMDB's "cult film" keyword is only on a handful of titles, so this is a hand-picked list) */
@@ -230,87 +224,94 @@ const T_EASTER_FAMILY: readonly TitleRef[] = [['m', 'Hop', 2011], ['m', 'Peter R
 const T_SPRING_FAMILY: readonly TitleRef[] = [['m', 'Bambi', 1942], ['m', 'Peter Rabbit', 2018], ['m', 'The Secret Garden', 1993], ['m', 'Babe', 1995], ['m', 'Charlotte\u2019s Web', 2006], ['m', 'Winnie the Pooh: Springtime with Roo', 2004], ['m', 'Zootopia', 2016], ['m', 'Ferdinand', 2017], ['m', 'The Little Mermaid', 1989], ['m', 'Winnie the Pooh', 2011], ['m', 'The Wild Robot', 2024], ['m', 'Paddington', 2014], ['m', 'Alice in Wonderland', 1951], ['m', 'Cinderella', 1950], ['m', 'The Lorax', 2012], ['m', 'Hop', 2011], ['m', 'Wallace & Gromit: The Curse of the Were-Rabbit', 2005], ['s', 'Bluey', 2018], ['s', 'Peppa Pig', 2004]];
 const T_SNOW_FAMILY: readonly TitleRef[] = [['m', 'Frozen', 2013], ['m', 'Frozen II', 2019], ['m', 'Happy Feet', 2006], ['m', 'Smallfoot', 2018], ['m', 'The Snowman', 1982], ['m', 'Olaf\u2019s Frozen Adventure', 2017], ['m', 'Ice Age', 2002], ['m', 'Snow Buddies', 2008], ['m', 'Balto', 1995], ['m', 'Eight Below', 2006], ['m', 'The Polar Express', 2004], ['m', 'Rise of the Guardians', 2012], ['m', 'Arctic Dogs', 2019], ['m', 'The Snow Queen', 2012], ['m', 'Hoodwinked!', 2005], ['m', 'Mickey\u2019s Once Upon a Christmas', 1999], ['m', 'Home Alone', 1990], ['s', 'Bluey', 2018]];
 const T_WINTER_ROMANCE: readonly TitleRef[] = [['m', 'Love Story', 1970], ['m', 'Doctor Zhivago', 1965], ['m', 'The Holiday', 2006], ['m', 'Serendipity', 2001], ['m', 'Eternal Sunshine of the Spotless Mind', 2004], ['m', 'Brokeback Mountain', 2005], ['m', 'The Age of Adaline', 2015], ['m', 'Letters to Juliet', 2010], ['m', 'Last Holiday', 2006], ['m', 'Edward Scissorhands', 1990], ['m', 'Ice Castles', 1978], ['m', 'Jack Frost', 1998], ['m', 'The Mountain Between Us', 2017], ['m', 'Moonstruck', 1987], ['m', 'Carol', 2015], ['m', 'Pride & Prejudice', 2005], ['m', 'Titanic', 1997], ['m', 'The Cutting Edge', 1992]];
+const T_WOMENS_HISTORY: readonly TitleRef[] = [['m', 'Hidden Figures', 2016], ['m', 'Little Women', 2019], ['m', 'On the Basis of Sex', 2018], ['m', 'She Said', 2022], ['m', 'Erin Brockovich', 2000], ['m', 'A League of Their Own', 1992], ['m', 'Frida', 2002], ['m', 'Harriet', 2019], ['m', 'Nyad', 2023], ['m', 'North Country', 2005], ['m', 'RBG', 2018], ['m', 'The Iron Lady', 2011], ['m', 'Colette', 2018], ['m', 'Radioactive', 2020], ['m', 'The Woman King', 2022], ['m', 'Women Talking', 2022], ['s', 'Mrs. America', 2020], ['s', 'GLOW', 2017], ['s', 'Call the Midwife', 2012], ['s', 'The Queen\'s Gambit', 2020]];
+const T_HISPANIC_HERITAGE: readonly TitleRef[] = [['m', 'Coco', 2017], ['m', 'Encanto', 2021], ['m', 'In the Heights', 2021], ['m', 'West Side Story', 2021], ['m', 'Selena', 1997], ['m', 'Stand and Deliver', 1988], ['m', 'Real Women Have Curves', 2002], ['m', 'La Bamba', 1987], ['m', 'Frida', 2002], ['m', 'Roma', 2018], ['m', 'Y Tu Mamá También', 2001], ['m', 'The Motorcycle Diaries', 2004], ['m', 'El Norte', 1983], ['m', 'My Family', 1995], ['m', 'Like Water for Chocolate', 1992], ['m', 'Radical', 2023], ['m', 'A Million Miles Away', 2023], ['m', 'Instructions Not Included', 2013], ['m', 'Cesar Chavez', 2014], ['m', 'Problemista', 2024], ['s', 'Jane the Virgin', 2014], ['s', 'One Day at a Time', 2017], ['s', 'On My Block', 2018], ['s', 'Gentefied', 2020], ['s', 'Vida', 2018], ['s', 'Ugly Betty', 2006], ['s', 'Los Espookys', 2019], ['s', 'George Lopez', 2002]];
+const LUCASFILM = ['#1', '#108270'];
+/** Star Wars by rule, not by list: the saga's TMDB collection plus Lucasfilm's space operas (Rogue One, Solo, The Mandalorian and Grogu), no documentaries */
+const STAR_WARS_FILMS: CollectionSource = { movie: M('', { excludeGenres: [99] }), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], companies: LUCASFILM, keywords: ['space opera'], votes: { movie: 300 }, order: 'release' };
+/** TMDB keeps the series in no collection and tags them unevenly: they are Lucasfilm's sci-fi series, less Willow (high fantasy), Young Indiana Jones (treasure hunter) and the making-ofs */
+const STAR_WARS_SERIES: CollectionSource = { tv: M('10765', { excludeGenres: [99] }), companies: LUCASFILM, excludeKeywords: ['high fantasy', 'sword and sorcery', 'treasure hunter', 'making of', 'behind the scenes'], votes: { tv: 30 }, order: 'release' };
 const T_SUMMER_ROMANCE: readonly TitleRef[] = [['m', '(500) Days of Summer', 2009], ['m', 'Call Me by Your Name', 2017], ['m', 'Mamma Mia!', 2008], ['m', 'Dirty Dancing', 1987], ['m', 'Crazy Rich Asians', 2018], ['m', 'Before Sunset', 2004], ['m', 'Vicky Cristina Barcelona', 2008], ['m', 'The Sandlot', 1993], ['m', 'Grease', 1978], ['m', 'The Notebook', 2004], ['m', 'Roman Holiday', 1953], ['m', 'Sweet Home Alabama', 2002], ['m', 'Beginners', 2010], ['m', 'To All the Boys I\u2019ve Loved Before', 2018], ['m', 'Palm Springs', 2020], ['m', 'The Big Sick', 2017], ['m', 'Isn\u2019t It Romantic', 2019], ['m', 'Set It Up', 2018], ['m', 'Hitch', 2005], ['m', 'The Lost City', 2022], ['s', 'The Summer I Turned Pretty', 2022]];
 const T_HANUKKAH_VOICES: readonly TitleRef[] = [['m', 'A Serious Man', 2009], ['m', 'Marty Supreme', 2025], ['m', 'A Real Pain', 2024], ['m', 'Crimes and Misdemeanors', 1989], ['m', 'Annie Hall', 1977], ['m', 'The Producers', 1967], ['m', 'Blazing Saddles', 1974], ['m', 'Young Frankenstein', 1974], ['m', 'Funny Girl', 1968], ['m', 'Yentl', 1983], ['m', 'Hester Street', 1975], ['m', 'Hannah and Her Sisters', 1986], ['m', 'Are You There God? It\u2019s Me, Margaret.', 2023], ['m', 'Licorice Pizza', 2021], ['m', 'Fiddler on the Roof', 1971], ['m', 'The Hebrew Hammer', 2003], ['m', 'Keeping the Faith', 2000], ['s', 'The Marvelous Mrs. Maisel', 2017], ['s', 'Unorthodox', 2020], ['s', 'Shtisel', 2013], ['s', 'Broad City', 2014], ['s', 'Curb Your Enthusiasm', 2000], ['s', 'Seinfeld', 1989]];
 const T_ANIME_ESSENTIALS: readonly TitleRef[] = [['s', 'Fullmetal Alchemist: Brotherhood', 2009], ['s', 'Death Note', 2006], ['s', 'Cowboy Bebop', 1998], ['s', 'Neon Genesis Evangelion', 1995], ['s', 'Naruto', 2002], ['s', 'Dragon Ball Z', 1989], ['s', 'One Piece', 1999], ['s', 'Code Geass: Lelouch of the Rebellion', 2006], ['s', 'Hunter x Hunter', 2011], ['s', 'My Hero Academia', 2016], ['s', 'Attack on Titan', 2013], ['s', 'Demon Slayer: Kimetsu no Yaiba', 2019], ['s', 'Jujutsu Kaisen', 2020], ['m', 'Spirited Away', 2001], ['m', 'Your Name.', 2016], ['m', 'Akira', 1988], ['m', 'Ghost in the Shell', 1995], ['m', 'Princess Mononoke', 1997]];
-/** the Star Wars series (Lucasfilm): TMDB keeps them in no collection, so the franchise's series are listed by name and first-air year */
-const T_STAR_WARS_TV: readonly TitleRef[] = [['s', 'Star Wars: The Clone Wars', 2008], ['s', 'Star Wars Rebels', 2014], ['s', 'Star Wars Resistance', 2018], ['s', 'The Mandalorian', 2019], ['s', 'Star Wars: The Bad Batch', 2021], ['s', 'Star Wars: Visions', 2021], ['s', 'The Book of Boba Fett', 2021], ['s', 'Obi-Wan Kenobi', 2022], ['s', 'Andor', 2022], ['s', 'Star Wars: Tales of the Jedi', 2022], ['s', 'Ahsoka', 2023], ['s', 'Star Wars: Young Jedi Adventures', 2023], ['s', 'The Acolyte', 2024], ['s', 'Star Wars: Tales of the Empire', 2024], ['s', 'Star Wars: Skeleton Crew', 2024], ['s', 'Star Wars: Tales of the Underworld', 2025], ['s', 'Star Wars: Maul - Shadow Lord', 2026]];
 export const COLLECTIONS: readonly CollectionDef[] = [
   // ---------- seasonal (live only in their window, America/Phoenix) ----------
   { id: 'halloween', title: 'Halloween Haunts', subtitle: 'Costumes, candles and things in the dark', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
     source: { movie: M(), tv: M(), keywords: ['halloween'] } },
   { id: 'halloween-family', title: 'Not-Too-Scary Halloween', subtitle: 'Spooky, silly and fine for everyone', group: 'seasonal', theme: 'halloween', kids: true, priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
-    source: { movie: M('10751|16', { excludeGenres: [27] }), tv: M(KIDS_TV, { excludeGenres: [27] }), keywords: ['halloween', 'witch', 'ghost'], votes: { movie: 150, tv: 40 } } },
+    source: { movie: M('10751', { excludeGenres: [27] }), tv: M('10751|10762'), keywords: ['halloween', 'trick or treating', 'haunted house', 'haunted mansion', 'vampire', 'werewolf'], votes: { movie: 150, tv: 40 } } },
   { id: 'halloween-supernatural', title: 'Things That Go Bump', subtitle: 'Hauntings, possessions and the supernatural', group: 'seasonal', theme: 'halloween', priority: 60, window: { from: '10-01', to: '10-31' }, day: { from: '10-31', to: '10-31' },
     source: { movie: M('27'), tv: M('9648|10765|18'), keywords: ['supernatural', 'haunted house', 'ghost'] } },
   { id: 'thanksgiving', title: 'Thanksgiving Gatherings', subtitle: 'Family tables, long drives home', group: 'seasonal', theme: 'harvest', priority: 45, window: { event: 'thanksgiving', before: 14, after: 0 },
-    source: { movie: M(), tv: M(), keywords: ['thanksgiving'], votes: { movie: 100, tv: 30 } } },
+    source: { movie: M('', { excludeGenres: [27] }), tv: M(), keywords: ['thanksgiving'], votes: { movie: 100, tv: 30 } } },
   { id: 'christmas', title: 'Christmas Classics', subtitle: 'The ones you watch every December', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-25' }, day: { from: '12-25', to: '12-25' },
-    source: { movie: M(undefined, { excludeGenres: [27] }), tv: M(), keywords: [XMAS], votes: { movie: 400, tv: 60 } } },
+    source: { movie: M('35|10751|10749|16|14|28', { excludeGenres: [27] }), tv: M(FESTIVE_TV), keywords: XMAS, votes: { movie: 400, tv: 60 } } },
   { id: 'christmas-all', title: 'Every Christmas Movie', subtitle: 'Everything set at Christmas, most popular first', group: 'seasonal', theme: 'christmas', priority: 59, window: { from: '11-25', to: '12-25' }, day: { from: '12-25', to: '12-25' },
-    source: { movie: M(), tv: M(), keywords: [XMAS], votes: { movie: 40, tv: 10 } } },
+    source: { movie: M(), tv: M(FESTIVE_TV), keywords: XMAS, votes: { movie: 40, tv: 10 } } },
   { id: 'christmas-family', title: 'Family Christmas', subtitle: 'Snow, elves and everyone on the sofa', group: 'seasonal', theme: 'christmas', kids: true, priority: 60, window: { from: '11-25', to: '12-25' }, day: { from: '12-25', to: '12-25' },
-    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: [XMAS], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M('10751|16'), tv: M(KIDS_TV), keywords: XMAS, votes: { movie: 150, tv: 30 } } },
   { id: 'christmas-romance', title: 'Festive Romance', subtitle: 'Fairy lights and second chances', group: 'seasonal', theme: 'christmas', priority: 60, window: { from: '11-25', to: '12-25' }, day: { from: '12-25', to: '12-25' },
-    source: { movie: M('10749'), keywords: [XMAS], votes: { movie: 80 } } },
+    source: { movie: M('10749'), keywords: XMAS, votes: { movie: 80 } } },
   { id: 'new-year', title: 'New Year, New Story', subtitle: 'Countdowns, resolutions and fresh starts', group: 'seasonal', theme: 'newyear', priority: 60, window: { from: '12-18', to: '01-01' }, day: { from: '01-01', to: '01-01' },
     source: { movie: M(), titles: T_NEW_YEAR } },
   { id: 'valentines', title: 'Valentine’s Love Stories', subtitle: 'For the two of you', group: 'seasonal', theme: 'valentine', priority: 55, window: { from: '01-31', to: '02-14' }, day: { from: '02-14', to: '02-14' },
-    source: { movie: M(), titles: T_VALENTINES } },
+    source: { movie: M('10749', { excludeGenres: [27] }), titles: T_VALENTINES, keywords: ['valentine\'s day'] } },
   { id: 'black-history', title: 'Black History Month', subtitle: 'Stories of Black history, culture and resistance', group: 'seasonal', theme: 'heritage', label: 'Black History Month', window: { from: '02-01', to: '02-29' },
-    source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'african american history', 'black history'], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M('', { excludeGenres: [16] }), tv: M(), keywords: ['civil rights movement', 'martin luther king', 'racial segregation', 'african american history', 'black history'], votes: { movie: 150, tv: 30 } } },
   { id: 'awards-season', title: 'Awards Season: Best Picture Winners', subtitle: 'Every one of them won the Oscar', group: 'seasonal', theme: 'awards', window: { from: '01-20', to: '03-20' },
-    source: { movie: M(), titles: BEST_PICTURE } },
+    source: { movie: M(), award: 'best-picture' } },
   { id: 'spring-road-trips', title: 'Spring Road Trips', subtitle: 'Windows down, somewhere new', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
     source: { movie: M(), tv: M(), keywords: ['road trip'], votes: { movie: 300, tv: 50 } } },
   { id: 'pride', title: 'Pride Month', subtitle: 'LGBTQ+ stories, front and centre', group: 'seasonal', theme: 'pride', priority: 55, window: { from: '06-01', to: '06-30' },
-    source: { movie: M(), tv: M(), keywords: ['lgbt|lgbtq+', 'gay', 'lesbian', 'transgender'], votes: { movie: 200, tv: 50 } } },
+    source: { movie: M(), tv: M(), keywords: PRIDE, votes: { movie: 200, tv: 50 } } },
   { id: 'summer', title: 'Summer Blockbusters', subtitle: 'Big screens, bigger popcorn', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
-    source: { movie: M('28|12'), votes: { movie: 5000 } } },
+    source: { movie: M('28|12'), months: [5, 8], votes: { movie: 5000 } } },
   { id: 'summer-camp', title: 'Summer Days', subtitle: 'Camps, beaches and long evenings', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
-    source: { movie: M(), tv: M(), keywords: ['summer camp', 'summer|summer vacation', 'beach'], votes: { movie: 200, tv: 40 } } },
+    source: { movie: M('', { excludeGenres: [27, 53, 80, 99, 10752] }), tv: M('', { excludeGenres: [80, 9648] }), keywords: ['summer camp', 'summer', 'summer vacation'], votes: { movie: 200, tv: 40 } } },
   { id: 'back-to-school', title: 'Back to School', subtitle: 'Hallways, lockers and first days', group: 'seasonal', theme: 'school', kids: true, window: { from: '08-10', to: '09-10' },
     source: { movie: M('35|18|10751'), tv: M('35|18|10751'), keywords: ['high school', 'school'], votes: { movie: 300, tv: 60 } } },
-  { id: 'hispanic-heritage', title: 'Hispanic Heritage Month', subtitle: 'Spanish-language cinema and series', group: 'seasonal', theme: 'heritage', label: 'Hispanic Heritage Month', window: { from: '09-15', to: '10-15' },
-    source: { movie: M(), tv: M(), languages: ['es'], votes: { movie: 200, tv: 50 } } },
+  { id: 'hispanic-heritage', title: 'Hispanic Heritage Month', subtitle: 'Latino stories, from across the Americas', group: 'seasonal', theme: 'heritage', label: 'Hispanic Heritage Month', window: { from: '09-15', to: '10-15' },
+    source: { movie: M(), tv: M(), titles: T_HISPANIC_HERITAGE, keywords: ['latino', 'latin american', 'mexican american', 'cuban american', 'east los angeles', 'mexican culture'], votes: { movie: 100, tv: 20 } } },
 
   // ---- the rest of the year (v34): every holiday and season, in the order they should win a crowded week ----
   // Short, specific windows come first (they are what people are looking for that week); the long seasons ("Summer Days",
   // "Snow Days", "Cozy Autumn") fill in behind. Movable holidays are computed (season-calendar.ts), so no year needs editing.
   { id: 'super-bowl', title: 'Game Day', subtitle: 'Football, underdogs and one big Sunday', group: 'seasonal', theme: 'sports', label: 'Game Day', window: { event: 'super-bowl', before: 14, after: 0 },
-    source: { movie: M(), tv: M(), keywords: ['american football|football|super bowl'], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M(), tv: M(), keywords: ['american football'], votes: { movie: 150, tv: 30 } } },
   { id: 'mlk-day', title: 'Dream and Struggle', subtitle: 'The civil rights movement on screen', group: 'seasonal', theme: 'heritage', label: 'Martin Luther King Jr. Day', window: { event: 'mlk-day', before: 14, after: 0 },
-    source: { movie: M(), tv: M(), keywords: ['civil rights movement|civil rights', 'martin luther king jr.|martin luther king'], votes: { movie: 100, tv: 20 } } },
+    source: { movie: M('', { excludeGenres: [16] }), tv: M(), keywords: ['civil rights movement', 'martin luther king', 'racial segregation'], votes: { movie: 100, tv: 20 } } },
   { id: 'lunar-new-year', title: 'Lunar New Year', subtitle: 'Reunion dinners, red envelopes — and the best of Chinese and Korean screens', group: 'seasonal', theme: 'lunar', label: 'Lunar New Year', window: { event: 'lunar-new-year', before: 14, after: 0 },
     source: { movie: M(), tv: M(), titles: T_LUNAR_NEW_YEAR } },
   { id: 'anti-valentines', title: 'Anti-Valentine’s', subtitle: 'Breakups, bad dates and coming out the other side', group: 'seasonal', theme: 'valentine', label: 'Valentine’s', window: { from: '01-31', to: '02-14' }, day: { from: '02-14', to: '02-14' },
     source: { movie: M(), tv: M(), titles: T_ANTI_VALENTINES } },
   { id: 'womens-history', title: 'Women’s History Month', subtitle: 'Trailblazers, suffragists and the women who ran the room', group: 'seasonal', theme: 'heritage', label: 'Women’s History Month', window: { from: '03-01', to: '03-31' },
-    source: { movie: M(), tv: M(), keywords: ['feminism|women\'s rights|suffrage|woman director|female protagonist'], votes: { movie: 300, tv: 50 } } },
+    source: { movie: M('18|36|99', { excludeGenres: [80] }), tv: M('18|99', { excludeGenres: [80] }), titles: T_WOMENS_HISTORY, keywords: ['women\'s rights', 'women\'s liberation', 'women\'s suffrage', 'suffragettes', 'women in science', 'gender discrimination'], votes: { movie: 50, tv: 20 } } },
   { id: 'st-patricks', title: 'Luck of the Irish', subtitle: 'Ireland on screen — pubs, poets and green hills', group: 'seasonal', theme: 'shamrock', label: 'St. Patrick’s Day', window: { from: '03-03', to: '03-17' }, day: { from: '03-17', to: '03-17' },
-    source: { movie: M(), tv: M(), titles: T_ST_PATRICKS } },
+    source: { movie: M('', { excludeGenres: [27, 28, 53] }), tv: M(), titles: T_ST_PATRICKS, keywords: ['ireland'] } },
   { id: 'march-madness', title: 'March Madness', subtitle: 'Buzzer-beaters, long shots and basketball', group: 'seasonal', theme: 'sports', label: 'March Madness', window: { from: '03-12', to: '04-08' },
-    source: { movie: M(), tv: M(), keywords: ['basketball|college basketball'], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M(), tv: M(), keywords: ['basketball', 'college basketball'], votes: { movie: 150, tv: 30 } } },
   { id: 'ramadan', title: 'Ramadan & Eid', subtitle: 'Faith, family and the feast at the end of the fast', group: 'seasonal', theme: 'crescent', label: 'Ramadan & Eid', window: { event: 'ramadan', before: 0, after: 0 },
     source: { movie: M(), tv: M(), titles: T_RAMADAN } },
   { id: 'passover', title: 'Passover & Jewish Stories', subtitle: 'Exodus, tradition and the family table', group: 'seasonal', theme: 'seder', label: 'Passover', window: { event: 'passover', before: 15, after: 0 },
     source: { movie: M(), tv: M(), titles: T_PASSOVER } },
   { id: 'easter', title: 'Easter Weekend', subtitle: 'Bunnies, spring and the stories of the season', group: 'seasonal', theme: 'spring', label: 'Easter', window: { event: 'easter', before: 14, after: 0 },
-    source: { movie: M(), tv: M(), keywords: ['easter|easter bunny|resurrection'], votes: { movie: 80, tv: 20 } } },
+    source: { movie: M('', { excludeGenres: [27] }), tv: M(), keywords: ['easter', 'easter bunny', 'jesus christ'], excludeKeywords: ['parody', 'spoof', 'satire', 'christmas'], votes: { movie: 80, tv: 20 } } },
   { id: 'easter-family', title: 'Easter Family Night', subtitle: 'Egg hunts, chicks and gentle adventures', group: 'seasonal', theme: 'spring', label: 'Easter', kids: true, window: { event: 'easter', before: 14, after: 0 },
     source: { movie: M(), tv: M(), titles: T_EASTER_FAMILY } },
   { id: 'earth-month', title: 'Earth Month', subtitle: 'Wild places, big oceans and a planet worth saving', group: 'seasonal', theme: 'earth', label: 'Earth Day', window: { from: '04-08', to: '04-22' }, day: { from: '04-22', to: '04-22' },
-    source: { movie: M('99'), tv: M('99'), keywords: ['environment|climate change|nature|ecology'], votes: { movie: 150, tv: 30 } } },
+    source: { movie: M('99'), tv: M('99'), keywords: ['environment', 'environmentalism', 'climate change', 'global warming', 'nature', 'ecology', 'conservation', 'wildlife', 'ocean', 'deforestation'], votes: { movie: 50, tv: 20 } } },
   { id: 'cinco-de-mayo', title: 'Cinco de Mayo', subtitle: 'Mexico on screen — families, food and fiestas', group: 'seasonal', theme: 'heritage', label: 'Cinco de Mayo', window: { from: '04-21', to: '05-05' }, day: { from: '05-05', to: '05-05' },
     source: { movie: M(), titles: T_CINCO } },
   { id: 'may-the-fourth', title: 'May the 4th', subtitle: 'The whole galaxy, in order', group: 'seasonal', theme: 'galaxy', label: 'May the 4th', window: { from: '04-20', to: '05-04' }, day: { from: '05-04', to: '05-04' },
-    source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
+    source: STAR_WARS_FILMS },
+  { id: 'may-the-fourth-series', title: 'May the 4th: The Series', subtitle: 'Bounty hunters, rebels and clones', group: 'seasonal', theme: 'galaxy', label: 'May the 4th', window: { from: '04-20', to: '05-04' }, day: { from: '05-04', to: '05-04' },
+    source: STAR_WARS_SERIES },
   { id: 'aapi-heritage', title: 'Asian American & Pacific Islander Heritage', subtitle: 'Stories from the AAPI community', group: 'seasonal', theme: 'heritage', label: 'AAPI Heritage Month', window: { from: '05-01', to: '05-31' },
-    source: { movie: M(), tv: M(), keywords: ['asian american|chinese american|korean american|japanese american|filipino american|pacific islander'], votes: { movie: 100, tv: 20 } } },
+    source: { movie: M(), tv: M(), keywords: ['asian american', 'chinese american', 'korean american', 'japanese american', 'filipino american', 'indian american', 'hawaiian', 'polynesia'], votes: { movie: 100, tv: 20 } } },
   { id: 'mothers-day', title: 'For Mom', subtitle: 'Mothers and daughters, mothers and sons', group: 'seasonal', theme: 'family', label: 'Mother’s Day', window: { event: 'mothers-day', before: 14, after: 0 },
     source: { movie: M(), tv: M(), titles: T_MOTHERS_DAY } },
   { id: 'memorial-day', title: 'Remembrance', subtitle: 'Sacrifice and service, told honestly', group: 'seasonal', theme: 'patriotic', label: 'Memorial Day', window: { event: 'memorial-day', before: 14, after: 0 },
-    source: { movie: M('10752'), tv: M('10768'), keywords: ['world war ii|war veteran|soldier'], votes: { movie: 800, tv: 100 } } },
+    source: { movie: M('10752'), tv: M('10768'), keywords: ['world war ii', 'war veteran', 'soldier'], votes: { movie: 800, tv: 100 } } },
   { id: 'fathers-day', title: 'For Dad', subtitle: 'Fathers and sons, fathers and daughters', group: 'seasonal', theme: 'family', label: 'Father’s Day', window: { event: 'fathers-day', before: 14, after: 0 },
     source: { movie: M(), tv: M(), titles: T_FATHERS_DAY } },
   { id: 'juneteenth', title: 'Juneteenth', subtitle: 'Freedom, memory and the long road since', group: 'seasonal', theme: 'heritage', label: 'Juneteenth', window: { from: '06-05', to: '06-19' }, day: { from: '06-19', to: '06-19' },
@@ -322,13 +323,13 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'fourth-of-july', title: 'Fourth of July', subtitle: 'Fireworks, backyards and the American story', group: 'seasonal', theme: 'patriotic', label: 'Fourth of July', window: { from: '06-20', to: '07-04' }, day: { from: '07-04', to: '07-04' },
     source: { movie: M(), tv: M(), titles: T_FOURTH_OF_JULY } },
   { id: 'shark-week', title: 'Shark Week', subtitle: 'Bigger boat required', group: 'seasonal', theme: 'ocean', label: 'Shark Week', window: { from: '07-10', to: '07-31' },
-    source: { movie: M(), tv: M(), keywords: ['shark|killer shark|great white shark'], votes: { movie: 150, tv: 20 } } },
+    source: { movie: M(), tv: M(), keywords: ['shark attack', 'killer shark', 'great white shark', 'megalodon'], votes: { movie: 150, tv: 20 } } },
   { id: 'labor-day', title: 'Long Weekend Binge', subtitle: 'The best-rated series for three days off', group: 'seasonal', theme: 'patriotic', label: 'Labor Day Weekend', window: { event: 'labor-day', before: 14, after: 0 },
     source: { tv: M(), voteAverageGte: 8.2, votes: { tv: 1500 } } },
   { id: 'cozy-autumn', title: 'Cozy Autumn', subtitle: 'Sweaters, small towns and falling leaves', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', window: { from: '09-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_COZY_AUTUMN } },
   { id: 'veterans-day', title: 'Veterans Day', subtitle: 'The ones who came home, and the ones who didn’t', group: 'seasonal', theme: 'patriotic', label: 'Veterans Day', window: { from: '10-28', to: '11-11' }, day: { from: '11-11', to: '11-11' },
-    source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran|veteran|world war ii'], votes: { movie: 800, tv: 100 } } },
+    source: { movie: M('10752'), tv: M('10768'), keywords: ['war veteran', 'veteran', 'veterans', 'vietnam veteran', 'post-traumatic stress disorder (ptsd)', 'military life'], votes: { movie: 200, tv: 30 } } },
   { id: 'native-heritage', title: 'Native American Heritage Month', subtitle: 'Indigenous stories, told by Indigenous voices', group: 'seasonal', theme: 'heritage', label: 'Native American Heritage Month', window: { from: '11-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_NATIVE_HERITAGE } },
   { id: 'dia-de-muertos', title: 'Día de Muertos', subtitle: 'Remembering the ones we love — marigolds, music and memory', group: 'seasonal', theme: 'muertos', label: 'Día de Muertos', window: { from: '10-18', to: '11-02' }, day: { from: '11-01', to: '11-02' },
@@ -348,9 +349,9 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'hanukkah', title: 'Hanukkah', subtitle: 'Eight nights, latkes and light', group: 'seasonal', theme: 'lights', label: 'Hanukkah', window: { event: 'hanukkah', before: 15, after: 0 },
     source: { movie: M(), tv: M(), titles: T_HANUKKAH } },
   { id: 'christmas-twisted', title: 'Twisted Christmas', subtitle: 'Krampus, killer Santas and holiday horror', group: 'seasonal', theme: 'christmas', label: 'Christmas', window: { from: '11-25', to: '12-25' }, day: { from: '12-25', to: '12-25' },
-    source: { movie: M('27|53|35'), keywords: ['christmas horror|krampus|killer santa claus|christmas'], excludeKeywords: ['christmas romance'], votes: { movie: 100 } } },
+    source: { movie: M('27'), keywords: [...XMAS, 'christmas horror', 'krampus', 'killer santa claus'], votes: { movie: 100 } } },
   { id: 'snow-days', title: 'Snow Days', subtitle: 'Blizzards, cabins and cold-weather comfort', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-29' },
-    source: { movie: M(), tv: M(), keywords: ['snow|winter|blizzard|ski|snowman'], votes: { movie: 300, tv: 40 } } },
+    source: { movie: M('', { excludeGenres: [27, 53, 80, 10752] }), tv: M('', { excludeGenres: [80, 9648] }), keywords: ['snow', 'winter', 'blizzard', 'snowstorm', 'snowman', 'skiing', 'snowboarding'], votes: { movie: 300, tv: 40 } } },
   { id: 'snow-days-family', title: 'Snow Day, Kids Edition', subtitle: 'Sledding, snowmen and hot chocolate', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', kids: true, window: { from: '12-01', to: '02-29' },
     source: { movie: M(), tv: M(), titles: T_SNOW_FAMILY } },
   // ---- season-wide cards (Fall / Winter / Spring / Summer): the first card on the shelf, every one with real depth ----
@@ -363,7 +364,7 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'fall-family', title: 'Fall Family Night', subtitle: 'Pumpkins, harvest and cosy living rooms', group: 'seasonal', theme: 'autumn', season: 'fall', label: 'Fall', kids: true, window: { from: '09-01', to: '11-30' },
     source: { movie: M(), tv: M(), titles: T_FALL_FAMILY } },
   { id: 'winter-cabin', title: 'Cabin Fever', subtitle: 'Snowed in, cut off and not alone', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-29' },
-    source: { movie: M('53|27'), tv: M('9648|18'), keywords: ['cabin|snowstorm|blizzard|isolation'], excludeKeywords: ['christmas'], votes: { movie: 200, tv: 40 } } },
+    source: { movie: M('53|27'), tv: M('9648|18'), keywords: ['snow', 'snowstorm', 'blizzard', 'snowed in', 'avalanche'], votes: { movie: 200, tv: 40 } } },
   { id: 'winter-romance', title: 'Cold Weather, Warm Hearts', subtitle: 'Snow-globe love stories (no tinsel)', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-29' },
     source: { movie: M(), titles: T_WINTER_ROMANCE } },
   { id: 'winter-epics', title: 'Long Winter Nights', subtitle: 'Three-hour epics worth the whole evening', group: 'seasonal', theme: 'winter', season: 'winter', label: 'Winter', window: { from: '12-01', to: '02-29' },
@@ -373,15 +374,15 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'spring-baseball', title: 'Opening Day', subtitle: 'Baseball on screen, from the sandlot to the show', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
     source: { movie: M(), tv: M(), keywords: ['baseball'], votes: { movie: 150, tv: 20 } } },
   { id: 'spring-fresh-starts', title: 'Fresh Starts', subtitle: 'Moving on, growing up and starting over', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', window: { from: '03-01', to: '05-31' },
-    source: { movie: M('18|35'), tv: M('18|35'), keywords: ['coming of age|starting over|new beginning'], votes: { movie: 400, tv: 60 } } },
+    source: { movie: M('18|35'), tv: M('18|35'), keywords: ['coming of age', 'starting over', 'fresh start', 'second chance', 'new life'], votes: { movie: 400, tv: 60 } } },
   { id: 'spring-family', title: 'Spring Family Night', subtitle: 'Gardens, baby animals and gentle adventures', group: 'seasonal', theme: 'blossom', season: 'spring', label: 'Spring', kids: true, window: { from: '03-01', to: '05-31' },
     source: { movie: M(), tv: M(), titles: T_SPRING_FAMILY } },
   { id: 'summer-romance', title: 'Summer Romance', subtitle: 'Holiday flings and long evenings', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
     source: { movie: M(), titles: T_SUMMER_ROMANCE } },
   { id: 'summer-slashers', title: 'Camp Slashers', subtitle: 'Counsellors beware', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
-    source: { movie: M('27'), keywords: ['summer camp|slasher'], votes: { movie: 200 } } },
+    source: { movie: M('27'), keywords: ['summer camp', 'camp counselor'], votes: { movie: 100 } } },
   { id: 'summer-escapes', title: 'Island Escapes', subtitle: 'Sun, sea and somewhere far from home', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', window: { from: '06-01', to: '08-31' },
-    source: { movie: M('12|35|10749'), tv: M(), keywords: ['island|tropical island|vacation'], votes: { movie: 300, tv: 40 } } },
+    source: { movie: M('12|35|10749', { excludeGenres: [27, 53] }), tv: M(), keywords: ['tropical island', 'deserted island', 'vacation', 'resort', 'holiday resort'], votes: { movie: 300, tv: 40 } } },
   { id: 'summer-family', title: 'Summer Family Movie Night', subtitle: 'Big, bright and fine for everyone', group: 'seasonal', theme: 'summer', season: 'summer', label: 'Summer', kids: true, window: { from: '06-01', to: '08-31' },
     source: { movie: M('10751|16'), voteAverageGte: 6.8, votes: { movie: 1500 } } },
   // ---- holidays: more than one shelf each ----
@@ -415,9 +416,9 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'animated', title: 'Animated Favourites', subtitle: 'Hand-drawn, stop-motion and CG', group: 'genres', kids: true, source: { movie: M('16'), tv: M('16'), votes: { movie: 800, tv: 200 } } },
   { id: 'romance', title: 'Romance', subtitle: 'Love stories, big and small', group: 'genres', source: { movie: M('10749'), tv: M('18'), keywords: ['romance'] } },
   { id: 'rom-com', title: 'Romantic Comedies', subtitle: 'Meet-cutes and happy endings', group: 'genres', source: { movie: M('10749,35'), votes: { movie: 400 } } },
-  { id: 'mind-bending-scifi', title: 'Mind-Bending Sci-Fi', subtitle: 'Loops, simulations and twists', group: 'genres', source: { movie: M('878'), tv: M('10765'), keywords: ['time loop', 'alternate reality|parallel world', 'simulated reality', 'twist ending'] } },
+  { id: 'mind-bending-scifi', title: 'Mind-Bending Sci-Fi', subtitle: 'Loops, simulations and twists', group: 'genres', source: { movie: M('878'), tv: M('10765'), keywords: ['time loop', 'alternate reality', 'parallel world', 'simulated reality', 'twist ending'] } },
   { id: 'true-crime', title: 'True Crime', subtitle: 'Real cases, real investigations', group: 'genres', source: { movie: M('99,80'), tv: M('99,80'), votes: { movie: 80, tv: 20 } } },
-  { id: 'true-story', title: 'Based on a True Story', subtitle: 'It really happened', group: 'genres', source: { movie: M(), tv: M(), keywords: ['based on true story|based on a true story'] } },
+  { id: 'true-story', title: 'Based on a True Story', subtitle: 'It really happened', group: 'genres', source: { movie: M(), tv: M(), keywords: ['based on true story', 'based on a true story'] } },
   { id: 'anime', title: 'Anime', subtitle: 'Japanese animation, films and series', group: 'genres', source: { movie: M('16'), tv: M('16'), keywords: ['anime'], languages: ['ja'] } },
   { id: 'anime-action', title: 'Anime: Action & Battle', subtitle: 'Sword fights, mechs and tournament arcs', group: 'genres', source: { movie: M('16,28'), tv: M('16,10759'), keywords: ['anime'], languages: ['ja'], votes: { movie: 150, tv: 60 } } },
   { id: 'anime-fantasy', title: 'Anime: Fantasy & Isekai', subtitle: 'Other worlds, magic and quests', group: 'genres', source: { movie: M('16,14'), tv: M('16,10765'), keywords: ['anime'], languages: ['ja'], votes: { movie: 150, tv: 60 } } },
@@ -431,8 +432,8 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'anime-films', title: 'Anime Films', subtitle: 'Feature-length, from Ghibli to Shinkai', group: 'genres', source: { movie: M('16'), keywords: ['anime'], languages: ['ja'], votes: { movie: 300 } } },
   { id: 'kids-family', title: 'Kids & Family', subtitle: 'For the whole household', group: 'genres', kids: true, source: { movie: M('10751'), tv: M('10751|10762'), votes: { movie: 500, tv: 80 } } },
   { id: 'documentaries', title: 'Acclaimed Documentaries', subtitle: 'True stories, well told', group: 'genres', source: { movie: M('99'), tv: M('99'), voteAverageGte: 7, votes: { movie: 150, tv: 40 } } },
-  { id: 'stand-up', title: 'Stand-Up Comedy', subtitle: 'One mic, one hour', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['stand-up comedy|stand up comedy'], votes: { movie: 50, tv: 20 } } },
-  { id: 'limited-series', title: 'Binge-Worthy Limited Series', subtitle: 'One story, one season', group: 'genres', source: { tv: M(), keywords: ['miniseries|mini-series|limited series'], voteAverageGte: 7, votes: { tv: 150 } } },
+  { id: 'stand-up', title: 'Stand-Up Comedy', subtitle: 'One mic, one hour', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['stand-up comedy', 'stand up comedy'], votes: { movie: 50, tv: 20 } } },
+  { id: 'limited-series', title: 'Binge-Worthy Limited Series', subtitle: 'One story, one season', group: 'genres', source: { tv: M(), keywords: ['miniseries', 'mini-series', 'limited series'], voteAverageGte: 7, votes: { tv: 150 } } },
   { id: 'heist', title: 'Heists & Capers', subtitle: 'The plan, the crew, the twist', group: 'genres', source: { movie: M(), tv: M(), keywords: ['heist'] } },
   { id: 'spy', title: 'Spies & Espionage', subtitle: 'Double agents and dead drops', group: 'genres', source: { movie: M(), tv: M(), keywords: ['spy', 'espionage'] } },
   { id: 'disaster', title: 'Disaster Movies', subtitle: 'Earthquakes, storms and asteroids', group: 'genres', source: { movie: M('28|53|878|12'), keywords: ['disaster', 'natural disaster'] } },
@@ -440,12 +441,12 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'martial-arts', title: 'Martial Arts', subtitle: 'Kung fu, choreography and grit', group: 'genres', source: { movie: M('28'), tv: M('10759'), keywords: ['martial arts', 'kung fu'] } },
   { id: 'westerns', title: 'Westerns', subtitle: 'Dust, horses and long shadows', group: 'genres', source: { movie: M('37'), tv: M('37'), votes: { movie: 300, tv: 50 } } },
   { id: 'war', title: 'War Stories', subtitle: 'The front line and those who came home', group: 'genres', source: { movie: M('10752'), tv: M('10768'), votes: { movie: 400, tv: 80 } } },
-  { id: 'sports-dramas', title: 'Sports Dramas', subtitle: 'Underdogs, comebacks, final whistles', group: 'genres', kids: true, source: { movie: M('18'), tv: M('18'), keywords: ['sports|sport', 'boxing', 'basketball', 'american football'] } },
+  { id: 'sports-dramas', title: 'Sports Dramas', subtitle: 'Underdogs, comebacks, final whistles', group: 'genres', kids: true, source: { movie: M('18'), tv: M('18'), keywords: ['sports', 'sport', 'boxing', 'basketball', 'american football'] } },
   { id: 'musicals', title: 'Musicals', subtitle: 'Everybody sing', group: 'genres', kids: true, source: { movie: M('10402'), tv: M('10402|35|18'), keywords: ['musical'], votes: { movie: 300, tv: 50 } } },
   { id: 'slasher', title: 'Slashers', subtitle: 'Masks, final girls and sequels', group: 'genres', source: { movie: M('27'), tv: M(), keywords: ['slasher'] } },
   { id: 'supernatural-horror', title: 'Supernatural Horror', subtitle: 'Ghosts, demons and curses', group: 'genres', source: { movie: M('27'), keywords: ['supernatural', 'demon', 'possession'] } },
   { id: 'psych-thrillers', title: 'Psychological Thrillers', subtitle: 'Trust no one — least of all yourself', group: 'genres', source: { movie: M('53'), tv: M('9648|18|80'), keywords: ['psychological thriller'] } },
-  { id: 'space', title: 'Lost in Space', subtitle: 'Stations, starships and the void', group: 'genres', source: { movie: M('878'), tv: M('10765'), keywords: ['space travel|outer space', 'space', 'astronaut'] } },
+  { id: 'space', title: 'Lost in Space', subtitle: 'Stations, starships and the void', group: 'genres', source: { movie: M('878'), tv: M('10765'), keywords: ['space travel', 'outer space', 'space', 'astronaut'] } },
   { id: 'time-travel', title: 'Time Travel', subtitle: 'Paradoxes welcome', group: 'genres', source: { movie: M(), tv: M(), keywords: ['time travel'] } },
   { id: 'dystopian', title: 'Dystopian Futures', subtitle: 'After the fall', group: 'genres', source: { movie: M(), tv: M(), keywords: ['dystopia', 'post-apocalyptic future'] } },
   { id: 'cyberpunk', title: 'Cyberpunk', subtitle: 'Neon, implants and megacorps', group: 'genres', source: { movie: M(), tv: M(), keywords: ['cyberpunk'], votes: { movie: 200, tv: 50 } } },
@@ -456,17 +457,17 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'political', title: 'Political Thrillers', subtitle: 'Power, scandal and the corridors', group: 'genres', source: { movie: M('53|18'), tv: M('18|10768'), keywords: ['politics', 'political thriller', 'conspiracy'] } },
   { id: 'coming-of-age', title: 'Coming of Age', subtitle: 'The summer everything changed', group: 'genres', source: { movie: M(), tv: M(), keywords: ['coming of age'] } },
   { id: 'teen', title: 'Teen Favourites', subtitle: 'High school, first loves, big feelings', group: 'genres', source: { movie: M('35|18|10749'), tv: M('35|18'), keywords: ['teenager', 'high school'] } },
-  { id: 'workplace-comedy', title: 'Workplace Comedies', subtitle: 'Nine to five, laughing', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['workplace comedy|workplace', 'office'] } },
-  { id: 'dark-comedy', title: 'Dark Comedies', subtitle: 'Laughing when you shouldn’t', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['dark comedy|black comedy'] } },
+  { id: 'workplace-comedy', title: 'Workplace Comedies', subtitle: 'Nine to five, laughing', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['workplace comedy', 'workplace', 'office'] } },
+  { id: 'dark-comedy', title: 'Dark Comedies', subtitle: 'Laughing when you shouldn’t', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['dark comedy', 'black comedy'] } },
   { id: 'satire', title: 'Satire', subtitle: 'Sharp, funny, a little too true', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['satire', 'political satire'] } },
   { id: 'mockumentary', title: 'Mockumentaries', subtitle: 'Talking heads, straight faces', group: 'genres', source: { movie: M('35'), tv: M('35'), keywords: ['mockumentary'], votes: { movie: 150, tv: 50 } } },
   { id: 'nature-docs', title: 'Nature & Wildlife', subtitle: 'The planet, up close', group: 'genres', kids: true, source: { movie: M('99'), tv: M('99'), keywords: ['nature', 'wildlife', 'animal'], votes: { movie: 50, tv: 20 } } },
-  { id: 'music-docs', title: 'Music Documentaries', subtitle: 'Tours, studios and legends', group: 'genres', source: { movie: M('99'), tv: M('99'), keywords: ['music documentary|musician', 'concert film|concert', 'rock band'], votes: { movie: 60, tv: 20 } } },
+  { id: 'music-docs', title: 'Music Documentaries', subtitle: 'Tours, studios and legends', group: 'genres', source: { movie: M('99'), tv: M('99'), keywords: ['music documentary', 'musician', 'concert film', 'concert', 'rock band'], votes: { movie: 60, tv: 20 } } },
   { id: 'food', title: 'Food & Cooking', subtitle: 'Chefs, kitchens and street food', group: 'genres', kids: true, source: { movie: M('99|35|18'), tv: M('99|10764'), keywords: ['food', 'cooking', 'chef'], votes: { movie: 80, tv: 20 } } },
   { id: 'travel', title: 'Travel & Adventure Docs', subtitle: 'Go somewhere without leaving', group: 'genres', source: { movie: M('99'), tv: M('99|10764'), keywords: ['travel', 'travelogue'], votes: { movie: 40, tv: 15 } } },
   { id: 'true-crime-docs', title: 'True-Crime Docuseries', subtitle: 'Cold cases and courtrooms', group: 'genres', source: { tv: M('99'), keywords: ['true crime'], votes: { tv: 20 } } },
-  { id: 'reality-competition', title: 'Reality Competitions', subtitle: 'Challenges, eliminations, finales', group: 'genres', source: { tv: M('10764'), keywords: ['competition|reality competition', 'game show'], votes: { tv: 30 } } },
-  { id: 'cooking-competition', title: 'Cooking Competitions', subtitle: 'Bake-offs and kitchen showdowns', group: 'genres', kids: true, source: { tv: M('10764'), keywords: ['cooking competition|cooking contest', 'baking'], votes: { tv: 15 } } },
+  { id: 'reality-competition', title: 'Reality Competitions', subtitle: 'Challenges, eliminations, finales', group: 'genres', source: { tv: M('10764'), keywords: ['competition', 'reality competition', 'game show'], votes: { tv: 30 } } },
+  { id: 'cooking-competition', title: 'Cooking Competitions', subtitle: 'Bake-offs and kitchen showdowns', group: 'genres', kids: true, source: { tv: M('10764'), keywords: ['cooking competition', 'cooking contest', 'baking'], votes: { tv: 15 } } },
   { id: 'k-drama', title: 'K-Dramas', subtitle: 'Korean series everyone’s talking about', group: 'genres', source: { tv: M('18'), languages: ['ko'], votes: { tv: 50 } } },
   { id: 'bollywood', title: 'Bollywood & Indian Cinema', subtitle: 'Hindi-language hits', group: 'genres', source: { movie: M(), tv: M(), languages: ['hi'], votes: { movie: 80, tv: 20 } } },
   { id: 'spanish', title: 'Spanish-Language Hits', subtitle: 'From Spain and Latin America', group: 'genres', source: { movie: M(), tv: M(), languages: ['es'], votes: { movie: 300, tv: 60 } } },
@@ -477,26 +478,26 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'nordic-noir', title: 'Nordic Noir', subtitle: 'Cold cases, colder landscapes', group: 'genres', source: { movie: M('80|53|9648'), tv: M('80|9648|18'), languages: ['sv', 'da', 'no', 'is', 'fi'], votes: { movie: 80, tv: 20 } } },
 
   // ---------- moods ----------
-  { id: 'feel-good', title: 'Feel-Good Favourites', subtitle: 'Guaranteed to lift your evening', group: 'moods', kids: true, source: { movie: M('35|10751', { excludeGenres: NOT_KIDS_UNSAFE }), tv: M('35', { excludeGenres: NOT_KIDS_UNSAFE }), voteAverageGte: 7, votes: { movie: 1500, tv: 300 } } },
+  { id: 'feel-good', title: 'Feel-Good Favourites', subtitle: 'Guaranteed to lift your evening', group: 'moods', kids: true, source: { movie: M('35|10751', { excludeGenres: DARK }), tv: M('35', { excludeGenres: DARK }), voteAverageGte: 7, votes: { movie: 1500, tv: 300 } } },
   { id: 'edge-of-seat', title: 'Edge-of-Your-Seat', subtitle: 'Tension from the first minute', group: 'moods', source: { movie: M('53'), tv: M('9648|80'), voteAverageGte: 7, votes: { movie: 2000, tv: 300 } } },
-  { id: 'tearjerkers', title: 'Tearjerkers', subtitle: 'Keep the tissues close', group: 'moods', source: { movie: M('18'), tv: M('18'), keywords: ['tragedy', 'terminal illness', 'grief', 'tearjerker'] } },
-  { id: 'cozy', title: 'Cozy Watches', subtitle: 'Blanket, tea, small towns', group: 'moods', kids: true, source: { movie: M('35|10749|10751', { excludeGenres: NOT_KIDS_UNSAFE }), tv: M('35', { excludeGenres: NOT_KIDS_UNSAFE }), keywords: ['small town', 'bakery|baking', 'friendship'] } },
+  { id: 'tearjerkers', title: 'Tearjerkers', subtitle: 'Keep the tissues close', group: 'moods', source: { movie: M('18', { excludeGenres: [...DARK, 12, 28, 10751] }), tv: M('18', { excludeGenres: DARK }), keywords: ['tearjerker', 'terminal illness', 'grief'] } },
+  { id: 'cozy', title: 'Cozy Watches', subtitle: 'Blanket, tea, small towns', group: 'moods', kids: true, source: { movie: M('10749|10751', { excludeGenres: DARK }), tv: M('35', { excludeGenres: [...DARK, 10767] }), keywords: ['cozy', 'comforting', 'heartwarming', 'bakery', 'baking', 'wholesome'], voteAverageGte: 6.5 } },
   { id: 'mind-bending', title: 'Mind-Bending', subtitle: 'You’ll want to rewatch the ending', group: 'moods', source: { movie: M('', { excludeGenres: [16] }), tv: M(), keywords: ['twist ending', 'nonlinear timeline', 'unreliable narrator', 'dream'], voteAverageGte: 7, votes: { movie: 1500, tv: 200 } } },
-  { id: 'inspiring', title: 'Inspiring Stories', subtitle: 'Underdogs and triumphs', group: 'moods', kids: true, source: { movie: M('18'), tv: M('18'), keywords: ['inspirational', 'underdog', 'biography'], voteAverageGte: 7 } },
+  { id: 'inspiring', title: 'Inspiring Stories', subtitle: 'Underdogs and triumphs', group: 'moods', kids: true, source: { movie: M('18', { excludeGenres: [...DARK, 14, 878] }), keywords: ['inspirational', 'underdog', 'perseverance'], voteAverageGte: 7 } },
   { id: 'laugh-out-loud', title: 'Laugh-Out-Loud Comedies', subtitle: 'The big laughs', group: 'moods', source: { movie: M('35', { excludeGenres: [18, 27] }), tv: M('35', { excludeGenres: [18] }), voteAverageGte: 7, votes: { movie: 2500, tv: 500 } } },
 
   // ---------- occasions ----------
   { id: 'date-night', title: 'Date Night', subtitle: 'Something you’ll both like', group: 'occasions', source: { movie: M('10749|35', { excludeGenres: [16, 10751, 27] }), voteAverageGte: 6.8, votes: { movie: 2000 } } },
   { id: 'family-night', title: 'Family Movie Night', subtitle: 'Popcorn for everyone', group: 'occasions', kids: true, source: { movie: M('10751'), voteAverageGte: 7, votes: { movie: 2000 } } },
   { id: 'background', title: 'Background-Friendly', subtitle: 'Easy half-hours to have on', group: 'occasions', source: { tv: M('35|10764'), runtime: { lte: 35 }, votes: { tv: 300 } } },
-  { id: 'one-night-binge', title: 'One-Night Binge', subtitle: 'Finish it before bed — or close to it', group: 'occasions', source: { tv: M(), keywords: ['miniseries|mini-series'], voteAverageGte: 7.4, votes: { tv: 300 } } },
+  { id: 'one-night-binge', title: 'One-Night Binge', subtitle: 'Finish it before bed — or close to it', group: 'occasions', source: { tv: M(), keywords: ['miniseries', 'mini-series'], voteAverageGte: 7.4, votes: { tv: 300 } } },
   { id: 'short-sweet', title: 'Short & Sweet', subtitle: 'Under 90 minutes', group: 'occasions', kids: true, source: { movie: M('', { excludeGenres: [27] }), runtime: { gte: 60, lte: 90 }, votes: { movie: 800 } } },
   { id: 'epic-3h', title: 'Epic Three-Hour Films', subtitle: 'Clear the evening', group: 'occasions', source: { movie: M(), runtime: { gte: 170 }, votes: { movie: 2000 } } },
   { id: 'comfort-rewatches', title: 'Comfort Rewatches', subtitle: 'Sitcoms you know by heart', group: 'occasions', source: { tv: M('35'), released: { lte: '2016-12-31' }, voteAverageGte: 7.5, votes: { tv: 1500 } } },
 
   // ---------- acclaim ----------
-  { id: 'oscar-winners', title: 'Best Picture Winners', subtitle: 'Academy Award for Best Picture', group: 'acclaim', source: { movie: M(), titles: BEST_PICTURE } },
-  { id: 'festival-favourites', title: 'Festival Favourites', subtitle: 'Palme d’Or winners from Cannes', group: 'acclaim', source: { movie: M(), titles: PALME_DOR } },
+  { id: 'oscar-winners', title: 'Best Picture Winners', subtitle: 'Academy Award for Best Picture', group: 'acclaim', source: { movie: M(), award: 'best-picture' } },
+  { id: 'festival-favourites', title: 'Festival Favourites', subtitle: 'Palme d’Or winners from Cannes', group: 'acclaim', source: { movie: M(), award: 'palme-dor' } },
   { id: 'critically-acclaimed', title: 'Critically Acclaimed', subtitle: 'Rated 8+ by thousands of viewers on TMDB', group: 'acclaim', source: { movie: M(), tv: M(), voteAverageGte: 8, votes: { movie: 3000, tv: 800 }, sortBy: 'popularity.desc' } },
   { id: 'cult-classics', title: 'Cult Classics', subtitle: 'Midnight movies with devoted fans', group: 'acclaim', source: { movie: M(), titles: CULT_CLASSICS } },
   { id: 'hidden-gems', title: 'Hidden Gems', subtitle: 'Loved by the few who found them', group: 'acclaim', source: { movie: M('', { excludeGenres: [99, 10402] }), tv: M('', { excludeGenres: [99, 10764, 10767] }), voteAverageGte: 7.5, votes: { movie: 200, tv: 80, lte: 1500 } } },
@@ -510,11 +511,11 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   decade('2010s', 'The 2010s', 2010, 2019),
 
   // ---------- franchises & universes (TMDB collections read from a seed title; companies / keywords for the rest) ----------
-  { id: 'mcu', title: 'Marvel Cinematic Universe', subtitle: 'The Infinity Saga and beyond', group: 'franchises', source: { movie: M(), tv: M(), companies: ['Marvel Studios'], keywords: ['marvel cinematic universe (mcu)|marvel cinematic universe'], order: 'release' } },
+  { id: 'mcu', title: 'Marvel Cinematic Universe', subtitle: 'The Infinity Saga and beyond', group: 'franchises', source: { movie: M(), tv: M(), companies: ['Marvel Studios'], keywords: ['marvel cinematic universe (mcu)', 'marvel cinematic universe'], order: 'release' } },
   { id: 'dc', title: 'DC', subtitle: 'Gotham, Metropolis and the multiverse', group: 'franchises', source: { movie: M(), tv: M(), owner: 'dc' } },
   { id: 'dc-tv', title: 'DC on TV', subtitle: 'The Arrowverse, the DCU and the animated classics', group: 'franchises', source: { tv: M(), keywords: ['arrowverse', 'dc universe (dcu)', 'dc animated universe (dcau)', 'dc extended universe (dceu)'], votes: { tv: 20 } } },
-  { id: 'star-wars', title: 'Star Wars', subtitle: 'A long time ago, in order', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'Star Wars', year: 1977, take: 'collection' }], order: 'release' } },
-  { id: 'star-wars-tv', title: 'Star Wars Series', subtitle: 'The Mandalorian, Andor and the animated saga', group: 'franchises', source: { tv: M(), titles: T_STAR_WARS_TV, order: 'release' } },
+  { id: 'star-wars', title: 'Star Wars', subtitle: 'A long time ago, in order', group: 'franchises', source: STAR_WARS_FILMS },
+  { id: 'star-wars-tv', title: 'Star Wars Series', subtitle: 'The Mandalorian, Andor and the animated saga', group: 'franchises', source: STAR_WARS_SERIES },
   { id: 'wizarding-world', title: 'Wizarding World', subtitle: 'Harry Potter and Fantastic Beasts', group: 'franchises', kids: true, source: { movie: M(), seeds: [{ kind: 'movie', title: "Harry Potter and the Philosopher's Stone", year: 2001, take: 'collection' }, { kind: 'movie', title: 'Fantastic Beasts and Where to Find Them', year: 2016, take: 'collection' }], order: 'release' } },
   { id: 'james-bond', title: 'James Bond', subtitle: 'Shaken, not stirred — since 1962', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'Dr. No', year: 1962, take: 'collection' }], order: 'release' } },
   { id: 'fast-furious', title: 'Fast & Furious', subtitle: 'Family, cars, physics optional', group: 'franchises', source: { movie: M(), seeds: [{ kind: 'movie', title: 'The Fast and the Furious', year: 2001, take: 'collection' }], order: 'release' } },
@@ -912,12 +913,11 @@ export function validateRegistry(list: readonly CollectionDef[] = COLLECTIONS): 
     if (!GROUPS.some((g) => g.id === c.group)) errs.push(`${c.id}: unknown group ${c.group}`);
     if (!kindsOf(c).length) errs.push(`${c.id}: offered for neither films nor series`);
     const s = c.source;
-    const drivers = [s.owner, s.providers?.length, s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
+    const drivers = [s.owner, s.providers?.length, s.keywords?.length, s.companies?.length, s.seeds?.length, s.titles?.length, s.award, s.languages?.length, s.runtime, s.voteAverageGte, s.released, s.movie?.genres, s.tv?.genres].filter(Boolean).length;
     if (!drivers) errs.push(`${c.id}: no source (it would just be "popular")`);
     if ((c.group === 'seasonal') !== !!c.window) errs.push(`${c.id}: seasonal collections (and only they) have a window`);
     if (c.window && !isEventWindow(c.window) && (!MMDD.test(c.window.from) || !MMDD.test(c.window.to))) errs.push(`${c.id}: window must be MM-DD`);
     if (c.window && isEventWindow(c.window) && (!(c.window.before >= 0) || !(c.window.after >= 0) || c.window.before + c.window.after > 60)) errs.push(`${c.id}: event window needs 0-60 days around the event`);
-    if (s.companies?.length && !s.movie) errs.push(`${c.id}: companies only filter films`);
     if (s.owner !== undefined && !entityById(s.owner)) errs.push(`${c.id}: owner ${s.owner} is not in the ownership catalog`);
     else if (s.owner !== undefined && !companiesOf(s.owner, new Date()).length) errs.push(`${c.id}: owner ${s.owner} has no TMDB companies`);
     if (s.owner !== undefined && s.companies?.length) errs.push(`${c.id}: owner and a hand-typed company list (use one: the catalog)`);

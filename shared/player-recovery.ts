@@ -7,6 +7,7 @@
 //                                                     → a new session: POST /api/play again at the current position
 //   direct play <video> error (network / src / decode) → a new session at the current position
 //   stalled > stallMs with no progress                → hls: startLoad(); again → new session. direct: new session
+//   stands still with the next seconds loaded         → a seek to the same spot after 4 s, and once more (shouldUnstick)
 //   resumed after a long pause                        → a new session (transcode reaped, token may be stale)
 //
 // Backoff 0.5 → 1 → 2 → 4 → 8 → 15 s. After `maxResessions` new sessions without `healthyMs` of good playback in
@@ -150,4 +151,17 @@ export function faultFromMediaError(code: number | undefined): Fault | null {
     default:
       return null;
   }
+}
+
+/** the clock stood still this long although the next seconds are loaded: the engine is stuck, not waiting for the network */
+export const UNSTICK_MS = 4_000;
+/**
+ * The player's answer to a stuck engine: seek to the very spot it stands on, which restarts the decoders without moving the film
+ * (22 Dec 2026: WebKit stood still after a language switch with the whole film loaded; hls.js only helps when there is a hole in what is
+ * loaded, and the stall watchdog above took 40 s to get to a new session). Twice per spot, then the watchdog takes over.
+ * @param stillMs how long the clock has stood still, not counting seeks and pauses
+ * @param aheadSec loaded without a hole from the clock on (video and sound both)
+ */
+export function shouldUnstick(o: { stillMs: number; aheadSec: number; seeking: boolean; tries: number }): boolean {
+  return !o.seeking && o.aheadSec >= 2 && o.tries < 2 && o.stillMs >= UNSTICK_MS;
 }

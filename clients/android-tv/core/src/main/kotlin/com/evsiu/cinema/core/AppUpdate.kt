@@ -13,6 +13,8 @@ data class UpdateInfo(
     val url: String,
     val minSdk: Int?,
     val packageName: String?,
+    /** the page engine of that build: "standard" (system web view) or "gecko" (bundles its own, for boxes whose web view is too old) */
+    val engine: String? = null,
 )
 
 /** Pure update logic: parsing the server's answer, version compare, throttle, integrity check. No Android APIs. */
@@ -53,6 +55,7 @@ object AppUpdate {
                 url = url,
                 minSdk = o.num("minSdk")?.toInt(),
                 packageName = o.str("package"),
+                engine = o.str("engine")?.takeIf { it == ENGINE_STANDARD || it == ENGINE_GECKO },
             ),
         )
     }
@@ -70,10 +73,24 @@ object AppUpdate {
      * Should the app offer this build? Newer than what is installed, installable on this device (minSdk), and the same
      * application id (a debug build, `.debug`, must not be "updated" into the release package next to it).
      */
-    fun isOfferable(info: UpdateInfo, installedVersionCode: Long, installedPackage: String, deviceSdk: Int): Boolean =
-        isNewer(info.versionCode, installedVersionCode) &&
+    fun isOfferable(info: UpdateInfo, installedVersionCode: Long, installedPackage: String, deviceSdk: Int, installedEngine: String = ENGINE_STANDARD): Boolean =
+        // a build of the other engine at the same version is the switch itself (a Zidoo with web view 83 moves to the build
+        // that brings its own engine, once); never an older one
+        !(installedEngine == ENGINE_GECKO && info.engine == ENGINE_STANDARD) &&
+            // (above: a box that needs its own engine never goes back to the build without one, however new: older servers offered it)
+            (isNewer(info.versionCode, installedVersionCode) || (info.engine != null && info.engine != installedEngine && info.versionCode >= installedVersionCode)) &&
             (info.minSdk == null || info.minSdk <= deviceSdk) &&
             (info.packageName == null || info.packageName == installedPackage)
+
+    const val ENGINE_STANDARD = "standard"
+    const val ENGINE_GECKO = "gecko"
+
+    /**
+     * Which build this box should run: the one with its own engine where the system web view is below the floor
+     * ([WebViewFloor]) and can't be updated (the Zidoo Z9X 8K: 83), or once it already runs it; the standard build everywhere else.
+     */
+    fun wantedEngine(installedEngine: String, webViewVersion: String?): String =
+        if (installedEngine == ENGINE_GECKO || WebViewFloor.tooOld(webViewVersion)) ENGINE_GECKO else ENGINE_STANDARD
 
     /** [force] = the user asked ("Check for updates"). A clock that went backwards counts as due. */
     fun shouldCheck(nowMs: Long, lastCheckMs: Long, force: Boolean, intervalMs: Long = CHECK_INTERVAL_MS): Boolean =

@@ -125,6 +125,6 @@ describe('downloads · licence API', () => {
     const p = (await app.inject({ method: 'GET', url: '/api/downloads/policy', headers: H() })).json() as { policy: { unstartedDays: number; afterPlayHours: number }; qualities: Record<string, unknown> };
     expect(p.policy.unstartedDays).toBe(14);
     expect(p.policy.afterPlayHours).toBe(48);
-    expect(Object.keys(p.qualities)).toEqual(['small', 'standard', 'high']);
+    expect(Object.keys(p.qualities)).toEqual(['small', 'standard', 'high', 'original']);
   });
 });

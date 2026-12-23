@@ -7,31 +7,74 @@ import { parseVtt as parseWindow, WIN_SEC, windowOf } from '../../../shared/subs
 export type Dispose = () => void;
 
 /** The rectangle the video picture actually occupies inside the element (object-fit: contain letterboxing). */
-function pictureRect(v: HTMLVideoElement): { x: number; y: number; w: number; h: number } {
-  const cw = v.clientWidth;
-  const ch = v.clientHeight;
+function pictureRect(v: HTMLVideoElement, box: HTMLElement = v): { x: number; y: number; w: number; h: number } {
+  const cw = box.clientWidth;
+  const ch = box.clientHeight;
   const vw = v.videoWidth || 16;
   const vh = v.videoHeight || 9;
   const s = Math.min(cw / vw, ch / vh);
   return { x: (cw - vw * s) / 2, y: (ch - vh * s) / 2, w: vw * s, h: vh * s };
 }
 
-export async function attachPgs(video: HTMLVideoElement, url: string): Promise<Dispose> {
-  const buf = await (await fetch(url)).arrayBuffer();
-  const cues: PgsCue[] = parsePgs(buf);
+/** where the disc's subtitle screen sits over a picture: the same scale both ways, filling the picture's longer side, same centre */
+export function pgsPlace(r: { x: number; y: number; w: number; h: number }, screen: { w: number; h: number }): { x: number; y: number; scale: number } {
+  const scale = Math.max(r.w / (screen.w || 1920), r.h / (screen.h || 1080));
+  return { x: r.x + (r.w - screen.w * scale) / 2, y: r.y + (r.h - screen.h * scale) / 2, scale };
+}
+
+/** `host`: the box the picture fills, for a player that is not a <video> (Samsung AVPlay draws under the page, so the canvas sits over it) */
+export async function attachPgs(video: HTMLVideoElement, url: string, host?: HTMLElement): Promise<Dispose> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  const cues = parsePgs(await res.arrayBuffer());
+  (window as unknown as { __evsiuPgs?: number }).__evsiuPgs = cues.length;
+  return drawPgs(video, () => cues, host);
+}
+
+/** the bitmaps of the windows read so far, as one list: the windows overlap, and a line can start in one and be wiped in another */
+export function pgsParts(): { add(sup: ArrayBuffer | Uint8Array): void; cues: PgsCue[] } {
+  const at = new Map<number, PgsCue>();
+  const wiped = new Set<number>();
+  const key = (t: number) => Math.round(t * 100);
+  const list = {
+    cues: [] as PgsCue[],
+    add(sup: ArrayBuffer | Uint8Array) {
+      for (const c of parsePgs(sup, (t) => wiped.add(t))) if (c.objects.length && !(at.get(key(c.start))?.end !== Infinity && at.has(key(c.start)))) at.set(key(c.start), c);
+      const ends = [...wiped].sort((a, b) => a - b);
+      const sorted = [...at.values()].sort((a, b) => a.start - b.start);
+      // a line stays up until the screen is wiped or the next line comes, whichever window says so
+      list.cues = sorted.map((c, i) => ({ ...c, end: Math.min(c.end, sorted[i + 1]?.start ?? Infinity, ends.find((t) => t > c.start) ?? Infinity) }));
+    },
+  };
+  return list;
+}
+
+/** Blu-ray bitmaps read around the playhead, window by window (`<base>/<window>.sup`): shown at once instead of after a whole-film read */
+export function attachPgsWindows(video: HTMLVideoElement, base: string, o: { onWaiting?: (waiting: boolean) => void; host?: HTMLElement; fetchImpl?: typeof fetch } = {}): Dispose {
+  const parts = pgsParts();
+  const stop = loadWindows(video, (w) => `${base}/${w}.sup`, async (r) => parts.add(await r.arrayBuffer()), o);
+  const undraw = drawPgs(video, () => parts.cues, o.host);
+  return () => {
+    stop();
+    undraw();
+  };
+}
+
+function drawPgs(video: HTMLVideoElement, list: () => PgsCue[], host?: HTMLElement): Dispose {
   const canvas = document.createElement('canvas');
   canvas.className = 'vp-subcanvas';
   canvas.dataset.testid = 'pgs-canvas';
-  video.parentElement?.appendChild(canvas);
+  (host ?? video.parentElement)?.appendChild(canvas);
+  const box = host ?? video;
   const ctx = canvas.getContext('2d')!;
   let shown: PgsCue | undefined | null = null;
   let raf = 0;
   const draw = () => {
     raf = requestAnimationFrame(draw);
-    const cue = activeCue(cues, video.currentTime);
+    const cue = activeCue(list(), video.currentTime);
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.round(video.clientWidth * dpr);
-    const h = Math.round(video.clientHeight * dpr);
+    const w = Math.round(box.clientWidth * dpr);
+    const h = Math.round(box.clientHeight * dpr);
     const resized = canvas.width !== w || canvas.height !== h;
     if (cue === shown && !resized) return;
     shown = cue;
@@ -44,22 +87,21 @@ export async function attachPgs(video: HTMLVideoElement, url: string): Promise<D
       canvas.dataset.cue = '';
       return;
     }
-    // bitmaps are authored for the PGS screen (e.g. 1920×1080), scaled into the picture area
-    const r = pictureRect(video);
-    const sx = (r.w / cue.screenWidth) * dpr;
-    const sy = (r.h / cue.screenHeight) * dpr;
+    // bitmaps are authored for the disc's screen (1920×1080), which a cropped file (3840×1600) no longer fills: one scale for both ways,
+    // centred on the picture, so a wide film's lines keep their shape. What would fall below the player is lifted into it
+    const at = pgsPlace(pictureRect(video, box), { w: cue.screenWidth, h: cue.screenHeight });
+    const lift = Math.max(0, ...cue.objects.map((o) => at.y + (o.y + o.height) * at.scale - box.clientHeight));
     for (const o of cue.objects) {
       const img = new ImageData(new Uint8ClampedArray(o.rgba), o.width, o.height);
       const tmp = document.createElement('canvas');
       tmp.width = o.width;
       tmp.height = o.height;
       tmp.getContext('2d')!.putImageData(img, 0, 0);
-      ctx.drawImage(tmp, r.x * dpr + o.x * sx, r.y * dpr + o.y * sy, o.width * sx, o.height * sy);
+      ctx.drawImage(tmp, (at.x + o.x * at.scale) * dpr, (at.y + o.y * at.scale - lift) * dpr, o.width * at.scale * dpr, o.height * at.scale * dpr);
     }
     canvas.dataset.cue = String(cue.start);
   };
   draw();
-  (window as unknown as { __evsiuPgs?: number }).__evsiuPgs = cues.length;
   return () => {
     cancelAnimationFrame(raf);
     canvas.remove();
@@ -69,10 +111,14 @@ export async function attachPgs(video: HTMLVideoElement, url: string): Promise<D
 export async function attachAss(video: HTMLVideoElement, url: string): Promise<Dispose> {
   if (typeof WebAssembly === 'undefined' || typeof Worker === 'undefined') throw new Error('ASS rendering needs WebAssembly');
   const { default: SubtitlesOctopus } = (await import('@jellyfin/libass-wasm')) as unknown as { default: new (o: Record<string, unknown>) => { dispose(): void } };
+  // the whole track first (the server reads it out of the film): the caller shows the plain lines until this answers
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  const subContent = await res.text();
   const base = `${import.meta.env.BASE_URL}libass/`;
   const r = new SubtitlesOctopus({
     video,
-    subUrl: url,
+    subContent,
     workerUrl: `${base}subtitles-octopus-worker.js`,
     legacyWorkerUrl: `${base}subtitles-octopus-worker-legacy.js`,
     fallbackFont: `${base}default.woff2`,
@@ -125,6 +171,22 @@ function parseVtt(src: string): VttCue[] {
  */
 export async function attachVttOverlay(media: { currentTime: number }, host: HTMLElement, url: string): Promise<Dispose> {
   const cues = parseVtt(await (await fetch(url)).text());
+  return drawText(media, host, () => cues);
+}
+
+/** the same, with the lines read around the playhead (attachCueWindows): shown at once instead of after a whole-film read */
+export function attachCueOverlay(video: HTMLVideoElement, host: HTMLElement, base: string, o: CueWindowsOpts): Dispose {
+  const cues: VttCue[] = [];
+  const track = { mode: 'showing', cues: null, addCue: (c: VTTCue) => void cues.push({ start: c.startTime, end: c.endTime, text: c.text.replace(/<[^>]+>/g, '') }) } as unknown as TextTrack;
+  const stop = attachCueWindows(video, base, { ...o, track });
+  const undraw = drawText(video, host, () => cues);
+  return () => {
+    stop();
+    undraw();
+  };
+}
+
+function drawText(media: { currentTime: number }, host: HTMLElement, list: () => VttCue[]): Dispose {
   const box = document.createElement('div');
   box.className = 'vp-avsub';
   box.dataset.testid = 'avplay-subs';
@@ -133,7 +195,7 @@ export async function attachVttOverlay(media: { currentTime: number }, host: HTM
   let shown = '';
   const id = setInterval(() => {
     const t = media.currentTime;
-    const text = cues.filter((c) => c.start <= t && t < c.end).map((c) => c.text).join('\n');
+    const text = list().filter((c) => c.start <= t && t < c.end).map((c) => c.text).join('\n');
     if (text !== shown) box.textContent = shown = text;
   }, 200);
   return () => {
@@ -169,6 +231,8 @@ export function cueTrackFor(video: HTMLVideoElement, base: string | undefined): 
 }
 
 export interface CueWindowsOpts {
+  /** where the cues go instead of a text track of the video (Samsung AVPlay has none) */
+  track?: TextTrack;
   label: string;
   lang: string;
   /** the first window has not arrived yet (true) / has (false): the player may say "Subtitles loading" */
@@ -179,7 +243,7 @@ export interface CueWindowsOpts {
 export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWindowsOpts): Dispose {
   let tracks = made.get(video);
   if (!tracks) made.set(video, (tracks = new Map()));
-  let track = tracks.get(base);
+  let track = o.track ?? tracks.get(base);
   if (!track) {
     track = video.addTextTrack('subtitles', o.label, o.lang);
     tracks.set(base, track);
@@ -188,6 +252,24 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
   tt.mode = 'showing';
   const have = new Set<string>();
   for (const c of Array.from(tt.cues ?? [])) have.add(`${c.startTime}|${(c as VTTCue).text}`);
+  const stop = loadWindows(video, (w) => `${base}/${w}.vtt`, async (r) => {
+    for (const c of parseWindow(await r.text())) {
+      const k = `${c.start}|${c.text}`;
+      if (have.has(k)) continue;
+      have.add(k);
+      const cue = new VTTCue(c.start, c.end, c.text);
+      cue.line = lineFor(video);
+      tt.addCue(cue);
+    }
+  }, o);
+  return () => {
+    stop();
+    tt.mode = 'disabled';
+  };
+}
+
+/** asks for the windows around the playhead (the one it is in, then the next), each once, again after a failure; `take` stores an answer */
+function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: (waiting: boolean) => void; fetchImpl?: typeof fetch }): Dispose {
   const done = new Set<number>();
   const busy = new Set<number>();
   const tries = new Map<number, number>();
@@ -203,18 +285,10 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
     if (stop || done.has(w) || busy.has(w) || (tries.get(w) ?? 0) >= 5) return;
     busy.add(w);
     tries.set(w, (tries.get(w) ?? 0) + 1);
-    void f(`${base}/${w}.vtt`)
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
-      .then((text) => {
+    void f(urlOf(w))
+      .then((r) => (r.ok ? (stop ? undefined : take(r)) : Promise.reject(new Error(String(r.status)))))
+      .then(() => {
         if (stop) return;
-        for (const c of parseWindow(text)) {
-          const k = `${c.start}|${c.text}`;
-          if (have.has(k)) continue;
-          have.add(k);
-          const cue = new VTTCue(c.start, c.end, c.text);
-          cue.line = lineFor(video);
-          tt.addCue(cue);
-        }
         done.add(w);
         if (w === windowOf(video.currentTime)) setWaiting(false);
       })
@@ -261,7 +335,6 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
     video.removeEventListener('timeupdate', tick);
     video.removeEventListener('seeking', onSeek);
     video.removeEventListener('seeked', onSeeked);
-    tt.mode = 'disabled';
     setWaiting(false);
   };
 }

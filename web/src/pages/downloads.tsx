@@ -4,9 +4,10 @@ import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Modal, Spinner, StateScene } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
-import { fmtBytes, getEngine } from '../downloads';
+import { expiryLine } from '../../../shared/downloads';
+import { fmtBytes, getEngine, getQueue } from '../downloads';
 import { OfflinePlayer, remainingLabel, useDownloads } from '../downloads/ui';
-import { resumeDownload } from '../downloads/TitleDownloads';
+import { expiryOf, resumeDownload, useQueue } from '../downloads/TitleDownloads';
 import type { LocalDownload } from '../downloads/store';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
@@ -20,9 +21,13 @@ const stateLine = (d: LocalDownload): string => {
 };
 
 export function DownloadsPage() {
-  const { source, toast } = useApp();
+  const { source, toast, settings } = useApp();
+  const expiry = expiryOf(settings);
   const nav = useNavigate();
   const { items, ready, supported, reload } = useDownloads();
+  const queue = useQueue();
+  // the one being saved has its own row already
+  const waiting = queue.items.filter((q) => !items.some((d) => d.rec.titleId === q.title.id && (d.rec.episodeId ?? '') === (q.episodeId ?? '')));
   const [play, setPlay] = useState<LocalDownload | null>(null);
   const [ask, setAsk] = useState<LocalDownload | 'all' | null>(null);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
@@ -37,10 +42,11 @@ export function DownloadsPage() {
   useEffect(() => {
     void (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
   }, [items.length]);
-  useInitialFocus(items.length ? 'DL-0' : ready && supported ? 'DL-EMPTY-movies' : !supported ? 'DL-UNSUPPORTED-home' : null, [items.length, ready, supported]);
+  useInitialFocus(items.length ? 'DL-0' : waiting.length ? 'DL-W0' : ready && supported ? 'DL-EMPTY-movies' : !supported ? 'DL-UNSUPPORTED-home' : null, [items.length, waiting.length > 0, ready, supported]);
   const total = items.reduce((n, d) => n + (d.bytesDone || 0), 0);
   const del = async (d: LocalDownload | 'all') => {
     const e = getEngine(source);
+    if (d === 'all') await getQueue(source).cancel(queue.items.map((q) => q.key));
     for (const x of d === 'all' ? items : [d]) await e.remove(x.rec.id);
     setAsk(null);
     reload();
@@ -49,7 +55,7 @@ export function DownloadsPage() {
   return (
     <div className="page downloads-page" data-testid="downloads-page">
       <h1 className="page-title">Downloads</h1>
-      <p className="muted page-sub">Saved on this device so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. Each copy stops working on its own — 14 days after you save it, or 48 hours after you start watching — and nothing stays on the server.</p>
+      <p className="muted page-sub">Saved on this device so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. {expiryLine(expiry.keepDays, expiry.afterPlayHours)}</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}
       {!supported ? (
         <>
@@ -60,11 +66,11 @@ export function DownloadsPage() {
         </>
       ) : !ready ? (
         <Spinner />
-      ) : items.length === 0 ? (
+      ) : items.length + waiting.length === 0 ? (
         <div className="dl-empty" data-testid="downloads-empty">
           <StateScene kind="downloads" />
           <h2>Nothing downloaded yet</h2>
-          <p className="muted">Open a movie or episode and choose ⋯ → Download.</p>
+          <p className="muted">Open a movie or show and choose Download.</p>
           <FocusSection focusKey="DL-EMPTY" className="state-actions" row>
             <Focusable className="btn btn-capsule btn-solid" focusKey="DL-EMPTY-movies" onEnter={() => nav('/movies')} testId="downloads-browse-movies">
               Browse movies
@@ -77,7 +83,7 @@ export function DownloadsPage() {
       ) : (
         <>
           <div className="dl-summary muted">
-            {items.length} {items.length === 1 ? 'download' : 'downloads'} · {fmtBytes(total)}
+            {[items.length ? `${items.length} ${items.length === 1 ? 'download' : 'downloads'} · ${fmtBytes(total)}` : '', waiting.length ? `${waiting.length} waiting` : ''].filter(Boolean).join(' · ')}
             {usage?.quota ? ` · ${fmtBytes(usage.used)} of ${fmtBytes(usage.quota)} used on this device` : ''}
           </div>
           <FocusSection focusKey="DL" className="dl-list">
@@ -103,18 +109,33 @@ export function DownloadsPage() {
                         Pause
                       </Focusable>
                     )}
-                    {d.status === 'paused' && (
+                    {(d.status === 'paused' || d.status === 'error') && (
                       <Focusable focusKey={`DL-${i}`} className="btn btn-pill" onEnter={() => void resumeDownload(source, d.rec.id, toast)} testId={`download-resume-${d.rec.id}`} label={`Resume ${d.rec.title}`}>
-                        Resume
+                        {d.status === 'error' ? 'Try again' : 'Resume'}
                       </Focusable>
                     )}
-                    <Focusable focusKey={ready || d.status === 'downloading' || d.status === 'paused' ? undefined : `DL-${i}`} className="btn btn-circle" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Delete ${d.rec.title}`}>
+                    <Focusable focusKey={ready || d.status === 'downloading' || d.status === 'paused' || d.status === 'error' ? undefined : `DL-${i}`} className="btn btn-circle" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Delete ${d.rec.title}`}>
                       <Icon name="close" size={18} />
                     </Focusable>
                   </div>
                 </div>
               );
             })}
+            {waiting.map((q, i) => (
+              <div key={q.key} className="dl-item" data-testid={`download-waiting-${i}`}>
+                <div className="dl-poster">{q.poster && <img src={q.poster} alt="" loading="lazy" />}</div>
+                <div className="dl-info">
+                  <strong className="dl-title">{q.title.title}</strong>
+                  {q.label && <span className="muted">{q.label}</span>}
+                  <span className="dl-state">{queue.phases.get(q.key) === 'preparing' ? 'Preparing' : queue.phases.get(q.key) === 'starting' ? 'Starting' : 'Waiting'}</span>
+                </div>
+                <div className="dl-actions">
+                  <Focusable focusKey={`DL-W${i}`} className="btn btn-circle" onEnter={() => void getQueue(source).cancel([q.key])} testId={`download-cancel-${i}`} label={`Cancel ${q.title.title}${q.label ? ` ${q.label}` : ''}`}>
+                    <Icon name="close" size={18} />
+                  </Focusable>
+                </div>
+              </div>
+            ))}
           </FocusSection>
           <Focusable className="btn btn-pill dl-clear" onEnter={() => setAsk('all')} testId="downloads-clear">
             Delete all downloads

@@ -16,6 +16,8 @@ data class TrackSpec(
     val format: String?,
     /** another track of the same language and kind is the one to offer: kept for index mapping, left out of the menu */
     val dup: Boolean = false,
+    /** text subtitles in windows around the playhead (core/CueWindows.kt), absolute; null = only the whole track */
+    val cues: String? = null,
 )
 
 data class SegmentSpec(val type: String, val startSec: Double, val endSec: Double)
@@ -136,6 +138,8 @@ data class PlaySpec(
     /** trickplay thumbnails for the scrub bar (Jellyfin sprite sheets behind the BFF's stream proxy) */
     val trickplay: TrickplaySpec? = null,
     val chapters: List<ChapterSpec> = emptyList(),
+    /** the film's frames per second as the server read it from the file; 0 = unknown */
+    val frameRate: Double = 0.0,
     val prefs: PlayPrefs = PlayPrefs(),
     /** a live channel (timeshift window instead of a duration, channel up/down, no resume/up-next) */
     val live: LiveSpec? = null,
@@ -165,6 +169,8 @@ data class PlaySpec(
                     url = m.str("url")?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
                     format = m.str("format"),
                     dup = m.bool("dup") ?: false,
+                    // (a picture track's windows are .sup files, for the web player)
+                    cues = if (m.str("format") == "pgs") null else CueWindows.absolute(m.str("cues"), url),
                 )
             }
             val qp = o["qualityPath"].obj()
@@ -210,6 +216,7 @@ data class PlaySpec(
                     val at = m.num("startSec") ?: return@mapNotNull null
                     ChapterSpec(m.str("name") ?: "", at)
                 }.sortedBy { it.startSec },
+                frameRate = o.num("frameRate") ?: 0.0,
                 live = LiveSpec.parse(o["live"].obj()),
                 ads = AdsSpec.parse(o["ads"].obj()),
                 party = o.bool("party") ?: false,
@@ -236,6 +243,9 @@ object PlayerEvents {
     const val ENDED = "ended"
     const val ERROR = "error"
     const val CLOSED = "closed"
+
+    /** another audio track of the same file was picked (`audioIndex`) */
+    const val AUDIO = "audio"
 
     /** live: the viewer zapped; `channelId` says where. The activity stays open (tuning) until the web app hands over the new session, or `closePlayer()` */
     const val ZAP = "zap"
@@ -305,6 +315,25 @@ object Segments {
     fun finished(positionSec: Double, durationSec: Double): Boolean = durationSec > 0 && positionSec >= durationSec * 0.9
 }
 
+/**
+ * The audio menu of a playing file, in the order the web app sent the session's tracks (shared/track-order.ts: your language, then
+ * English, then the file's order) instead of the file's own order.
+ */
+object AudioOrder {
+    /**
+     * @param shown the audio tracks to list, in the player's order: the session's index of each (core/TrackMatch.kt), or null when
+     *   that is not known, and its label (a stream's tracks carry the names the server gave them)
+     * @return the positions in [shown], sorted for the menu; unchanged when a track can't be matched to the session's list
+     */
+    fun menu(session: List<TrackSpec>, shown: List<Pair<Int?, String?>>): List<Int> {
+        val place = shown.map { (index, label) ->
+            if (index != null) session.indexOfFirst { it.index == index }
+            else session.indexOf(session.filter { !label.isNullOrEmpty() && it.label == label }.singleOrNull())
+        }
+        return if (place.any { it < 0 }) shown.indices.toList() else shown.indices.sortedBy { place[it] }
+    }
+}
+
 /** Subtitle choice: the web index → which ExoPlayer text track (by language + order among same-language tracks). */
 object SubtitlePick {
     /**
@@ -332,8 +361,8 @@ object SubtitlePick {
         return if (n < 0) null else t.language to n
     }
 
-    /** can the player show this track from an external file? (Media3 text sidecars; bitmaps are only read from the container) */
-    fun sideLoaded(t: TrackSpec): Boolean = t.url != null && (t.format == null || t.format == "vtt" || t.format == "ass")
+    /** can the player show this track from an external file? Not one with windows: those show at once (CueWindows). (Media3 text sidecars; bitmaps are only read from the container) */
+    fun sideLoaded(t: TrackSpec): Boolean = t.url != null && t.cues == null && (t.format == null || t.format == "vtt" || t.format == "ass")
 
     /** ISO 639-2/B ↔ 639-1 for matching ExoPlayer's normalised language tags against Jellyfin's 3-letter codes */
     fun sameLanguage(a: String?, b: String?): Boolean {

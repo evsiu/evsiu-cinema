@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BRANDS, SHELF_HOLIDAYS_MAX, THEME_LABEL, brandById, familyOf, daysUntilWindow, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
+import { BRANDS, SHELF_HOLIDAYS_MAX, THEME_LABEL, brandById, familyOf, seasonTileById, seasonTiles, shelfBrands, validateBrands } from '../../shared/catalog/brands';
 import { COLLECTIONS, collectionById } from '../../shared/catalog/collections';
 
 const at = (iso: string) => new Date(`${iso}T19:00:00Z`);
@@ -101,11 +101,6 @@ describe('the season cards: one season-wide card, then a card per holiday', () =
       expect(t[0]!.key).toBe('season');
       for (const card of t) for (const id of card.collections) expect(collectionById(id)?.kids, `${id} on ${day.toISOString()}`).toBe(true);
     }
-  });
-  it('daysUntilWindow counts across the new year', () => {
-    expect(daysUntilWindow(collectionById('christmas')!, at('2026-12-20'))).toBe(0);
-    expect(daysUntilWindow(collectionById('new-year')!, at('2026-12-12'))).toBe(6);
-    expect(daysUntilWindow(collectionById('halloween')!, at('2026-09-30'))).toBe(1);
   });
   it('only lets a collection with titles behind it into a card; Diwali and Passover have their own art, not the menorah', () => {
     const day = new Date('2026-11-04T19:00:00Z');

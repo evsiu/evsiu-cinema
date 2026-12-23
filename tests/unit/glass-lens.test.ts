@@ -10,6 +10,10 @@ describe('glass tiers', () => {
     expect(tierFor({ ...base, forceClear: true })).toBe('clear');
     expect(tierFor({ ...base, tv: true })).toBe('clear');
   });
+  it('a 4K box (baked): the rim without a live filter, also with glass-lite', () => {
+    expect(tierFor({ ...base, lite: true, tv: true, baked: true })).toBe('clear');
+    expect(tierFor({ ...base, lite: true, tv: true, baked: true, reduced: true })).toBe('flat');
+  });
   it('flat for lite, reduced, forced colours, no backdrop', () => {
     for (const k of ['lite', 'reduced', 'forced'] as const) expect(tierFor({ ...base, [k]: true })).toBe('flat');
     expect(tierFor({ ...base, backdrop: false })).toBe('flat');

@@ -197,6 +197,10 @@ html.glass-lite .icon-btn.glass:not(.is-focused), html.glass-lite .page-find.gla
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma), 0 6px 16px -8px rgba(0, 0, 0, 0.5);
   text-shadow: var(--lg-text-shadow);
 }
+/* the lit button stays white with dark words: the glass fill above is the stronger rule and left dark words on dark glass wherever a button is not
+   inside .page (the trailer's play bar, the watch party screens: "Close" and "Cancel" could not be read on any TV, 22 Dec 2026) */
+html.glass-lite .btn-pill:not(.btn-primary) { color: var(--ink); }
+html.kbd .btn.btn.is-focused { background: var(--ink); color: var(--on-ink); text-shadow: none; }
 /* glass-lite overlays: a PRE-BAKED backdrop instead of a live blur. PageBackdrop publishes the tiny, already blurred and scrimmed art of the page behind (--pb-soft, ~48 px wide);
    the panel paints it viewport-aligned (fixed, 100vw x 100vh: upscaling a tiny image IS the blur) under a tint, the sheen and the rim. One static image per sheet: no filter, no
    backdrop-filter, nothing re-rasterised per frame; the panel itself only ever animates transform / opacity. Chromium 85 safe (no :is / :where / inset / aspect-ratio). */
@@ -216,8 +220,8 @@ html.glass-lite .toast, html.glass-lite .guide-peek, html.glass-lite .vp-panel, 
    (they had the cards' own shadow, so a menu or toast sat at the same depth as the tiles it covered) */
 html.glass-lite .modal, html.glass-lite .tmenu, html.glass-lite .actions-menu, html.glass-lite .season-menu, html.glass-lite .dl-menu, html.glass-lite .top-search-sheet,
 html.glass-lite .reauth-sheet, html.glass-lite .program-sheet, html.glass-lite .ta-pop, html.glass-lite .toast, html.glass-lite .guide-peek, html.glass-lite .vp-panel { box-shadow: var(--atv-top-light), var(--lg-shadow-pop); }
-/* (these two were never in the flat list: they keep their round-21 look in lite) */
-html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-body); box-shadow: var(--lg-spec); -webkit-backdrop-filter: var(--lg-blur); backdrop-filter: var(--lg-blur); border: 0; }
+/* the sports day pills and the volume track: the same flat glass, drawn once (they kept a live blur on TVs) */
+html.glass-lite .sg-day:not(.on), html.glass-lite .vol-track-wrap { background: var(--lg-sheen), var(--lg-flat-fill); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.1), var(--lg-chroma); -webkit-backdrop-filter: none; backdrop-filter: none; border: 0; }
 @media (prefers-reduced-transparency: reduce) {
   :root :is(.glass, .tabbar, .phonebar, .route-back, .page-find, .vp-back, .vp-bottom, .vp-strip, .vp-panel, .mv-audio, .vol-track-wrap, .modal, .toast, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek),
   :root :is(.chip:not(.on), .btn:not(.btn-primary):not(.btn-capsule), .sg-rail, .sg-seg, .gp-seg, .glass-seg, .sg-card, .sn-card, .gp-panel, .gp-recap, .st-row, .sg-day:not(.on)) {

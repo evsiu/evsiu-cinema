@@ -78,35 +78,44 @@ export function entityKey(s: string): string {
   return fold(s).split(' ').filter((w) => w && !NOISE.has(w)).join(' ');
 }
 
-function build(): Map<string, SearchEntity> {
+/** every entity by its bare name, and the full names as people write them ("apple tv", whose bare name is "apple") */
+function build(): { by: Map<string, SearchEntity>; full: Map<string, SearchEntity> } {
   const by = new Map<string, SearchEntity>();
-  const put = (e: SearchEntity) => {
-    for (const n of e.names) if (n && !by.has(n)) by.set(n, e);
+  const full = new Map<string, SearchEntity>();
+  const put = (e: SearchEntity, names: string[]) => {
+    e.names = [...new Set(names.map(entityKey).filter(Boolean))];
+    for (const n of e.names) if (!by.has(n)) by.set(n, e);
+    for (const n of names.map(fold)) if (!full.has(n)) full.set(n, e);
   };
   for (const b of BRANDS) {
-    const names = [...(EXTRA[b.id] ?? []), ...(LABEL_ONLY_BY_EXTRA.has(b.id) ? [] : [b.label, b.id])].map(entityKey).filter(Boolean);
+    const names = [...(EXTRA[b.id] ?? []), ...(LABEL_ONLY_BY_EXTRA.has(b.id) ? [] : [b.label, b.id])];
     const collections = b.service ? [] : (ONLY[b.id] ?? b.collections).filter((c) => !!collectionById(c));
     if (!b.service && !collections.length) continue;
-    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), ...(b.kind === 'studio' ? { studio: true } : {}), ...(b.kind === 'franchise' ? { ordered: true } : {}), names: [...new Set(names)] });
+    put({ id: b.id, label: b.label, collections, ...(b.service ? { service: b.service } : {}), ...(b.kind === 'studio' ? { studio: true } : {}), ...(b.kind === 'franchise' ? { ordered: true } : {}), names: [] }, names);
   }
   for (const c of COLLECTIONS) {
     if (c.group !== 'franchises' && c.group !== 'studios') continue;
-    const names = [...(EXTRA[c.id] ?? []), ...(GENERIC_TITLES.has(c.id) ? [] : [c.title])].map(entityKey).filter(Boolean);
-    put({ id: c.id, label: c.title, collections: [c.id], ...(c.group === 'franchises' ? { ordered: true } : {}), names: [...new Set(names)] });
+    const names = [...(EXTRA[c.id] ?? []), ...(GENERIC_TITLES.has(c.id) ? [] : [c.title])];
+    put({ id: c.id, label: c.title, collections: [c.id], ...(c.group === 'franchises' ? { ordered: true } : {}), names: [] }, names);
   }
-  return by;
+  return { by, full };
 }
-let MAP: Map<string, SearchEntity> | null = null;
+let built: ReturnType<typeof build> | null = null;
+const index = () => (built ??= build());
 
 /** the entity a whole query names, if any ("Marvel", "pixar movies", "the lord of the rings"); never a partial or fuzzy match */
 export function matchEntity(q: string): SearchEntity | undefined {
-  const k = entityKey(q);
-  if (!k) return undefined;
-  return (MAP ??= build()).get(k);
+  const { by, full } = index();
+  return full.get(fold(q)) ?? by.get(entityKey(q));
+}
+
+/** the whole query is an entity's full name: "apple tv" is the service, not shows about apples; "a24 movies" is A24 narrowed to films */
+export function namesEntity(q: string): boolean {
+  return index().full.has(fold(q));
 }
 
 export function allEntities(): SearchEntity[] {
-  return [...new Set((MAP ??= build()).values())];
+  return [...new Set(index().by.values())];
 }
 
 /**
@@ -116,9 +125,10 @@ export function allEntities(): SearchEntity[] {
  */
 export function nearEntity(q: string): SearchEntity | undefined {
   const k = entityKey(q);
-  if (!k || (MAP ??= build()).has(k)) return undefined;
+  const { by } = index();
+  if (!k || by.has(k)) return undefined;
   const ws = k.split(' ');
-  for (const [name, e] of MAP) {
+  for (const [name, e] of by) {
     const ns = name.split(' ');
     if (ns.length !== ws.length) continue;
     let off = -1;

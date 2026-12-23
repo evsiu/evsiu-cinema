@@ -40,7 +40,7 @@ describe('uhdCapable: a smooth 4K decode makes the client 4K, whatever the scree
     expect(plan.decision).toBe('direct');
     const profile = buildDeviceProfile(c);
     const h264 = profile.CodecProfiles.find((p) => p.Codec === 'h264')!;
-    expect(h264.Conditions.find((x) => x.Property === 'Width')!.Value).toBe('3840');
+    expect(h264.Conditions.find((x) => x.Property === 'Width')!.Value).toBe('4096');
   });
   it('the 8K rule is unchanged: 4K screen → no 8K even with a smooth decoder', () => {
     const c = capsFromProbe('chromium', { ...edisonProbe(3840, false), uhd8k: false });

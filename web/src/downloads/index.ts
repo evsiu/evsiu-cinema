@@ -2,8 +2,10 @@
 import type { CinemaSource as Source } from '../../../shared/types';
 import { DownloadEngine } from './engine';
 import { CacheFiles, IdbMeta, MemoryFiles } from './store';
-import { nativeDownloads } from '../native/bridge';
+import { nativeDownloads } from '../native/downloads';
+import { DownloadQueue, type QueueItem } from './queue';
 import { SHELL_CACHE } from '../app/updateCheck';
+import { boxModel } from '../app/deviceModel';
 
 let engine: DownloadEngine | null = null;
 let forSource: Source | null = null;
@@ -50,12 +52,86 @@ export function getEngine(source: Source): DownloadEngine {
   const api = source.downloadApi!();
   const get = async (u: string, signal?: AbortSignal) => {
     const r = await fetch(u, { signal, cache: 'no-store' });
-    if (!r.ok) throw new Error(`${r.status} on ${new URL(u, location.href).pathname.split('/').pop()}`);
+    if (!r.ok) throw Object.assign(new Error(`${r.status} on ${new URL(u, location.href).pathname.split('/').pop()}`), { status: r.status });
     return r;
   };
+  // a piece that hangs (a sleeping laptop, a connection that died without saying so) is given up and asked again
+  const read = async <T,>(u: string, signal: AbortSignal | undefined, body: (r: Response) => Promise<T>): Promise<T> => {
+    const ac = new AbortController();
+    const stop = () => ac.abort();
+    let late = false;
+    const t = setTimeout(() => ((late = true), stop()), PIECE_TIMEOUT_MS);
+    if (signal?.aborted) stop();
+    signal?.addEventListener('abort', stop);
+    try {
+      return await body(await get(u, ac.signal));
+    } catch (e) {
+      throw late && !signal?.aborted ? Object.assign(new Error('The server took too long'), { name: 'TimeoutError' }) : e;
+    } finally {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', stop);
+    }
+  };
   const native = nativeDownloads();
-  engine = new DownloadEngine({ api, meta: new IdbMeta(), files: native ? new MemoryFiles() : new CacheFiles(), native, fetchText: async (u, s) => (await get(u, s)).text(), fetchBuf: async (u, s) => (await get(u, s)).arrayBuffer() });
+  engine = new DownloadEngine({ api, meta: new IdbMeta(), files: native ? new MemoryFiles() : new CacheFiles(), native, deviceId: deviceId() === 'web-anon' ? undefined : deviceId(), lock: tabLock, fetchText: (u, s) => read(u, s, (r) => r.text()), fetchBuf: (u, s) => read(u, s, (r) => r.arrayBuffer()) });
   return engine;
+}
+
+const PIECE_TIMEOUT_MS = 120_000;
+
+const locks = (): LockManager | undefined => (navigator as unknown as { locks?: LockManager }).locks;
+/** run `f` unless another tab is on the same copy (no Web Locks: this is taken to be the only tab) */
+async function tabLock(id: string, f: () => Promise<void>): Promise<boolean> {
+  const l = locks();
+  let ran = false;
+  const go = async () => {
+    ran = true;
+    await f();
+  };
+  if (l) await l.request(`evsiu-dl-${id}`, { ifAvailable: true }, async (got) => (got ? go() : undefined));
+  else await go();
+  return ran;
+}
+
+const QUEUE_KEY = 'evsiu.dlQueue';
+/** this device saves titles: the keeper (keeper.ts) is started with the app from now on */
+export const DOWNLOADS_USED = 'evsiu.dl';
+let queue: DownloadQueue | null = null;
+let queueFor: Source | null = null;
+/** what still has to be saved here */
+export function getQueue(source: Source): DownloadQueue {
+  if (queue && queueFor === source) return queue;
+  queueFor = source;
+  let memory: QueueItem[] = [];
+  const q = new DownloadQueue({
+    engine: getEngine(source), source, deviceId: deviceId(), deviceName: deviceName(), profileId: () => source.currentProfile()?.id,
+    store: {
+      load: () => {
+        try {
+          const l = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]') as QueueItem[];
+          return Array.isArray(l) ? l : [];
+        } catch {
+          return memory;
+        }
+      },
+      save: (l) => {
+        memory = l;
+        try {
+          if (l.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(l));
+          else localStorage.removeItem(QUEUE_KEY);
+        } catch {
+          /* storage blocked: the list lives as long as this page */
+        }
+      },
+    },
+    exclusive: async (f) => {
+      const l = locks();
+      if (l) await l.request('evsiu-dl-queue', f);
+      else await f();
+    },
+  });
+  addEventListener('storage', (e) => e.key === QUEUE_KEY && queue === q && q.changed());
+  return (queue = q);
 }
 
 /** a stable id for this browser/app install (one licence per title per device) */
@@ -74,6 +150,8 @@ export function deviceId(): string {
 
 export function deviceName(): string {
   const ua = navigator.userAgent;
+  const box = boxModel(ua);
+  if (box) return box;
   const os = /AFT/.test(ua) ? 'Fire TV' : /evsiuCinemaTV/.test(ua) ? 'TV' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : 'This device';
   return os;
 }

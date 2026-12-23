@@ -134,3 +134,40 @@ test('Settings › Downloads sets the expiry the Download panel shows', async ({
   await page.getByTestId('title-download').click();
   await expect(page.getByTestId('dl-expiry')).toContainText(/Expires 30 days after you save it/);
 });
+
+const season = async (page: Page) => {
+  await disk(page, 5e9, 500e9);
+  await signIn(page);
+  await page.goto('/title/show/s-lowtide');
+  await page.getByTestId('dl-menu').click();
+  await page.getByTestId('dl-menu-season-1').click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(page.locator('[data-testid^="ep-download-1-"].dl-working').first()).toBeVisible();
+};
+
+test('a season: cancel stops the one being saved and everything still waiting', async ({ page }) => {
+  await season(page);
+  await page.getByTestId('dl-menu').click();
+  await page.getByTestId('dl-menu-season-1').click();
+  await expect(page.getByTestId('dl-remove')).toContainText('Cancel and remove');
+  await page.getByTestId('dl-remove').click();
+  await expect(page.locator('[data-testid^="ep-download-1-"].dl-working')).toHaveCount(0);
+  await page.waitForTimeout(3000); // longer than one episode takes here: the next one must not start
+  await expect(page.locator('[data-testid^="ep-download-1-"]:is(.dl-working, .dl-done)')).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('evsiu.dlQueue'))).toBeNull();
+});
+
+test('a season goes on after the app was closed half-way, and a waiting episode can be cancelled on the Downloads page', async ({ page }) => {
+  await season(page);
+  await page.reload();
+  await page.goto('/downloads');
+  const waiting = page.locator('[data-testid^="download-waiting-"]');
+  await expect(waiting.first()).toBeVisible();
+  const n = await waiting.count();
+  await page.locator('[data-testid^="download-cancel-"]').last().click();
+  await expect.poll(() => waiting.count()).toBeLessThan(n);
+  await shot(page, 'downloads-waiting');
+  await expect(waiting).toHaveCount(0, { timeout: 40_000 });
+  await expect(page.locator('.dl-item').first()).toContainText(/Watch within 1\d days/);
+});

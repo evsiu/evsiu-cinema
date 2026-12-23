@@ -24,6 +24,10 @@ export interface ThemeDef {
   genres?: string[];
   /** the genre alone is enough: "horror", "western", "documentary" (not for "heist", where Crime is far wider than the theme) */
   genreOnly?: boolean;
+  /** collections (shared/catalog/collections.ts) that ARE this theme: one recipe for the tile and the theme page. Read out of season too; they lead */
+  collections?: string[];
+  /** TMDB genre ids that ARE this theme: that kind's list is the genre, not the keywords */
+  tmdbGenres?: { movie?: number; tv?: number };
   /** TMDB keyword NAMES; ids are resolved through Seerr's /search/keyword and cached on disk */
   keywords?: string[];
   /** TMDB keyword ids already verified (christmas = 207317, from the Seerr API docs) */
@@ -35,7 +39,7 @@ export interface ThemeDef {
   nonEnglish?: boolean;
   /** original languages whose most popular titles the theme reads from TMDB (discover by original language) */
   languages?: string[];
-  /** false: the aliases only name the theme; they are not words a title is matched by ("international" ≠ "The International") */
+  /** false: the label and aliases only name the theme; they are not words a title is matched by ("international" ≠ "The International") */
   aliasWords?: boolean;
   /** false: hidden on Kids profiles */
   kids?: boolean;
@@ -152,5 +156,5 @@ export function themesInSeason(d: Date, opts: { kids?: boolean } = {}): ThemeDef
 export function themeTerms(t: ThemeDef): { strong: string[][]; weak: string[][] } {
   const seq = (xs: string[]) => [...new Set(xs.map((x) => words(x).join(' ')).filter(Boolean))].map((x) => x.split(' '));
   const aliasTerms = t.aliasWords === false ? [] : t.aliases.map((a) => fold(a).split(' ').filter((w) => !STOP_WORDS.has(w)).join(' ')).filter((a) => a.length > 3 && a.split(' ').length <= 2);
-  return { strong: seq([...t.strong, t.label, ...aliasTerms]), weak: seq(t.weak ?? []) };
+  return { strong: seq([...t.strong, ...(t.aliasWords === false ? [] : [t.label]), ...aliasTerms]), weak: seq(t.weak ?? []) };
 }

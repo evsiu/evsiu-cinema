@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { inNativeShell } from '../native/bridge';
 import { inWebOsShell } from '../native/webos';
-import { savedServer } from '../app/ServerSetup';
+import { savedServer } from '../app/savedServer';
 
 export type InstallDevice = 'firetv' | 'googletv' | 'iphone' | 'android' | 'computer' | 'lg' | 'samsung' | 'appletv' | 'other';
 

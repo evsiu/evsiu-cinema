@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GlassDrawable.kt: corner radius, and how much it darkens what is behind it (0 to 1) -->
+    <declare-styleable name="GlassDrawable">
+        <attr name="glassRadius" format="dimension" />
+        <attr name="glassTint" format="float" />
+    </declare-styleable>
+</resources>

@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, rewindRole, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
+import { masterForSound, parseMediaPlaylist, pickMaster, RewindStore, rewindConfigFromEnv, rewindRole, saveCap, stitchedPlaylist, stitchPlan, joinedPlaylist, type RewindConfig } from '../../server/src/live/rewind';
 
 /** a channel whose server keeps `win` segments of `dur` s; `head` is the newest sequence number */
 function channel(o: { win?: number; dur?: number; key?: boolean; ivLess?: boolean; base?: string; noPdt?: boolean } = {}) {
@@ -115,6 +115,23 @@ describe('live rewind store (server/src/live/rewind.ts)', () => {
     expect(p.text.trim().split('\n').at(-1)).toBe('/rw/v');
     // the TV app on a 4K HEVC screen keeps the 4K rung
     expect(pickMaster(m, 'https://x.example/ch/master.m3u8', (r) => r, true)!.video).toBe('https://x.example/ch/v2160.m3u8');
+  });
+
+  it('a device without Dolby keeps the channel’s AAC version, apart from the Dolby viewers’ copy', () => {
+    const v = (bw: number, sound: string, group: string, uri: string) => [`#EXT-X-STREAM-INF:BANDWIDTH=${bw},CODECS="avc1.640028,${sound}",AUDIO="${group}",RESOLUTION=1920x1080`, uri];
+    const m = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="English",URI="aac.m3u8"', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="dd",NAME="English",URI="dd.m3u8"', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="ddp",NAME="English",URI="ddp.m3u8"',
+      ...v(5_000_000, 'mp4a.40.2', 'aac', 'a.m3u8'), ...v(5_400_000, 'ac-3', 'dd', 'd.m3u8'), ...v(5_200_000, 'ec-3', 'ddp', 'e.m3u8')].join('\n');
+    const got = (sound?: { ac3: boolean; eac3: boolean }) => { const h = masterForSound(m, sound); return [h.role, pickMaster(h.text, 'https://x.example/', (r) => r)!.audio[0]!.uri.split('/').pop()]; };
+    expect(got({ ac3: false, eac3: false })).toEqual(['p', 'aac.m3u8']); // Chrome, Firefox, phones
+    expect(got({ ac3: true, eac3: false })).toEqual(['d', 'dd.m3u8']); // Soundbar audio: Dolby Digital
+    expect(got({ ac3: true, eac3: true })).toEqual(['', 'dd.m3u8']);
+    expect(rewindRole('v', 480, 'p')).not.toBe(rewindRole('v', 480));
+    // a channel with Dolby only is left as it is (the player says so, or asks for a conversion)
+    const only = ['#EXTM3U', ...v(5_000_000, 'ec-3', 'ddp', 'e.m3u8')].join('\n');
+    expect(masterForSound(only, { ac3: false, eac3: false })).toEqual({ text: only, role: '' });
+    // no sound named in CODECS: nothing to judge by
+    const bare = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nv.m3u8';
+    expect(masterForSound(bare, { ac3: false, eac3: false }).text).toBe(bare);
   });
 
   it('the first playlist is the channel’s own window, then it grows past what the channel keeps', async () => {

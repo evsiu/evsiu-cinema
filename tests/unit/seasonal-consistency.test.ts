@@ -94,9 +94,10 @@ describe('"could not read it" is never "nothing there"', () => {
     expect(await planCollection(backend({ keyword: async () => null }), 'christmas', { now })).toBeNull();
     expect((await planCollection(backend({ keyword: async () => 207317 }), 'christmas', { now }))?.items.length).toBeGreaterThanOrEqual(4);
   });
-  it('a later alias still answers when the first lookup failed', async () => {
-    const row = await planCollection(backend({ keyword: async (n) => { if (n === 'christmas') throw new Error('timeout'); return n === 'santa claus' ? 1 : null; } }), 'christmas', { now });
-    expect(row?.items.length).toBeGreaterThanOrEqual(4);
+  it('one tag that could not be asked leaves the whole row unknown (built without it, the row would pass for complete); a second try that answers is enough', async () => {
+    const flaky = (failures: number) => backend({ keyword: async (n) => { if (n === 'christmas' && failures-- > 0) throw new Error('timeout'); return n === 'santa claus' ? 1 : null; } });
+    await expect(planCollection(flaky(2), 'christmas', { now })).rejects.toBeInstanceOf(CollectionLookupError);
+    expect((await planCollection(flaky(1), 'christmas', { now }))?.items.length).toBeGreaterThanOrEqual(4);
   });
   it('every list failing to load throws; an empty answer is a real no', async () => {
     await expect(planCollection(backend({ keyword: async () => 207317, discover: async () => { throw new Error('down'); } }), 'christmas', { now })).rejects.toBeInstanceOf(CollectionLookupError);

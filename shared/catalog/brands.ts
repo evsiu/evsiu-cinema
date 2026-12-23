@@ -10,7 +10,7 @@
 //  • A brand page is built from collections (shared/catalog/collections.ts) and, for a streaming service, that service's
 //    own page rows (shared/catalog/services.ts). Nothing new is fetched per brand beyond those.
 import { addedCollection, BIG_SERVICE, parseTileId, type AddedTile } from './tile-scout';
-import { COLLECTIONS, setExtraCollections, collectionById, daysUntilWindowOpens, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
+import { COLLECTIONS, setExtraCollections, collectionById, leadTheme, occasionTiming, seasonalNow, seasonPriority, type CollectionDef, type OccasionTiming, type SeasonTheme } from './collections';
 import type { ServiceId } from './services';
 import { entityById, homeTile, validateOwners } from './owners';
 
@@ -201,11 +201,6 @@ export interface SeasonTile {
   line: string;
   /** days until the occasion's own day (Christmas: the 25th), on a live card too; absent on the day itself and on season / month-long cards */
   inDays?: number;
-}
-
-/** Days from `at` to the next start of this collection's window (0 when it is on today). */
-export function daysUntilWindow(def: CollectionDef, at: Date): number {
-  return def.window ? daysUntilWindowOpens(def.window, at) : Infinity;
 }
 
 const slug = (s: string): string => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

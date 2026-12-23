@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
-import { measureWidth, requestWidth } from '../art/sizes';
+import { measureWidth, requestWidth, tvWidth } from '../art/sizes';
 import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
 import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
@@ -94,7 +94,7 @@ export { measureWidth };
 /**
  * A picture is asked for at its slot's WIDTH before its shape is known. A cover fit scales it until its short side fills the slot, so a square poster in a 2:3 tile
  * (or a 2.39:1 still in a 16:9 one) is shown at max(slot width, slot height x its own aspect) and the width-sized copy is soft. Once it has loaded, the width it
- * really needs is known: returns the better-sized URL (proxy size class, TV never above 1920) when the current copy is too small and the source has more, else undefined.
+ * really needs is known: returns the better-sized URL (proxy size class, a TV never above its screen) when the current copy is too small and the source has more, else undefined.
  */
 export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefined {
   if (!raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
@@ -108,7 +108,7 @@ export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefine
   const need = Math.max(bw, (bh * im.naturalWidth) / im.naturalHeight);
   if (need <= bw * 1.06) return undefined; // the usual case: the shape fits its slot
   const tv = document.documentElement.classList.contains('layout-tv');
-  const w = tv ? Math.min(1920, requestWidth(need, 1, 1)) : requestWidth(need, window.devicePixelRatio, 1.08);
+  const w = tv ? tvWidth(need) : requestWidth(need, window.devicePixelRatio, 1.08);
   return w > asked ? sizedUrl(raw, w) : undefined;
 }
 

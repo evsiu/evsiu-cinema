@@ -99,9 +99,9 @@ describe('rendition codec, bitrate and fold-down (rear-speaker crackle, 8 Dec)',
     expect(a[a.indexOf('-af') + 1]).toContain('pan=5.1(side)');
     expect(a[a.indexOf('-ac') + 1]).toBe('6');
   });
-  it('codec follows the device: E-AC-3 / Dolby Digital at disc rates, AAC 64 kbps a channel', () => {
-    expect(audioCodecArgs('aac', 2)).toEqual(['-c:a', 'aac', '-b:a', '192k']);
-    expect(audioCodecArgs('aac', 6)).toEqual(['-c:a', 'aac', '-b:a', '384k']);
+  it('codec follows the device: E-AC-3 / Dolby Digital at disc rates, AAC 256 kbps stereo and 640 kbps 5.1', () => {
+    expect(audioCodecArgs('aac', 2)).toEqual(['-c:a', 'aac', '-b:a', '256k']);
+    expect(audioCodecArgs('aac', 6)).toEqual(['-c:a', 'aac', '-b:a', '640k']);
     expect(audioCodecArgs('eac3', 6)).toEqual(['-c:a', 'eac3', '-b:a', '640k']);
     expect(audioCodecArgs('ac3', 6)).toEqual(['-c:a', 'ac3', '-b:a', '640k']);
     const e = ffmpegArgs('/m/f.mkv', 1, 0, '/d', 4, 'eac3', 6, 6);
@@ -259,6 +259,36 @@ describe.skipIf(!hasFfmpeg)('AudioSidecar with real ffmpeg', () => {
     const s1 = (await side.read('k-e', file, 2, 1))!;
     expect(probe(init, s1).codec_name).toBe('eac3');
     expect(tfdt(s1)).toBeCloseTo(SEG_SEC - 256 / 48000, 3);
+  }, 60_000);
+  it('a language copied as it is: the film\'s own frames, at the same spot whichever job made the piece', async () => {
+    const src = join(dir, 'copy.mkv');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=24:duration=30', '-f', 'lavfi', '-i', 'anoisesrc=r=48000:d=30:seed=1', '-map', '0', '-map', '1', '-map', '1', '-c:v', 'libx264', '-g', '120', '-c:a:0', 'eac3', '-c:a:1', 'aac', src]);
+    const packets = (f: string, map: string) =>
+      execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-map', map, '-c', 'copy', '-f', 'data', '-'], { maxBuffer: 1 << 26 });
+    for (const [codec, index] of [['eac3', 1], ['aac', 2]] as const) {
+      const jumped = `k-c${index}a`, straight = `k-c${index}b`;
+      for (const k of [jumped, straight]) side.layout(k, 2, { codec, srcChannels: 1, copy: true });
+      const init = (await side.read(straight, src, index, 'init'))!;
+      expect(probe(init, (await side.read(straight, src, index, 0))!).codec_name).toBe(codec);
+      const s4 = (await side.read(jumped, src, index, 4, 0.0834))!; // a job started by a jump
+      for (let i = 1; i < 4; i++) await side.read(straight, src, index, i, 0.0834);
+      const same = (await side.read(straight, src, index, 4, 0.0834))!; // a job that ran from the start
+      expect(Math.abs(tfdt(s4) - tfdt(same))).toBeLessThan(0.001); // (Matroska keeps whole milliseconds)
+      expect(Math.abs(tfdt(s4) - (4 * SEG_SEC + 0.0834))).toBeLessThan(0.033); // within one sound frame of its place
+      const piece = join(dir, 'piece.mp4');
+      writeFileSync(piece, Buffer.concat([init, s4]));
+      const cut = packets(piece, '0:a');
+      expect(cut.length).toBeGreaterThan(1000);
+      expect(packets(src, `0:${index}`).includes(cut)).toBe(true); // byte for byte the file's own sound
+    }
+  }, 60_000);
+  it('a lossless stereo language stays lossless (FLAC), in whole frames', async () => {
+    side.layout('k-f', 2, { codec: 'flac', srcChannels: 2 });
+    const init = (await side.read('k-f', file, 2, 'init'))!;
+    const s2 = (await side.read('k-f', file, 2, 2))!;
+    expect(probe(init, s2).codec_name).toBe('flac');
+    expect(CODEC_STRING.flac).toBe('flac'); // 'fLaC' is silent in Chromium 85 (Samsung 2022)
+    expect(tfdt(s2)).toBeCloseTo(2 * SEG_SEC, 3);
   }, 60_000);
   it('a rendition named by its place among the file\'s audio streams reads that stream', async () => {
     // the file's streams: video 0, 440 Hz 1, 880 Hz 2 -> 'a:1' is the 880 Hz one, the same as stream 2

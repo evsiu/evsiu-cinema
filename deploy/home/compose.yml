@@ -386,7 +386,8 @@ services:
       start_period: 20s
     mem_limit: ${APP_MEM_LIMIT:-4g}
 
-  # the Fire TV / Android TV app from the newest release, served by the app at /get/firetv
+  # every TV app from the newest release (Fire TV / Android TV, the Zidoo's build, evsiu Home), served by the app at
+  # /get/firetv, /get/zidoo and /get/home; the installed apps update themselves from there
   apk-fetch:
     <<: *base
     image: node:${NODE_TAG:?run ./install.sh}
@@ -400,7 +401,7 @@ services:
       APK_ANONYMOUS: "on"
       # a private copy: the read-only GitHub key from install (a public one needs none)
       GITHUB_RELEASE_TOKEN: ${GITHUB_TOKEN:-}
-      APK_FETCH_INTERVAL: 12h
+      APK_FETCH_INTERVAL: 3h
       APK_DIR: /apk
     volumes:
       - ../setup:/work/setup:ro
