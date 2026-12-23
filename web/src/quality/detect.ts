@@ -1,6 +1,6 @@
 // Capability detection: MediaCapabilities.decodingInfo (codec + HDR transfer/gamut) with canPlayType fallbacks and
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
-import { capsFromProbe, classifyClient, isWebOsUa, webOsCaps, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
+import { capsFromProbe, classifyClient, isWebOsUa, speakersMatter, webOsCaps, withSpeakers, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps, nativeReady } from '../native/bridge';
 import { preferHlsJs } from '../player/hls';
 import { hdrDirect, uhdCapable } from './display';
@@ -48,9 +48,25 @@ export async function detectCaps(): Promise<MediaCaps> {
   const nc = nativeCaps();
   if (nc) return (detected = nc);
   if (detected) return applyTvSound(detected);
-  detected = await probeBrowser();
+  detected = countSpeakers(await probeBrowser());
+  // another output (headphones in, HDMI on): counted again for the next play
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (detected) detected = countSpeakers(detected); });
   (window as unknown as { __evsiuCaps: MediaCaps }).__evsiuCaps = detected;
   return applyTvSound(detected);
+}
+
+/** how many speakers the browser plays to (shared/quality/caps.ts withSpeakers); asked only where it decides the sound */
+function countSpeakers(c: MediaCaps): MediaCaps {
+  if (!speakersMatter(c)) return c;
+  let n = 0;
+  try {
+    const ctx = new AudioContext();
+    n = ctx.destination.maxChannelCount;
+    void ctx.close().catch(() => undefined);
+  } catch {
+    /* no Web Audio */
+  }
+  return withSpeakers(c, n, navigator.userAgent);
 }
 
 let webEngine: Promise<MediaCaps> | null = null;

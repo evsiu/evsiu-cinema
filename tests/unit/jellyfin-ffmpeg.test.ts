@@ -49,3 +49,22 @@ describe('jellyfin ffmpeg wrapper: pieces after a jump', () => {
     expect(run(args, { EVSIU_FF_OFF: '1' })).toEqual(args);
   });
 });
+
+describe('jellyfin ffmpeg wrapper: the sound it converts', () => {
+  const make = (...a: string[]) => ['-i', 'http://tv/1.ts', '-codec:v:0', 'copy', '-codec:a:0', ...a, '-f', 'hls', '-y', '/t/x.m3u8'];
+  it('5.1 and standard stereo get the app\'s fold, once', () => {
+    const six = run(make('eac3', '-ac', '6', '-ab', '640000'));
+    expect(after(six, '-af')).toMatch(/^pan=5\.1\(side\)\|FL=.*,alimiter=/);
+    expect(after(six, '-ab')).toBe('640000');
+    const two = run(make('libfdk_aac', '-ab', '256000', '-af', 'pan=5.1(side)|c0=c0|c4=0.707*c4,pan=stereo|c0=c0+0.707*c2+0.707*c4|c1=c1+0.707*c2,volume=2'));
+    expect(after(two, '-af')).toMatch(/^pan=stereo\|FL=[^,]*,alimiter=[^,]*,volume=2$/);
+    expect(two.filter((a) => a === '-af')).toHaveLength(1);
+    expect(after(run(make('aac', '-ac', '2', '-af', 'volume=2')), '-af')).toMatch(/^pan=stereo\|FL=[^,]*,alimiter=[^,]*,volume=2$/);
+  });
+  it('a copy, mono, another stereo choice in Jellyfin\'s settings and the off switches are left alone', () => {
+    for (const a of [make('copy'), make('aac', '-ac', '1'), make('aac', '-af', 'pan=stereo|c0=c2+0.30*c0+0.30*c4|c1=c2+0.30*c1+0.30*c5')]) expect(run(a)).toEqual(a);
+    const a = make('eac3', '-ac', '6');
+    expect(run(a, { EVSIU_FF_FOLD: '0' })).toEqual(a);
+    expect(run(a, { EVSIU_FF_OFF: '1' })).toEqual(a);
+  });
+});
