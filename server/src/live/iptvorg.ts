@@ -291,9 +291,10 @@ export function applyPinned(pool: IptvEntry[], hdrs: HostHeaders, pinned = PINNE
 
 /**
  * A stream filed under the wrong channel: iptv-org lists Cartoon Network's West feed (turnerlive .../toonwest/...) as CNN, so CNN played
- * Cartoon Network's "we'll be right back" card (found 8 Dec 2026). Regional twins of one channel share an address that differs only in an
- * east / west / pacific ending and numbers, so streams are grouped by that address with those parts taken out; when two channels claim one
- * group, the channel with fewer streams in it is the misfiled one and loses them (a tie keeps both: no evidence either way). Data-driven, no list.
+ * Cartoon Network (found 8 Dec 2026, and again on 23 Dec when a second toonwest row under CNN made the count a 2-2 tie). Regional twins of
+ * one channel share an address that differs only in an east / west / pacific ending and numbers, so streams are grouped by that address with
+ * those parts taken out. When several channels claim one group, it belongs to the one whose id holds the address's own word ("toon" is in
+ * CartoonNetwork, not in CNN); when that doesn't single one out, to the one with the most streams in it (a tie keeps all: no evidence).
  */
 export function feedFamily(url: string): string | undefined {
   let u: URL;
@@ -306,20 +307,43 @@ export function feedFamily(url: string): string | undefined {
   }).join('/');
   return twin ? `${u.host.toLowerCase()}${path}` : undefined;
 }
+/** the word a twin address puts before its east / west ending ("toon" in .../toonwest/...) */
+function feedWord(url: string): string | undefined {
+  try {
+    for (const seg of new URL(url).pathname.toLowerCase().split('/')) {
+      const m = /^([a-z]+?)[-_]?(?:east|west|pacific|central|mountain|atlantic)$/.exec(seg);
+      if (m && m[1]!.length >= 3) return m[1];
+    }
+  } catch { /* not an address */ }
+  return undefined;
+}
+/** feeds whose channel is certain, so a wrong row is caught even when the lists no longer carry the right channel's own rows to compare with */
+const FEED_OWNERS: { match: RegExp; id: string }[] = [
+  { match: /^https?:\/\/turnerlive\.[^/]+\/.*\/toon(?:east|west)\//i, id: 'CartoonNetwork.us' },
+];
+/** one row of misfiledStreams(): the same address can be right under one channel and wrong under another */
+export const streamKey = (channel: string, url: string): string => `${channel} ${url}`;
 export function misfiledStreams(streams: Pick<IptvStreamRow, 'channel' | 'url'>[]): Set<string> {
   const fam = new Map<string, Map<string, string[]>>();
+  const out = new Set<string>();
   for (const s of streams) {
-    const k = s.channel && s.url ? feedFamily(s.url) : undefined;
+    if (!s.channel || !s.url) continue;
+    const owner = FEED_OWNERS.find((o) => o.match.test(s.url));
+    if (owner) { if (owner.id !== s.channel) out.add(streamKey(s.channel, s.url)); continue; }
+    const k = feedFamily(s.url);
     if (!k) continue;
     const by = fam.get(k) ?? fam.set(k, new Map()).get(k)!;
-    (by.get(s.channel!) ?? by.set(s.channel!, []).get(s.channel!)!).push(s.url);
+    (by.get(s.channel) ?? by.set(s.channel, []).get(s.channel)!).push(s.url);
   }
-  const out = new Set<string>();
   for (const by of fam.values()) {
     if (by.size < 2) continue;
+    const word = feedWord([...by.values()][0]![0]!);
+    const named = word ? [...by.keys()].filter((id) => id.split('.')[0]!.toLowerCase().includes(word)) : [];
     const top = Math.max(...[...by.values()].map((v) => v.length));
-    if ([...by.values()].filter((v) => v.length === top).length > 1) continue;
-    for (const urls of by.values()) if (urls.length < top) for (const u of urls) out.add(u);
+    const most = [...by].filter(([, v]) => v.length === top).map(([id]) => id);
+    const owner = named.length === 1 ? named[0] : most.length === 1 ? most[0] : undefined;
+    if (!owner) continue;
+    for (const [id, urls] of by) if (id !== owner) for (const u of urls) out.add(streamKey(id, u));
   }
   return out;
 }
@@ -338,7 +362,7 @@ export function selectChannels(channels: IptvChannelRow[], streams: IptvStreamRo
   const all = new Map<string, IptvStreamRow[]>();
   const misfiled = misfiledStreams(streams);
   for (const s of streams) {
-    if (!s.channel || !s.url || BAD_URL.test(s.url) || misfiled.has(s.url)) continue;
+    if (!s.channel || !s.url || BAD_URL.test(s.url) || misfiled.has(streamKey(s.channel, s.url))) continue;
     if (s.user_agent || s.referrer) {
       // only usable when we can send those headers (relay + probe); one header set per host
       const host = hostOf(s.url);
@@ -444,7 +468,9 @@ async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeou
 
 export interface IptvStatus { enabled: boolean; channels: number; candidates: number; refreshedAt?: number; error?: string; epg: boolean; countries: string[]; /** the channel check's tally (playing / hidden) */ check?: unknown }
 
-interface RefreshState { refreshedAt?: number; candidates?: number; alts?: [string, string[]][]; kicked?: { hash: string; at: number } }
+/** raised when the rules that pick a channel's streams change: a lineup swept under older rules is swept again at the next start, not a day later */
+export const LINEUP_RULES = 2;
+interface RefreshState { /** LINEUP_RULES of the build that swept */ rules?: number; refreshedAt?: number; candidates?: number; alts?: [string, string[]][]; kicked?: { hash: string; at: number } }
 
 export class IptvOrg {
   private m3u = '';
@@ -485,12 +511,15 @@ export class IptvOrg {
       if (this.m3u && typeof k.refreshedAt === 'number') this.st = { ...this.st, refreshedAt: k.refreshedAt, candidates: k.candidates ?? 0 };
       if (this.m3u && Array.isArray(k.alts)) this.altMap = new Map(k.alts);
       this.kicked = k.kicked;
+      this.rules = k.rules ?? 1;
     } catch { /* none yet: the first sweep writes it */ }
   }
   /** what a restart needs to skip a sweep that ran lately: when it ran, its alternative streams, and what Jellyfin was last told to read */
   private kicked?: RefreshState['kicked'];
+  /** the rules the saved lineup was swept under */
+  private rules = LINEUP_RULES;
   private saveState(): void {
-    const k: RefreshState = { refreshedAt: this.st.refreshedAt, candidates: this.st.candidates, alts: [...this.altMap], kicked: this.kicked };
+    const k: RefreshState = { rules: this.rules, refreshedAt: this.st.refreshedAt, candidates: this.st.candidates, alts: [...this.altMap], kicked: this.kicked };
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'refresh-state.json'), JSON.stringify(k)); } catch { /* best effort */ }
   }
   /** ms until the next sweep is due: a playlist swept less than refreshHours ago is not swept again just because the server restarted */
@@ -500,6 +529,7 @@ export class IptvOrg {
     if (!this.m3u || !at || at > now) return 0;
     // a playlist from before the lasting channel numbers (15 Dec 2026): sweep now, so the guide is renumbered right after the update
     if (!this.m3u.startsWith(NUMBERED_HEADER)) return 0;
+    if (this.rules < LINEUP_RULES) return 0;
     return Math.max(0, at + every - now);
   }
   /** shared secret in the playlist URL: Jellyfin reads it over the Docker network, nobody else needs it */
@@ -787,14 +817,16 @@ export class IptvOrg {
   private logoMiss = new Map<string, number>();
   private logoQ: Promise<unknown> = Promise.resolve();
   /** starred channels the sources no longer list come back from the lineup published last, with the streams they had */
-  private keepStarred(pool: IptvEntry[]): IptvEntry[] {
+  private keepStarred(pool: IptvEntry[], misfiled: Set<string>): IptvEntry[] {
     if (!this.starred || !this.m3u) return pool;
     const have = new Set(pool.map((e) => favKey(e.name)));
     const lost = parseM3u(this.m3u).filter((e) => !have.has(favKey(e.name)) && this.starred!(e.name));
     if (lost.length) this.log(`iptv: kept ${lost.length} starred channels the sources no longer list: ${lost.map((e) => e.name).join(', ')}`);
-    return [...pool, ...lost.map((e): IptvEntry => {
+    return [...pool, ...lost.flatMap((e): IptvEntry[] => {
+      const urls = [e.url, ...(this.altMap.get(e.name.trim().toLowerCase()) ?? [])].filter((u) => !misfiled.has(streamKey(e.id, u)));
+      if (!urls.length) return [];
       const h = /\/iptv\/logo\/([0-9a-f]+)/.exec(e.logo ?? '')?.[1];
-      return { ...e, quality: 0, logo: h ? this.logoSrc.get(h) : e.logo, logoAlt: h ? this.logoAlt.get(h) : undefined, alts: this.altMap.get(e.name.trim().toLowerCase()) ?? [] };
+      return [{ ...e, url: urls[0]!, quality: 0, logo: h ? this.logoSrc.get(h) : e.logo, logoAlt: h ? this.logoAlt.get(h) : undefined, alts: urls.slice(1) }];
     })];
   }
   private proxyLogo(u: string, alt?: string): string | undefined {
@@ -919,7 +951,11 @@ export class IptvOrg {
       const [channels, streams, feeds, logos] = await Promise.all([this.json<IptvChannelRow[]>('channels'), this.json<IptvStreamRow[]>('streams'), this.json<IptvFeedRow[]>('feeds').catch(() => [] as IptvFeedRow[]), this.json<IptvLogoRow[]>('logos').catch(() => [] as IptvLogoRow[])]);
       // probe a wider pool than we publish, so dead links don't leave holes
       this.hostHdrs = new Map();
-      let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 }, this.hostHdrs);
+      // the pinned streams go in with the lists' own rows: a channel whose listed rows are all misfiled (CNN, 23 Dec 2026) still has one
+      const rows = [...streams, ...PINNED_STREAMS.filter((p) => !streams.some((s) => s.channel === p.id && s.url === p.url)).map((p): IptvStreamRow => ({ channel: p.id, url: p.url, referrer: p.referer }))];
+      const misfiled = misfiledStreams(rows);
+      if (misfiled.size) this.log(`iptv: ${misfiled.size} streams listed under the wrong channel left out: ${[...misfiled].join(', ')}`);
+      let pool = selectChannels(channels, rows, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 }, this.hostHdrs);
       for (const u of this.cfg.extraPlaylists) {
         try {
           const r = await this.fetchImpl(u, { signal: AbortSignal.timeout(60_000) });
@@ -966,7 +1002,7 @@ export class IptvOrg {
         pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo && (!e.logo || e.logoWeak !== false)) { swapped++; return { ...e, logo: u, logoAlt: undefined, logoWeak: false }; } return e; });
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
-      pool = this.keepStarred(pool);
+      pool = this.keepStarred(pool, misfiled);
       // ids can repeat across sources; probe by url
       const proven = (u: string) => Date.now() - (this.healthy.get(u) ?? 0) < 3 * 3600_000;
       // without a VPN the re-streams are not probed (nothing may fetch them): they stay listed, and the play gate explains why they won't start
@@ -1021,6 +1057,7 @@ export class IptvOrg {
       writeFileSync(join(this.dir, 'logos.json'), JSON.stringify(Object.fromEntries(this.logoSrc)));
       writeFileSync(join(this.dir, 'logos-alt.json'), JSON.stringify(Object.fromEntries(this.logoAlt)));
       this.st = { ...this.st, channels: live.length, candidates: pool.length, refreshedAt: Date.now(), error: undefined };
+      this.rules = LINEUP_RULES;
       this.saveState();
       this.log(`iptv-org: ${live.length} live of ${pool.length} candidates`);
     } catch (e) {

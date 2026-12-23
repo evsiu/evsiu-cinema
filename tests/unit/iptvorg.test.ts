@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { buildM3u, IptvOrg, probeStream, selectChannels, type IptvChannelRow, type IptvStreamRow } from '../../server/src/live/iptvorg';
 
@@ -111,6 +112,26 @@ describe('restarts do not redo a recent sweep or re-kick Jellyfin', () => {
     expect(b.altsFor('Alpha')).toEqual(alts);
     expect(b.dueIn()).toBeGreaterThan(23 * 3600_000);
     expect(b.dueIn(Date.now() + 25 * 3600_000)).toBe(0);
+  });
+  it('a lineup swept under older rules is swept again at once, and CNN then plays only CNN (23 Dec 2026: every row listed for it was Cartoon Network)', async () => {
+    const dir = `/tmp/iptv-rules-${process.pid}-${Math.random()}`;
+    const toon = (n: string) => `https://turnerlive.warnermediacdn.com/hls/live/2023181/toonwest/noslate/VIDEO_${n}.m3u8`;
+    const lists: Record<string, unknown> = { channels: [ch('CNN.us', { name: 'CNN' })], streams: [st('CNN.us', toon('1_5128000'), '1080p'), st('CNN.us', toon('3_1928000'), '720p')], feeds: [], logos: [] };
+    const f = (async (u: string) => {
+      const n = /api\/(\w+)\.json/.exec(u)?.[1];
+      return n ? new Response(JSON.stringify(lists[n])) : new Response('#EXTM3U');
+    }) as unknown as typeof fetch;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(`${dir}/playlist.m3u`, `#EXTM3U x-evsiu-numbers="1"\n#EXTINF:-1 tvg-id="CNN.us" tvg-name="CNN" tvg-chno="2" group-title="News",CNN\n${toon('1_5128000')}\n`);
+    writeFileSync(`${dir}/refresh-state.json`, JSON.stringify({ refreshedAt: Date.now(), candidates: 1, alts: [['cnn', [toon('3_1928000')]]] }));
+    const org = new IptvOrg(conf, dir, 'k', f);
+    org.starred = () => true;
+    expect(org.dueIn()).toBe(0);
+    await org.refresh();
+    expect([org.urlFor('CNN'), ...org.altsFor('CNN')]).toEqual(['https://p13.usnlive.com/stream/cnn.m3u8']);
+    expect(org.headersFor(org.urlFor('CNN')!)).toMatchObject({ referer: 'https://usnewson.com' });
+    expect(org.dueIn()).toBeGreaterThan(23 * 3600_000);
+    expect(new IptvOrg(conf, dir, 'k', f).dueIn()).toBeGreaterThan(23 * 3600_000);
   });
   it('register kicks the Jellyfin guide refresh only when the playlist or guide changed', async () => {
     const dir = `/tmp/iptv-kick-${process.pid}-${Math.random()}`;
