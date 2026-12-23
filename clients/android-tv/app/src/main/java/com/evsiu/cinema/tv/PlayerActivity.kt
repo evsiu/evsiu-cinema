@@ -700,7 +700,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 .build(),
         )
         syncUs = prefs.audioSyncMs * 1000L
-        leadInMs = prefs.leadInMs
+        // not on live channels: changing channels has to stay quick
+        leadInMs = if (isLive) 0 else prefs.leadInMs
         leadInPossible = false
         val renderers = soundRenderers(prefs.effectiveSoundOutput).setEnableDecoderFallback(true)
         // the box says Dolby Vision but the TV has none (Zidoo VS10 → Samsung S95C): no DV decoder, so Media3 takes the HEVC
@@ -3071,7 +3072,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 // Media3's own sink and stream provider, with the lead-in in between (LeadInOutput.kt)
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink {
                     val streams = AudioTrackAudioOutputProvider.Builder(context).build()
-                    leadInPossible = true
+                    leadInPossible = !isLive
                     return SyncedSink(
                         DefaultAudioSink.Builder(context)
                             .setAudioOutputProvider(LeadInProvider(streams, { leadInMs }) { streamLeadMs = it })

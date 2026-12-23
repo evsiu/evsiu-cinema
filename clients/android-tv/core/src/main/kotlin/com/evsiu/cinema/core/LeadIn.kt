@@ -18,6 +18,9 @@ object LeadIn {
     /** what the panel offers, ms; 0 = off */
     val STEPS = intArrayOf(0, 250, 500, 750, 1000, 1250, 1500, 2000)
 
+    /** until the viewer picks another: a guess (nothing tells the box when the soundbar is ready), fine-tuned by ear */
+    const val DEFAULT_MS = 1000
+
     fun next(ms: Int): Int = STEPS.firstOrNull { it > ms } ?: 0
 
     /** the silent frame that fits this bitstream, or null: no lead-in (lossless formats, and anything not made of 32 ms frames at 48 kHz) */

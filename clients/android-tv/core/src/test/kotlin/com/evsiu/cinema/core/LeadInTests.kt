@@ -67,6 +67,7 @@ class LeadInTest {
         val seen = LeadIn.STEPS.map { ms.also { ms = LeadIn.next(it) } }
         assertEquals(LeadIn.STEPS.toList(), seen)
         assertEquals(0, ms)
+        assertTrue(LeadIn.DEFAULT_MS in LeadIn.STEPS)
     }
 }
 

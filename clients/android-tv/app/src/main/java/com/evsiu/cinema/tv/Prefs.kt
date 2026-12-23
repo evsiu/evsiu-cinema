@@ -2,6 +2,7 @@ package com.evsiu.cinema.tv
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.evsiu.cinema.core.LeadIn
 import com.evsiu.cinema.core.AudioHealth
 import com.evsiu.cinema.core.Passthrough
 import com.evsiu.cinema.core.PassthroughResolver
@@ -75,7 +76,7 @@ class Prefs(context: Context) {
 
     /** After a skip (player info panel), ms: silence sent ahead of Dolby sound so the soundbar is awake when the picture starts; 0 = off (core/LeadIn.kt) */
     var leadInMs: Int
-        get() = sp.getInt(KEY_LEAD_IN, 0)
+        get() = sp.getInt(KEY_LEAD_IN, LeadIn.DEFAULT_MS)
         set(v) = sp.edit().putInt(KEY_LEAD_IN, v.coerceIn(0, 2000)).apply()
 
     val effectiveSoundOutput: SoundOutput
