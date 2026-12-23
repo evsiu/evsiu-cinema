@@ -34,7 +34,6 @@ export const loadPinyin = (): Promise<PinyinDict> =>
     for (let i = 0; i + 1 < t.length; i += 2) tradMap.set(t[i]!, t[i + 1]!);
     return dict;
   }));
-export const pinyinReady = (): boolean => !!dict;
 
 const toTrad = (s: string): string => [...s].map((ch) => tradMap?.get(ch) ?? ch).join('');
 
@@ -106,7 +105,6 @@ export function romajiToKana(s: string): string {
   return out;
 }
 export const toKatakana = (s: string): string => s.replace(/[ぁ-ゖ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 0x60));
-export const kanaDone = (s: string): boolean => !/[a-z]/.test(romajiToKana(s));
 
 export function kanaCandidates(comp: string): Candidate[] {
   if (!comp) return [];

@@ -53,12 +53,26 @@ test('every page opens, without a script error, inside the screen', async ({ pag
 });
 
 test('pages opened from scratch, one after another, never take the browser down', async ({ page }) => {
+  // Safari can lose a script the page before was still loading (22 Dec 2026, twice in CI). It never asks for that script again on the same
+  // page (nor do Firefox and Chromium 85), so the app reloads the page, once a minute at most: allowed here, but only once, and the page
+  // asked for must open all the same. The error says what came before.
+  const said: string[] = [];
+  const t0 = Date.now();
+  const note = (x: string) => void said.push(`${Date.now() - t0} ${x}`);
+  page.on('console', (m) => { if (m.text().startsWith('[evsiu]')) note(m.text()); });
+  page.on('requestfailed', (r) => { if (/\.(js|css)(\?|$)/.test(r.url())) note(`failed ${new URL(r.url()).pathname} ${r.failure()?.errorText ?? ''}`); });
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) note(`at ${new URL(f.url()).pathname}`); });
   await signIn(page);
   // full loads with the files already in the cache: this is where Samsung's browser crashed (web/src/app/cssProps.ts)
   for (const url of ['/', '/title/movie/m-meridian', '/live', '/search', '/title/show/s-lowtide', '/sports', '/mylist', '/']) {
+    note(`open ${url}`);
     await page.goto(url);
-    await expect.poll(() => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0), { message: url }).toBeGreaterThan(20);
+    const words = () => page.evaluate(() => (document.querySelector('main, .page') as HTMLElement | null)?.innerText.trim().length ?? 0)
+      .catch((e: Error) => { if (/context was destroyed/.test(e.message)) return 0; throw e; });
+    await expect.poll(words, { message: url }).toBeGreaterThan(20).catch((e: Error) => { throw new Error(`${e.message}\n${said.slice(-25).join('\n')}`); });
+    expect(new URL(page.url()).pathname).toBe(url);
   }
+  expect(said.filter((x) => x.includes('a script did not load')).length, said.join('\n')).toBeLessThanOrEqual(1);
 });
 
 test('Home scrolls to its end and back, rows fill in on the way', async ({ page }) => {

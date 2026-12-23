@@ -127,7 +127,6 @@ export class HealthBook {
       }),
     };
   }
-  snapshot(): Record<string, Rec> { return Object.fromEntries(this.recs); }
 }
 
 /** run one canary. Records success / failure in the book and returns whether it passed. Never throws. */

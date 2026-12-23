@@ -9,7 +9,7 @@
 @keyframes ap-radar { from { opacity: 0; transform: scale(.15); } to { opacity: 1; transform: none; } }
 @keyframes ap-stand { from { opacity: 0; transform: translateY(40px) scale(.96); } to { opacity: 1; transform: none; } }
 
-.athlete-page, .team-page { --fs: 1rem; --fs-s: .86rem; --fs-xs: .74rem; --pad-x: 70px; --good: #3fcf82; --bad: #ff6b5f; --amber: #ffc24a; --blue: #5aa9ff; }
+.athlete-page, .team-page { --fs: 1rem; --fs-s: .86rem; --fs-xs: .74rem; --pad-x: 70px; --amber: #ffc24a; }
 html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 1.2rem; --fs-xs: 1.05rem; --pad-x: 88px; }
 
 /* ---------- heroes (player and team share the wash) ---------- */
@@ -177,7 +177,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-id .tb { flex: none; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .5)); animation: ap-pop .6s both; }
 .tm-who { min-width: 0; }
 .tm-who h1 { margin: 0; font-size: clamp(2.2rem, 4.4vw, 4.6rem); font-weight: 500; letter-spacing: -.03em; line-height: .98; text-transform: uppercase; animation: ap-rise .55s .05s both; overflow-wrap: anywhere; }
-.tm-who [data-focus-section], .tm-who .focus-section { margin-top: 16px; }
+.tm-who [data-focus-section] { margin-top: 16px; }
 .tm-record { display: inline-flex; align-items: baseline; gap: 4px; font-size: calc(var(--fs) * 2.2); font-weight: 400; letter-spacing: -.04em; font-variant-numeric: tabular-nums; line-height: 1; margin-right: 6px; }
 .tm-record i { font-style: normal; opacity: .55; font-weight: 400; }
 .tm-nextcard { display: grid; justify-items: start; gap: 6px; padding: 16px 22px; min-width: 270px; border-radius: 24px; background: rgba(0, 0, 0, .42); border: 1px solid rgba(255, 255, 255, .16); cursor: pointer; transition: transform .2s var(--ease-out), background .2s; animation: ap-rise .55s .2s both; }
@@ -276,7 +276,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
   .tm-id { flex-direction: column; text-align: center; gap: 12px; flex-basis: 100%; }
   .tm-id .tb { width: 96px; height: 96px; }
   .tm-who .pp-chips { justify-content: center; }
-  .tm-who [data-focus-section], .tm-who .focus-section { display: flex; justify-content: center; }
+  .tm-who [data-focus-section] { display: flex; justify-content: center; }
   .tm-nextcard { width: 100%; box-sizing: border-box; }
   .tm-body { grid-template-columns: minmax(0, 1fr); }
   .tm-game { grid-template-columns: 4.6rem 1.4rem minmax(0, 1fr) auto; gap: 6px; padding: 9px 10px; }

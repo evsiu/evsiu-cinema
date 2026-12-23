@@ -2005,55 +2005,6 @@ export function StorageSection() {
   );
 }
 
-/**
- * "Clear Recently played": empties this profile's Recently played row (it also expires by itself after RECENT_PLAYED_DAYS, 30). Watched marks,
- * resume points and Up Next are not touched. POST /api/recent/clear.
- */
-export function RecentlyPlayedSection() {
-  const { source, toast, bump } = useApp();
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (!source.clearRecentlyPlayed) return null;
-  const clear = async () => {
-    setBusy(true);
-    try {
-      await source.clearRecentlyPlayed!();
-      setConfirm(false);
-      toast("Recently played cleared", "ok");
-      bump();
-    } catch (e) {
-      toast((e as Error).message, "err");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <section className="settings-section" id="recently-played" data-testid="recent-section">
-      <h2 className="row-title">Recently played</h2>
-      <p className="muted">Titles drop off this row by themselves after 30 days without playing them. Clearing it empties the row now; what you have watched, where you stopped and Continue Watching are kept.</p>
-      <FocusSection focusKey="RECENT" className="settings-list">
-        <Focusable className="setting" testId="recent-clear" onEnter={() => setConfirm(true)}>
-          <span>Clear Recently played</span>
-          <span className="setting-val">
-            <Icon name="chevronRight" size={16} />
-          </span>
-        </Focusable>
-      </FocusSection>
-      <Modal open={confirm} onClose={() => setConfirm(false)} title="Clear Recently played?" focusKey="RECENT-CONFIRM">
-        <p className="muted">The row starts empty. Your watched marks, resume points and Continue Watching stay.</p>
-        <FocusSection focusKey="RECENT-ACT" className="modal-actions" row>
-          <Focusable className="btn btn-pill" onEnter={() => setConfirm(false)}>
-            Keep
-          </Focusable>
-          <Focusable className="btn btn-pill btn-danger" onEnter={() => void (busy ? undefined : clear())} testId="recent-clear-confirm">
-            {busy ? "Clearing…" : "Clear"}
-          </Focusable>
-        </FocusSection>
-      </Modal>
-    </section>
-  );
-}
-
 // ---------- live TV ad-break detector: review of the spans it declared (admin) ----------
 const breakWhen = (ms: number) => new Date(ms).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
 const breakFeedName = (f: string) => (f === "usn" ? "CNN (USN)" : f === "fast" ? "CNN FAST" : f);

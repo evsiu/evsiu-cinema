@@ -35,7 +35,6 @@ html.native-tv .card,
 html.native-tv .btn,
 html.native-tv .tab { transition-duration: 90ms !important; }
 html.native-tv { scroll-behavior: auto !important; }
-html.native-tv .hero-bg,
 html.native-tv .hero-art { filter: none !important; }
 
 /* the scrolled top bar's scroll edge (a soft tint, no solid band) is in app.css (.tabbar-wrap::before, glass-lite) */
@@ -73,24 +72,15 @@ html.glass-lite .profiles-page::before,
 html.glass-lite .profiles-page::after,
 html.glass-lite .prepare-bg .art,
 html.glass-lite .prepare-beam,
-html.glass-lite .prepare-halo,
-html.glass-lite .prepare-poster,
-html.glass-lite .prepare-sheen,
-html.glass-lite .lg-hero,
 html.glass-lite .sg-card.k-in,
-html.glass-lite .sx-hero.k-in::before,
 html.glass-lite .sk::after,
 html.glass-lite .fx-breathe,
-html.glass-lite .bm-sparkle .bp-motif,
-html.glass-lite .bm-stars .bp-motif,
 html.glass-lite .seasonal-backdrop .mote {
   animation: none !important;
   will-change: auto !important;
 }
 html.glass-lite .sk { background: rgba(255, 255, 255, 0.08); }
 html.glass-lite .sk::after { display: none; }
-/* big blurs are re-rasterised whenever anything under them changes */
-html.glass-lite .prepare-halo { filter: none; opacity: 0.5; }
 
 /* Browse-all grid (windowed: components/VirtualGrid.tsx). Rows are one fixed height, only the rows near the screen exist. On the
    low-power WebView (layout-tv / glass-lite) a card costs: no standing compositor layer (will-change only while it has the focus),

@@ -24,5 +24,3 @@ export function fmtDate(t: string | number | Date, opts: Intl.DateTimeFormatOpti
   return dateFormat(opts, locale).format(d);
 }
 
-/** "7:30 PM" */
-export const clockTime = (t: string | number | Date): string => fmtDate(t, { hour: 'numeric', minute: '2-digit' });

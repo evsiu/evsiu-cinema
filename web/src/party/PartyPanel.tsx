@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { load, save } from '../data/store';
 import { ChatLineView, Composer } from './ChatBits';
-import { usePartyView } from './PartyChat';
+import { usePartyView } from './usePartyView';
 import { partyHub, usePartyShareLink } from './session';
 import { panelKey } from './keys';
 const initials = (n: string) => (n.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0] ?? '').join('') || '?').toUpperCase();

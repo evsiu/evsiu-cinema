@@ -376,6 +376,9 @@ function pubMs(c: { publishDate?: string }): number {
   return Number.isFinite(t) ? t : 0;
 }
 
+/** how long an unused scope's blocklist titles stay in memory */
+const REFRESHED_KEEP_MS = 24 * 3600_000;
+
 export class ReleasePrefilter {
   private fetchImpl: typeof fetch;
   private now: () => number;
@@ -481,6 +484,8 @@ export class ReleasePrefilter {
       this.d.log?.('release prefilter: blocklist read failed', { app: req.app, error: String(err).slice(0, 120) });
       this.refreshed.set(ck, { at: this.now() - this.cfg.refreshMs + 10_000, titles });
     }
+    // a scope nobody asked about for a day is read again when it comes back, as after a restart
+    for (const [k, v] of this.refreshed) if (this.now() - v.at > REFRESHED_KEEP_MS) this.refreshed.delete(k);
     return titles;
   }
 
@@ -489,6 +494,7 @@ export class ReleasePrefilter {
   private async ingestHistory(req: PrefilterRequest, ledger: ReleaseLedger, lscope: string): Promise<void> {
     const ck = `${req.app}|${lscope}|${req.kind === 'radarr' ? req.itemId : ''}`;
     if (this.now() - (this.ledgerSeen.get(ck) ?? 0) < this.cfg.refreshMs) return;
+    for (const [k, at] of this.ledgerSeen) if (this.now() - at >= this.cfg.refreshMs) this.ledgerSeen.delete(k);
     this.ledgerSeen.set(ck, this.now());
     try {
       const rows = req.kind === 'sonarr'

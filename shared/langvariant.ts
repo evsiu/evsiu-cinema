@@ -37,8 +37,6 @@ export const VARIANTS: Record<string, VariantInfo> = {
   'fr-fr': { base: 'fr', label: 'French (France)', mutual: true },
 };
 
-/** the base language of a code ('zh-yue' -> 'zh', 'es' -> 'es') */
-export const variantBase = (code: string): string => VARIANTS[code.toLowerCase()]?.base ?? code.toLowerCase().split(/[-_]/)[0]!;
 /** a variant's display name ('zh-yue' -> 'Cantonese'; written Cantonese reads 'Chinese (Cantonese)'); undefined for a plain language */
 export const variantLabel = (code: string | undefined, kind: 'audio' | 'sub' = 'audio'): string | undefined =>
   code ? (kind === 'sub' && code.toLowerCase() === 'zh-yue' ? 'Chinese (Cantonese)' : VARIANTS[code.toLowerCase()]?.label) : undefined;

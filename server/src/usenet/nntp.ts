@@ -435,9 +435,6 @@ export class NntpClient {
   head(id: string): Promise<FetchResult> {
     return this.single(id, 'HEAD', 256 * 1024);
   }
-  stat(id: string): Promise<FetchResult> {
-    return this.single(id, 'STAT', 0);
-  }
 
   /**
    * GROUP then XOVER from..to on one connection (spotnet.ts reads the Spotnet listing group this way). `from`/`to` are clamped to the group's

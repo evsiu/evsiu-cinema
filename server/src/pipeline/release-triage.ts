@@ -377,15 +377,6 @@ export class CandidateBook {
     return it.entries;
   }
 
-  age(itemKey: string): number | undefined {
-    const it = this.m.get(itemKey);
-    return it ? this.now() - it.at : undefined;
-  }
-
-  forget(itemKey: string): void {
-    this.m.delete(itemKey);
-  }
-
   get size(): number {
     return this.m.size;
   }

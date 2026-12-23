@@ -46,12 +46,9 @@
 .f1-sess { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
 .f1-sess li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto 3.4rem; align-items: center; gap: .8rem; padding: .6rem 1rem; border-radius: 16px; background: rgba(255, 255, 255, .05); font-size: 1.05rem; }
 .f1-sess li.race { background: rgba(225, 6, 0, .16); font-weight: 400; }
-.f1-sess li.st-done { opacity: .5; }
-.f1-sess li.st-live { background: rgba(255, 59, 48, .22); }
 .f1-sess-day { opacity: .72; font-size: .95rem; }
 .f1-sess-time { font-variant-numeric: tabular-nums; text-align: right; }
 .f1-sess-st { font-size: .8rem; font-weight: 400; text-transform: uppercase; letter-spacing: .06em; text-align: right; opacity: .7; }
-.f1-sess li.st-live .f1-sess-st { color: #ff8a82; opacity: 1; }
 .f1-tz { margin: .7rem 0 0; font-size: .85rem; }
 .f1-circuit { display: grid; align-content: start; justify-items: start; gap: .35rem; position: relative; overflow: hidden; }
 .f1-circuit strong { font-size: 1.4rem; line-height: 1.15; max-width: 80%; }

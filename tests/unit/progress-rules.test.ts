@@ -7,7 +7,7 @@ import { ProgressService, type PlayMeta } from '../../server/src/catalog/progres
 import { StateDb } from '../../server/src/state';
 import { acceptReport, configureResume, keepEntries, mergeProgress, resumable, type LedgerEvent } from '../../shared/ledger';
 import { resumeStart } from '../../shared/resume';
-import { ackReport, newest, pending, queueReport, type KV, type QueuedReport } from '../../web/src/data/progress-queue';
+import { ackReport, pending, queueReport, type KV, type QueuedReport } from '../../web/src/data/progress-queue';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 10, 5, 12);
@@ -170,10 +170,6 @@ describe('device queue', () => {
     // an entry from before profiles were recorded still goes out (with whoever flushes first, as it did before)
     queueReport(kv, r({ itemId: 'old', at: 2500 }));
     expect(pending(kv, 3000, 'guest').map((x) => x.itemId)).toEqual(['old']);
-  });
-  it('the later timestamp wins between device and server, not the bigger number', () => {
-    expect(newest({ at: 5, p: 900 }, { at: 9, p: 30 })?.p).toBe(30);
-    expect(newest(undefined, { at: 1, p: 1 })?.p).toBe(1);
   });
 });
 

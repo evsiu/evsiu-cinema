@@ -86,17 +86,6 @@ export function rotationPlan(currentBytes: number, lineBytes: number, maxFileByt
   return { rotate: currentBytes > 0 && currentBytes + lineBytes > maxFileBytes, keepRotated: files - 1 };
 }
 
-/** labelled false-positive rate: fp / (good + fp); null while nothing is labelled */
-export function fpRate(spans: readonly Pick<SpanRecord, 'label'>[]): number | null {
-  let good = 0;
-  let fp = 0;
-  for (const s of spans) {
-    if (s.label === 'good') good++;
-    else if (s.label === 'fp') fp++;
-  }
-  return good + fp ? fp / (good + fp) : null;
-}
-
 /** the auto-safety: true when `n` or more spans of the feed declared inside the window are labelled false-positive */
 export function shouldDisable(spans: readonly SpanRecord[], feed: string, now: number, n: number, windowMs: number): boolean {
   let c = 0;

@@ -4,8 +4,6 @@
 import { arr, str, type J } from './json-read';
 import type { SportClip } from '../../../shared/sports';
 
-/** the clip host the app's CSP allows (media-src / connect-src): anything else is dropped */
-export const CLIP_HOST = 'https://cmp-espn.media.dssott.com';
 const HLS_RE = /^https:\/\/cmp-espn\.media\.dssott\.com\/[\w./-]+\.m3u8$/;
 
 const tags = (a: J): string[] => arr(a.categories).filter((c) => c?.type === 'editorialindicator').map((c) => String(c.description ?? ''));

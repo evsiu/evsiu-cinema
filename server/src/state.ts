@@ -106,9 +106,6 @@ export class StateDb {
     const r = this.db.prepare('SELECT * FROM profile_meta WHERE profile = ?').get(profile) as Rec | undefined;
     return r ? metaFrom(r) : undefined;
   }
-  allMeta(): ProfileMeta[] {
-    return (this.db.prepare('SELECT * FROM profile_meta').all() as Rec[]).map(metaFrom);
-  }
   setMeta(profile: string, patch: Partial<Omit<ProfileMeta, 'profile'>>): ProfileMeta {
     const cur = this.meta(profile) ?? { profile, hasImage: false };
     const m: ProfileMeta = { ...cur, ...patch, profile };

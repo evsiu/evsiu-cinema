@@ -5,8 +5,7 @@
 @media (min-width: 1600px) { .sx2 { --gutter: 6rem; } }
 
 /* ---- 14px floor (phone, tablet, desktop): small labels that were set in rem fractions ---- */
-html:not(.layout-tv) .sx2 :is(.lg-kicker, .lg-back, .gm-back, .lg-pill, .seg, .gm-state, .gm-mid small, .gm-nets i, .s4-kick, .sg-day small, .st-grid.st-head > span, .lg-h small,
-  .s4-feat-name small, .s4-feat-info small, .st-hint, .st-streak, .sg-state, .sg-cast, .sg-more, .tl-sum, .tl-jump, .tl-jump em, .div span, .st-legend span, .gp-tier, .gm-form em,
+html:not(.layout-tv) .sx2 :is(.lg-kicker, .lg-back, .gm-back, .lg-pill, .seg, .gm-state, .gm-mid small, .gm-nets i, .s4-kick, .sg-day small, .st-grid.st-head > span, .lg-h small, .st-hint, .st-streak, .sg-state, .sg-cast, .sg-more, .tl-sum, .tl-jump, .tl-jump em, .div span, .st-legend span, .gp-tier, .gm-form em,
   .r-W, .r-L, .gm-series em, .gm-h, .gx-mid, .span small, .s4-ld-who small, .gm-side small, .gm-ls b, .tot, .gm-pf-set em, .gm-pf-txt small, .s4-news-txt small, .ev-bw,
   .f1-fl, .f1-move, .f1-twins, .f1-step small, .tl-badge, .li i, .tl-when small, .oly-game small, .st-l10c, .s4-stage-lg, .s4-stage-live, .tl-sub, .sw-badge, .muted.st-hint) { font-size: max(14px, .9rem); }
 html:not(.layout-tv) .sx2 :is(small, dt, .oly-count span, .f1h-count span, .sg-field li > *, .sg-bouts li > *, .tm-date, .tm-ha, .tm-t, .tm-res, .pp-tile em, .f1-tname small, .f1-step span, .f1-tgap, .f1-tpos, .li b) { font-size: max(14px, .9rem); }
@@ -23,7 +22,7 @@ html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
 html.layout-tv .sx2 :is(.gm-state, .gm-mid small, .gm-nets i, .gx-mid, .gm-h, .lg-h, .lg-h small, .s4-ld-who small, .span small, .gm-side small, .div span, .s4-news-txt p, .sg-day small,
   .s4-stage-h small, .s4-stage-t small, .tl-jump em, .lg-pill, .oly-game b, .oly-game small, .oly-tags span, .s4-kick, .muted, .f1h-nextsess, .f1-fl, .f1h-fl, .li b, .li i, .li span, .li em, .sg-state, .sg-cast, .sg-sub,
   .sg-more, .sg-rec, .st-grid.st-head > span, .st-l10c, .st-streak, .tl-badge, .tl-sub, .tl-when small, .sw-badge, .f1-twins, .f1-move, .f1-step small, .gp-tier, .gm-form em, .r-W, .r-L, .gm-series em,
-  .gm-pf-set em, .gm-pf-txt small, .ev-bw, .st-hint, .st-legend span, .s4-feat-name small, .g4-when small, .lg-mini-row i, .bk-h small, .gm-mb-l, .sm-fb-ends span, .sm-sub, .gm-mark,
+  .gm-pf-set em, .gm-pf-txt small, .ev-bw, .st-hint, .st-legend span, .g4-when small, .lg-mini-row i, .bk-h small, .gm-mb-l, .sm-fb-ends span, .sm-sub, .gm-mark,
   .pp-kicker, .pp-chip, .tm-nextcard small, .tm-nextcard em, .tm-nx-when, .pp-tile span, .gp-panel h3, .tp-fcol b, .tp-fcol small, .sm-set small, .f1-chip, .f1-chip b, .div dt, .h3 small, .tp-up small) { font-size: max(1.4rem, var(--tv-lab)); }
 html.layout-tv .sx2 :is(.st-move, .lg-mini-mv) { font-size: max(1.1rem, 16px); }
 html.layout-tv .sx2 :is(.s4-ld-val, [data-testid^="leader-row"] em, .gm-ls b, .tot, .win, .gm-ls-row > span, .gm-sc, .dl > dd, .div dd, .sm-set b, .ev-corner span, .lg-mini-row em, .sm-key b) { font-size: max(1.75rem, var(--tv-dat)); }
@@ -135,8 +134,8 @@ html.layout-tv body .sx2 :is(.f1-name, .f1-slot > span) { font-size: max(1.4rem,
 
 /* ---- floors, round 2 (the audit now measures aria-hidden text, the hub's Leagues view, upcoming-game pages and the empty timeline) ---- */
 @media (max-width: 760px) { .sx2 .st-team .tb-fallback { display: none; } }
-html:not(.layout-tv) body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .ld-short, .st-abbr, .sm-fb-q, .sm-fb-y, .sm-fb-res, .gm-clockline) { font-size: max(14px, .9rem); }
-html.layout-tv body .sx2 :is(.tl-mark span, .sx-kicker, .sx-chip, .sx-t-head > b, .sx-t-head .sx-chip, .sx-meta, .ld-name, .ld-fav, .ld-live, .gm-clockline, .sm-fb-q, .sm-fb-y, .sm-fb-res) { font-size: max(1.4rem, var(--tv-lab)); }
+html:not(.layout-tv) body .sx2 :is(.tl-mark span, .st-abbr, .sm-fb-q, .sm-fb-y, .sm-fb-res, .gm-clockline) { font-size: max(14px, .9rem); }
+html.layout-tv body .sx2 :is(.tl-mark span, .gm-clockline, .sm-fb-q, .sm-fb-y, .sm-fb-res) { font-size: max(1.4rem, var(--tv-lab)); }
 html.layout-tv body .sx2 :is(.f1-ring > b) { font-size: max(1.75rem, var(--tv-dat)); }
 /* the time rail's vertical captions (Recorded / Live / Coming up) take the width a 14px line needs */
 .sx2 .tl-mark span { letter-spacing: .1em; }
@@ -160,9 +159,6 @@ html body .sx2 svg text.sm-t:not(.end), html body .sx2 svg text.f1-axis, html bo
 /* the matchup strip's date wraps in the room between the two team codes */
 .sx2 .gx-mid { white-space: normal; flex: 1 1 0; min-width: 0; justify-content: center; text-align: center; }
 @media (max-width: 420px) { .sx2 .gm-pf-ph { width: 3.4rem; height: 3.4rem; right: .6rem; font-size: 1.2rem; } .sx2 .gm-pf-txt.has-ph { max-width: none; padding-right: 4.4rem; } }
-/* ticker tile header: the league mark and a long state chip ("Starts in 3 h 49 min") share the tile; the chip drops under the mark instead of running past the tile's edge */
-.sx2 .sx-t-head { flex-wrap: wrap; gap: .3rem .5rem; justify-content: flex-start; }
-.sx2 .sx-t-head .sx-chip { white-space: normal; max-width: 100%; }
 /* timeline tiles: a long title or subtitle wraps onto as many lines as it needs instead of being cut (a 2-line clamp cut the guide's 3-line
    "Coastal Football League: Harbour City vs Lakeshore" on a phone; which programme lands there depends on the clock) */
 .sx2 .tl-title, .sx2 .tl-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
@@ -184,9 +180,9 @@ html.layout-tv body .sx2 .live-pill { font-size: max(1.4rem, var(--tv-lab)); }
 /* an empty timeline's note (every instance: a league page's bled Watch rail, the F1 and team rails, the hub) holds the page gutter and does not move with the bleed */
 html body .sx2 .tl-empty, html body .sx2 .s4-bleed .tl-empty { box-sizing: border-box; margin-left: 0; margin-right: 0; padding-left: var(--gutter, 16px); padding-right: var(--gutter, 16px); text-align: left; }
 /* TV: what measured 21.7px (1.35rem) or less against the 22px label floor / 28px figure floor. Long text wraps; nothing ends in an ellipsis */
-html.layout-tv body .sx2 :is(.s4-stage-t > b, .sx-t-row > span, .s4-chan-meta > b, .gm-clock, .tl-quiet b, .tl-quiet small, .tl-when b) { font-size: max(1.4rem, var(--tv-lab)); }
-html.layout-tv body .sx2 :is(.s4-stage-item > em, .sx-t-row > em, .gm-mb-v) { font-size: max(1.75rem, var(--tv-dat)); }
-.sx2 :is(.sx-t-row > span, .s4-chan-meta > b, .s4-chan-meta > small, .lg-mini-row > span) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } /* the programme and team names wrap rather than lose their last letters (CI's fonts cut "Desert Basketball Tonight" and "Golden Bay Mariners") */
+html.layout-tv body .sx2 :is(.s4-stage-t > b, .s4-chan-meta > b, .gm-clock, .tl-quiet b, .tl-quiet small, .tl-when b) { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv body .sx2 :is(.s4-stage-item > em, .gm-mb-v) { font-size: max(1.75rem, var(--tv-dat)); }
+.sx2 :is(.s4-chan-meta > b, .s4-chan-meta > small, .lg-mini-row > span) { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; } /* the programme and team names wrap rather than lose their last letters (CI's fonts cut "Desert Basketball Tonight" and "Golden Bay Mariners") */
 .sx2 .tl-quiet { aspect-ratio: auto; min-height: 9rem; }
 /* the hub's live-card titles and the app's toasts (a "ready to watch" notice lands on top of a sports page) at the floors */
 html:not(.layout-tv) body :is(.sx2 .card-title, .toast) { font-size: max(14px, .98rem); }
@@ -196,7 +192,6 @@ html:not(.layout-tv) body :is(.sx2 .oly-tags span, .sx2 .f1h-sub, .f1p .f1h-sub,
 html:not(.layout-tv) body .sx2 .bk-live { font-size: max(14px, .9rem); }
 /* a standings row on a phone (eight columns) has room for the code OR a crest beside it: the fallback badge is already hidden there, a real crest goes the same way (the code never ends in an ellipsis); a featured team's name wraps */
 @media (max-width: 760px) { .sx2 .st-team img.tb { display: none; } }
-.sx2 .s4-feat-name b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
 /* the post-game story line on a game card: sports4's TV size (1.15rem = 18.5px) sat under the 22px label floor; it wraps */
 html.layout-tv body .sx2 .sg-card.g4 .sg-story { font-size: max(1.4rem, var(--tv-lab)); }
 html:not(.layout-tv) body .sx2 .sg-card.g4 .sg-story { font-size: max(14px, .9rem); }

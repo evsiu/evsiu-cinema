@@ -136,11 +136,6 @@ export class DownloadEngine {
     return this.d.meta.all();
   }
 
-  /** is this one being worked on in this tab */
-  isRunning(id: string): boolean {
-    return this.running.has(id);
-  }
-
   /** the licence and stream for a new copy. A licence this device holds at the server without a copy here (deleted with no connection,
    *  or the browser cleared its storage) used to refuse the download as "already downloaded" for up to two weeks: it is given back first */
   private async create(o: StartOpts): ReturnType<DownloadApi['create']> {

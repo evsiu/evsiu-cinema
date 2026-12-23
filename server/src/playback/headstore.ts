@@ -440,10 +440,6 @@ export class HeadStore {
     if (e.pinned && this.cfg.pinnedDir) await Promise.all(PARTS.map((p) => rm(join(this.cfg.pinnedDir!, `${e.id}.${p}`), { force: true })));
   }
 
-  async clear(): Promise<void> {
-    for (const e of [...this.entries.values()]) await this.drop(e);
-  }
-
   /** may this entry be filled now? Under memory pressure (prefetch off) only the playing title is */
   private fillable(e: HeadEntry): boolean {
     if (e.notBefore && e.notBefore > this.now()) return false;

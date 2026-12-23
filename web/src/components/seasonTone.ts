@@ -7,8 +7,6 @@
 
 /** the ratio the scrim ALONE is solved for (3:1 is AA for large text); the label's shadow stack adds the rest: the lab measured the pair at >= 7.5:1 (p5 of glyph pixels) on every tile, 4.5:1 is the gate */
 export const TARGET = 3.4;
-/** a scrim that is safe on ANY art (white included): used until the picture has been read, and when it cannot be */
-export const SAFE_ALPHA = 0.5;
 export const MIN_ALPHA = 0.34;
 export const MAX_ALPHA = 0.9;
 /** the label's zone, as fractions of the tile: from here to the bottom edge, inside the side margins */

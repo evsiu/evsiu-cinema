@@ -208,9 +208,6 @@ export class Companions {
   of(itemId: string): CompanionRecord[] {
     return [...this.recs.values()].filter((r) => r.itemId === itemId && r.status === 'ready');
   }
-  all(): CompanionRecord[] {
-    return [...this.recs.values()];
-  }
 
   /**
    * queue the missing languages of a title (no-op when off, already done, or out of tries). `first`: someone asked for it from the title's

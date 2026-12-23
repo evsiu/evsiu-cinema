@@ -97,7 +97,4 @@ export class ArrDegraded {
     return { ...r, event: { ...base, degraded: d, stale: true } };
   }
 
-  forget(key: string): void {
-    this.m.delete(key);
-  }
 }
