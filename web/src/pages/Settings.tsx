@@ -28,6 +28,7 @@ import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useInitialFocus } from '../nav/spatial';
 import { dirOfKey } from '../nav/keys';
+import { useRewriteAddress } from '../nav/rewrite';
 import { scrollTo as glideTo } from '../nav/scrollAnim';
 import { FieldRow } from '../components/FieldRow';
 import { ProfileAvatar } from '../components/Avatar';
@@ -777,9 +778,10 @@ export default function SettingsPage() {
   });
 
   // an old anchor link (#notifications, #tmdb) opens its category
+  const rewrite = useRewriteAddress();
   useEffect(() => {
     const id = ANCHOR_TO_CATEGORY[loc.hash.replace(/^#/, '')];
-    if (id && cats.some((c) => c.id === id)) nav(`/settings/${id}${loc.search}`, { replace: true });
+    if (id && cats.some((c) => c.id === id)) rewrite(`/settings/${id}${loc.search}`);
   }, [loc.hash]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const known = cats.find((c) => c.id === section);
