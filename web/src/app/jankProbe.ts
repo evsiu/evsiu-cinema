@@ -12,8 +12,13 @@ const MIN_GAP_MS = 30_000;
 const IDLE_FLUSH_MS = 30_000;
 let idleT: ReturnType<typeof setTimeout> | undefined;
 
-interface Acc { keys: number[]; frames: number[]; routes: Map<string, number>; /** the same frames by kind of press: up / down moves the page, left / right one row, OK opens something */ by: Record<string, number[]> }
-const acc: Acc = { keys: [], frames: [], routes: new Map(), by: {} };
+/** one press on a tab of the top bar, in ms from the press: the tab shows as chosen, the new page is on screen (null: not within TAB_MS), the longest wait between two frames */
+export interface TabSwitch { mark: number | null; page: number | null; hold: number }
+const TAB_MS = 4000;
+let tabRun = 0;
+
+interface Acc { keys: number[]; frames: number[]; routes: Map<string, number>; /** the same frames by kind of press: up / down moves the page, left / right one row, OK opens something */ by: Record<string, number[]>; tabs: TabSwitch[] }
+const acc: Acc = { keys: [], frames: [], routes: new Map(), by: {}, tabs: [] };
 let kind = '';
 let until = 0;
 let raf = 0;
@@ -43,6 +48,46 @@ export function summarise(keys: number[], frames: number[]): Record<string, numb
   };
 }
 
+/** "4 mark 14 30 page 420 610 hold 310 480": switches, then the middle and the longest of each; "late 1" counts pages that never came in time (exported for tests) */
+export function tabLine(tabs: TabSwitch[]): string {
+  if (!tabs.length) return '';
+  const part = (name: 'mark' | 'page' | 'hold') => {
+    const xs = tabs.map((t) => t[name]).filter((x): x is number => x !== null);
+    return xs.length ? ` ${name} ${Math.round(q(xs, 0.5))} ${Math.round(Math.max(...xs))}` : '';
+  };
+  const late = tabs.filter((t) => t.page === null).length;
+  return `${tabs.length}${part('mark')}${part('page')}${part('hold')}${late ? ` late ${late}` : ''}`;
+}
+
+/** what is on screen: the page's element and name (Movies and Shows reuse one element); null while it is only a loading shape */
+function pageNow(): { el: Element; id: string } | null {
+  const el = document.querySelector('.page');
+  return el && el.getAttribute('aria-busy') !== 'true' ? { el, id: el.getAttribute('data-testid') ?? '' } : null;
+}
+
+/** OK on a tab that isn't the chosen one: follow it frame by frame until its page is up. The browser draws no frame while a page is swapped in,
+ *  so the first frame that finds the new page is the one that shows it. */
+function watchTab(t0: number): void {
+  const tab = document.querySelector('.tabbar .tab.is-focused');
+  if (!tab || tab.classList.contains('active')) return;
+  const run = ++tabRun;
+  const from = pageNow();
+  const r: TabSwitch = { mark: null, page: null, hold: 0 };
+  let last = t0;
+  const look = () => {
+    if (run !== tabRun) return; // another tab was pressed meanwhile: this one is not a whole switch
+    const now = performance.now();
+    r.hold = Math.max(r.hold, Math.round(now - last));
+    last = now;
+    if (r.mark === null && tab.classList.contains('active')) r.mark = Math.round(now - t0);
+    const at = pageNow();
+    if (at && (at.el !== from?.el || at.id !== from.id)) r.page = Math.round(now - t0);
+    if (r.page === null && now - t0 < TAB_MS) return void requestAnimationFrame(look);
+    acc.tabs.push(r);
+  };
+  requestAnimationFrame(look);
+}
+
 function flush(force = false): void {
   if (!acc.keys.length) return;
   const now = Date.now();
@@ -55,6 +100,7 @@ function flush(force = false): void {
     routes,
     // "v 96 100 41": presses' frames, 95 % gap, share over 25 ms
     by: Object.entries(acc.by).map(([k, f]) => { const x = summarise([], f); return `${k} ${x.frames} ${x.frameP95} ${x.over25}`; }).join(', '),
+    tabs: tabLine(acc.tabs),
     vw: innerWidth,
     vh: innerHeight,
     dpr: devicePixelRatio,
@@ -65,6 +111,7 @@ function flush(force = false): void {
   acc.frames = [];
   acc.routes.clear();
   acc.by = {};
+  acc.tabs = [];
 }
 
 function tick(t: number): void {
@@ -101,6 +148,7 @@ export function startJankProbe(): void {
         acc.routes.set('/' + path, (acc.routes.get('/' + path) ?? 0) + 1);
         kind = e.key === 'Enter' ? 'ok' : e.key === 'ArrowUp' || e.key === 'ArrowDown' ? 'v' : 'h';
         until = t0 + WINDOW_MS;
+        if (kind === 'ok') watchTab(t0);
         if (!raf) raf = requestAnimationFrame(tick);
       },
       { capture: true, passive: true },
