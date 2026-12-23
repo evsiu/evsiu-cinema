@@ -101,7 +101,9 @@ jobs:
     # ~640 tests on one worker take about 100 min, so the suite is split across machines (each runs its own BFF build)
     name: Playwright e2e (mock + live-fake) ${{ matrix.shard }}/8
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # the slowest shard's tests take 45 min; the rest is room for a slow Ubuntu mirror (23 Dec 2026: 20-37 min to install packages,
+    # which ran a shard out of 60 min on integration: a cancelled CI holds the weekly release)
+    timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
