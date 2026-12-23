@@ -36,6 +36,18 @@ export function fadeSupported(): boolean {
   return !!d && typeof d.startViewTransition === 'function';
 }
 
+/**
+ * On a TV the bar goes first (23 Dec 2026, Edison: "moving between tabs is a little slow, especially the animation on the top bar"). Nothing on the
+ * screen moves while the new page is built, 0.2 to 0.9 s there, so a press did nothing at all for that long and the underline then jumped. Now the
+ * new tab is marked and its underline slides for SLIDE_MS (zl-black-glass.css) with the old page still up, and only then the page changes.
+ */
+const hasClass = (c: string): boolean => !!doc()?.documentElement?.classList?.contains(c);
+const barFirst = (): boolean => hasClass('layout-tv');
+export const SLIDE_MS = 150;
+/** a 4K TV box (the Zidoo): blending two full 3840 x 2160 pictures on every frame is too much, so a page changes in one step there. It still runs as a
+ *  transition (without a fade, styles/glass-baked.css), so the old page shows until the new one's pictures are in; an in-page switch is applied at once */
+const noBlend = (): boolean => hasClass('glass-baked');
+
 let running = false;
 /** a page switch is waiting for its new screen: a page that mounts now comes in by the cross-fade (art/reveal.ts asks) */
 let waiting = false;
@@ -163,7 +175,8 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     setPending(null);
     return false;
   }
-  const ready = prepare?.(to, from) ?? null;
+  const needs = prepare?.(to, from) ?? null;
+  const ready = barFirst() ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
   if (!ready) {
     setPending(null);
     start(update, true);
@@ -231,6 +244,6 @@ export function setRevealWaiter(fn: () => Promise<void>): void {
  * params) is waited for until its route commits.
  */
 export function fadeSwap(update: () => void): void {
-  if (!allowed()) return update();
+  if (noBlend() || !allowed()) return update();
   start(update, false);
 }

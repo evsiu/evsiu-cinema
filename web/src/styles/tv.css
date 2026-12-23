@@ -4,6 +4,18 @@ html.layout-tv .phone-search { display: none !important; }
 /* the top bar keeps the 10-foot safe zone: nothing above 54px, labels at the 22px floor. --tab-h grows by the same amount the bar
    moves down, so every page that offsets itself with calc(var(--tab-h) + ...) clears the bar exactly as before */
 html.layout-tv { --tab-h: 6.3rem; }
+/* a TV with a full 1280 or 1920 px page (Zidoo, Samsung, LG): the 22px floor left the bar's words at 2 % of the screen height, a quarter smaller than on a
+   Fire TV (2.9 %, a 960 px page). Sized from the screen there: about 28px words in a 72px bar at 1080p (23 Dec 2026, Edison: "it feels a little small") */
+@media (min-width: 1101px) {
+  html.layout-tv { --tab-h: calc(6.3rem + 0.75vw); }
+  html.layout-tv .tabbar .tab { height: 3.15vw; font-size: 1.46vw; padding: 0 1.1vw; }
+  html.layout-tv .tabbar .tab svg { width: 1.6vw; height: 1.6vw; }
+  html.layout-tv .top-right .icon-btn, html.layout-tv .top-right .avatar-btn { width: 3.3vw; height: 3.3vw; }
+  html.layout-tv .top-right .icon-btn svg { width: 1.6vw; height: 1.6vw; }
+  html.layout-tv .page.live-page.lv2 { padding-top: calc(var(--tab-h) + 2.2rem); } /* the guide's own bar sat 4px under this one */
+  html.layout-tv .tabbar-wrap .brand-word { font-size: 1.7vw; }
+  html.layout-tv .tabbar-wrap .brand-seal { width: 3vw; height: 3vw; }
+}
 html.layout-tv .tabbar-wrap { padding-top: 3.4rem; }
 /* 8 tabs on the 960 px wide TV viewport: the label floor (--tv-lab) as the size and room between the labels (12 Dec, Edison:
    the Fire Stick top bar was "too cramped" at 1.4rem with 0.5rem sides) */
