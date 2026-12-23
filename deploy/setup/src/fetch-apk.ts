@@ -119,6 +119,9 @@ function readJson<T>(path: string, fallback: T): T {
   }
 }
 
+/** the longest one download may take: the Zidoo's build (about 340 MB) on a slow home line needs far more than 10 minutes */
+export const DOWNLOAD_MS = 60 * 60_000;
+
 function writeAtomic(path: string, data: string | Uint8Array, mode = 0o644): void {
   const tmp = `${path}.part`;
   writeFileSync(tmp, data, { mode });
@@ -139,16 +142,16 @@ export async function fetchReleases(o: FetchOptions): Promise<FetchReport> {
 
   const open = async (asset: Asset): Promise<Response> => {
     // the asset API answers 302 to a short-lived storage URL: follow it WITHOUT the token
-    let res = await f(asset.url, { headers: { ...auth, Accept: 'application/octet-stream' }, redirect: 'manual', signal: AbortSignal.timeout(10 * 60_000) });
+    let res = await f(asset.url, { headers: { ...auth, Accept: 'application/octet-stream' }, redirect: 'manual', signal: AbortSignal.timeout(DOWNLOAD_MS) });
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const loc = res.headers.get('location');
       if (!loc) throw new Error(`${asset.name}: redirect without Location`);
-      res = await f(loc, { headers: { 'User-Agent': 'evsiu-apk-fetch' }, signal: AbortSignal.timeout(10 * 60_000) });
+      res = await f(loc, { headers: { 'User-Agent': 'evsiu-apk-fetch' }, signal: AbortSignal.timeout(DOWNLOAD_MS) });
     }
     if (!res.ok) throw new Error(`${asset.name}: HTTP ${res.status}`);
     return res;
   };
-  /** straight to disk, hashed on the way: the Zidoo's build is about 180 MB and this container has 256 MB */
+  /** straight to disk, hashed on the way: the Zidoo's build is about 340 MB and this container has 256 MB */
   const downloadTo = async (asset: Asset, path: string): Promise<{ sha256: string; size: number }> => {
     const res = await open(asset);
     if (!res.body) throw new Error(`${asset.name}: empty answer`);

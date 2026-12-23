@@ -71,14 +71,25 @@ export function tvAppsProblem(newest) {
   return '';
 }
 
+// A CI run on integration that ran out of time (a slow machine or package mirror, not a failed test) stays "cancelled" until the
+// next push, and would hold every release until then. It is started again here, at most twice; a failed test never is, nor a run
+// someone stopped by hand.
+export const MAX_CI_TRIES = 3;
+export function ranOutOfTime(run, jobs) {
+  if (run.status !== 'completed' || run.conclusion !== 'cancelled' || run.run_attempt >= MAX_CI_TRIES) return false;
+  const bad = jobs.filter((j) => j.conclusion !== 'success' && j.conclusion !== 'skipped');
+  return bad.length > 0 && bad.every((j) => j.notes.some((n) => /exceeded the maximum execution time/.test(n)));
+}
+
 const prLine = (p) => `#${p.number} "${p.title}" by ${p.author}${p.base === 'integration' ? '' : ` (into ${p.base})`}`;
 
-async function gh(path) {
+async function gh(path, method = 'GET') {
   const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/${path}`, {
+    method,
     headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
   });
   if (!r.ok) throw new Error(`HTTP ${r.status} on ${path}`);
-  return r.json();
+  return method === 'GET' ? r.json() : null;
 }
 async function openApprovedPrs() {
   const prs = [];
@@ -93,14 +104,27 @@ async function openApprovedPrs() {
   return prs;
 }
 
+async function newestCi(sha) {
+  const runs = (await gh(`actions/runs?head_sha=${sha}&event=push&per_page=50`)).workflow_runs.filter((w) => w.name === 'CI');
+  return runs.sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
+}
+/** true = the CI run on this commit had run out of time and is running again now */
+async function restartedCi(sha) {
+  const run = await newestCi(sha);
+  if (run?.conclusion !== 'cancelled') return false;
+  const jobs = (await gh(`actions/runs/${run.id}/jobs?per_page=100`)).jobs;
+  for (const j of jobs) {
+    const bad = j.conclusion !== 'success' && j.conclusion !== 'skipped';
+    j.notes = bad ? (await gh(`check-runs/${j.id}/annotations`)).map((a) => a.message) : [];
+  }
+  if (!ranOutOfTime(run, jobs)) return false;
+  await gh(`actions/runs/${run.id}/rerun-failed-jobs`, 'POST');
+  return true;
+}
 async function ciPassed(sha) {
-  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/runs?head_sha=${sha}&event=push&per_page=50`, {
-    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
-  });
-  if (!r.ok) return `couldn't read CI (HTTP ${r.status})`;
-  const runs = (await r.json()).workflow_runs.filter((w) => w.name === 'CI');
-  if (!runs.length) return 'CI has not run on it yet';
-  const last = runs.sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))[0];
+  let last;
+  try { last = await newestCi(sha); } catch (e) { return `couldn't read CI (${e.message})`; }
+  if (!last) return 'CI has not run on it yet';
   if (last.status !== 'completed') return 'CI is still running on it';
   return last.conclusion === 'success' ? '' : `CI ${last.conclusion} on it`;
 }
@@ -115,6 +139,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const home = prev ? await homeChanged(prev).catch(() => false) : false;
   if (home) say('evsiu Home has a newer build than the last release.');
   if (Number(changes) === 0 && !home) skip(`nothing changed since ${prev}`);
+  // looked at every day, also when no release is due: by the day one is, integration's CI has its answer
+  try {
+    if (await restartedCi(head)) skip(`integration ${head.slice(0, 7)}: its CI had run out of time and was started again`);
+  } catch (e) { say(`::warning::couldn't look at or restart integration's CI (${e.message})`); }
   const ageDays = prev ? (Date.now() / 1000 - Number(git('log', '-1', '--format=%ct', prev))) / 86400 : Infinity;
   const every = Number(env.RELEASE_EVERY_DAYS || 7);
   if (!manual && ageDays < every) skip(`${prev} is ${ageDays.toFixed(1)} days old (a release goes out every ${every} days; "Run workflow" ships now)`);
