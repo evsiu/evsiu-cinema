@@ -226,22 +226,21 @@ fi
 bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
 
 # the server is away when the app opens (every server update restarts it): the app says so and opens the page by itself once it is back.
-# The emulator's own firewall refuses the connection, like a stopped server does.
-adb root > /dev/null 2>&1; sleep 4; adb wait-for-device
-BLOCK="OUTPUT -p tcp --dport 4319 -j REJECT --reject-with tcp-reset"
+# The runner's firewall refuses the connection, like a stopped server does (the emulator's 10.0.2.2 is the runner's 127.0.0.1).
+BLOCK="INPUT -i lo -p tcp --dport 4319 -j REJECT --reject-with tcp-reset"
 adb shell am force-stop $PKG
-if adb shell iptables -I $BLOCK > "$OUT/iptables.txt" 2>&1; then
+if sudo -n iptables -I $BLOCK > "$OUT/iptables.txt" 2>&1; then
   adb logcat -c || true
   adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 12
   shot 7d-server-away; away=$(screen_text)
-  adb shell iptables -D $BLOCK
+  sudo -n iptables -D $BLOCK
   sleep 36
   shot 7e-server-back
   log=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(server is back|check: .*|rescue: .*)' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
   case "$away" in *"reach your evsiu Media server"*) note "ok: the app says that the server is away";; *) note "FAIL: no word about the server being away: $away"; fail=1;; esac
   case "$log" in *"server is back"*"check: fine"*|*"check: fine"*"server is back"*) note "ok: the page opened by itself once the server was back: $log";; *) note "FAIL: the app did not come back by itself: $log | $(screen_text)"; fail=1;; esac
 else
-  note "warn: this image has no firewall to stop the server with: $(head -c 200 "$OUT/iptables.txt")"
+  note "warn: this machine has no firewall to stop the server with: $(head -c 200 "$OUT/iptables.txt")"
 fi
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
