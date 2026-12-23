@@ -1,6 +1,6 @@
 // The LG webOS app (clients/webos) is a small launcher: it asks for the home server once, then shows the server's own web app
 // in a full-screen frame, so the TV always runs the build the NAS serves (no reinstall for updates). The web app talks back to
-// the launcher with two messages: leave the app (Back on the profile picker, or a quick double Back on a top-level page, like
+// the launcher with two messages: leave the app (Back on the profile picker, or a second Back on Home, native/leave.ts, like
 // the Android TV app) and change the server (Settings). In the TV's own browser, or any page that is not framed by the
 // launcher, everything here is inert.
 import { isWebOsUa } from '../../../shared/quality/caps';
@@ -46,13 +46,4 @@ export function webOsExit(): boolean {
 /** back to the launcher's server screen */
 export function webOsChangeServer(): void {
   if (inWebOsShell()) tell('change-server');
-}
-
-let lastBack = 0;
-/** Back on a top-level page in the LG app: a second Back within 350 ms leaves the app (the Android TV app's rule) */
-export function webOsDoubleBackExit(now = Date.now()): boolean {
-  if (!inWebOsShell()) return false;
-  const quick = now - lastBack < 350;
-  lastBack = now;
-  return quick && webOsExit();
 }

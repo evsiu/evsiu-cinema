@@ -49,6 +49,7 @@ class MainActivity : TvActivity(), PageHost {
     override var base: String = ""
         private set
     private var lastBack = 0L
+    private var lastBackPath = ""
 
     /** a voice / deep-link request that arrived before the page was ready (cold start): the first load opens it */
     private var pendingPath: String? = null
@@ -107,7 +108,9 @@ class MainActivity : TvActivity(), PageHost {
         // saved copies whose time is up are deleted on start (and any download the app was closed in the middle of carries on)
         Thread { try { OfflineDownloads.sweep(this) } catch (_: RuntimeException) { /* next start */ } }.start()
         // a rebuild (the page's engine died) keeps the intent it was opened with: following it again would start that film a second time
-        pendingPath = if (savedInstanceState == null) voicePath(intent) else null
+        // (nor when the app is picked from the recent apps: Android hands it the link of last time)
+        val again = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        pendingPath = if (savedInstanceState == null && !again) voicePath(intent)?.let { VoiceLink.linked(it) } else null
         // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
         if (savedInstanceState == null || pendingPath != null || !page.restore(savedInstanceState)) load() else watchPage(LOAD_CHECK_MS)
     }
@@ -234,8 +237,17 @@ class MainActivity : TvActivity(), PageHost {
         }
         val path = voicePath(intent) ?: return
         if (!::page.isInitialized || base.isEmpty()) return
-        pendingPath = path
+        // from another app (evsiu Home): Back returns there. A voice request over this app, or over its player, stays in this app
+        pendingPath = if (away && PlayerHub.owner == null) VoiceLink.linked(path) else path
         load()
+    }
+
+    /** something else has been on screen since this page was last in front: another app, or our own player */
+    private var away = false
+
+    override fun onStop() {
+        away = true
+        super.onStop()
     }
 
     private fun showOffline(detail: String) {
@@ -332,15 +344,24 @@ class MainActivity : TvActivity(), PageHost {
         if (offline.visibility == View.VISIBLE) return finish()
         if (!::page.isInitialized) return finish()
         val path = page.url?.let { Uri.parse(it).path } ?: "/"
-        if (path == "/profiles" || path == "/server-setup") return finish()
-        // the web app's own back stack (panels, pages, sidebar) listens for Escape; a quick double Back on a top-level
-        // page (where Back opens the sidebar) leaves the app like the tvOS TV app does from its sidebar
+        if (path == "/server-setup") return finish()
+        // a film or title another app opened, still loading: nothing of ours is behind it, so Back takes it back there at once
+        if (page.loading && VoiceLink.isLinked(page.url)) return finish()
+        // two quick presses count only when both were on Home: the first of two on another page used to close the app by accident
         val now = SystemClock.uptimeMillis()
-        if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
+        val twiceOnHome = path == "/" && lastBackPath == "/" && now - lastBack < 350
         lastBack = now
+        lastBackPath = path
+        // the web app's own back stack (panels, pages, leaving from Home: web/src/native/leave.ts) listens for Escape
         page.back()
-        // the page took the press only if its script still runs; a page that is still loading gets longer
-        askPage("1", if (page.loading) 12_000 else 4_000) { v -> if (v == null) rescue("back") }
+        // the page took the press only if its script still runs; a page that is still loading gets longer. A server whose web app does
+        // not leave by itself yet keeps the old way out
+        askPage("window.__evsiuBackRule?2:1", if (page.loading) 12_000 else 4_000) { v ->
+            when {
+                v == null -> rescue("back")
+                v == "1" && !page.loading && (path == "/profiles" || twiceOnHome) -> finish()
+            }
+        }
     }
 
     /**
@@ -355,6 +376,7 @@ class MainActivity : TvActivity(), PageHost {
     override fun onResume() {
         super.onResume()
         front = true
+        away = false
         if (::page.isInitialized) page.resume()
         // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
         // this activity resumes behind it: clearing the flag then let an update install mid-film
@@ -424,6 +446,5 @@ class MainActivity : TvActivity(), PageHost {
             "var n=document.getElementById('npv-bg');if(n){var nc=getComputedStyle(n);o.push('npv-bg '+nc.display+' '+nc.left+','+nc.top+' '+nc.width+'x'+nc.height+' sh='+nc.boxShadow.slice(0,40));}" +
             "o.push('cs='+getComputedStyle(document.documentElement).colorScheme);return o.join(' | ');})()"
         const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
-        val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
     }
 }
