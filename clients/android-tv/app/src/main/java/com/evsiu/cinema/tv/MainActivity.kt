@@ -92,7 +92,7 @@ class MainActivity : TvActivity(), PageHost {
         base = server
         setContentView(R.layout.activity_main)
         offline = findViewById(R.id.offline)
-        findViewById<Button>(R.id.retry).setOnClickListener { load() }
+        findViewById<Button>(R.id.retry).setOnClickListener { wait.reset(); reopen() }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
         updatePill = findViewById(R.id.update_pill)
         updatePill.setOnClickListener { openUpdates() }
@@ -128,6 +128,58 @@ class MainActivity : TvActivity(), PageHost {
 
     override fun onPageError(description: String) {
         showOffline("${getString(R.string.offline_body)} ($description)")
+        ui.removeCallbacks(serverLook)
+        ui.postDelayed(serverLook, wait.failed())
+    }
+
+    // ---------------------------------------------------------------- the server is away: open the page as soon as it is back
+
+    private val wait = com.evsiu.cinema.core.ServerWait()
+    private var looking = false
+
+    /** the page that could not be loaded (a voice search or an evsiu:// link keeps its target) */
+    private var lastPath = "/"
+
+    private val serverLook = Runnable { lookForServer() }
+
+    private fun lookForServer() {
+        if (!front || looking || isFinishing || offline.visibility != View.VISIBLE) return
+        looking = true
+        val url = "$base/healthz"
+        Thread {
+            var conn: java.net.HttpURLConnection? = null
+            val up = try {
+                conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 4_000
+                    readTimeout = 4_000
+                    useCaches = false
+                    instanceFollowRedirects = false
+                    setRequestProperty("Connection", "close")
+                }
+                com.evsiu.cinema.core.ServerWait.up(conn.responseCode)
+            } catch (_: Exception) {
+                false
+            } finally {
+                conn?.disconnect()
+            }
+            ui.post {
+                looking = false
+                if (!front || isFinishing || isDestroyed || offline.visibility != View.VISIBLE) return@post
+                if (up) {
+                    android.util.Log.i("EvsiuPage", "server is back") // read by emulator-smoke.sh
+                    wait.reopened()
+                    reopen()
+                } else {
+                    ui.postDelayed(serverLook, wait.next())
+                }
+            }
+        }.start()
+    }
+
+    private fun reopen() {
+        // (a page that reloaded itself during the outage was not opened by load(): its own address then)
+        pendingPath = pendingPath ?: lastPath.takeIf { it != "/" } ?: com.evsiu.cinema.core.PageRescue.path(base, page.url)
+        load()
     }
 
     override fun onPageGone() {
@@ -157,6 +209,8 @@ class MainActivity : TvActivity(), PageHost {
         // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
         val path = pendingPath ?: "/"
         pendingPath = null
+        lastPath = path
+        ui.removeCallbacks(serverLook)
         page.load(base + VoiceLink.withTvLayout(path))
         watchPage(LOAD_CHECK_MS)
     }
@@ -189,7 +243,7 @@ class MainActivity : TvActivity(), PageHost {
             val verdict = com.evsiu.cinema.core.PageRescue.verdict(v)
             android.util.Log.i("EvsiuPage", "check: $verdict") // read by emulator-smoke.sh
             when (verdict) {
-                com.evsiu.cinema.core.PageRescue.FINE -> Unit
+                com.evsiu.cinema.core.PageRescue.FINE -> wait.reset()
                 // the page is alive but could not run the check: that says nothing about what it shows, so it is never reloaded for it
                 com.evsiu.cinema.core.PageRescue.UNKNOWN -> DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page check", "answer" to v?.take(80), "url" to page.url))
                 else -> rescue(verdict)
@@ -355,6 +409,7 @@ class MainActivity : TvActivity(), PageHost {
     override fun onResume() {
         super.onResume()
         front = true
+        if (::offline.isInitialized && offline.visibility == View.VISIBLE) ui.post(serverLook)
         if (::page.isInitialized) page.resume()
         // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
         // this activity resumes behind it: clearing the flag then let an update install mid-film
@@ -375,6 +430,7 @@ class MainActivity : TvActivity(), PageHost {
     override fun onPause() {
         front = false
         ui.removeCallbacks(pageCheck)
+        ui.removeCallbacks(serverLook)
         DiagSender.flushFrames()
         preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
