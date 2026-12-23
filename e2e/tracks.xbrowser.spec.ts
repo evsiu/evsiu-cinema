@@ -71,7 +71,8 @@ const jumps = (page: Page) => page.evaluate(() => {
     const v = document.querySelector<HTMLVideoElement>('.vp video')!;
     let last = v.currentTime;
     v.addEventListener('seeking', () => { if (Math.abs(v.currentTime - last) > 3) said.push(`${last.toFixed(1)} to ${v.currentTime.toFixed(1)}`); });
-    setInterval(() => (last = v.currentTime), 50);
+    // (a jump is marked at once, its event comes later: a sample in between would hide it)
+    setInterval(() => { if (!v.seeking) last = v.currentTime; }, 50);
   }
   return w.__jumps;
 });
