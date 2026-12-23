@@ -6,6 +6,7 @@ import { boxModel } from './deviceModel';
 
 /** a remote key or a command line: only the Android TV app can (its output reaches the server as a diagnostics report) */
 function onBox(c: TestCommand): void {
+  if (c.kind === 'bench') return void import('./bench').then((b) => b.runBench());
   void import('../native/bridge').then((b) => {
     if (c.kind === 'key') b.nativeKey(c.key);
     else if (c.kind === 'shell') b.nativeShell(c.id, c.cmd);
