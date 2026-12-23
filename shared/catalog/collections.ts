@@ -86,6 +86,8 @@ export interface CollectionSource {
   languages?: string[];
   runtime?: { gte?: number; lte?: number };
   voteAverageGte?: number;
+  /** the highest US film rating that suits the shelf (no R-rated film among cozy ones). TMDB can ask this for films only: series go by genre */
+  filmCert?: 'PG' | 'PG-13';
   /** vote-count floor per kind (default FLOORS) and an optional ceiling (hidden gems) */
   votes?: { movie?: number; tv?: number; lte?: number };
   /** release / first-air window (ISO dates) */
@@ -152,6 +154,10 @@ export const XMAS: string[] = ['christmas', 'santa claus', 'christmas eve', 'chr
 /** series about Christmas are comedies, animation or family shows; one Christmas scene gets a crime drama the tag too (Coyote) */
 const FESTIVE_TV = '35|16|10751|10762';
 const PRIDE = ['gay theme', 'gay relationship', 'gay romance', 'lesbian relationship', 'transgender', 'coming out', 'lgbt teen', 'sapphic', 'gay rights', 'lgbt rights'];
+/** talk shows and news */
+const TALK_NEWS = [10767, 10763];
+/** a comedy TMDB tags so is no comfort */
+const SOUR = ['dark comedy', 'black comedy', 'satire', 'suicide', 'pedophilia'];
 /** horror, thriller, crime */
 const DARK = [27, 53, 80];
 
@@ -478,13 +484,13 @@ export const COLLECTIONS: readonly CollectionDef[] = [
   { id: 'nordic-noir', title: 'Nordic Noir', subtitle: 'Cold cases, colder landscapes', group: 'genres', source: { movie: M('80|53|9648'), tv: M('80|9648|18'), languages: ['sv', 'da', 'no', 'is', 'fi'], votes: { movie: 80, tv: 20 } } },
 
   // ---------- moods ----------
-  { id: 'feel-good', title: 'Feel-Good Favourites', subtitle: 'Guaranteed to lift your evening', group: 'moods', kids: true, source: { movie: M('35|10751', { excludeGenres: DARK }), tv: M('35', { excludeGenres: DARK }), voteAverageGte: 7, votes: { movie: 1500, tv: 300 } } },
+  { id: 'feel-good', title: 'Feel-Good Favourites', subtitle: 'Guaranteed to lift your evening', group: 'moods', kids: true, source: { movie: M('35|10751', { excludeGenres: [...DARK, 28, 10752] }), tv: M('35', { excludeGenres: [...DARK, ...TALK_NEWS, 16, 18, 10759, 10765] }), filmCert: 'PG-13', excludeKeywords: SOUR, voteAverageGte: 7, votes: { movie: 1500, tv: 300 } } },
   { id: 'edge-of-seat', title: 'Edge-of-Your-Seat', subtitle: 'Tension from the first minute', group: 'moods', source: { movie: M('53'), tv: M('9648|80'), voteAverageGte: 7, votes: { movie: 2000, tv: 300 } } },
-  { id: 'tearjerkers', title: 'Tearjerkers', subtitle: 'Keep the tissues close', group: 'moods', source: { movie: M('18', { excludeGenres: [...DARK, 12, 28, 10751] }), tv: M('18', { excludeGenres: DARK }), keywords: ['tearjerker', 'terminal illness', 'grief'] } },
-  { id: 'cozy', title: 'Cozy Watches', subtitle: 'Blanket, tea, small towns', group: 'moods', kids: true, source: { movie: M('10749|10751', { excludeGenres: DARK }), tv: M('35', { excludeGenres: [...DARK, 10767] }), keywords: ['cozy', 'comforting', 'heartwarming', 'bakery', 'baking', 'wholesome'], voteAverageGte: 6.5 } },
+  { id: 'tearjerkers', title: 'Tearjerkers', subtitle: 'Keep the tissues close', group: 'moods', source: { movie: M('18', { excludeGenres: [...DARK, 12, 28, 35, 10751] }), tv: M('18', { excludeGenres: [...DARK, 35, 10765] }), keywords: ['tearjerker', 'terminal illness', 'grief'] } },
+  { id: 'cozy', title: 'Cozy Watches', subtitle: 'Blanket, tea, small towns', group: 'moods', kids: true, source: { movie: M('10749|10751', { excludeGenres: DARK }), tv: M('35', { requireGenres: [10751], excludeGenres: DARK }), filmCert: 'PG-13', excludeKeywords: SOUR, keywords: ['cozy', 'comforting', 'heartwarming', 'bakery', 'baking', 'wholesome'], voteAverageGte: 6.5 } },
   { id: 'mind-bending', title: 'Mind-Bending', subtitle: 'You’ll want to rewatch the ending', group: 'moods', source: { movie: M('', { excludeGenres: [16] }), tv: M(), keywords: ['twist ending', 'nonlinear timeline', 'unreliable narrator', 'dream'], voteAverageGte: 7, votes: { movie: 1500, tv: 200 } } },
-  { id: 'inspiring', title: 'Inspiring Stories', subtitle: 'Underdogs and triumphs', group: 'moods', kids: true, source: { movie: M('18', { excludeGenres: [...DARK, 14, 878] }), keywords: ['inspirational', 'underdog', 'perseverance'], voteAverageGte: 7 } },
-  { id: 'laugh-out-loud', title: 'Laugh-Out-Loud Comedies', subtitle: 'The big laughs', group: 'moods', source: { movie: M('35', { excludeGenres: [18, 27] }), tv: M('35', { excludeGenres: [18] }), voteAverageGte: 7, votes: { movie: 2500, tv: 500 } } },
+  { id: 'inspiring', title: 'Inspiring Stories', subtitle: 'Underdogs and triumphs', group: 'moods', kids: true, source: { movie: M('18', { excludeGenres: [...DARK, 14, 28, 37, 878, 10752] }), keywords: ['inspirational', 'underdog', 'perseverance'], voteAverageGte: 7 } },
+  { id: 'laugh-out-loud', title: 'Laugh-Out-Loud Comedies', subtitle: 'The big laughs', group: 'moods', source: { movie: M('35', { excludeGenres: [18, 27] }), tv: M('35', { excludeGenres: [18, ...TALK_NEWS] }), voteAverageGte: 7, votes: { movie: 2500, tv: 500 } } },
 
   // ---------- occasions ----------
   { id: 'date-night', title: 'Date Night', subtitle: 'Something you’ll both like', group: 'occasions', source: { movie: M('10749|35', { excludeGenres: [16, 10751, 27] }), voteAverageGte: 6.8, votes: { movie: 2000 } } },

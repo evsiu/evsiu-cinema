@@ -37,7 +37,7 @@ import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/
 import { parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
-import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
+import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
@@ -2114,12 +2114,31 @@ export class LiveCatalog {
     return this.cs!.combinedCredits(tmdbId, seerrUserId);
   }
 
+  /**
+   * How many episodes the shows have in which this person's one to three episodes may be most of it (a two-part drama's lead). TMDB's credits
+   * don't say, so the show is asked, and only when their first episode came with the show's own premiere. A show not answered in time stays
+   * unknown on this visit and is known on the next.
+   */
+  private async shortSeriesLengths(cast: SeerrCredit[]): Promise<Map<number, number>> {
+    const out = new Map<number, number>();
+    const tmdb = this.sharedTmdb;
+    if (!tmdb) return out;
+    const ids = [...new Set(cast.filter(maybeShortSeriesLead).map((c) => c.id))];
+    const read = mapLimit(ids, 6, async (id) => {
+      const n = await this.cache.get(`tvlen:${id}`, TTL.seerrPerson, async () => Number((await tmdb.raw(`/tv/${id}`, {}))?.number_of_episodes ?? 0)).catch(() => 0);
+      if (n) out.set(id, n);
+    });
+    await withTimeout(read.then(() => undefined), 1500, undefined);
+    return out;
+  }
+
   async person(s: Session, id: string): Promise<Person> {
     const pid = parsePersonId(id);
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
       const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.personCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
+      const lengths = await this.shortSeriesLengths(credits.cast);
       const life = { birthday: p.birthday, deathday: p.deathday };
       const today = new Date().toISOString().slice(0, 10);
       type Cls = PersonCredit & { cls: CreditClass };
@@ -2134,7 +2153,7 @@ export class LiveCatalog {
           seen.add(key);
           const { year, upcoming } = dateCredit(c, life, today);
           const nonFiction = isNonFiction(t.genres, c.genreIds);
-          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
+          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, seriesEpisodes: lengths.get(c.id), genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
           raw.push({
             title: t, role: c.character || c.job || '', side, cls,
             department: cls.chip === 'directing' ? 'Directing' : cls.chip === 'writing' ? 'Writing' : side === 'crew' ? 'Production' : 'Acting',
