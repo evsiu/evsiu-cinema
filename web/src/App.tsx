@@ -249,11 +249,13 @@ function Shell() {
   // after a moment, so the first press moves something and OK does something (the safety net under every page's useInitialFocus)
   useEffect(() => {
     if (loc.pathname.startsWith('/play')) return;
-    const t = setTimeout(() => {
-      if (!document.documentElement.classList.contains('kbd')) return;
+    const lost = () => {
       const cur = getCurrentFocusKey();
-      if (cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`)) return;
-      recoverFocus();
+      return document.documentElement.classList.contains('kbd') && !(cur && doesFocusableExist(cur) && document.querySelector(`[data-fk="${CSS.escape(cur)}"]`));
+    };
+    // (looked at twice: a sheet closing at that very moment is about to give the focus back to the control that opened it)
+    let t = setTimeout(() => {
+      if (lost()) t = setTimeout(() => lost() && recoverFocus(), 200);
     }, 1800);
     return () => clearTimeout(t);
   }, [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps

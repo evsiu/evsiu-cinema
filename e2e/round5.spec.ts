@@ -170,8 +170,10 @@ test('admin security: two-factor enrol with the demo code; the activity log reco
   await page.getByTestId('audit-open').click();
   await expect(page.getByTestId('audit-log')).toBeVisible();
   await expect(page.getByTestId('audit-log')).toContainText(/2fa|two-factor/i);
-  // history: export and the Maintainerr-protected list
+  // storage: the titles kept while someone is watching
+  await page.goto('/settings/server');
   await page.getByTestId('protected-open').click();
+  await page.getByTestId('code-input').fill('246810'); // two-factor is on now, and the page was reloaded
   await expect(page.getByTestId('protected-list')).toBeVisible();
 });
 

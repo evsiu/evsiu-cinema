@@ -86,5 +86,8 @@ What was wrong (reproduced with a held Down at 45 ms on Home, `scripts`-free: `e
   card to the left gutter, i.e. a screen at a time).
 * **Held-key hush.** `html.nav-hold` is on while a key repeats and for 250 ms after: decorative transitions (backdrop crossfade, ambient glow, tab
   bar tint) wait (tv.css).
+* **Lanes.** Columns side by side (Search: keyboard and results; Settings: its list and the open page) carry `data-nav-lane`. Up / Down stay in
+  the lane and past its end go to the top bar, never into the other column. A lane can name the focus key Left leaves it for as the
+  attribute's value (Settings: the open category).
 * **Probe.** `nav/perfProbe.ts` records frame durations and long tasks while arrow keys are used; Settings > About shows the line
   (`window.__evsiuPerf.snapshot()` for scripts).

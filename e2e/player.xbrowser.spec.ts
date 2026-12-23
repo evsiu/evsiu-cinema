@@ -201,6 +201,20 @@ test('the next episode starts by itself, keeps the speed, and the mini player ke
   await expect(page.locator('[data-testid="mini-player"]')).toHaveCount(0);
 });
 
+test('Back while the picture stalls for a moment still keeps the film in the corner', async ({ page }) => {
+  await open(page, FILM);
+  await moving(page);
+  const tv = await page.locator('html.layout-tv').count(); // (no mini player on a TV: Back ends the film there)
+  await page.evaluate(() => {
+    document.querySelector('.vp video')!.dispatchEvent(new Event('waiting'));
+    setTimeout(() => history.back(), 0);
+  });
+  if (tv) return void (await expect(page.locator('.vp video')).toHaveCount(0));
+  await expect(page.getByTestId('mini-player')).toBeVisible();
+  await page.getByTestId('mini-close').click({ force: true });
+  await expect(page.locator('.vp video')).toHaveCount(0);
+});
+
 test('leave a film halfway, come back: it offers the same spot and plays from there', async ({ page }) => {
   await open(page, FILM);
   await jumpTo(page, 33);

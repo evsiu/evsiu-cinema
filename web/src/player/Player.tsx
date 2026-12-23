@@ -1984,7 +1984,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   const miniRef = useRef(mini);
   miniRef.current = mini;
-  useEffect(() => { dockCtx?.report(shown && !useAvPlay); return () => dockCtx?.report(false); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  // once a picture has been on screen the film is worth keeping: a short stall (`shown` goes off for the wheel) as Back is pressed must not end it
+  useEffect(() => { if (shown && !useAvPlay) dockCtx?.report(true); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => dockCtx?.report(false), []); // eslint-disable-line react-hooks/exhaustive-deps
   const zap = useZap(session.live);
   // ONE capture-phase listener owns every remote key the player cares about (playerKeys.ts documents the state machine). It runs before the
   // app-wide D-pad engine and stops the key there when the player acts on it, so one press is never handled twice. Every key (also a held
