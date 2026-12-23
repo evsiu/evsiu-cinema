@@ -1824,12 +1824,26 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     let dispose: Dispose | undefined;
     let stop = false;
     // styled subtitles need the whole track, which the server reads out of the film first: their plain lines show until it is here
-    const plain = t.cues && t.format === 'ass' ? attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting }) : undefined;
-    (t.format === 'pgs' ? attachPgs(v, t.url, host) : host ? attachVttOverlay(v, host, t.url.replace(/\/Stream\.(ass|ssa)(?=$|\?)/i, '/Stream.vtt')) : attachAss(v, t.url))
-      .then((d) => { if (stop) return d(); dispose = d; plain?.(); })
+    const lines = () => (t.cues && t.format === 'ass' ? attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting }) : undefined);
+    let plain = lines();
+    let again: ReturnType<typeof setTimeout> | undefined;
+    // the drawing of styled ones can break (its worker did not load, or ran out of memory) and then takes itself off the screen without a
+    // word: the plain lines come back at once, and it gets one more try
+    const broke = (why: string) => {
+      if (stop) return;
+      breadcrumb('styled-subs', { why, again: !again });
+      dispose = undefined;
+      plain ??= lines();
+      if (!again) again = setTimeout(draw, 1000);
+      else if (!plain) toast('Couldn’t show these subtitles');
+    };
+    const draw = () => void (t.format === 'pgs' ? attachPgs(v, t.url!, host) : host ? attachVttOverlay(v, host, t.url!.replace(/\/Stream\.(ass|ssa)(?=$|\?)/i, '/Stream.vtt')) : attachAss(v, t.url!, broke))
+      .then((d) => { if (stop) return d(); dispose = d; plain?.(); plain = undefined; })
       .catch((e: Error) => { if (!stop && !plain) toast(`Couldn’t show these subtitles: ${e.message}`); });
+    draw();
     return () => {
       stop = true;
+      clearTimeout(again);
       plain?.();
       dispose?.();
     };

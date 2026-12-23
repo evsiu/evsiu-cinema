@@ -201,6 +201,12 @@ test('a jump to where the sound is not ready in time: the player asks again and 
 });
 
 test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once, and gone when off', async ({ page }) => {
+  // (the styled drawing failed once in Safari on CI without a trace, 23 Dec 2026: the error now says what the page did for it)
+  const said: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') said.push(m.text()); });
+  page.on('pageerror', (e) => said.push(e.message));
+  page.on('requestfailed', (r) => said.push(`failed ${r.url()} ${r.failure()?.errorText}`));
+  page.on('response', (r) => { if (/libass|octopus|whole\.ass/.test(r.url())) said.push(`${r.status()} ${r.url()}`); });
   await open(page);
   const pick = async (id: string) => (await panel(page)).getByTestId(id).click();
   await pick('sub-eng');
@@ -216,9 +222,34 @@ test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once
   await pick('sub-fre-ass');
   await expect.poll(() => cueText(page), { timeout: 2_800, intervals: [100] }).toContain('Every line on the map');
   await expect(page.getByTestId('pgs-canvas')).toHaveCount(0);
-  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1, { timeout: 15_000 }).catch(async (e: Error) => { throw new Error(`${e.message}\nplain lines: ${await cueText(page)}\n${said.join('\n')}`); });
   await expect.poll(() => cueText(page)).toBe('');
   await pick('sub-off');
   await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(0);
   expect(await cueText(page)).toBe('');
+});
+
+test('styled subtitles whose drawing breaks: the plain lines come back, and it is tried once more', async ({ page }) => {
+  let loads = 0;
+  await page.addInitScript(() => {
+    const W = window.Worker;
+    let n = 0;
+    window.Worker = class extends W {
+      constructor(u: string | URL, o?: WorkerOptions) {
+        super(u, o);
+        if (/octopus/.test(String(u)) && !n++) setTimeout(() => this.dispatchEvent(new ErrorEvent('error', { message: 'lost' })), 300);
+      }
+    };
+  });
+  await open(page);
+  await page.exposeFunction('__canvas', () => loads++);
+  await page.evaluate(() => new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => { if ((n as HTMLElement).className === 'libassjs-canvas-parent') (window as unknown as { __canvas: () => void }).__canvas(); }))).observe(document.body, { childList: true, subtree: true }));
+  await (await panel(page)).getByTestId('sub-fre-ass').click();
+  // the first drawing is lost: the plain lines are there again
+  await expect.poll(() => loads, { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => cueText(page), { intervals: [50] }).toContain('Every line on the map');
+  // the second one stays
+  await expect.poll(() => loads, { timeout: 15_000 }).toBe(2);
+  await expect(page.locator('.vp .libassjs-canvas-parent canvas')).toHaveCount(1);
+  await expect.poll(() => cueText(page)).toBe('');
 });

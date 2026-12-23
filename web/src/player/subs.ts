@@ -108,7 +108,8 @@ function drawPgs(video: HTMLVideoElement, list: () => PgsCue[], host?: HTMLEleme
   };
 }
 
-export async function attachAss(video: HTMLVideoElement, url: string): Promise<Dispose> {
+/** `broke`: the drawing stopped by itself after it had begun (libass removes its canvas then) */
+export async function attachAss(video: HTMLVideoElement, url: string, broke?: (why: string) => void): Promise<Dispose> {
   if (typeof WebAssembly === 'undefined' || typeof Worker === 'undefined') throw new Error('ASS rendering needs WebAssembly');
   const { default: SubtitlesOctopus } = (await import('@jellyfin/libass-wasm')) as unknown as { default: new (o: Record<string, unknown>) => { dispose(): void } };
   // the whole track first (the server reads it out of the film): the caller shows the plain lines until this answers
@@ -128,6 +129,7 @@ export async function attachAss(video: HTMLVideoElement, url: string): Promise<D
     targetFps: 24,
     prescaleFactor: 0.8,
     renderAhead: 90,
+    onError: (e: unknown) => broke?.(String((e as ErrorEvent)?.message || e)),
   });
   (window as unknown as { __evsiuAss?: boolean }).__evsiuAss = true;
   return () => {
