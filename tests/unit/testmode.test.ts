@@ -19,6 +19,8 @@ describe('test mode', () => {
     expect(parseTestCommand({ kind: 'shell', id: 'p1', cmd: 'getprop | grep adb' })).toEqual({ kind: 'shell', id: 'p1', cmd: 'getprop | grep adb' });
     expect(parseTestCommand({ kind: 'shell', id: 'bad id', cmd: 'id' })).toMatchObject({ kind: 'shell', cmd: 'id', id: expect.stringMatching(/^c[0-9a-z]+$/) });
     for (const cmd of ['', '   ', 'x'.repeat(2001), 'id\u0000rm', 7]) expect(parseTestCommand({ kind: 'shell', id: 'p1', cmd })).toBeNull();
+    expect(parseTestCommand({ kind: 'bench', css: '*{display:none}' })).toEqual({ kind: 'bench' }); // it takes no styles or code from outside
+    expect(commandPath({ kind: 'bench' })).toBeNull();
     expect(commandPath({ kind: 'key', key: 'ok' })).toBeNull();
     expect(commandPath({ kind: 'shell', id: 'p1', cmd: 'id' })).toBeNull();
   });
