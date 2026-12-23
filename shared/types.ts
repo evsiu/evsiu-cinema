@@ -1277,7 +1277,8 @@ export interface Settings {
   previewSound: boolean;
   /** preview volume 0–100 (web / desktop slider next to the sound toggle) */
   previewVolume: number;
-  /** 'match' (default): previews play at the volume the player is set to; 'custom': previewVolume (never above the player's) */
+  /** the preview level is per device (shared/previewVolume.ts); this copy is only the start value for a computer that never chose one.
+   *  'match' (default): previews play at the volume the player is set to; 'custom': previewVolume (never above the player's) */
   previewVolumeMode: 'match' | 'custom';
   /** player volume 0–100 and mute (web / desktop; also kept in localStorage for the next session) */
   playerVolume: number;

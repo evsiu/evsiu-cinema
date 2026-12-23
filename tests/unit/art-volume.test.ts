@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { playbackVolume, PLAYER_VOLUME_KEY, resolvePreviewVolume } from '../../shared/previewVolume';
+import { playbackVolume, PLAYER_VOLUME_KEY, resolvePreviewVolume, splitPreviewVolume, withOwnPreviewVolume } from '../../shared/previewVolume';
 import { playerGain, previewLevel } from '../../web/src/components/previewGain';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 
@@ -46,4 +46,32 @@ describe('resolvePreviewVolume', () => {
           }
   });
   it('match plays at the same level as the player', () => expect(previewLevel(resolvePreviewVolume('match', 60, { v: 55, muted: false }), true)).toBeCloseTo(playerGain(55), 9));
+});
+
+describe('the preview level belongs to the device', () => {
+  const profile = { ...DEFAULT_SETTINGS, previewVolumeMode: 'custom' as const, previewVolume: 26 };
+  const level = (s: typeof profile | typeof DEFAULT_SETTINGS, slider: boolean) =>
+    previewLevel(resolvePreviewVolume(s.previewVolumeMode, s.previewVolume, playbackVolume(null, slider)), !slider);
+  it('a level dragged down on a computer never makes a TV or phone quiet', () => {
+    expect(level(profile, false)).toBeLessThan(0.14); // what the Zidoo played before
+    expect(level(withOwnPreviewVolume(profile, null, false), false)).toBe(1);
+  });
+  it('Custom picked on a TV starts at the normal step, not at the computer\'s level', () => expect(withOwnPreviewVolume(profile, null, false).previewVolume).toBe(60));
+  it('the computer keeps the level it had', () => expect(withOwnPreviewVolume(profile, null, true)).toEqual(profile));
+  it('a level chosen on the TV itself holds there', () => {
+    const tv = withOwnPreviewVolume(profile, { mode: 'custom', v: 60 }, false);
+    expect(tv).toMatchObject({ previewVolumeMode: 'custom', previewVolume: 60 });
+  });
+  it('a change stays on the device; the profile keeps its own', () => {
+    const shown = withOwnPreviewVolume(profile, null, false);
+    const r = splitPreviewVolume({ ...shown, previewVolumeMode: 'custom', previewVolume: 40, previewSound: false }, shown, profile);
+    expect(r.own).toEqual({ mode: 'custom', v: 40 });
+    expect(r.shared).toEqual({ ...profile, previewSound: false });
+  });
+  it('any other change leaves the level alone', () => {
+    const shown = withOwnPreviewVolume(profile, null, false);
+    const r = splitPreviewVolume({ ...shown, theme: 'day' }, shown, profile);
+    expect(r.own).toBeNull();
+    expect(r.shared).toEqual({ ...profile, theme: 'day' });
+  });
 });
