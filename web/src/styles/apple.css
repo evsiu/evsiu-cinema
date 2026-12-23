@@ -404,6 +404,11 @@ html.kbd .btn-circle.is-focused {
   padding: 2.2rem var(--gutter) 2rem;
   margin: -1.4rem 0 -1.2rem;
 }
+/* A built row's bottom margin collapses with its track's negative one (1.4 - 1.2). A placeholder cannot collapse them (content-visibility
+   contains it), so it takes the sum itself: without this every placeholder above the cursor pushed it 1.2rem down after Back. */
+.row-placeholder {
+  margin-bottom: 0.2rem;
+}
 .card-meta {
   margin-top: 0.8rem;
 }
@@ -866,6 +871,9 @@ html.layout-tv .service-page .svc-header{top:calc(var(--tab-h) + 2.4rem)}
   .row-track {
     padding: 1rem var(--gutter) 1.4rem;
     margin: -0.6rem 0 -1rem;
+  }
+  .row-placeholder {
+    margin-bottom: 0.4rem; /* 1.4 - 1 */
   }
   .top10-card {
     padding-left: 2.2rem;

@@ -137,6 +137,35 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     await expect.poll(() => key(page)).toBe('ROW-trending-1');
   });
 
+  test('the layer closes just as the page looks for a lost ring (1.8 s after it opened): the ring still goes back to the tile', async ({ page }) => {
+    // the page's safety net (App.tsx) is a 1.8 s timer: held here, and run right after the layer has gone
+    await page.addInitScript(() => {
+      const w = window as unknown as { __nets: (() => void)[] };
+      w.__nets = [];
+      const real = window.setTimeout;
+      window.setTimeout = ((f: () => void, ms?: number, ...a: unknown[]) => (ms === 1800 ? (w.__nets.push(f), 0) : real(f, ms, ...a))) as typeof window.setTimeout;
+    });
+    await signIn(page);
+    await page.goto('/movies?mockSpeed=6&layout=tv');
+    await focusTile(page, 'ROW-trending-1');
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toBeVisible();
+    await page.waitForTimeout(250);
+    const ran = await page.evaluate(() => new Promise<number>((done) => {
+      const { __nets } = window as unknown as { __nets: (() => void)[] };
+      new MutationObserver((_, mo) => {
+        if (document.querySelector('[data-testid="subtile-layer"]')) return;
+        mo.disconnect();
+        __nets.forEach((f) => f());
+        done(__nets.length);
+      }).observe(document.body, { childList: true });
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37, bubbles: true, cancelable: true }));
+    }));
+    expect(ran).toBeGreaterThan(0);
+    await page.waitForTimeout(600);
+    expect(await key(page)).toBe('ROW-trending-1');
+  });
+
   test('a tile with no options shakes sideways and says "No options"; nothing opens', async ({ page }) => {
     await signIn(page);
     await page.goto('/movies?mockSpeed=6&layout=tv');
