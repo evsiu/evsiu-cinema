@@ -39,7 +39,7 @@ import { takeFocusWhenQuiet } from '../nav/okPress';
 import { applyAudioFx, releaseAudioFx } from './audioFx';
 import { sitting, SkipJoiner, SKIP_JOIN_MS, type Sleep } from './sitting';
 import { PrepareView } from './PrepareView';
-import { BASE_FX, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
+import { BASE_FX, FINISH_LOOK_MS, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill, tickTooSlow } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { LiveBar, liveLineup, useZap } from './LiveBar';
@@ -200,6 +200,8 @@ export default function PlayerPage() {
   const unclaimed = useRef<PlaybackSession | null>(null);
   /** the play asked for the moment Preparing said "ready", while the loader is still drawing its tick: begin() takes it, or it is ended */
   const early = useRef<Promise<PlaybackSession | null> | null>(null);
+  /** the server's first answer on "can it start now?" for that early play, asked right behind it */
+  const earlyPlan = useRef<Promise<WarmInfo | null> | null>(null);
   /** burned-in subtitles the person asked for stay in the picture through a reconnect */
   const burned = (): { subtitleIndex?: number; burnInSubtitles?: boolean } => {
     const i = sessionRef.current ? sitting.burnFor(sessionRef.current.itemId) : null;
@@ -378,7 +380,12 @@ export default function PlayerPage() {
   );
   const beginEarly = useCallback(() => {
     if (fastLoad()) preloadHls();
-    early.current = source.clientLinkMbps().catch(() => null).then((r) => askPlay(r)).catch(() => null);
+    earlyPlan.current = null;
+    early.current = source.clientLinkMbps().catch(() => null).then(async (r) => {
+      const s = await askPlay(r);
+      if (!s.ephemeral && s.warm && !(fastLoad() && s.warm.local)) earlyPlan.current = source.warmStatus(s.warm.id, r ?? undefined).catch(() => null);
+      return s;
+    }).catch(() => null);
   }, [source, askPlay]);
   const begin = useCallback(
     async (opts: { maxBitrateMbps?: number; skipSmart?: boolean } = {}) => {
@@ -391,6 +398,8 @@ export default function PlayerPage() {
         early.current = null;
         // (an early ask that failed is simply asked again)
         const s = (await asked) ?? (await askPlay(rClient, opts.maxBitrateMbps));
+        const planned = asked ? earlyPlan.current : null;
+        earlyPlan.current = null;
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         unclaimed.current = s;
@@ -398,6 +407,14 @@ export default function PlayerPage() {
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
         if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+        // only a yes is taken from the early answer (the file only gets fuller); anything else is measured again now
+        const first = await planned;
+        if (!alive.current) return;
+        if (first && (first.ready || first.plan?.mode === 'now')) {
+          w.__evsiuWarm = first;
+          if (first.plan) w.__evsiuSmart = first.plan;
+          return afterStart(s);
+        }
         const t0 = Date.now();
         let verified = false;
         for (;;) {
@@ -494,6 +511,14 @@ export default function PlayerPage() {
             else {
               finishRef.current = go;
               setTimeout(go, FINISH_SAFETY_MS);
+              // a device that can't draw the tick (a handful of frames in a second) starts the film instead of waiting for it
+              let frames = 0;
+              const count = () => {
+                frames++;
+                if (!started && alive) requestAnimationFrame(count);
+              };
+              requestAnimationFrame(count);
+              setTimeout(() => tickTooSlow(frames) && document.visibilityState === 'visible' && go(), FINISH_LOOK_MS);
             }
           }
           // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back

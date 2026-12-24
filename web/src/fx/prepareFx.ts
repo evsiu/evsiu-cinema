@@ -72,3 +72,6 @@ export function swarmStill(): boolean {
  *  that draws it slowly must not wait for its slower clock: it was 6 s, and Samsung's 2022 TV browser on a test machine used all of it */
 export const FINISH_SAFETY_MS = 2800;
 export const FINISH_PLAIN_MS = 400;
+/** the tick's frames are counted for this long; below 10 frames a second it is a slide show, not a tick, and nobody waits for the rest of it */
+export const FINISH_LOOK_MS = 1000;
+export const tickTooSlow = (frames: number, ms = FINISH_LOOK_MS): boolean => frames < ms / 100;
