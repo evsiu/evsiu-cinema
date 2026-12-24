@@ -235,3 +235,36 @@ test.describe('LIVE and VPN on a Live now tile are one size (24 Dec 2026, Edison
     });
   }
 });
+
+test.describe('A Live now tile: room under the words, and LIVE reads on a white picture (24 Dec 2026)', () => {
+  for (const [name, q, size] of [['desktop', '', { width: 1440, height: 900 }], ['4K desktop', '', { width: 3840, height: 2160 }], ['TV 1080p', '&layout=tv', { width: 1920, height: 1080 }], ['TV 720p', '&layout=tv', { width: 1280, height: 720 }], ['tablet', '', { width: 820, height: 1180 }], ['phone', '', { width: 390, height: 844 }], ['small phone', '', { width: 320, height: 640 }]] as const) {
+    test(name, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page, '');
+      await page.goto('/live/channels?mockSpeed=6');
+      const star = page.locator('.channel-tile .ch-star:not(.on)').first();
+      await star.evaluate((e) => (e as HTMLElement).click());
+      await page.waitForTimeout(300); // the mock saves the star a moment after the press
+      await page.setViewportSize(size);
+      await page.goto(`/live?mockSpeed=6${q}`);
+      const tile = page.locator('.lps-tile').first();
+      await expect(tile.locator('.lps-now')).toBeVisible({ timeout: 15_000 });
+      const m = await tile.evaluate((t) => {
+        const b = t.getBoundingClientRect(), row = t.closest('.lps-row')!.getBoundingClientRect();
+        const words = [...t.querySelectorAll('.lps-meta > span')].map((e) => e.getBoundingClientRect());
+        // white words on the mark over a white picture: the mark's own dark, mixed with white behind it
+        const [r, g, bl, a = 1] = getComputedStyle(t.querySelector('.lps-badge')!).backgroundColor.match(/[\d.]+/g)!.map(Number) as [number, number, number, number?];
+        const lin = [r, g, bl].map((c) => (c * a + 255 * (1 - a)) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+        return { under: b.bottom - Math.max(...words.map((w) => w.bottom)), side: Math.min(...words.map((w) => w.left - b.left)), cut: b.bottom - row.bottom, contrast: 1.05 / (0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]! + 0.05) };
+      });
+      if (process.env.SHOTS) {
+        await tile.evaluate((t) => { const i = document.createElement('div'); i.style.cssText = 'position:absolute;inset:0;background:#fff;z-index:1'; t.querySelector('.lps-pic')!.append(i); });
+        await tile.screenshot({ path: `${process.env.SHOTS}/tile-${name.replace(/ /g, '-')}.png` });
+      }
+      expect(m.under).toBeGreaterThanOrEqual(7);
+      expect(m.side).toBeGreaterThanOrEqual(8);
+      expect(m.cut).toBeLessThanOrEqual(0);
+      expect(m.contrast).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
