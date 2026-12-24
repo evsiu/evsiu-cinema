@@ -119,4 +119,6 @@ test('a title that becomes ready: seen at once, and the play is asked for while 
   expect(askedAt - readyAt).toBeLessThan(1500);
   expect(gone - readyAt).toBeLessThan(4500);
   expect(asks, 'one play, not two').toBe(1);
+  // the player's own title read may still be under way when the test is over: that is not a failure
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
