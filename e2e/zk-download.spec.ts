@@ -1,7 +1,7 @@
 // Download controls (mock project): a Download button on movie pages, per-episode icons and a Download menu on show pages, and no
 // "whole season / get season" wording on Home, rails or tiles. Pictures: SHOTS=<dir>.
 import { expect, test, type Page } from '@playwright/test';
-import { reload } from './support/reload';
+import { loadFresh, reload } from './support/reload';
 
 const SHOTS = process.env.SHOTS;
 const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: `${SHOTS}/${name}.png` })));
@@ -9,10 +9,15 @@ const BAD = /whole season|get season|get all|prepare season|download season|down
 
 /** the browser's storage estimate is the sandbox disk's: pin it so the guard is tested, not the machine (on the prototype: Safari makes
  *  navigator.storage anew once nothing holds it, and the pin went with the old one) */
-const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([u, q]) => { Object.defineProperty(StorageManager.prototype, 'estimate', { value: async () => ({ usage: u, quota: q }), configurable: true }); }, [usage, quota] as const);
+const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([u, q]) => {
+  const estimate = async () => ({ usage: u, quota: q });
+  // (Playwright's Safari engine on Linux has no navigator.storage at all; the real Safari does)
+  if (typeof StorageManager === 'undefined') Object.defineProperty(Navigator.prototype, 'storage', { get: () => ({ estimate, persist: async () => true, persisted: async () => true }), configurable: true });
+  else Object.defineProperty(StorageManager.prototype, 'estimate', { value: estimate, configurable: true });
+}, [usage, quota] as const);
 
 async function signIn(page: Page, who = 'edison', q = '') {
-  await page.goto(`/profiles?mockSpeed=6${q}`);
+  await loadFresh(page, `/profiles?mockSpeed=6${q}`);
   await page.evaluate(() => localStorage.clear());
   await page.goto(`/profiles?mockSpeed=6${q}`);
   await page.getByTestId(`profile-${who}`).click();
