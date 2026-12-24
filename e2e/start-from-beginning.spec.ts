@@ -1,12 +1,13 @@
 // Resume or start over (Edison, 23 Dec 2026): Play / OK goes on where you stopped; "Start from beginning" is the clear second choice beside it on
 // the title page and in the menu of a Continue Watching tile. A title that is not part-way has only Play.
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 type W = { __evsiuPlayer?: { video: HTMLVideoElement; session: { startSec: number } } };
 const startSec = (page: Page) => page.evaluate(() => (window as unknown as W).__evsiuPlayer?.session.startSec ?? -1);
 
 async function signIn(page: Page, layout: 'tv' | 'web') {
-  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
+  await loadFresh(page, `/profiles?mockSpeed=6&layout=${layout}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

@@ -12,8 +12,19 @@ export async function reload(page: Page): Promise<void> {
   await loadFresh(page, page.url());
 }
 
-/** page.goto after a Back inside the app */
+/** page.goto for the first page of a test (every sign-in), or after a Back inside the app. Two faults of Playwright's own engines (24 Dec 2026):
+ *  - Firefox: 1 opening in 10 or so of the app as a new tab's very first page never reported "loaded" (all 20 times the page itself said it had loaded in under 0.5 s and was drawing at full speed); with an
+ *    empty page first, 0 of 145
+ *  - WebKit: about 1 load in several hundred answers "WebKit encountered an internal error". That one error is asked again once; every other
+ *    error fails the test */
 export async function loadFresh(page: Page, url: string): Promise<void> {
-  if (!chromium(page)) await page.goto('about:blank');
-  await page.goto(url);
+  if (chromium(page)) return void (await page.goto(url));
+  const load = async () => {
+    await page.goto('about:blank');
+    await page.goto(url);
+  };
+  await load().catch((e: Error) => {
+    if (!/WebKit encountered an internal error/.test(e.message)) throw e;
+    return load();
+  });
 }

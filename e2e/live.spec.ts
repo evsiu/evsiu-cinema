@@ -4,6 +4,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resetMeridian } from './support/fixture-state';
 import { leavePlayer } from './support/player';
+import { loadFresh } from './support/reload';
 
 /** Play on the title page (an On-demand title goes straight to the Preparing screen) */
 async function playTitle(page: Page) {
@@ -27,7 +28,7 @@ const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsi
 test.describe.configure({ mode: 'serial' });
 
 test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr', async ({ page }) => {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiu?: { mode: string } }).__evsiu?.mode)).toBe('live');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
@@ -45,7 +46,7 @@ test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr'
 test('live: play a Ready title through the stream proxy and report progress', async ({ page, request }) => {
   await resetMeridian(request); // another spec on this shared server may have played it
   await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
@@ -73,7 +74,7 @@ test('live: play a Ready title through the stream proxy and report progress', as
 });
 
 test('live: search a person, add an on-demand title to My List (Seerr watchlist), request → poll → HLS playback', async ({ page }) => {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
@@ -107,7 +108,7 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
 });
 
 test('live: progress ledger — watch 40 % → Maintainerr evicts → still in Up Next (On demand) → re-request → new item id → resumes at 40 %', async ({ page }) => {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();

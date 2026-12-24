@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { reload } from './support/reload';
+import { loadFresh, reload } from './support/reload';
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

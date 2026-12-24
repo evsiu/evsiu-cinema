@@ -2,13 +2,13 @@
 // change the media element's volume (ramped, no clicks), the level is a fill, and it persists across a reload
 // (this device's localStorage only). Phones keep Mute only and always play at full (iOS has no page-controlled volume).
 import { expect, test, type Page } from '@playwright/test';
-import { reload } from './support/reload';
+import { loadFresh, reload } from './support/reload';
 import { mobile } from './support/phone';
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

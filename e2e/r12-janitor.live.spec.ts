@@ -2,11 +2,12 @@
 // leaves and why; "Clean up now" (with confirmation) runs the janitor against the fake Radarr; a title page that is on
 // the NAS says "Leaves the NAS …".
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page) {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');

@@ -1,11 +1,12 @@
 // Batch 14 (live-fake stack: fake Jellyfin / Seerr / Radarr, never a real NAS): Settings "Clear all downloaded media" counts first and only
 // deletes after the confirmation. It never touches what you have watched.
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page) {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');

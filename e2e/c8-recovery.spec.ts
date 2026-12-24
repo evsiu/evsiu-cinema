@@ -3,6 +3,7 @@
 //   - resumed after a long pause → the session is re-created at the paused position before playing on
 //   - the network drops (requests fail) while playing → hls.js startLoad() with backoff → plays on, no new session
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 type W = Record<string, unknown>;
 const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);
@@ -11,9 +12,9 @@ const sessionId = (page: Page) => page.evaluate(() => ((window as unknown as W).
 
 async function signIn(page: Page, opts?: Record<string, number>) {
   if (opts) await page.addInitScript((o) => ((window as unknown as W).__evsiuRecoveryOpts = o), opts);
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

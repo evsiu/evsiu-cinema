@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { resetMeridian } from './support/fixture-state';
+import { loadFresh } from './support/reload';
 
 let clip = '';
 test.beforeAll(() => {
@@ -51,7 +52,7 @@ async function openFilm(page: Page, edit?: (s: Answer) => void): Promise<Record<
     edit?.(j);
     return r.fulfill({ response: res, json: j });
   });
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');

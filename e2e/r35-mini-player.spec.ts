@@ -1,11 +1,12 @@
 // Round 35: going back from a playing video docks it as a floating mini player that keeps playing; expand returns, close ends it.
 import { expect, test, type Page } from '@playwright/test';
 import { waitForPlayback } from './support/player';
+import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

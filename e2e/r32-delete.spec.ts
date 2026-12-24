@@ -1,10 +1,11 @@
 // Round 32: delete works everywhere — a recording (in-app confirm, no browser dialog), Up Next, and an admin removing a title from the NAS.
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

@@ -6,16 +6,17 @@
 //  • D-pad: Right/Left walk the shelf, Enter opens a tile, Back returns to Home.
 import { expect, test, type Page } from '@playwright/test';
 import { BRANDS, shelfBrands } from '../shared/catalog/brands';
+import { loadFresh } from './support/reload';
 
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page, who: 'edison' | 'kids' = 'edison', path = '/profiles?mockSpeed=6') {
-  await page.goto(path);
+  await loadFresh(page, path);
   await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
   });
-  await page.goto(path);
+  await loadFresh(page, path);
   await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

@@ -4,18 +4,19 @@
 // rotating collection rows lazily; a Kids profile only gets the kid-safe season row. Screenshots (TV / web / phone)
 // go to COLLECTIONS_SHOTS (default: test-results/collections).
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 test.describe.configure({ mode: 'serial' });
 
 const SHOTS = process.env.COLLECTIONS_SHOTS ?? 'test-results/collections';
 
 async function signIn(page: Page, who: 'edison' | 'kids' = 'edison') {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
   });
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

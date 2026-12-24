@@ -1,7 +1,7 @@
 // Every page of the app on every browser family and screen size (playwright.xbrowser.config.ts): it opens without a script error, shows
 // its content, fits the width of the screen (no sideways scrolling) and keeps every control reachable; then the everyday actions.
 import { expect, test, type Page } from '@playwright/test';
-import { reload } from './support/reload';
+import { loadFresh, reload } from './support/reload';
 
 const PAGES = [
   '/', '/movies', '/shows', '/sports', '/sports/f1', '/sports/olympics', '/live', '/live/channels', '/live/recordings', '/mylist', '/search', '/browse',
@@ -10,7 +10,7 @@ const PAGES = [
 ];
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

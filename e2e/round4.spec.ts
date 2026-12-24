@@ -3,15 +3,16 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { focusedId, press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
+import { loadFresh } from './support/reload';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

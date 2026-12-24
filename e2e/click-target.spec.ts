@@ -6,11 +6,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mobile } from './support/phone';
 import { waitForPlayback } from './support/player';
+import { loadFresh } from './support/reload';
 
 async function signIn(page: Page, q = '') {
-  await page.goto(`/profiles${q}`);
+  await loadFresh(page, `/profiles${q}`);
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`/profiles${q}`);
+  await loadFresh(page, `/profiles${q}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

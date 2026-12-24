@@ -1,11 +1,12 @@
 // Round 16: no Get / download step. Tapping any episode (on the NAS or not) plays it: an On-demand one goes straight to
 // the Preparing screen. Plus: a chunk from an older build is a real 404 (never index.html), so the app can reload itself.
 import { expect, test, type Page } from '@playwright/test';
+import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

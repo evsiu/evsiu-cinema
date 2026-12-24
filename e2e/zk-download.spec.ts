@@ -19,7 +19,7 @@ const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([
 async function signIn(page: Page, who = 'edison', q = '') {
   await loadFresh(page, `/profiles?mockSpeed=6${q}`);
   await page.evaluate(() => localStorage.clear());
-  await page.goto(`/profiles?mockSpeed=6${q}`);
+  await loadFresh(page, `/profiles?mockSpeed=6${q}`);
   await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

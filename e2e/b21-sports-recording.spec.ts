@@ -3,7 +3,7 @@
 // scheduled. In the demo the rules run in the browser on the sample boards and guide (the server runs them every 30 min: server/src/sports/
 // autorec.ts); the demo's NBA games air on ESPN / ABC / TNT / NBC, the college tournament on none of our channels.
 import { expect, test, type Page } from '@playwright/test';
-import { reload } from './support/reload';
+import { loadFresh, reload } from './support/reload';
 import { inkContrast } from './support/ink';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
 
@@ -100,9 +100,9 @@ test('Recording with the remote: Down from the switch goes into the page', async
 });
 
 test('a kids profile has no Recording view', async ({ page }) => {
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-kids').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/settings');

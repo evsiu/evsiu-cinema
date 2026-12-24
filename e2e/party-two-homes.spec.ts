@@ -81,12 +81,7 @@ async function home(browser: Browser, port: number): Promise<Page> {
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1600, height: 900 } });
   await allowClipboard(ctx);
   const page = await ctx.newPage();
-  // Playwright's WebKit now and then reports an "internal error" of its own on the first pages of a new window, before anything of the app
-  // has run. Only that error is asked again; every other one fails the test.
-  const open = () => loadFresh(page, '/profiles?mockSpeed=6').catch((e: Error) => {
-    if (!/WebKit encountered an internal error/.test(e.message)) throw e;
-    return loadFresh(page, '/profiles?mockSpeed=6');
-  });
+  const open = () => loadFresh(page, '/profiles?mockSpeed=6');
   await open();
   await page.evaluate(() => localStorage.clear());
   await open();
@@ -211,9 +206,9 @@ async function tvHome(browser: Browser, port: number): Promise<Page> {
     };
   });
   const page = await ctx.newPage();
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   return page;
@@ -505,7 +500,7 @@ test('Back always leaves a party player: from the chat box, and when the party l
   // a friend opens the link in a fresh tab: the player is the first page of the app in it
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${HOMES[1]}`, viewport: { width: 1600, height: 900 } });
   const first = await ctx.newPage();
-  await first.goto('/profiles?mockSpeed=6');
+  await loadFresh(first, '/profiles?mockSpeed=6');
   await first.getByTestId('profile-edison').click();
   await expect(first.getByTestId('home')).toBeVisible();
   const b = await ctx.newPage();

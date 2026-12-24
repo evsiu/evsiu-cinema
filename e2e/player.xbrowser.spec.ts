@@ -3,6 +3,7 @@
 // next episode, mini player, resume. Every switch must keep the spot, the pause and what was set, whatever engine draws the picture.
 import { expect, test, type Page } from '@playwright/test';
 import { waitForPlayback } from './support/player';
+import { loadFresh } from './support/reload';
 
 const FILM = '/play/m-meridian?restart=1';
 const EPISODE = '/play/s-orbit?episode=s-orbit-s2e5&restart=1';
@@ -18,7 +19,7 @@ test.afterEach(() => expect(errors).toEqual([]));
 const go = (page: Page, url: string) => page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
 
 async function open(page: Page, url: string) {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await go(page, url);
@@ -231,7 +232,7 @@ test('leave a film halfway, come back: it offers the same spot and plays from th
 });
 
 test('live TV: a channel opens, another one takes over, back leaves', async ({ page }) => {
-  await page.goto('/profiles?mockSpeed=6');
+  await loadFresh(page, '/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await go(page, '/live/channels');

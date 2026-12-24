@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { resetMeridian } from './support/fixture-state';
+import { loadFresh } from './support/reload';
 
 /** the fake Jellyfin's file is placeholder bytes: this test plays a real (generated) picture so there is a frame to keep */
 function realClip(): string {
@@ -25,7 +26,7 @@ const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuP
 
 async function signIn(page: Page) {
   await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
-  await page.goto('/profiles');
+  await loadFresh(page, '/profiles');
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
