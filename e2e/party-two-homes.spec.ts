@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { allowClipboard } from './support/clipboard';
+import { loadFresh } from './support/reload';
 
 const RELAY_PORT = 4341;
 /** a short party link on the test relay, and the code in one (or in a long link's fragment) */
@@ -65,6 +66,11 @@ test.beforeAll(async () => {
   await up(`http://127.0.0.1:${RELAY_PORT}/`);
   for (const port of HOMES) await up(`http://127.0.0.1:${port}/healthz`);
 });
+// every home here is a window of its own, and those stay open (players and all) until the browser ends: by the last tests a dozen films
+// were still playing behind them, and on CI a page then never opened (Firefox) or a film never started (Safari)
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((c) => c.close()));
+});
 test.afterAll(() => {
   relay?.kill();
   klipy?.close();
@@ -75,9 +81,15 @@ async function home(browser: Browser, port: number): Promise<Page> {
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1600, height: 900 } });
   await allowClipboard(ctx);
   const page = await ctx.newPage();
-  await page.goto('/profiles?mockSpeed=6');
+  // Playwright's WebKit now and then reports an "internal error" of its own on the first pages of a new window, before anything of the app
+  // has run. Only that error is asked again; every other one fails the test.
+  const open = () => loadFresh(page, '/profiles?mockSpeed=6').catch((e: Error) => {
+    if (!/WebKit encountered an internal error/.test(e.message)) throw e;
+    return loadFresh(page, '/profiles?mockSpeed=6');
+  });
+  await open();
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=6');
+  await open();
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   return page;

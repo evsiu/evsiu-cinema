@@ -51,7 +51,9 @@ export function PlayDockHost(): ReactNode {
   const tv = isTvLayout();
 
   // in the same step as the page under it, before it is painted: a moment later the new page was already there under a player still at full
-  // size, and a second Back in that moment (up to 0.7 s in Safari) went to the player again instead of the page (24 Dec 2026)
+  // size, and a second Back in that moment (up to 0.7 s in Safari) went to the player again instead of the page (24 Dec 2026).
+  // Only with a player there: a state set here, even an unchanged one, makes React run the page's own effects early, and Back from one
+  // title to another then lost its place (the focus went to Play)
   useLayoutEffect(() => {
     const was = isPlay(prev.current);
     prev.current = loc.pathname;
@@ -60,7 +62,7 @@ export function PlayDockHost(): ReactNode {
       setMini(false);
     } else if (was && ready.current && !tv) {
       setMini(true);   // left a video that is on screen: it keeps going in the corner
-    } else if (!isPlay(loc.pathname) && !mini) {
+    } else if (dock && !mini) {
       setDock(null);
     }
   }, [loc.pathname, loc.search]); // eslint-disable-line react-hooks/exhaustive-deps

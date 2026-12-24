@@ -33,6 +33,7 @@ test('add profile (admin): name, poster avatar picked with the D-pad, kids limit
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('name-input')).toHaveValue('B');
   await page.getByTestId('name-input').fill('Juniper');
+  await expect(page.getByTestId('name-input')).toHaveValue('Juniper'); // (the ring settling on "B" once took the caret back)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   // the picker (round 11): TMDB posters by series — on the TV one category at a time; D-pad moves between them, Enter
   // selects (upload is offered on phones / web, not on the TV)
@@ -193,4 +194,29 @@ test.describe('phone 390×844', () => {
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   });
+});
+
+test('a name field entered right after a D-pad press keeps the caret', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/profiles?layout=tv');
+  await page.getByTestId('profile-add').click();
+  await expect(page.getByTestId('nk-A')).toHaveAttribute('data-focused', 'true');
+  // the ring moves, and the field is entered before that move's own focus has landed (it waits for a painted frame)
+  const active = await page.evaluate(async () => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="name-input"]')!;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, bubbles: true }));
+    const moved = await new Promise<boolean>((done) => {
+      const seen = new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="nk-B"][data-focused="true"]')) return;
+        seen.disconnect();
+        input.focus();
+        done(true);
+      });
+      seen.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-focused'] });
+      setTimeout(() => done(false), 3000);
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    return { moved, at: (document.activeElement as HTMLElement | null)?.dataset.testid };
+  });
+  expect(active).toEqual({ moved: true, at: 'name-input' });
 });

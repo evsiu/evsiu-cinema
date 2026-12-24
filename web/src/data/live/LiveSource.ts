@@ -867,8 +867,17 @@ export class LiveSource implements CinemaSource {
   /** Web Push subscription for this browser (needs a secure context, a service worker and the user's permission) */
   private async subscribePush(): Promise<boolean> {
     if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return false;
-    const perm = Notification.permission === 'default' ? await Promise.race([Notification.requestPermission(), new Promise<NotificationPermission>((r) => setTimeout(() => r('default'), 15_000))]) : Notification.permission;
-    if (perm !== 'granted') return false;
+    if (Notification.permission === 'default') {
+      // Firefox keeps its question open until it is answered: the reminder is already set, so say so after a moment
+      // instead of waiting in silence, and still sign this device up when "Allow" comes later
+      const asked = Notification.requestPermission();
+      const answer = await Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      if (answer === null) void asked.then((p) => p === 'granted' && this.registerPush()).catch(() => undefined);
+      if (answer !== 'granted') return false;
+    }
+    return Notification.permission === 'granted' && this.registerPush();
+  }
+  private async registerPush(): Promise<boolean> {
     // no service worker (http://IP, blocked, still installing): in-app only
     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
     if (!reg) return false;
