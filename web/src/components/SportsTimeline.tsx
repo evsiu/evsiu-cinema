@@ -5,6 +5,7 @@
 import { SlideRow } from './SlideRow';
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -119,7 +120,11 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     if (!r || !a) return;
     r.scrollTo({ left: Math.max(0, a.offsetLeft - padL(r)), behavior: smooth && !tv ? 'smooth' : 'auto' });
   }, [tv, getRail]);
-  const goFuture = () => futureAnchor.current && getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
+  const goFuture = () => {
+    // pressed before the rest of the rail was drawn: the short rail ends before "Coming up" can come to the front
+    if (!full) flushSync(() => setFull(true));
+    if (futureAnchor.current) getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
+  };
   const goPast = () => getRail()?.scrollTo({ left: 0, behavior: tv ? 'auto' : 'smooth' });
   useLayoutEffect(() => {
     const k = `${scopeKey}|${sport}|${total > 0}`;

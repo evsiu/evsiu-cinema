@@ -47,6 +47,25 @@ test('hub: the rail opens on LIVE, scroll right = coming up, scroll left = recor
   await expect(page.getByTestId('tl-summary')).toContainText(/live|nothing live/);
 });
 
+test('hub: Coming up pressed the moment the rail is there still goes there', async ({ page }) => {
+  await signIn(page);
+  await page.addInitScript(() => {
+    const go = () => {
+      const b = document.querySelector<HTMLElement>('[data-testid="tl-jump-future"]');
+      if (!b || !document.querySelector('.tl-tile')) return requestAnimationFrame(go);
+      (window as unknown as { __early: number }).__early = document.querySelectorAll('.tl-tile').length;
+      b.click();
+    };
+    requestAnimationFrame(go);
+  });
+  await page.goto('/sports');
+  await expect(page.getByTestId('sports-timeline')).toHaveAttribute('data-seg', 'future');
+  const early = await page.evaluate(() => (window as unknown as { __early: number }).__early);
+  await expect.poll(() => page.locator('.tl-tile').count()).toBeGreaterThan(early); // it was pressed on the short rail
+  // ...and still brings the "Coming up" mark to the front, not only as far as the short rail went
+  await expect.poll(async () => { const s = await railState(page); return Math.abs(s.left - Math.min(s.max, s.soon - s.pad)); }).toBeLessThan(6);
+});
+
 test('hub: sport chips narrow the rail and All sports restores it', async ({ page }) => {
   await signIn(page);
   await page.goto('/sports');
