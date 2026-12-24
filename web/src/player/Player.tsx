@@ -8,6 +8,7 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
+import { AIM_REST_MS, AIM_STEP_SEC, aimNeeded, aimUrl } from '../../../shared/seek-aim';
 import { inYourOrder } from '../../../shared/track-order';
 import { effectivePrefs, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
@@ -2948,6 +2949,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the bar spans the film, or (live) the window the relay can still rewind into
   const lo = session.live ? win?.a ?? 0 : 0;
   const span = session.live ? (win ? Math.max(1, win.b - win.a) : 0) : dur;
+  // the bar rests on a spot this device doesn't hold yet: the server starts reading the film there before the skip lands
+  // (shared/seek-aim.ts), whichever way the bar is moved: finger, mouse, remote or quick skips in a row
+  const aimAt = scrub === null || session.live ? null : Math.round(scrub / AIM_STEP_SEC);
+  const scrubNow = useRef(scrub);
+  scrubNow.current = scrub;
+  const bufNow = useRef(buf);
+  bufNow.current = buf;
+  useEffect(() => {
+    if (aimAt === null) return;
+    const id = setTimeout(() => {
+      const sec = scrubNow.current;
+      const url = sec !== null && aimNeeded(sec, bufNow.current) ? aimUrl(session.url, sec) : null;
+      if (url) void fetch(url, { cache: 'no-store' }).catch(() => undefined);
+    }, AIM_REST_MS);
+    return () => clearTimeout(id);
+  }, [aimAt, session.url]);
   const skips = useRef(new SkipJoiner());
   /** where the quick skips in a row are heading (the seek lands when they stop) */
   const skipTo = useRef<number | null>(null);

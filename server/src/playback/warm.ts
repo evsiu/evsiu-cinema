@@ -189,6 +189,8 @@ interface Job {
   fillReads: Set<AbortController>;
   /** the read-ahead's read in flight: a jump cuts it short (it is reading the old stretch) */
   aheadRead?: AbortController;
+  /** the read at the spot the viewer's finger rests on (aim) */
+  aimRead?: AbortController;
   filled: number;
   /** when the last progress report came (0 = none yet: the play's start counts) */
   reportedAt: number;
@@ -248,6 +250,10 @@ export function resumeFrom(r: [number, number][], played: number, align: number)
 
 /** how far ahead of the playhead a media request may be and still be the player's own buffering (hls.js / Media3 hold up to ~150 s) */
 const JUMP_AHEAD_SEC = 180;
+
+/** how much film is read at a spot the viewer aims at, and the most it may be */
+const AIM_SEC = 10;
+const AIM_MAX_BYTES = 64e6;
 
 export class Warmer {
   private jobs = new Map<string, Job>();
@@ -724,6 +730,45 @@ export class Warmer {
       for (const ac of j.fillReads) ac.abort();
       if (this.comfortable(j)) j.aheadRead?.abort();
     }
+  }
+
+  /**
+   * The viewer holds the bar on a spot and has not let go yet: read the film there now, so the seconds a part nobody loaded takes to
+   * arrive start before the skip does (24 Dec: 2.5-11 s cold). One spot at a time, a few seconds of film; the play position and the
+   * read-ahead stay where they are until the player really jumps. Never throws; the bytes read.
+   */
+  async aim(id: string, sec: number): Promise<number> {
+    const j = this.jobs.get(id);
+    if (!j?.local || j.state === 'local' || !Number.isFinite(sec) || sec < 0 || sec >= j.input.durationSec) return 0;
+    if (this.mem && !this.mem.prefetch) return 0;
+    // the player starts at the piece (3 s) around the spot; without a keyframe index the byte is a guess, so it starts a little earlier
+    const from = Math.max(0, this.byteOf(j, Math.max(0, sec - 3)) - (j.cues ? 0 : 4e6));
+    const start = j.ranges.some((x) => from >= x[0] && from < x[1]) ? resumeFrom(j.ranges, from, 1) : from;
+    const end = Math.min(j.input.sizeBytes, from + Math.min(AIM_MAX_BYTES, Math.max(8e6, ((j.input.avgMbps * 1e6) / 8) * AIM_SEC)));
+    j.aimRead?.abort();
+    if (start >= end) return 0;
+    const ac = linked(j.abort.signal);
+    j.aimRead = ac;
+    // the whole-title fills are background work: they leave the line to this
+    if (this.quietFor && this.holdLeft(this.quietFor) <= 0) this.quietFor = null;
+    this.quietUntil = Math.max(this.quietUntil, this.now() + 3000);
+    for (const x of this.jobs.values()) for (const r of x.fillReads) r.abort();
+    const read: Reader = this.deps.read ?? defaultRead;
+    let at = start;
+    try {
+      while (at < end && !ac.signal.aborted) {
+        const n = await read(j.local, at, Math.min(2 * 1024 * 1024, end - at), ac.signal);
+        if (n <= 0) break;
+        j.ranges = addRange(j.ranges, at, at + n);
+        at += n;
+      }
+    } catch {
+      /* a head start only: the skip itself still reads what it needs */
+    } finally {
+      ac.release();
+      if (j.aimRead === ac) j.aimRead = undefined;
+    }
+    return at - start;
   }
 
   /** Progress reports move the play position (warming may then run further ahead). */

@@ -98,6 +98,7 @@ import com.evsiu.cinema.core.AudioOrder
 import com.evsiu.cinema.core.AudioPick
 import com.evsiu.cinema.core.AudioSwitch
 import com.evsiu.cinema.core.AudioWarm
+import com.evsiu.cinema.core.SeekAim
 import com.evsiu.cinema.core.CaptionLabel
 import com.evsiu.cinema.core.ChannelZap
 import com.evsiu.cinema.core.Chapters
@@ -2700,13 +2701,42 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scrub.scrubMs = t
         elapsed.text = if (isLive) LiveShift.behindLabel(LiveShift.behindMs(liveDefaultMs(p), t)) else formatClock(t)
         updateTrick(t)
+        aimSoon()
         ui.removeCallbacks(commitScrub)
         ui.postDelayed(commitScrub, SCRUB_COMMIT_MS)
         scheduleHide()
     }
 
+    /** the bar rests on a spot the player doesn't hold: the server starts reading the film there before the skip lands (core/SeekAim.kt) */
+    private val aim = Runnable {
+        val p = player ?: return@Runnable
+        val t = scrubTarget ?: return@Runnable
+        if (isLive || spec.offlineId != null || !SeekAim.needed(t, aimedMs, p.currentPosition, p.bufferedPosition)) return@Runnable
+        val url = SeekAim.url(spec.url, t) ?: return@Runnable
+        aimedMs = t
+        Thread {
+            try {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 3000
+                c.readTimeout = 3000
+                c.responseCode
+                c.disconnect()
+            } catch (_: Exception) {
+                // a head start only: the skip works without it
+            }
+        }.apply { isDaemon = true }.start()
+    }
+    private var aimedMs: Long? = null
+
+    private fun aimSoon() {
+        ui.removeCallbacks(aim)
+        ui.postDelayed(aim, SeekAim.REST_MS)
+    }
+
     private fun commitScrub() {
         ui.removeCallbacks(commitScrub)
+        ui.removeCallbacks(aim)
+        aimedMs = null
         val t = scrubTarget ?: return
         scrubTarget = null
         scrub.scrubMs = null
@@ -3468,6 +3498,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val p = player
         elapsed.text = if (isLive && p != null) LiveShift.behindLabel(LiveShift.behindMs(liveDefaultMs(p), ms)) else formatClock(ms)
         updateTrick(ms)
+        aimSoon()
         if (done) {
             commitScrub()
             scheduleHide()

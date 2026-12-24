@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { aimUrl } from '../../shared/seek-aim';
 import type { PlaybackSession, WarmInfo } from '../../shared/types';
 import { buildApp } from '../../server/src/app';
 import { loadConfig } from '../../server/src/config';
@@ -64,6 +65,17 @@ describe('the piece list of a film', () => {
   it('is not mistaken for a measurement of the link', async () => {
     await list(await play(), 'gzip');
     expect((await app.inject({ method: 'GET', url: '/api/throughput', headers: { 'x-evsiu-session': sid } })).json().samples).toBe(0);
+  });
+});
+
+describe('the bar rests on a spot', () => {
+  it('is told through the play’s own address, answered at once; a wrong spot or a stranger is refused', async () => {
+    const s = await play();
+    const url = aimUrl(s.url, 3000.7)!;
+    expect(url).toMatch(/^\/api\/stream\/[^/]+\/evsiu\/aim\?sec=3000$/);
+    expect((await app.inject({ method: 'GET', url })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: url.replace('sec=3000', 'sec=x') })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'GET', url: '/api/stream/nobody/evsiu/aim?sec=3' })).statusCode).toBe(401);
   });
 });
 

@@ -2198,6 +2198,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // the bar rests on a spot, the skip hasn't happened yet: the film is read there ahead of it (shared/seek-aim.ts); answered at once
+    if (rest === 'evsiu/aim') {
+      const sec = Number((req.query as Record<string, string> | undefined)?.sec);
+      if (!Number.isFinite(sec) || sec < 0) return reply.code(400).send({ error: 'Bad position' });
+      void catalog.warmer.aim(pt.playSessionId, sec);
+      return reply.code(204).header('cache-control', 'no-store').send();
+    }
     // fast text subtitles (server/src/playback/subwindow.ts): one window of cues read from the file at the playback position
     const sw = /^evsiu\/s\/(\d+)\/(\d+)\.(vtt|sup)$/.exec(rest);
     if (sw) {
