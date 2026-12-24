@@ -79,7 +79,8 @@ export function LiveTabRedirect() {
   const { tab } = useParams();
   const loc = useLocation();
   const rewrite = useRewriteAddress();
-  useEffect(() => rewrite('/live', { ...keepHop(loc.state), liveTab: tab }), [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the address too: a second /live/… that arrives while the first is still on its way can carry the same key, and the page stayed blank)
+  useEffect(() => rewrite('/live', { ...keepHop(loc.state), liveTab: tab }), [loc.key, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 

@@ -119,6 +119,30 @@ test.describe('live and sports', () => {
     await expect(page.locator('[data-testid^="wait-"]:not([data-testid^="wait-cancel"]), [data-testid^="sched-"]:not([data-testid^="sched-cancel"])')).toHaveCount(0);
   });
 
+  test('two Live addresses at once: the second one opens, never a blank page', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/movies');
+    await expect(page.locator('main .page')).toBeVisible();
+    // the second address arrives exactly while the first is still being turned into its tab (iPhone Safari, 24 Dec 2026)
+    const met = await page.evaluate(async () => {
+      const go = (u: string) => (history.pushState({}, '', u), window.dispatchEvent(new PopStateEvent('popstate')));
+      const main = document.querySelector('main')!;
+      let hit = false;
+      const seen = new MutationObserver(() => {
+        if (hit || main.querySelector('.page')) return;
+        hit = true;
+        go('/live/recordings');
+      });
+      seen.observe(main, { childList: true, subtree: true });
+      go('/live/channels');
+      for (let i = 0; i < 100 && !hit; i++) await new Promise((r) => setTimeout(r, 50));
+      seen.disconnect();
+      return hit;
+    });
+    expect(met).toBe(true);
+    await expect(page.getByTestId('recordings')).toBeVisible();
+  });
+
   test('Multiview by remote: pick two, take one off again, and the picks are kept', async ({ page }) => {
     await signIn(page, 'tv');
     await page.goto('/multiview?layout=tv');
