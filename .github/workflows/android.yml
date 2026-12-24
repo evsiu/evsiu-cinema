@@ -7,8 +7,12 @@
 #     SHA256SUMS-android — uploaded last);
 #   - tags v* / android-v* → a versioned release with evsiu-cinema-androidtv-<version>[-debug].apk, -gecko-<version>.apk,
 #     evsiu-home-<version>.apk + SHA256SUMS-android.
-# evsiu Home (the Zidoo's home screen, repo evsiu/evsiu-home) rides along: its newest build is taken from that repo's
-# home-latest release, so one release holds every device's app and a server needs access to one repository only.
+# Version: people see one number on every device, the release's ("0.18.8", package.json); a build between releases adds the run
+# number for the logs ("0.18.8-381").
+# evsiu Home (the Zidoo's home screen, repo evsiu/evsiu-home) rides along: it is built here, under the same version, from the code of
+# that repo's home-latest release (the newest that passed its own tests on an emulated TV), so one release holds every device's app
+# with one number and a server needs access to one repository only. Should that build fail on a push or a tag, the home-latest
+# APK itself goes out (its own number, but no device is left without its app).
 # Nothing is published that installed apps could not take as an update: scripts/apk-gate.ts.
 #
 # Secrets (optional): ANDROID_KEYSTORE_BASE64 (base64 of the .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
@@ -50,7 +54,7 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - name: Validate the Gradle wrapper JAR
@@ -69,7 +73,7 @@ jobs:
             name="${GITHUB_REF_NAME#android-}"
             name="${name#v}"
           else
-            name="0.1.0-main.${GITHUB_RUN_NUMBER}"
+            name="$(jq -r .version "$GITHUB_WORKSPACE/package.json")-${GITHUB_RUN_NUMBER}"
           fi
           echo "name=$name" >> "$GITHUB_OUTPUT"
           {
@@ -116,11 +120,31 @@ jobs:
             msg=$(sed -e 's/%/%25/g' "$f" | awk '{printf "%s%%0A", $0}')
             echo "::error title=gradle::${msg}"
           done
-      - name: evsiu Home (its newest build) and what is published now
+      - name: evsiu Home's code (its newest tested build)
+        id: homesrc
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          repository: evsiu/evsiu-home
+          ref: refs/tags/home-latest
+          token: ${{ secrets.HOME_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          persist-credentials: false
+          path: evsiu-home
+      - name: evsiu Home under this version
+        id: homebuild
+        if: steps.homesrc.outcome == 'success'
+        continue-on-error: ${{ github.event_name != 'pull_request' }}
+        working-directory: ${{ github.workspace }}/evsiu-home
+        run: |
+          # minutes since 1970, like evsiu-home's own builds: a later build always counts higher, whichever repository made it
+          export EVSIU_VERSION_CODE=$(($(date +%s) / 60))
+          "$GITHUB_WORKSPACE/scripts/gradle-ci.sh" "$RUNNER_TEMP/home-gradle.log" --no-daemon --stacktrace :app:assembleRelease
+      - name: evsiu Home (its published build) and what is published now
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ secrets.HOME_RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           PUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOME_BUILD: ${{ steps.homebuild.outcome }}
         run: |
           mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/published"
           for i in 1 2 3; do
@@ -131,6 +155,11 @@ jobs:
             # a version without it would leave the Zidoo's home screen behind
             if [[ "$GITHUB_REF" == refs/tags/* ]]; then echo "::error::evsiu Home's build could not be fetched from evsiu/evsiu-home"; exit 1; fi
             echo "::warning::evsiu Home's build could not be fetched from evsiu/evsiu-home: this build goes without it"
+          fi
+          if [ "$HOME_BUILD" = success ]; then
+            cp evsiu-home/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/home/evsiu-home.apk"
+          else
+            echo "::warning::evsiu Home could not be built under this version: its published build is used, with its own number"
           fi
           # the contract between the two apps (HomeLink.kt) is a copy in both repositories: only package and the note about the copy differ
           contract() { grep -vE '^package |Contract copied in ' "$1"; }
@@ -150,15 +179,21 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: echo "TSX=$(node -p "require('./package-lock.json').packages['node_modules/tsx'].version")" >> "$GITHUB_ENV"
       - name: Would every installed app take these as its update? (key, version, Android level, processor)
+        env:
+          HOME_BUILD: ${{ steps.homebuild.outcome }}
         working-directory: ${{ github.workspace }}
         run: |
           rel=clients/android-tv/app/build/outputs/apk
           home=
           [ -f "$RUNNER_TEMP/home/evsiu-home.apk" ] && home="home=$RUNNER_TEMP/home/evsiu-home.apk"
+          # not built here and older than the one already out (built here before): that one rides again
+          if [ -n "$home" ] && [ "$HOME_BUILD" != success ] && [ -f "$RUNNER_TEMP/published/evsiu-home.apk" ] \
+            && ! npx --yes "tsx@$TSX" scripts/apk-gate.ts --newer-than "$RUNNER_TEMP/published" "$home" > /dev/null; then
+            cp "$RUNNER_TEMP/published/evsiu-home.apk" "$RUNNER_TEMP/home/evsiu-home.apk"
+          fi
           npx --yes "tsx@$TSX" scripts/apk-gate.ts ${APK_GATE_KEY:-} --newer-than "$RUNNER_TEMP/published" \
             "standard=$rel/standard/release/app-standard-release.apk" "gecko=$rel/gecko/release/app-gecko-release.apk"
-          # (evsiu Home is always signed with the real key, on pull requests too)
-          [ -z "$home" ] || npx --yes "tsx@$TSX" scripts/apk-gate.ts --newer-than "$RUNNER_TEMP/published" "$home"
+          [ -z "$home" ] || npx --yes "tsx@$TSX" scripts/apk-gate.ts ${APK_GATE_KEY:-} --newer-than "$RUNNER_TEMP/published" "$home"
       - name: Collect APKs
         env:
           VERSION: ${{ steps.version.outputs.name }}

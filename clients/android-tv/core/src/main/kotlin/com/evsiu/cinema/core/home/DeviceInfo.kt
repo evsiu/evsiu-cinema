@@ -1,5 +1,6 @@
 package com.evsiu.cinema.core.home
 
+import com.evsiu.cinema.core.AppUpdate
 import com.evsiu.cinema.core.DeviceReport
 import com.evsiu.cinema.core.HdrType
 import com.evsiu.cinema.core.Passthrough
@@ -14,7 +15,7 @@ object DeviceInfo {
         fun s(k: String) = d[k]?.toString()?.takeIf { it.isNotBlank() && it != "null" }
         val out = ArrayList<Pair<String, String>>()
         out += "Box" to listOfNotNull("${r.manufacturer} ${r.model}".trim(), s("firmware"), "Android API ${r.sdkInt}").joinToString(" · ")
-        out += "App" to listOfNotNull(r.appVersion, s("engine"), s("abis")?.let { "engines $it" }).joinToString(" · ")
+        out += "App" to listOfNotNull(AppUpdate.shownVersion(r.appVersion).ifEmpty { r.appVersion }, s("engine"), s("abis")?.let { "engines $it" }).joinToString(" · ")
         s("webView")?.let { out += "Web view" to it }
         val hdr = r.hdrTypes.map { hdrName(it) }.sorted()
         out += "Picture" to listOfNotNull(s("currentMode")?.let { "now $it" }, "best ${r.displayMaxWidth}×${r.displayMaxHeight}", if (hdr.isEmpty()) "SDR only" else hdr.joinToString(", ")).joinToString(" · ")

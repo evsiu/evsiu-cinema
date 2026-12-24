@@ -10,7 +10,7 @@ reaches each one, what to touch, and which checks stop a change that leaves one 
 | Browsers, phones, iPad | the server's web app | with the server; an open page reloads itself at a quiet moment | nothing to update |
 | Fire TV, Google TV, Shield | Android app `standard` (system web view + Media3 player) | with the server | in the app: Settings › This TV, or the "Update available" capsule |
 | **Zidoo** | Android app `gecko` (its own page engine, same player) | with the server | the same way; the server only ever offers it the `gecko` build |
-| **Zidoo's home screen** | evsiu Home (repo `evsiu/evsiu-home`) | (no web pages) | Control Center › Software update; its newest build rides in every release of this repo |
+| **Zidoo's home screen** | evsiu Home (repo `evsiu/evsiu-home`) | (no web pages) | Control Center › Software update; every release of this repo builds its newest tested code again, under the release's own number |
 | LG | launcher that frames the server's web app | with the server | rarely needed (`.ipk`) |
 | Samsung | package that starts the server's own copy (`tizen/boot.js`), its packaged copy if there is none | with the server | rarely needed (`.wgt`) |
 | Apple TV (**on hold**, 22 Dec 2026) | a separate SwiftUI app (`clients/apple-tv`) | no: see below | from Xcode |

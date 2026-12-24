@@ -203,3 +203,35 @@ test.describe('A starred channel that is off air (21 Dec 2026)', () => {
     });
   }
 });
+
+test.describe('LIVE and VPN on a Live now tile are one size (24 Dec 2026, Edison: "live indicator ... a little small compared to the vpn one")', () => {
+  for (const [name, q, size] of [['desktop', '', { width: 1440, height: 900 }], ['4K desktop', '', { width: 3840, height: 2160 }], ['TV 1080p', '&layout=tv', { width: 1920, height: 1080 }], ['TV 720p', '&layout=tv', { width: 1280, height: 720 }], ['TV 960', '&layout=tv', { width: 960, height: 540 }], ['tablet', '', { width: 820, height: 1180 }], ['phone', '', { width: 390, height: 844 }], ['small phone', '', { width: 320, height: 640 }]] as const) {
+    test(name, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await signIn(page, '');
+      await page.goto('/live/channels?mockSpeed=6');
+      const tile = page.locator('.channel-tile', { has: page.locator('.ch-vpn') }).first();
+      const star = tile.locator('.ch-star');
+      await star.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      await star.click();
+      await expect(star).toHaveClass(/on/);
+      await page.waitForTimeout(300); // the mock saves the star a moment after the press
+      await page.setViewportSize(size);
+      await page.goto(`/live?mockSpeed=6${q}`);
+      const pic = page.locator('.lps-pic', { has: page.locator('.ch-vpn') }).first();
+      await expect(pic).toBeVisible({ timeout: 15_000 });
+      const m = await pic.evaluate((p) => {
+        const of = (s: string) => { const e = p.querySelector(s)!; const r = e.getBoundingClientRect(); return { top: r.top, h: r.height, l: r.left, r: r.right, font: getComputedStyle(e).fontSize }; };
+        const b = p.getBoundingClientRect();
+        return { live: of('.lps-badge'), vpn: of('.ch-vpn'), pic: { l: b.left, r: b.right } };
+      });
+      if (process.env.SHOTS) await pic.screenshot({ path: `${process.env.SHOTS}/badge-${name.replace(/ /g, '-')}.png` });
+      expect(m.live.font).toBe(m.vpn.font);
+      expect(Math.abs(m.live.h - m.vpn.h)).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.live.top - m.vpn.top)).toBeLessThanOrEqual(1);
+      // the longer OFF AIR has room beside VPN too
+      const off = await pic.evaluate((p) => { const l = p.querySelector('.lps-badge')!; l.textContent = 'OFF AIR'; return p.querySelector('.ch-vpn')!.getBoundingClientRect().left - l.getBoundingClientRect().right; });
+      expect(off).toBeGreaterThan(4);
+    });
+  }
+});

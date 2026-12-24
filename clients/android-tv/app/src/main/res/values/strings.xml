@@ -78,6 +78,7 @@
     <string name="channel_failed">Couldn’t tune that channel</string>
     <string name="check_updates">Check for updates</string>
     <string name="update_pill">Update available (v%1$s)</string>
+    <string name="update_pill_plain">Update available</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_current_title">You’re up to date</string>
     <string name="update_current_body">evsiu Media %1$s is the newest build on your server.</string>
