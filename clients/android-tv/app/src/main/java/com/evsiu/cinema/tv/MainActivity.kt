@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.evsiu.cinema.core.AppUpdate
 import com.evsiu.cinema.core.WebViewFloor
 import com.evsiu.cinema.core.CapabilityMapper
 import com.evsiu.cinema.core.Json
@@ -61,7 +62,8 @@ class MainActivity : TvActivity(), PageHost {
             val offer = (s as? Updater.State.Available)?.info
             updatePill.visibility = if (offer != null) View.VISIBLE else View.GONE
             if (offer != null) {
-                updatePill.text = getString(R.string.update_pill, offer.versionName)
+                val v = AppUpdate.offeredVersion(offer.versionName, BuildConfig.VERSION_NAME)
+                updatePill.text = if (v.isEmpty()) getString(R.string.update_pill_plain) else getString(R.string.update_pill, v)
             }
         }
     }

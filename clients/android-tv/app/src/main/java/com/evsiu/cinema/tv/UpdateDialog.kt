@@ -75,12 +75,13 @@ class UpdateDialog(private val activity: Activity) {
                 button(secondary, R.string.update_close) { dialog.dismiss() }
             }
             is Updater.State.UpToDate -> {
-                set(R.string.update_current_title, activity.getString(R.string.update_current_body, "v" + s.installedName))
+                set(R.string.update_current_title, activity.getString(R.string.update_current_body, AppUpdate.shownVersion(s.installedName)).replace("  ", " "))
                 button(primary, R.string.update_ok) { dialog.dismiss() }
                 secondary.visibility = View.GONE
             }
             is Updater.State.Available -> {
-                set(activity.getString(R.string.update_available_title, s.info.versionName), activity.getString(R.string.update_available_body, AppUpdate.megabytes(s.info.size)))
+                val v = AppUpdate.offeredVersion(s.info.versionName, BuildConfig.VERSION_NAME)
+                set(if (v.isEmpty()) activity.getString(R.string.update_pill_plain) else activity.getString(R.string.update_available_title, v), activity.getString(R.string.update_available_body, AppUpdate.megabytes(s.info.size)))
                 button(primary, R.string.update_now) { Updater.download(activity) }
                 button(secondary, R.string.update_later) { dialog.dismiss() }
             }
