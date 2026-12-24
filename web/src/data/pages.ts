@@ -236,8 +236,16 @@ export function prefetchPage(source: CinemaSource, path: string, ms = 140): void
     const d = pageData(source, path);
     if (!d) return;
     const p = peekPage(d[0]);
-    if (!p || !p.fresh) void loadPage(d[0], d[1]).catch(() => {});
+    if (p) void topArt?.(p.data);
+    if (!p || !p.fresh) void loadPage(d[0], d[1]).then((x) => void topArt?.(x), () => {});
   }, ms);
+}
+
+/** set by the hero (components/Hero.tsx): fetches and decodes the big picture and logo a page's answer will open with. A page used to ask for them
+ *  once it was drawn, with the screen held still until they were in (24 Dec 2026) */
+let topArt: ((data: unknown) => Promise<unknown> | null) | null = null;
+export function registerTopArt(fn: (data: unknown) => Promise<unknown> | null): void {
+  topArt = fn;
 }
 
 /**
@@ -263,7 +271,8 @@ export function readyPage(source: CinemaSource, path: string, ctx: PrepCtx = {})
   const d = pageData(source, path);
   if (d) {
     const p = peekPage(d[0]);
-    if (!p) waits.push(loadPage(d[0], d[1]).catch(() => {}));
+    const art = p ? topArt?.(p.data) : loadPage(d[0], d[1]).then((x) => topArt?.(x)).catch(() => {});
+    if (art) waits.push(art);
   }
   // the page's own extra reads are known once its code is in (it registers them as it loads)
   const extra = () => extraPrep[path]?.(source, ctx)?.catch(() => {}) ?? null;

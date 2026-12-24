@@ -27,7 +27,7 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 :root:not([data-theme='day']) .hero .scrim-left {
   background: radial-gradient(ellipse var(--shade-rx, 78%) var(--shade-ry, 88%) at 0% 100%, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.72) 42%, rgba(0, 0, 0, 0.5) 72%, rgba(0, 0, 0, 0) 100%);
   opacity: var(--hero-shade, 0.75);
-  transition: opacity 0.6s var(--ease);
+  transition: opacity var(--shade-t, 0.6s) var(--ease);
 }
 /* the show / movie page backdrop: the same treatment (Edison, 10 Dec). Its copy block is taller and wider (badges, actions, overview, cast),
    so its shade reaches further; --hero-shade is measured the same way by pages/Title.tsx. No warm tint and no colour wash over the art. */
@@ -39,7 +39,7 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 :root:not([data-theme='day']) .title-page .title-backdrop .scrim-left {
   background: radial-gradient(ellipse var(--shade-rx, 86%) var(--shade-ry, 96%) at 0% 100%, rgba(0, 0, 0, 0.84) 0%, rgba(0, 0, 0, 0.74) 42%, rgba(0, 0, 0, 0.52) 72%, rgba(0, 0, 0, 0) 100%);
   opacity: var(--hero-shade, 0.75);
-  transition: opacity 0.6s var(--ease);
+  transition: opacity var(--shade-t, 0.6s) var(--ease);
 }
 :root:not([data-theme='day']) .title-page .title-backdrop::after,
 :root:not([data-theme='day']) .title-page .title-backdrop .fx-wash { background: none; }
@@ -171,17 +171,15 @@ html.kbd .tabbar .tab.active:not(.is-focused):not(:focus-visible),
 html:not(.kbd) .tabbar .tab.active:not(:hover):not(:focus-visible) { background: transparent; box-shadow: none; color: var(--ink); }
 /* the page you are on: ONE thin underline under the label that slides from tab to tab (9 Dec 2026, Edison: "i dont like the dot on the top bar,
    can we make it an underline"). It replaced the per-tab dot. TabBar.tsx sets only its transform (x + scaleX of a 100 px line), so the slide runs
-   on the compositor. It stays white on every tab, also under the focus pill (Edison, 12 Dec 2026). */
+   on the compositor. It is done before the new page is built (nav/pageFade.ts SLIDE_MS), which holds every frame up. It stays white on every tab, also under the focus pill (Edison, 12 Dec 2026). */
 .tabbar { position: relative; }
 .tabbar .tab-underline {
   position: absolute; left: 0; bottom: 0.55rem; width: 100px; height: 2px; border-radius: 1px; z-index: 1;
   background: var(--ink); opacity: 0; pointer-events: none; transform-origin: 0 50%; will-change: transform;
 }
 .tabbar .tab-underline.on { opacity: 0.9; }
-.tabbar .tab-underline.ready { transition: transform 360ms cubic-bezier(0.32, 0.72, 0.24, 1), opacity 200ms ease, background-color 150ms ease; }
+.tabbar .tab-underline.ready { transition: transform 120ms cubic-bezier(0.3, 0.7, 0.2, 1), opacity 200ms ease, background-color 150ms ease; }
 html.layout-tv .tabbar .tab-underline { bottom: 0.5rem; height: 3px; border-radius: 1.5px; }
-/* a TV: done before the new page is built (nav/pageFade.ts SLIDE_MS), which holds every frame up */
-html.layout-tv .tabbar .tab-underline.ready { transition: transform 140ms cubic-bezier(0.3, 0.7, 0.2, 1); }
 @media (prefers-reduced-motion: reduce) { .tabbar .tab-underline.ready { transition: opacity 200ms ease; } }
 /* mouse only: the pill follows the pointer (never in D-pad mode, where a pointer resting over the bar would light a second tab) */
 html:not(.kbd) .tabbar .tab:hover { background: var(--atv-plate-hi); color: var(--ink); }
