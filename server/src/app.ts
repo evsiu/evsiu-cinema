@@ -275,7 +275,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
+    const away = viaT || networkOf(clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies), cfg.lanCidrs) !== 'lan';
+    return { ...(away ? { away: true as const } : {}), mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here

@@ -1,4 +1,5 @@
 import { disablePlatformAudio } from '../quality/detect';
+import { noteFileDirect } from '../quality/fileDirect';
 import { clockMarks, clockRenders } from './clockTick';
 import { useMediaSession } from './mediaSession';
 import { AdBreak } from './AdBreak';
@@ -47,6 +48,7 @@ import { fastLoad, preloadHls } from './warmup';
 import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig, progressiveOffForEncrypted } from './liveStart';
 import { linkSampler } from '../data/link';
+import { framesDecoded, soundDecoded } from './engineFacts';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { longPartyLink, partyHub, shortPartyLink, usePartyShareLink } from '../party/session';
 import { isTvClient } from '../art/loader';
@@ -176,6 +178,8 @@ export default function PlayerPage() {
   // the new VideoPlayer has read it while rendering: the next session (an audio or quality switch) starts without it
   useEffect(() => void ((carryStill.current = null), (carryPaused.current = false)), [session?.playSessionId]);
   const avcOnly = useRef(false);
+  /** this title's file did not play as it is on this TV: every later session of this play is repackaged */
+  const remuxOnly = useRef(false);
   const policyFor = (protocol: 'hls' | 'direct'): RecoveryPolicy => {
     const opts: RecoveryOptions = { ...DEFAULT_RECOVERY, ...((w.__evsiuRecoveryOpts as Partial<RecoveryOptions> | undefined) ?? {}) };
     if (!policy.current || policy.current.protocol !== protocol) policy.current = new RecoveryPolicy(protocol, opts, policy.current?.resessionCount ?? 0);
@@ -297,11 +301,13 @@ export default function PlayerPage() {
           try {
             // a refusal or decode error means this device can't take what it was sent: next session is H.264-only, and stays so
             // (not for a native session: the native player decodes what the web player's engine can't)
-            if (!toNative && /refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
+            // (nor when it was the film's file the TV's own player would not play: the same picture, repackaged, comes first)
+            if (!toNative && noDirect) remuxOnly.current = true;
+            else if (!toNative && /refused|decode|unsupported/i.test(reason)) (avcOnly.current = true, forceHlsJs());
             // inside the TV app, a session this page will play itself must fit the web view's own engine (no DD+, no MKV, stereo AAC),
             // not the native player's abilities; a damaged spot in a direct-played file goes back to the native player as a remux
             const webEngine = !toNative && hasNativePlayer();
-            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || undefined, webEngine: webEngine || undefined, audioIndex, ...burned() });
+            const s = await source.startPlayback(id!, { episodeId, startSec: pos, extra: extra === 'event' || extra === 'live' ? undefined : extra, avc: avcOnly.current || undefined, noDirect: noDirect || remuxOnly.current || undefined, webEngine: webEngine || undefined, audioIndex, ...burned() });
             if (!alive.current) return;
             recoveryLog({ step: 'new-session', reason, pos });
             // the native player asked for it: hand the fresh session back to it (no Resume? question, it carries on at `pos`)
@@ -695,7 +701,7 @@ export default function PlayerPage() {
               setSession(s);
             }}
             policy={policyFor(session.protocol === 'hls' ? 'hls' : 'direct')}
-            onFault={(pos, reason, giveUp, played) => void resession(pos, reason, giveUp, played)}
+            onFault={(pos, reason, giveUp, played, repack) => void resession(pos, reason, giveUp, played, false, repack)}
             onReconnecting={(reason) => (recoveryLog({ step: 'reconnecting', reason, pos: -1 }), setReconnecting(reason))}
             onRecovered={() => setReconnecting(null)}
             resumePrompt={
@@ -778,7 +784,10 @@ function stillOf(v: HTMLVideoElement | null | undefined): Still | null {
     t.height = sh;
     const x = t.getContext('2d')!;
     x.drawImage(c, 0, 0, sw, sh);
-    return { url, behind: behindOf(x.getImageData(0, 0, sw, sh).data, sw, sh, FREEZE_DIM) };
+    const px = x.getImageData(0, 0, sw, sh).data;
+    // all black: a TV's engine doesn't give the page its picture. The title's own art is better than a black still
+    if (px.every((n, i) => i % 4 === 3 || n < 4)) return null;
+    return { url, behind: behindOf(px, sw, sh, FREEZE_DIM) };
   } catch {
     return null;
   }
@@ -852,7 +861,7 @@ interface VPProps {
   /** recovery policy for this play (owned by the page so it survives re-created sessions) */
   policy: RecoveryPolicy;
   /** a new session is needed at `pos` (or, with giveUp, recovery is exhausted) */
-  onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean) => void;
+  onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean, /** the file itself would not play here: repackage it */ repack?: boolean) => void;
   onReconnecting: (reason: string) => void;
   onRecovered: () => void;
   /** the last picture of the session this one replaces (a recovery restart): shown dimmed under the loader until this one plays */
@@ -1224,6 +1233,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     onRecovered();
   };
   const act = useRef<(a: RecoveryAction) => void>(() => undefined);
+  /** this session's clock has run: its picture and sound did start */
+  const ran = useRef(false);
   /** a new session is on its way (resession / give-up): the old element must not be played again meanwhile, or the picture runs on,
    *  pauses and jumps back when the new one arrives (the "play, pause, play" after resuming from a long pause) */
   const leaving = useRef(false);
@@ -1236,6 +1247,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // tell the server (best effort): it tells file faults from slow / network ones; only the former can demote a source
     const lf = policy.lastFault;
     if (lf && a.step !== 'ignore') void source.reportFault?.(session, { kind: lf.kind, status: lf.status, detail: a.reason.slice(0, 160) }, pos)?.catch(() => undefined);
+    // a TV's own player opens the film's file: it refused it, or never got it going (a line that stalls later is not the file's fault)
+    const fileRefused = !!caps.tvEngine && session.protocol === 'direct' && a.step === 'resession' && (lf?.kind === 'unsupported' || lf?.kind === 'decode' || (lf?.kind === 'stall' && !ran.current));
+    if (fileRefused && !ran.current) noteFileDirect(false);
     switch (a.step) {
       case 'ignore':
         return;
@@ -1254,7 +1268,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       case 'resession':
         leaving.current = true;
         onReconnecting(a.reason);
-        schedule(() => onFault(pos, a.reason), a.delayMs);
+        schedule(() => onFault(pos, a.reason, false, true, fileRefused), a.delayMs);
         return;
       case 'give-up':
         leaving.current = true;
@@ -1283,6 +1297,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current!;
     let destroyed = false;
     noPicture.current = false;
+    ran.current = false;
     picClockFrom.current = null;
     picClockLast.current = null;
     reachedStart.current = false;
@@ -1309,7 +1324,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // Jellyfin serves a single rendition, so there is no ABR ladder to tune. Buffers are sized for what a browser
       // or TV can actually hold (MSE quota ≈ 150 MB, less on Tizen): ~60 s ahead, ≤ 120 MB (player/hls.ts). The long
       // head start for a slow line lives on the NAS (server-side warming), not here.
-      detachHls = attachStream(v, adsOn && settings.adsOverLive && session.live ? `${session.url}${session.url.includes('?') ? '&' : '?'}ads=1` : session.url, 'hls', {
+      detachHls = attachStream(v, coverLive ? `${session.url}${session.url.includes('?') ? '&' : '?'}ads=1` : session.url, 'hls', {
         startSec: session.startSec,
         // live channels: start on the best rendition (the LAN is far faster than hls.js's 500 kbps first guess), sit a few
         // segments behind the live edge so one slow segment doesn't empty the buffer, and give slow origins time
@@ -1510,7 +1525,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (now - progressAt.current > policy.opts.stallMs) {
         breadcrumb('stall', { t: v.currentTime, ready: v.readyState, paused: v.paused, buffered: v.buffered.length ? [v.buffered.start(0), v.buffered.end(v.buffered.length - 1)] : null, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         progressAt.current = now;
-        act.current(policy.decide({ kind: 'stall' }));
+        // never started although the next seconds are loaded: this device does not play what it was sent, and asking for the same again
+        // showed the loader for ever. A session it surely plays comes next, as after a refusal
+        const deaf = !ran.current && !v.seeking && aheadSec >= 4 && document.visibilityState === 'visible';
+        act.current(policy.decide({ kind: deaf ? 'unsupported' : 'stall' }));
       }
       // sound but no picture (a black screen): the clock runs, yet the decoder has produced no frame / no video size.
       // Logged once per session with what hls.js knows, so the cause is in the server log; then one fresh session.
@@ -1522,10 +1540,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (v.seeking || jumped) picClockFrom.current = null;
       else if (picClockFrom.current === null && v.readyState >= 2) picClockFrom.current = v.currentTime;
       const ranSec = picClockFrom.current === null ? 0 : v.currentTime - picClockFrom.current;
-      if (!noPicture.current && ranSec > 6 && !v.paused && (v.videoWidth === 0 || (v.getVideoPlaybackQuality?.().totalVideoFrames ?? 1) === 0)) {
+      if (ranSec > 1) ran.current = true;
+      // (a TV's own engine may never count: player/engineFacts.ts)
+      const frames = framesDecoded(v);
+      if (!noPicture.current && ranSec > 6 && !v.paused && (v.videoWidth === 0 || frames === 0)) {
         noPicture.current = true;
         const hh = hls.current as unknown as { levels?: { width?: number; height?: number; videoCodec?: string; audioCodec?: string }[]; currentLevel?: number } | null;
-        breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames: v.getVideoPlaybackQuality?.().totalVideoFrames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+        breadcrumb('no-picture', { t: v.currentTime, w: v.videoWidth, h: v.videoHeight, frames, level: hh?.levels?.[hh.currentLevel ?? 0], engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
         // straight to a new H.264-only session (a 'decode' fault would first try recoverMediaError on the same feed)
         act.current(policy.decide({ kind: 'unsupported' }));
       }
@@ -1533,7 +1554,6 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // stays up). The decoded-frame count stands still while the clock moves: re-seek to the playhead, which makes the engine re-sync
       // the picture at the nearest keyframe (a short wait, never a frozen picture over running sound). Three in one session = a stall.
       {
-        const frames = v.getVideoPlaybackQuality?.().totalVideoFrames;
         if (frames === undefined || frames === 0 || v.readyState < 2 || v.seeking) {
           frozen.current = { frames: frames ?? -1, t: v.currentTime };
         } else if (frames !== frozen.current.frames || v.currentTime < frozen.current.t) {
@@ -1556,7 +1576,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // picture and clock run but the decoder has produced no audio at all (a device that claims Dolby support and plays silence):
       // once per session, remember it for this device and start a new session that carries AAC instead
       if (!noAudio.current && !silentRetried.has(session.itemId) && ranSec > 8 && !v.paused && v.readyState >= 3 && !v.muted && v.volume > 0) {
-        const decoded = (v as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount;
+        const decoded = soundDecoded(v);
         // one 8 s sample is not proof (a seek, a slow start, an audio-track switch): need two silent checks in a row, ≥ 8 s of playback apart
         if (decoded !== 0) silentSamples.current = 0;
         else if (silentSamples.current === 0) {
@@ -1573,6 +1593,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
         healthySince.current = null;
         policy.healthy();
+        if (caps.tvEngine && session.protocol === 'direct') noteFileDirect(true);
       }
     }, 1000);
     return () => clearInterval(id);
@@ -2413,7 +2434,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const adsOn = !!settings.ads && !session.preview;
   // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
   useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = playableAds(l); }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
-  setAdsNeedHlsJs(adsOn && !!settings.adsOverLive && !!session.live);
+  // a live channel's own break is covered while the channel runs on underneath (its clock says when the break is over). A TV that plays one
+  // video at a time can't do both: there the channel's own break shows
+  const coverLive = adsOn && !!settings.adsOverLive && !!session.live && !useAvPlay && !caps.tvEngine;
+  setAdsNeedHlsJs(coverLive);
   const starting = useRef(false);
   /** `wanted`: still true when the (possibly slow, cold) ad list arrives; a channel break that ended meanwhile must not start late */
   const startBreak = async (kind: Brk['kind'], wanted?: () => boolean, span?: AdSpan) => {
@@ -2507,11 +2531,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (v.paused) { setControls(true); toast('Tap play to continue', 'ok'); }
   };
   useEffect(() => {
-    if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
+    if (!coverLive) return;
     const sm = (sampler.current = new AdSampler(() => video.current));
     sm.startRing();
     return () => { sm.stopRing(); sampler.current = null; };
-  }, [adsOn, session.live, session.itemId, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coverLive, session.itemId]); // eslint-disable-line react-hooks/exhaustive-deps
   // pre-roll: ONE ad before a film or episode, once per title (a recovery's fresh session keeps the same item and does not repeat it).
   // Never on a live channel: tuning in is not an ad break.
   // (not while the "Resume?" prompt is up: the ad would play over the question; it runs once it is answered)
@@ -2570,7 +2594,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     return adSpans(segs, open && !open.frag ? { hardEnd: open.hardEnd, start: open.start, ...(open.announcedEnd !== undefined ? { announcedEnd: open.announcedEnd } : {}) } : null);
   };
   useEffect(() => {
-    if (!adsOn || !settings.adsOverLive || !session.live || useAvPlay) return;
+    if (!coverLive) return;
     const id = setInterval(() => {
       const el = video.current;
       if (!el || !cueFrags.current) return;
@@ -2587,7 +2611,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setAdUntil(span.announcedEnd !== undefined ? Date.now() + Math.max(0, span.announcedEnd - el.currentTime) * 1000 / Math.max(0.25, el.playbackRate || 1) : undefined);
     }, 50);
     return () => clearInterval(id);
-  }, [adsOn, settings.adsOverLive, session.live, useAvPlay]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coverLive]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the OS sees a media player: lock-screen controls, "now playing", and the screen stays awake while it plays (the iPad dimmed otherwise)
   useMediaSession(

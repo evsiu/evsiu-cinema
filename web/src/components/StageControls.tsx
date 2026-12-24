@@ -9,6 +9,7 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { VolumeControl } from './Volume';
 import type { HlsLike, PreviewSound } from './livePreviews';
+import { soundDecoded } from '../player/engineFacts';
 import { audioVerdict, clamp, elementLevel, mediaKeyAction, mmss, readVolume, scrubWindow, setLevel, soundPlan, toggleMute, unmuteOnGesture, writeVolume, type Vol } from '../player/watchControls';
 import '../styles/watch-controls.css';
 
@@ -109,14 +110,14 @@ export function useStageSound(owner: string | null, active: boolean, onFull: () 
       const v = audioVerdict({
         playingMs: audible ? playedMs.current : 0,
         paused: el.paused,
-        decodedBytes: (el as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount,
+        decodedBytes: soundDecoded(el),
         nativeTracks: media.hls ? undefined : native?.length,
       });
       if (v === 'silent') {
         setSilent(true);
         if (!reported.current) {
           reported.current = true;
-          sendClientLog('stage-no-audio', { channel: owner, t: Math.round(el.currentTime), decoded: (el as HTMLVideoElement & { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount, tracks: media.hls?.audioTracks.length ?? native?.length, codecs: media.hls?.levels.map((l) => l.audioCodec).join(',') });
+          sendClientLog('stage-no-audio', { channel: owner, t: Math.round(el.currentTime), decoded: soundDecoded(el), tracks: media.hls?.audioTracks.length ?? native?.length, codecs: media.hls?.levels.map((l) => l.audioCodec).join(',') });
         }
       } else if (v === 'ok') setSilent(false);
       if (media.hls) {

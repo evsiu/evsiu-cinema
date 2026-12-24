@@ -199,6 +199,8 @@ export interface ConfigResponse {
   via?: 'lan' | 'tunnel';
   /** false when video may not stream over this path (tunnel) */
   streaming?: boolean;
+  /** this device is not on a network the server counts as home, so its plays get the away-from-home bitrate limit (shared/quality/away.ts) */
+  away?: true;
   /** the watch-party relay for parties across homes (shared/party.ts), e.g. wss://party.evsiu.com; absent = off */
   partyRelay?: string;
   /** where short party links point (PARTY_LINK_URL, e.g. https://party.example.com); default: the relay's own address */
