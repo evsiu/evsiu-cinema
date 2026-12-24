@@ -29,12 +29,6 @@ test('deleting a saved film: the row goes at once, its 2,000 pieces after it, th
   await signIn(page);
   await page.evaluate(async (list) => {
     localStorage.setItem('evsiu.deviceId', 'web-e2e');
-    const c = await caches.open('evsiu-dl-v1');
-    const fill = async (id: string, n: number) => {
-      for (let i = 0; i < n; i += 50) await Promise.all(Array.from({ length: Math.min(50, n - i) }, (_, k) => c.put(`/_dl/${id}/r${i + k}.ts`, new Response('x'))));
-    };
-    await fill('big', 2000);
-    await fill('keep', 20);
     const db = await new Promise<IDBDatabase>((res, rej) => {
       const r = indexedDB.open('evsiu-downloads', 1);
       r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'rec.id' });
@@ -59,6 +53,17 @@ test('deleting a saved film: the row goes at once, its 2,000 pieces after it, th
   });
   await page.goto(`${LIVE}/downloads`);
   await expect(page.getByTestId('download-big')).toBeVisible();
+  // the pieces go in on this page: the throwaway WebKit of a test run came up empty when they were stored one page earlier
+  await page.evaluate(async () => {
+    const c = await caches.open('evsiu-dl-v1');
+    const fill = async (id: string, n: number) => {
+      for (let i = 0; i < n; i += 50) await Promise.all(Array.from({ length: Math.min(50, n - i) }, (_, k) => c.put(`/_dl/${id}/r${i + k}.ts`, new Response('x'))));
+    };
+    await fill('big', 2000);
+    await fill('keep', 20);
+  });
+  const pieces = () => page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).map((k) => k.url.split('/_dl/')[1]!.split('/')[0]).reduce<Record<string, number>>((n, k) => ((n[k!] = (n[k!] ?? 0) + 1), n), {}));
+  expect(await pieces()).toEqual({ big: 2000, keep: 20 });
   await page.getByTestId('download-delete-big').click();
   await expect(page.getByTestId('download-delete-confirm')).toBeVisible();
   // timed inside the page, from the press to the row being gone
@@ -77,7 +82,7 @@ test('deleting a saved film: the row goes at once, its 2,000 pieces after it, th
   expect(ms).toBeLessThan(700);
   await expect(page.getByTestId('download-delete-confirm')).toHaveCount(0);
   await expect(page.getByTestId('download-keep')).toBeVisible();
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).map((k) => k.url.split('/_dl/')[1]!.split('/')[0]).reduce<Record<string, number>>((n, k) => ((n[k!] = (n[k!] ?? 0) + 1), n), {})), { timeout: 30_000 }).toEqual({ keep: 20 });
+  await expect.poll(pieces, { timeout: 30_000 }).toEqual({ keep: 20 });
   expect([...ended]).toEqual(['big']);
 });
 
