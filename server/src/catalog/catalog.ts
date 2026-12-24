@@ -1807,6 +1807,8 @@ export class LiveCatalog {
       void detailP.catch(() => undefined);
       // the trailer list from TMDB itself, asked alongside the detail (not after it)
       const videosP = this.tmdbVideos(pid.kind, pid.tmdbId);
+      // the logo and the background too: the page waits for them further down (one lookup brings both)
+      void this.logos.warm([`tmdb-${pid.kind}-${pid.tmdbId}`], 0);
       const idx = await this.tmdbIndex();
       let jfId = idx.get(`${pid.kind}:${pid.tmdbId}`);
       if (pid.kind === 'movie') {
@@ -1867,8 +1869,7 @@ export class LiveCatalog {
         if (!jfId) {
           // every season (The Simpsons has 38), fetched a few at a time
           const seasons = (d.seasons ?? []).filter((x) => x.seasonNumber > 0);
-          const full: typeof seasons = [];
-          for (let i = 0; i < seasons.length; i += 6) full.push(...(await Promise.all(seasons.slice(i, i + 6).map((x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x)))));
+          const full = await mapLimit(seasons, 6, (x) => this.cs!.season(pid.tmdbId, x.seasonNumber, s.seerrUserId).catch(() => x));
           // a series-only match (Seerr says the show is available / partly there, but no Jellyfin item) is not an episode being Ready: Play on it would find nothing
           const epAvail = seriesOnlyEpisodeAvailability(base.availability);
           // an announced season TMDB lists with no episodes yet (Severance S3, Bluey S4) is not a season anyone can open: no empty tile.

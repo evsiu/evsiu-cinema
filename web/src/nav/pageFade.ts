@@ -20,6 +20,7 @@
 
 import { flushSync } from 'react-dom';
 import { passPresses } from './fadePress';
+import { markPressed } from './swapMark';
 
 /** the longest the old screen is held while the new page commits and decodes its pictures (reveal's HOLD_MS + a frame) */
 export const WAIT_MS = 420;
@@ -37,19 +38,36 @@ export function fadeSupported(): boolean {
   return !!d && typeof d.startViewTransition === 'function';
 }
 
+/** the tab of the top bar a path belongs to (null: a page with no tab of its own, a title, Settings) */
+const TAB = /^\/(search|movies|shows|sports|live|mylist|downloads)(?=\/|$)/;
+export const tabOf = (p: string): string | null => (p === '/' ? '/' : (TAB.exec(p)?.[0] ?? null));
 /**
- * On a TV the bar goes first (23 Dec 2026, Edison: "moving between tabs is a little slow, especially the animation on the top bar"). Nothing on the
- * screen moves while the new page is built, 0.2 to 0.9 s there, so a press did nothing at all for that long and the underline then jumped. Now the
- * new tab is marked and its underline slides for SLIDE_MS (zl-black-glass.css) with the old page still up, and only then the page changes.
+ * The bar goes first (TVs 23 Dec 2026, every device 24 Dec, Edison: "moving on top tab theres still lag in its own animation"). The browser draws nothing
+ * while a transition builds the new page (0.03 s on a computer, 0.1 to 0.35 s on phones and TVs), so an underline still on its way stopped there and
+ * then jumped. Now it finishes its slide (zl-black-glass.css: SLIDE_MS and the frame the browser takes to start) with the old page still up, and only then the page changes.
+ * Only from tab to tab: any other page has nothing to slide and is not kept waiting. A phone's bar is at the bottom and has no underline.
  */
-const hasClass = (c: string): boolean => !!doc()?.documentElement?.classList?.contains(c);
-/** the profile picker has no bar to slide: waiting there only left the old page answering the remote (Back on the picker counted as Back on Home, LG) */
-const NO_BAR = /^\/profiles(?:\/|$)/;
-const barFirst = (from: string, to: string): boolean => hasClass('layout-tv') && !NO_BAR.test(from) && !NO_BAR.test(to);
-export const SLIDE_MS = 150;
+const barFirst = (from: string, to: string): boolean => {
+  const a = tabOf(from), b = tabOf(to);
+  return !!a && !!b && a !== b && !(typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches);
+};
+export const SLIDE_MS = 110;
+/** the longest a busy screen may take to draw the pressed tab before the page is built anyway */
+export const SLIDE_MAX_MS = 600;
+/** resolves once the underline has slid: counted from the first frame that shows the pressed tab, not from the press. On a slow or busy screen that
+ *  frame can come later than the whole slide takes, and the page was then built with the underline still on the old tab (24 Dec 2026, CI) */
+function slid(): Promise<void> {
+  return new Promise((res) => {
+    const cap = setTimeout(res, SLIDE_MAX_MS);
+    const go = (ms: number) => setTimeout(() => (clearTimeout(cap), res()), ms);
+    if (typeof requestAnimationFrame === 'undefined') go(SLIDE_MS);
+    // the first callback runs before the frame with the pressed tab is drawn, the second one after it
+    else requestAnimationFrame(() => requestAnimationFrame(() => go(SLIDE_MS - 16)));
+  });
+}
 /** a 4K TV box (the Zidoo): blending two full 3840 x 2160 pictures on every frame is too much, so a page changes in one step there. It still runs as a
  *  transition (without a fade, styles/glass-baked.css), so the old page shows until the new one's pictures are in; an in-page switch is applied at once */
-const noBlend = (): boolean => hasClass('glass-baked');
+const noBlend = (): boolean => !!doc()?.documentElement?.classList?.contains('glass-baked');
 
 let running = false;
 /** a page switch is waiting for its new screen: a page that mounts now comes in by the cross-fade (art/reveal.ts asks) */
@@ -117,7 +135,7 @@ function start(update: () => void, waitForPage: boolean, stale: () => boolean = 
     // the browser calls back a moment after it was asked: Back pressed in that gap is already on screen, and this older
     // page must not be put over it (the address said one page, the screen showed another; 23 Dec 2026)
     if (stale()) return;
-    setPending(null);
+    // (the new tab stays marked until the new route is on screen, fadeCommitted: cleared here, the bar went back to the old tab for one render)
     update();
   };
   // a transition the browser skips before calling back must still apply the change: a safety timer does it
@@ -153,6 +171,8 @@ function start(update: () => void, waitForPage: boolean, stale: () => boolean = 
         waiting = false;
       }
       commitWaiter = null;
+      // (a route that sends on to another address never commits the one that was pressed)
+      if (waitForPage) setTimeout(() => !stale() && setPending(null), 1000);
       // a page that didn't hold keeps no mark (a picture mounting on it later must not hide it again)
       d.querySelectorAll<HTMLElement>('[data-pf-fresh]').forEach((p) => delete p.dataset.pfFresh);
     });
@@ -185,9 +205,11 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     return false;
   }
   const needs = prepare?.(to, from) ?? null;
-  const ready = barFirst(from, to) ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
-  if (!ready) {
-    setPending(null);
+  const bar = barFirst(from, to);
+  if (!needs && !bar) {
+    // the new tab is marked in the same frame, not after the page is built (a phone's bar)
+    pendingState = state;
+    setPending(tabOf(from) && tabOf(to) ? to : null);
     start(update, true, () => token !== prepToken);
     return true;
   }
@@ -195,7 +217,9 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   // its underline slides), and the transition starts once it is in, so the frozen part of the switch is only drawing the page
   pendingState = state;
   setPending(to);
-  void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
+  const ready = needs && Promise.race([needs, new Promise<void>((res) => setTimeout(res, PREP_MS))]);
+  const slide = bar ? slid() : null; // (after the mark: its first frame is the one that shows it)
+  void Promise.all([ready, slide]).then(() => {
     if (token !== prepToken) return;
     if (allowed()) start(update, true, () => token !== prepToken);
     else {
@@ -234,7 +258,8 @@ export function subscribePending(f: () => void): () => void {
 }
 
 /** App's layout effect for each location: the new route is on screen. Pages mounted in it come in by the cross-fade, not their own entry fade */
-export function fadeCommitted(): void {
+export function fadeCommitted(path?: string): void {
+  if (path === undefined || path === pending) setPending(null);
   if (!commitWaiter || typeof document === 'undefined') return;
   if (waiting) adopt(document);
   const res = commitWaiter;
@@ -253,6 +278,22 @@ export function setRevealWaiter(fn: () => Promise<void>): void {
  * params) is waited for until its route commits.
  */
 export function fadeSwap(update: () => void): void {
-  if (noBlend() || !allowed()) return update();
-  start(update, false);
+  // a switch still waiting for its frame goes first: presses are applied in order
+  late?.();
+  const unmark = markPressed();
+  const apply = () => {
+    unmark?.();
+    update();
+  };
+  if (!noBlend() && allowed()) return start(apply, false);
+  if (!unmark) return update();
+  // no fade here (the Zidoo, an old TV browser): the mark gets a frame of its own before the page is built
+  const run = () => {
+    if (late !== run) return;
+    late = null;
+    apply();
+  };
+  late = run;
+  requestAnimationFrame(() => setTimeout(run, 0));
 }
+let late: (() => void) | null = null;

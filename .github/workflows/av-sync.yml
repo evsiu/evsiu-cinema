@@ -4,9 +4,9 @@ name: AV sync
 
 on:
   push:
-    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "web/src/player/hls.ts", "web/src/player/pieceTimes.ts", "web/src/player/earlyPicture.ts", "package-lock.json", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   pull_request:
-    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "web/src/player/hls.ts", "web/src/player/pieceTimes.ts", "web/src/player/earlyPicture.ts", "package-lock.json", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   workflow_dispatch:
     inputs:
       seconds:
@@ -47,3 +47,19 @@ jobs:
         with:
           name: av-sync-report
           path: av-sync-report.json
+
+  # random jumps in Chrome with the player's own set-up, the picture cut the way Jellyfin cuts it after a jump: none may freeze or land elsewhere
+  jumps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Jumps
+        run: PAD=300000 TABS=2 ROUNDS=10 CASES=5-5,30-300,300-30,100-100,40-900 npx tsx tests/av-sync/jump-race.ts

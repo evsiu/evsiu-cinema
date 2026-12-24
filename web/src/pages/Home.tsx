@@ -30,7 +30,7 @@ export function CatalogView({ data, kicker, heroKey = 'HERO', testId, onChanged,
         {groupFranchises(organizeRows(balanceRows(withoutRemoved(rows)))).map((r, i) => (
           <Fragment key={r.id}>
             {i === slotAt && slot}
-            <RowView row={r} index={i} onChanged={onChanged} />
+            <RowView row={r} index={i} onChanged={onChanged} underHero={data.hero.length > 0} />
           </Fragment>
         ))}
         {slotAt >= rows.length && slot}

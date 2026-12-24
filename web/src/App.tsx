@@ -239,11 +239,11 @@ function Shell() {
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
     navigated(loc.pathname); // a new page may hold its reveal for its pictures (art/reveal.ts)
-    fadeCommitted(); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
+    fadeCommitted(loc.pathname); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
   }, [loc.key]);
   // a history entry written without the router's key (an outside pushState: a shell, an extension, a probe) keeps key "default": the
   // fade waiting for it must still see the new page commit, or the screen stays frozen for the whole WAIT_MS (measured 440 ms per title open)
-  useLayoutEffect(() => fadeCommitted(), [loc.pathname]);
+  useLayoutEffect(() => fadeCommitted(loc.pathname), [loc.pathname]);
   // another profile sees its own pages: nothing of the previous one's positions is restored
   const profileId = profile?.id;
   const lastProfile = useRef(profileId);

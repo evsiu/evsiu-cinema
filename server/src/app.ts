@@ -2222,12 +2222,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const spec = pt.subs?.map[Number(sw[1])];
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
+      // the player jumped away and dropped the request: the read stops too
+      const gone = new AbortController();
+      reply.raw.once('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
       if (sw[3] === 'sup') {
-        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]));
+        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]), gone.signal);
+        if (gone.signal.aborted) return reply;
         if (sup === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
         return reply.header('content-type', 'application/octet-stream').header('cache-control', 'private, max-age=600').send(sup);
       }
-      const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
+      const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]), gone.signal);
+      if (gone.signal.aborted) return reply;
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
     }

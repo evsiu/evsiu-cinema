@@ -46,4 +46,33 @@ describe('subtitle windows around a jump', () => {
     expect(asked).toEqual(['80.vtt', '81.vtt']);
     off();
   });
+
+  it('a jump lets go of the windows it left behind and never holds more than two of the browser\'s connections', async () => {
+    const open = new Set<string>();
+    let most = 0;
+    // a cold film: no window ever answers
+    const fetchImpl = ((u: string, o: { signal: AbortSignal }) => {
+      const w = u.split('/').pop()!;
+      open.add(w);
+      most = Math.max(most, open.size);
+      return new Promise((_ok, no) => o.signal.addEventListener('abort', () => (open.delete(w), no(new Error('aborted')))));
+    }) as unknown as typeof fetch;
+    const v = new FakeVideo();
+    const off = attachCueWindows(v as unknown as HTMLVideoElement, '/s/2', { label: 'English', lang: 'en', fetchImpl });
+    for (const t of [600, 1200, 610, 2400]) {
+      v.seeking = true;
+      v.currentTime = t;
+      v.dispatchEvent(new Event('seeking'));
+      expect(open.size).toBe(0);
+      await vi.advanceTimersByTimeAsync(400);
+      v.seeking = false;
+      v.dispatchEvent(new Event('seeked'));
+      await vi.advanceTimersByTimeAsync(5000);
+      v.dispatchEvent(new Event('timeupdate'));
+    }
+    expect([...open]).toEqual(['80.vtt', '81.vtt']);
+    expect(most).toBe(2);
+    off();
+    expect(open.size).toBe(0);
+  });
 });

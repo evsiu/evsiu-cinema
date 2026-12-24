@@ -48,9 +48,9 @@ html[data-fx="full"] .btn:active, html[data-fx="full"] .chip:active, html[data-f
 html[data-fx="lite"] .page { animation-duration: var(--fx-d-fast); }
 /* ---- page / tab switch: one cross-fade of the whole screen, old out while new in (nav/pageFade.ts; View Transitions only).
         Root only: what is the same on both sides (top bar, backdrop) does not move. A dissolve, so Off keeps it, shorter ---- */
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 260ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
-html[data-fx="lite"]::view-transition-old(root), html[data-fx="lite"]::view-transition-new(root) { animation-duration: 220ms; }
-html[data-fx="off"]::view-transition-old(root), html[data-fx="off"]::view-transition-new(root) { animation-duration: 160ms; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 200ms; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+html[data-fx="lite"]::view-transition-old(root), html[data-fx="lite"]::view-transition-new(root) { animation-duration: 180ms; }
+html[data-fx="off"]::view-transition-old(root), html[data-fx="off"]::view-transition-new(root) { animation-duration: 140ms; }
 /* the top bar's underline is its own part, drawn live over the fade: it keeps sliding to the new tab (marked at the press, nav/pageFade.ts
    pending) instead of being frozen in the old picture and ghosting in the new one. A plain bar, so nothing is lost by lifting it out. */
 .tabbar .tab-underline { view-transition-name: tabline; }
