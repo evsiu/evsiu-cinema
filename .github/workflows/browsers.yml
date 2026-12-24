@@ -62,6 +62,10 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
+          # left alone it holds two seconds of sound (a real card: a few hundredths), and Firefox's picture waits for the sound after every
+          # skip, so each one measured 1.9 s. One player that asks for a short delay keeps it short for all
+          (setsid nohup pacat --playback --raw --latency-msec=40 /dev/zero > /dev/null 2>&1 &)
+          sleep 2 && pactl list sinks | grep 'Latency:'
           pactl info | grep 'Default Sink'
       - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
         env:
