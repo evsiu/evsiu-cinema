@@ -267,6 +267,17 @@ export function freshVisit(): boolean {
   return !!target.fresh;
 }
 
+/** render phase only: this page is being drawn for the first time and nothing on it is put back, so it starts at its top (a page being restored
+ *  needs its rows further down at once) */
+export function arrivingAtTop(): boolean {
+  return target !== cur && !target.snap;
+}
+
+/** the page being drawn is put back the way it was left (Back / Forward): everything the restore looks for must be there at once */
+export function visitRestores(): boolean {
+  return !!target.snap;
+}
+
 /** `fresh`: this visit asked for a particular view (an old /live/<view> link), so nothing remembered is put back over it */
 export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUSH' | 'REPLACE', fresh = false): void {
   if (target.key === locKey && target.path === path) return;

@@ -38,7 +38,7 @@ import { isTypingKey, readKeyEnv } from './playerFocus';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { takeFocusWhenQuiet } from '../nav/okPress';
 import { applyAudioFx, releaseAudioFx } from './audioFx';
-import { sitting, SkipJoiner, SKIP_JOIN_MS, type Sleep } from './sitting';
+import { bufferedTo, sitting, SkipJoiner, SKIP_JOIN_MS, StepLander, STEP_REST_MS, type Sleep } from './sitting';
 import { PrepareView } from './PrepareView';
 import { BASE_FX, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
@@ -1374,6 +1374,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
         },
         onFragLoaded: () => reconnected(),
+        onIdleRestart: (t, state) => breadcrumb('idle-loaders', { t, state }),
       });
     } else {
       v.src = session.url;
@@ -3000,7 +3001,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const skips = useRef(new SkipJoiner());
   /** where the quick skips in a row are heading (the seek lands when they stop) */
   const skipTo = useRef<number | null>(null);
-  // remote: every quick press in a row steps further (10 s, 10, 20, 30, 60 …) and ONE seek lands when the presses stop
+  const steps = useRef(new StepLander());
+  // remote: the first press lands at once where the film is ready, every quick press after it steps further (10 s, 20, 30, 60 …) and ONE seek
+  // lands when the presses stop (sitting.ts StepLander)
   const stepScrub = (dir: 'left' | 'right') => {
     const base = scrub ?? video.current?.currentTime ?? 0;
     const wx = w as unknown as { __scrubN?: number };
@@ -3009,13 +3012,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const step = n < 2 ? 10 : n < 4 ? 20 : n < 7 ? 30 : 60;
     const target = base + (dir === 'right' ? step : -step);
     const next = Math.max(lo, span > 0 ? Math.min(lo + span - 0.5, target) : target);
+    const v = video.current;
+    if (v && steps.current.press(v.currentTime, next, bufferedTo(v))) seekTo(next);
     setScrub(next);
     clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
-    w.__scrubT = setTimeout(() => {
-      seekTo(next);
-      setScrub(null);
-      wx.__scrubN = 0;
-    }, 600);
+    w.__scrubT = setTimeout(() => landScrub(next), STEP_REST_MS);
+  };
+  /** the bar is let go at `at`: go there, unless the first step already did */
+  const landScrub = (at: number) => {
+    clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
+    if (steps.current.rest(at)) seekTo(at);
+    setScrub(null);
+    (w as unknown as { __scrubN?: number }).__scrubN = 0;
   };
   keyApi.current.stepScrub = stepScrub;
   /** the fast-forward / rewind keys, the corner player's and the lock screen's ±10 s: like every other seek (it plays on from there and the
@@ -3030,6 +3038,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const end = dur || session.durationSec || 0;
     const next = Math.max(0, end > 0 ? Math.min(end - 0.5, (skipTo.current ?? scrub ?? v.currentTime) + sec) : (skipTo.current ?? v.currentTime) + sec);
     skipTo.current = next;
+    steps.current.rest(next); // steps on the bar just before: this jump takes over
     setScrub(next);
     clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>);
     w.__scrubT = setTimeout(() => {
@@ -3427,12 +3436,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             testId="scrubber"
             onEnter={() => {
               if (Date.now() - barPointerAt.current < 600) return;
-              if (scrub !== null) {
-                seekTo(scrub);
-                setScrub(null);
-              } else {
-                togglePlay();
-              }
+              if (scrub !== null) landScrub(scrub);
+              else togglePlay();
             }}
             onArrow={(dir) => {
               if (dir === 'left' || dir === 'right') {
@@ -3462,6 +3467,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 } catch {
                   /* not capturable: window listeners below still end the drag */
                 }
+                clearTimeout(w.__scrubT as ReturnType<typeof setTimeout>); // the pointer takes over from steps still adding up
+                skipTo.current = null;
+                steps.current.rest(-1);
                 setScrub(at(e.clientX));
                 const move = (ev: PointerEvent) => setScrub(at(ev.clientX));
                 const up = (ev: PointerEvent) => {
