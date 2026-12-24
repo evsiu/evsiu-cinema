@@ -1347,6 +1347,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           act.current(policy.decide({ kind: faultFromStatus(status) ?? kind, status, fatal: true }));
         },
         onFragLoaded: () => reconnected(),
+        onIdleRestart: (t, state) => breadcrumb('idle-loaders', { t, state }),
       });
     } else {
       v.src = session.url;

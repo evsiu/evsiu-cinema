@@ -270,10 +270,14 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
   };
 }
 
+/** windows asked for at once. A browser opens six connections to a server, and the picture and the sound need theirs (24 Dec, live: after
+ *  a few jumps the abandoned windows of a cold film held four, and the next picture piece waited 7 to 10 s before it was even asked for) */
+const AT_ONCE = 2;
+
 /** asks for the windows around the playhead (the one it is in, then the next), each once, again after a failure; `take` stores an answer */
 function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: (waiting: boolean) => void; fetchImpl?: typeof fetch }): Dispose {
   const done = new Set<number>();
-  const busy = new Set<number>();
+  const busy = new Map<number, AbortController>();
   const tries = new Map<number, number>();
   let stop = false;
   let waiting = false;
@@ -284,10 +288,11 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
   };
   const f = o.fetchImpl ?? fetch;
   const load = (w: number) => {
-    if (stop || done.has(w) || busy.has(w) || (tries.get(w) ?? 0) >= 5) return;
-    busy.add(w);
+    if (stop || done.has(w) || busy.has(w) || busy.size >= AT_ONCE || (tries.get(w) ?? 0) >= 5) return;
+    const gone = new AbortController();
+    busy.set(w, gone);
     tries.set(w, (tries.get(w) ?? 0) + 1);
-    void f(urlOf(w))
+    void f(urlOf(w), { signal: gone.signal })
       .then((r) => (r.ok ? (stop ? undefined : take(r)) : Promise.reject(new Error(String(r.status)))))
       .then(() => {
         if (stop) return;
@@ -295,13 +300,26 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
         if (w === windowOf(video.currentTime)) setWaiting(false);
       })
       .catch(() => {
+        if (gone.signal.aborted) return;
         // the NAS answered late or not at all: ask again shortly (a cold stretch of the file gets faster as it is cached)
-        if (!stop) setTimeout(() => (busy.delete(w), tick()), 2500);
+        if (!stop) setTimeout(() => (busy.get(w) === gone && busy.delete(w), tick()), 2500);
         return;
       })
       .finally(() => {
-        if (done.has(w)) busy.delete(w);
+        if (!done.has(w)) return;
+        busy.delete(w);
+        tick(); // the next one may have waited for this place
       });
+  };
+  /** a jump left these behind: they gave the browser's few connections to a place nobody watches, and the picture had to wait for one */
+  const dropFar = () => {
+    const now = windowOf(video.currentTime);
+    for (const [w, gone] of busy) {
+      if (w >= now && w <= now + 2) continue;
+      busy.delete(w);
+      tries.delete(w);
+      gone.abort();
+    }
   };
   const tick = () => {
     // mid-jump: onSeek asks for the target window once the jump settles
@@ -319,6 +337,7 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
   // through many positions asks for nothing until it settles, then only the window at the target; the next one follows on 'seeked'.
   let settle: ReturnType<typeof setTimeout> | undefined;
   const onSeek = () => {
+    dropFar();
     if (!done.has(windowOf(video.currentTime))) setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
     clearTimeout(settle);
     settle = setTimeout(() => !stop && load(windowOf(video.currentTime)), 250);
@@ -332,6 +351,7 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
   video.addEventListener('seeked', onSeeked);
   return () => {
     stop = true;
+    for (const gone of busy.values()) gone.abort();
     clearTimeout(slow);
     clearTimeout(settle);
     video.removeEventListener('timeupdate', tick);
