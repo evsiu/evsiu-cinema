@@ -4,17 +4,17 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs script
 import { covered, missing } from '../../scripts/release-complete.mjs';
 // @ts-expect-error plain .mjs script
-import { sumOf, tvAppsProblem } from '../../scripts/release-plan.mjs';
+import { homeBuildState, homeIsNewer, tvAppsProblem } from '../../scripts/release-plan.mjs';
 import { problems, SIGNER, type Facts } from '../../scripts/apk-gate';
 
-const full = ['evsiu-cinema-androidtv-0.18.8.apk', 'evsiu-cinema-androidtv-0.18.8-debug.apk', 'evsiu-cinema-androidtv-gecko-0.18.8.apk', 'evsiu-home-1.0.9.apk', 'SHA256SUMS-android', 'evsiu-cinema-tizen-unsigned.wgt', 'com.evsiu.cinema_0.18.8_all.ipk', 'SHA256SUMS-tv'];
+const full = ['evsiu-cinema-androidtv-0.18.8.apk', 'evsiu-cinema-androidtv-0.18.8-debug.apk', 'evsiu-cinema-androidtv-gecko-0.18.8.apk', 'evsiu-home-0.18.8.apk', 'SHA256SUMS-android', 'evsiu-cinema-tizen-unsigned.wgt', 'com.evsiu.cinema_0.18.8_all.ipk', 'SHA256SUMS-tv'];
 
 describe('a release holds every device', () => {
   const without = (n: string) => missing(full.filter((x) => x !== n)).map((p: { device: string }) => p.device);
   it('names the device whose app is missing', () => {
     expect(missing(full)).toEqual([]);
     expect(without('evsiu-cinema-androidtv-gecko-0.18.8.apk')).toEqual(['Zidoo (evsiu Media)']);
-    expect(without('evsiu-home-1.0.9.apk')).toEqual(['Zidoo (evsiu Home)']);
+    expect(without('evsiu-home-0.18.8.apk')).toEqual(['Zidoo (evsiu Home)']);
     // the Zidoo's build or a debug build never counts as the Fire TV one
     expect(without('evsiu-cinema-androidtv-0.18.8.apk')).toEqual(['Fire TV / Google TV / Shield']);
     expect(without('com.evsiu.cinema_0.18.8_all.ipk')).toEqual(['LG TV']);
@@ -28,10 +28,18 @@ describe('a release holds every device', () => {
     expect(tvAppsProblem({ 'android.yml': { status: 'completed', conclusion: 'failure' }, 'tizen-webos.yml': ok })).toMatch(/Zidoo.*failure/);
     expect(tvAppsProblem({ 'android.yml': ok, 'tizen-webos.yml': { status: 'in_progress', conclusion: null } })).toMatch(/still building/);
   });
-  it('reads one app out of a checksum list', () => {
-    const a = 'a'.repeat(64), b = 'b'.repeat(64);
-    expect(sumOf(`${a}  evsiu-cinema-androidtv-1.apk\n${b}  evsiu-home-1.0.9.apk\n`, /^evsiu-home-/)).toBe(b);
-    expect(sumOf(`${a}  x.apk`, /^evsiu-home-/)).toBe('');
+  it('a build of evsiu Home published after the last release is a change to ship', () => {
+    const at = (t: string) => [{ name: 'evsiu-home.apk', updated_at: '2030-01-01T00:00:00Z' }, { name: 'SHA256SUMS-home', updated_at: t }];
+    const release = Date.parse('2026-12-19T10:06:00Z');
+    expect(homeIsNewer(at('2026-12-23T11:03:41Z'), release)).toBe(true);
+    expect(homeIsNewer(at('2026-12-18T11:03:41Z'), release)).toBe(false);
+    expect(homeIsNewer([], release)).toBe(false);
+  });
+  it('waits for evsiu Home while it builds; a failed build never stops the other devices', () => {
+    expect(homeBuildState({ status: 'in_progress', conclusion: null })).toBe('wait');
+    expect(homeBuildState({ status: 'completed', conclusion: 'failure' })).toBe('failed');
+    expect(homeBuildState({ status: 'completed', conclusion: 'success' })).toBe('');
+    expect(homeBuildState(undefined)).toBe('');
   });
 });
 

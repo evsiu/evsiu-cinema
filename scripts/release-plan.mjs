@@ -39,23 +39,19 @@ export function pendingApproved(prs, base = 'integration') {
   }
   return { held, elsewhere };
 }
-/** the checksum of one app in a SHA256SUMS text ("" when it isn't listed) */
-export function sumOf(text, name) {
-  for (const l of text.split(/\r?\n/)) {
-    const m = /^([a-f0-9]{64})\s+\*?(\S+)$/i.exec(l.trim());
-    if (m && name.test(m[2])) return m[1].toLowerCase();
-  }
-  return '';
+// evsiu Home lives in its own repository but reaches the boxes inside our releases (android.yml builds it again under the
+// release's number, so the files always differ): a build published there after the last release was tagged is a change to ship.
+const HOME = 'evsiu/evsiu-home';
+export function homeIsNewer(assets, prevTime) {
+  const at = Date.parse(assets.find((a) => a.name === 'SHA256SUMS-home')?.updated_at ?? '');
+  return at > prevTime;
 }
-// evsiu Home lives in its own repository but reaches the boxes inside our releases: a newer build of it is a change to ship
-async function homeChanged(prev) {
-  const text = async (repo, tag, file) => {
-    const r = await fetch(`https://github.com/${repo}/releases/download/${tag}/${file}`);
-    return r.ok ? r.text() : '';
-  };
-  const [ours, theirs] = await Promise.all([text(env.GITHUB_REPOSITORY, prev, 'SHA256SUMS-android'), text('evsiu/evsiu-home', 'home-latest', 'SHA256SUMS-home')]);
-  const now = sumOf(theirs, /^evsiu-home\.apk$/);
-  return !!now && !!ours && now !== sumOf(ours, /^evsiu-home-/);
+
+/** evsiu Home's newest build on its main branch: 'wait' while it runs; a failed one can't ship (the last good one does) */
+export function homeBuildState(run) {
+  if (!run) return '';
+  if (run.status !== 'completed') return 'wait';
+  return run.conclusion === 'success' ? '' : 'failed';
 }
 
 // The TV apps build in their own workflows, which run only when their files change: the newest run on integration must have
@@ -83,20 +79,20 @@ export function ranOutOfTime(run, jobs) {
 
 const prLine = (p) => `#${p.number} "${p.title}" by ${p.author}${p.base === 'integration' ? '' : ` (into ${p.base})`}`;
 
-async function gh(path, method = 'GET') {
-  const r = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/${path}`, {
+async function gh(path, method = 'GET', repo = env.GITHUB_REPOSITORY) {
+  const r = await fetch(`https://api.github.com/repos/${repo}/${path}`, {
     method,
-    headers: { authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
+    headers: { authorization: `Bearer ${(repo === HOME && env.HOME_TOKEN) || env.GH_TOKEN}`, accept: 'application/vnd.github+json' },
   });
   if (!r.ok) throw new Error(`HTTP ${r.status} on ${path}`);
   return method === 'GET' ? r.json() : null;
 }
-async function openApprovedPrs() {
+async function openApprovedPrs(repo = env.GITHUB_REPOSITORY) {
   const prs = [];
   for (let page = 1; page <= 5; page++) {
-    const batch = await gh(`pulls?state=open&per_page=100&page=${page}`);
+    const batch = await gh(`pulls?state=open&per_page=100&page=${page}`, 'GET', repo);
     for (const p of batch) {
-      const reviews = await gh(`pulls/${p.number}/reviews?per_page=100`);
+      const reviews = await gh(`pulls/${p.number}/reviews?per_page=100`, 'GET', repo);
       prs.push({ number: p.number, title: p.title, author: p.user?.login, base: p.base.ref, draft: p.draft, approved: isApproved(reviews) });
     }
     if (batch.length < 100) break;
@@ -136,14 +132,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const changes = prev ? git('rev-list', '--no-merges', '--count', `${prev}..HEAD`) : git('rev-list', '--count', 'HEAD');
   const manual = env.GITHUB_EVENT_NAME === 'workflow_dispatch';
   const skip = (why) => { say(`No release: ${why}.`); out({ tag: '', prev, count: changes }); process.exit(0); };
-  const home = prev ? await homeChanged(prev).catch(() => false) : false;
+  const prevTime = prev ? Number(git('log', '-1', '--format=%ct', prev)) * 1000 : 0;
+  let home = false;
+  try { home = homeIsNewer((await gh('releases/tags/home-latest', 'GET', HOME)).assets, prevTime); }
+  catch (e) { say(`::warning::couldn't see whether evsiu Home changed (${e.message})`); }
   if (home) say('evsiu Home has a newer build than the last release.');
   if (Number(changes) === 0 && !home) skip(`nothing changed since ${prev}`);
   // looked at every day, also when no release is due: by the day one is, integration's CI has its answer
   try {
     if (await restartedCi(head)) skip(`integration ${head.slice(0, 7)}: its CI had run out of time and was started again`);
   } catch (e) { say(`::warning::couldn't look at or restart integration's CI (${e.message})`); }
-  const ageDays = prev ? (Date.now() / 1000 - Number(git('log', '-1', '--format=%ct', prev))) / 86400 : Infinity;
+  const ageDays = prev ? (Date.now() - prevTime) / 86400_000 : Infinity;
   const every = Number(env.RELEASE_EVERY_DAYS || 7);
   if (!manual && ageDays < every) skip(`${prev} is ${ageDays.toFixed(1)} days old (a release goes out every ${every} days; "Run workflow" ships now)`);
   const ci = await ciPassed(head);
@@ -164,6 +163,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (pending.held.length && env.SHIP_WITHOUT_APPROVED !== 'true') {
     skip(`approved pull request(s) are not merged yet: ${pending.held.map(prLine).join('; ')}. Merge them (or close them) so `
       + `they ship in this release; "Run workflow" with ship_without_approved=true releases without them`);
+  }
+  // the same two questions for evsiu Home's repository; one that can't be read never holds the release
+  let homePending = [], homeState = '';
+  try {
+    homePending = pendingApproved(await openApprovedPrs(HOME), 'main').held;
+    homeState = homeBuildState((await gh('actions/workflows/android.yml/runs?branch=main&event=push&per_page=1', 'GET', HOME)).workflow_runs[0]);
+  } catch (e) { say(`::warning::couldn't check evsiu Home for unshipped work (${e.message})`); }
+  if (homeState === 'wait') skip("evsiu Home (Zidoo) is still building (tried again tomorrow)");
+  if (homeState === 'failed') say("::warning::evsiu Home's newest build failed, so this release carries its last good one. The change waits for the next release.");
+  if (homePending.length && env.SHIP_WITHOUT_APPROVED !== 'true') {
+    skip(`approved evsiu Home pull request(s) are not merged yet: ${homePending.map((p) => `#${p.number} "${p.title}" by ${p.author}`).join('; ')}`);
   }
   const tag = nextVersion(prev, env.BUMP === 'minor' ? 'minor' : 'patch');
   say(`Releasing ${tag}: ${changes} change(s) since ${prev || 'the start'}, CI green on ${head.slice(0, 7)}.`);
