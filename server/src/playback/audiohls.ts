@@ -224,14 +224,17 @@ export const PRIMING_SEC: Record<AudioCodec, number> = { aac: AAC_PRIMING_SEC, e
  *
  * Channels go by NAME: ffmpeg leaves out the ones a track doesn't have, so one line fits every layout (5.0, 5.1, 6.1, 7.1, quad...).
  *  - to 5.1: backs join their own side at full level, a single back channel goes to both sides at -3 dB; the fronts and the bass untouched
+ *  - a track with its own height speakers (5.1.2, 7.1.4; Atmos inside TrueHD or Dolby Digital Plus is not one: it decodes to 7.1 or 5.1):
+ *    front heights join the fronts, side and rear heights the surrounds, at -3 dB. Until 23 Dec 2026 they were left out
  *  - to stereo: the standard Lo/Ro weights (fronts 1, centre and surrounds -3 dB), plus the bass channel at -6 dB in each speaker, which
  *    the two speakers add up to its own level (the standard leaves it out, and explosions went thin)
  * A look-ahead limiter at -1 dBFS catches the loud moments that add up past full scale. It turns all channels down together, so the
  * balance stays.
  */
 const LIMIT = 'alimiter=limit=0.891:attack=5:release=150:level=false';
-export const FOLD_51 = 'pan=5.1(side)|FL=FL+FLC|FR=FR+FRC|FC=FC|LFE=LFE|SL=SL+BL+0.707*BC|SR=SR+BR+0.707*BC';
-export const FOLD_STEREO = 'pan=stereo|FL=FL+FLC+0.707*FC+0.707*SL+0.707*BL+0.5*BC+0.5*LFE|FR=FR+FRC+0.707*FC+0.707*SR+0.707*BR+0.5*BC+0.5*LFE';
+// (the same two lines stand in deploy/truenas/jellyfin-ffmpeg/ffmpeg, for what Jellyfin converts itself; tests/unit/speakers.test.ts compares)
+export const FOLD_51 = 'pan=5.1(side)|FL=FL+FLC+0.707*WL+0.707*TFL+0.5*TFC|FR=FR+FRC+0.707*WR+0.707*TFR+0.5*TFC|FC=FC|LFE=LFE|SL=SL+BL+SDL+0.707*WL+0.707*BC+0.707*TSL+0.707*TBL+0.5*TBC+0.5*TC|SR=SR+BR+SDR+0.707*WR+0.707*BC+0.707*TSR+0.707*TBR+0.5*TBC+0.5*TC';
+export const FOLD_STEREO = 'pan=stereo|FL=FL+FLC+0.707*FC+0.707*SL+0.707*BL+0.5*BC+0.5*LFE+0.707*SDL+WL+0.707*TFL+0.5*TFC+0.5*TSL+0.5*TBL+0.354*TBC+0.354*TC|FR=FR+FRC+0.707*FC+0.707*SR+0.707*BR+0.5*BC+0.5*LFE+0.707*SDR+WR+0.707*TFR+0.5*TFC+0.5*TSR+0.5*TBR+0.354*TBC+0.354*TC';
 
 export function audioFilter(srcChannels: number | undefined, channels: number): string {
   const base = 'aresample=async=1:min_hard_comp=0.01:first_pts=0:rematrix_maxval=1';

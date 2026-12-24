@@ -16,7 +16,8 @@ merge to integration ──► CI tests ──► the creator's own server (as t
 `.github/workflows/release-weekly.yml` looks every day at 10 AM (Phoenix). Once the last release is 7 days old, if
 `integration` has any change since it and CI passed on its head, it cuts the next patch version: GitHub Release, signed app
 and AltMount images, TV apps. So every change, however small, reaches every install within about a week. Red CI waits for
-the next day. It also waits while the newest TV app builds on `integration` are red. Nothing runs on your PC.
+the next day. CI that only ran out of time (a slow machine, no failed test) is started again by the same daily look, at most
+twice. It also waits while the newest TV app builds on `integration` are red. Nothing runs on your PC.
 
 A newer evsiu Home (repo `evsiu/evsiu-home`) counts as a change too. The same workflow checks every day that the newest release has
 every device's app (`scripts/release-complete.mjs`) and builds again whatever is missing.

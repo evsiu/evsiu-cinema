@@ -14,6 +14,7 @@
   var frame = $('app'), screen = $('screen'), form = $('form'), url = $('url'), go = $('go'), retry = $('retry'), msg = $('msg'), busy = $('busy');
   var base = null;
   var loadTimer = 0;
+  var backTimer = 0;
 
   function saved() {
     try { return localStorage.getItem(KEY); } catch (e) { return null; }
@@ -55,8 +56,23 @@
   function setBusy(on) { busy.hidden = !on; }
 
   // ---------------------------------------------------------------- screens
+  // the saved server is away (every update restarts it for some seconds): look for it and open the app as soon as it answers. An address
+  // that is being typed is left alone, and so is a server that answers but was refused.
+  function waitForServer(b, tries) {
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function () {
+      if (screen.hidden) return;
+      if (document.activeElement === url || url.value !== b) return waitForServer(b, tries);
+      check(b, function (ok) {
+        if (screen.hidden || document.activeElement === url || url.value !== b) return waitForServer(b, tries);
+        if (ok) open(b); else waitForServer(b, tries + 1);
+      });
+    }, tries < 40 ? 3000 : 10000);
+  }
+
   function showSetup(value, error, canRetry) {
     clearTimeout(loadTimer);
+    clearTimeout(backTimer);
     frame.hidden = true;
     frame.removeAttribute('src');
     setBusy(false);
@@ -66,9 +82,11 @@
     msg.textContent = error || '';
     retry.hidden = !canRetry;
     (canRetry ? retry : url).focus();
+    if (canRetry && value) waitForServer(value, 0);
   }
 
   function open(b) {
+    clearTimeout(backTimer);
     base = b;
     screen.hidden = true;
     setBusy(true);
@@ -86,6 +104,7 @@
 
   function connect(b, fromSaved) {
     if (!b) return showSetup('', 'Type the server address first.');
+    clearTimeout(backTimer);
     msg.textContent = '';
     screen.hidden = true;
     setBusy(true);

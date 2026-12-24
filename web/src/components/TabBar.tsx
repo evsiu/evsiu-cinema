@@ -4,7 +4,8 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
-import { prefetchPage } from '../data/pages';
+import { prefetchPage, warmChunk } from '../data/pages';
+import { isTvLayout } from '../app/layout';
 import { goTab } from '../nav/tabs';
 import { fadePending, subscribePending } from '../nav/pageFade';
 
@@ -54,6 +55,19 @@ export function TabBar() {
     }, 3000);
     return () => clearInterval(t);
   }, [source, toast]);
+  useEffect(() => {
+    // a TV: the tabs' code comes in while nothing happens, one at a time. It used to be read when the ring rested on a tab, which held up the
+    // next move by a quarter of a second the first time (Live, 23 Dec 2026)
+    if (!isTvLayout()) return;
+    const left = ['/movies', '/live', '/sports', '/mylist'];
+    let t = setTimeout(function next() {
+      const p = left.shift();
+      if (!p) return;
+      warmChunk(p);
+      t = setTimeout(next, 1500);
+    }, 4000);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     // a 40 px sentinel at the top of the document instead of a scroll listener: reading scrollY on every scroll event
     // forces layout in the middle of D-pad scrolling

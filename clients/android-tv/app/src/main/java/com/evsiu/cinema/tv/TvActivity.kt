@@ -14,6 +14,7 @@ import android.window.OnBackInvokedDispatcher
  */
 abstract class TvActivity : Activity() {
     private var backCallback: Any? = null
+    private var backDown = false
 
     /** Back was pressed. */
     protected abstract fun onBack()
@@ -31,7 +32,13 @@ abstract class TvActivity : Activity() {
     @android.annotation.SuppressLint("GestureBackNavigation")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBack()
+            // only a press that began here: one that closed the app before this one leaves its release behind
+            if (event.action == KeyEvent.ACTION_DOWN) backDown = true
+            else if (event.action == KeyEvent.ACTION_UP) {
+                val ours = backDown
+                backDown = false
+                if (ours && !event.isCanceled) onBack()
+            }
             return true
         }
         return super.dispatchKeyEvent(event)

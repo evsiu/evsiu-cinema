@@ -509,4 +509,6 @@ Do the tiles on every tile page actually show a picture, and do the live preview
 Neither NAS command has been run against the real NAS from this build environment.
 
 ## Before and after numbers for a playback change
+**Test plays never move anyone's saved places.** A browser driven by Playwright / WebDriver says so by itself. In a browser you drive any other way (remote debugging), or on a TV used for tests, run `localStorage.setItem('evsiu-test-play', '1')` on the page first. Scripts that call `/api/play` send `probe: true` or `automated: true`. The answer then has `untracked: true` and nothing reaches the ledger or Jellyfin. The fake test stack sets `TRACK_AUTOMATED=on`, because resume itself is under test there; never set it on a real server.
+
 `scripts/measure-play/run.sh` runs the live version and a new one side by side on the real server, in throwaway containers: start, jump, language switch and the loudness of every speaker against the film's own sound. The live app is not touched, no resume point moves, `guard.mjs` refuses everything but reads and the test's own conversions, and nothing starts while somebody is watching. Build both versions with `npm run build:server` and copy `server/dist` and `scripts/measure-play` to the server.

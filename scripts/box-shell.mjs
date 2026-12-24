@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Run a command on a TV box running the Android TV app, or press a remote key in it, while its viewer has test mode on
-// (Settings > Help > Test mode, at most an hour; shared/testmode.ts). The command runs as the app, the output comes back
+// (Settings > About > Test mode, at most an hour; shared/testmode.ts). The command runs as the app, the output comes back
 // as a "shell" diagnostics report. Admin session only.
 //
 //   BASE=http://<server>:8473 SESSION=<admin session> node scripts/box-shell.mjs 'getprop | grep -i adb'
@@ -36,7 +36,7 @@ async function main() {
   const args = process.argv.slice(2);
   const { devices } = await api('/api/testmode/devices');
   const dev = process.env.DEVICE ? devices.find((d) => d.id === process.env.DEVICE) : [...devices].sort((a, b) => b.until - a.until)[0];
-  if (!dev) throw new Error('no device is in test mode: turn it on on the box (Settings > Help > Test mode)');
+  if (!dev) throw new Error('no device is in test mode: turn it on on the box (Settings > About > Test mode)');
   if (args[0] === '--key') {
     for (const key of args.slice(1)) {
       await api('/api/testmode/send', { method: 'POST', body: JSON.stringify({ device: dev.id, cmd: { kind: 'key', key } }) });

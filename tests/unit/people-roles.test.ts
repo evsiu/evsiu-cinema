@@ -82,6 +82,11 @@ describe('cast credits -> role', () => {
     expect(tv('Unknown count').chip).toBe('acting');
     expect(tv('Self', 1).label).toBe('Self'); // a talk-show guest spot is "Self", not a guest star
   });
+  it('TV: in at least half of a short series they are its cast, not a guest', () => {
+    const tv = (episodeCount: number, seriesEpisodes?: number, character = 'Elizabeth I') => classifyCredit({ mediaType: 'tv', side: 'cast', character, episodeCount, seriesEpisodes }).label;
+    expect([tv(2, 2), tv(3, 3), tv(2, 4), tv(1, 1)]).toEqual(['Actor', 'Actor', 'Actor', 'Actor']);
+    expect([tv(1, 3), tv(3, 26), tv(2, undefined), tv(2, 2, 'Mayor (guest)'), tv(2, 2, 'Self')]).toEqual(['Guest star', 'Guest star', 'Guest star', 'Guest star', 'Self']);
+  });
   it('a movie never has guest stars', () => expect(classifyCredit({ mediaType: 'movie', side: 'cast', character: 'X', episodeCount: 1 }).chip).toBe('acting'));
 });
 

@@ -5,6 +5,7 @@
 // channels and Customize are hidden; the Stats tab holds the standings and the stat leaders together. v1 keeps its tabs. (pages/leagueGames.tsx, shared/sports-games.ts)
 // The clock is pinned to the gate's evening (a game is on in every league): the same list whatever time the suite runs.
 import { expect, test, type Page } from '@playwright/test';
+import { inkContrast } from './support/ink';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
 
 test.beforeEach(async ({ context }) => { await pinSportsClock(context); });
@@ -284,16 +285,9 @@ test('Stats: the standings and the stat leaders on one tab, side by side when th
   // one switch, beside the heading: the table or the playoff picture (no Standings / Leaders switch now)
   expect(await page.$$eval('[data-testid^="strep-"]', (els) => els.map((e) => e.textContent))).toEqual(['Table', 'Playoff picture']);
   await expect(page.locator('[data-testid^="stview-"]')).toHaveCount(0);
-  // the chosen one reads: dark ink on a light pill, in Chrome's full glass too
+  // the chosen one reads (white words on lit glass), in Chrome's full glass too
   await page.evaluate(() => { const h = document.documentElement; h.classList.remove('glass-lite'); h.dataset.glass = 'full'; h.dataset.fx = 'full'; });
-  const ink = () => page.getByTestId('strep-table').evaluate((e) => {
-    const c = getComputedStyle(e);
-    const lum = (rgb: string) => { const [r, g, b] = rgb.match(/[\d.]+/g)!.map(Number); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    const bg = c.backgroundImage.match(/rgba?\([^)]+\)/)?.[0] ?? c.backgroundColor;
-    return { text: lum(c.color), pill: lum(bg) };
-  });
-  const on = await ink();
-  expect(on.pill - on.text).toBeGreaterThan(120);
+  expect(await inkContrast(page.getByTestId('strep-table'))).toBeGreaterThan(4.5);
   await page.getByTestId('strep-picture').click();
   await expect(page.getByTestId('playoff-picture')).toBeVisible();
   await expect(leaders.getByTestId('leaders')).toBeVisible();

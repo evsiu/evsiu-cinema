@@ -409,7 +409,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             {coming}
           </p>
         )}
-        <FocusSection focusKey="TITLE-actions" className="title-actions" row top>
+        <FocusSection focusKey="TITLE-actions" className={`title-actions${resumable && !gate.label ? ' has-restart' : ''}`} row top>
           <MetalPill><Focusable
             className="btn btn-capsule btn-play-wide"
             focusKey="TITLE-play"
@@ -446,6 +446,12 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {resumable && !gate.label && (
+            <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
+              <Icon name="restart" size={20} />
+              <span className="from-start-word">Start from beginning</span>
+            </Focusable>
+          )}
           {trailer && (
             <Focusable
               className="btn btn-circle"
@@ -503,12 +509,6 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             />
           )}
           <TitleMenu open={actionsOpen} onClose={() => setActionsOpen(false)} anchor={menuAnchor} titleId={t.id} itemId={t.audioLangCodes ? (nextEp?.jellyfinId ?? t.jellyfinId) : undefined} canAddAudio={!!t.canAddAudio} lookup={langLookup} audioCodes={langs.audio} subtitleCodes={langs.subtitle} original={t.facts?.originalLang ?? (t.language !== 'xx' ? t.language : undefined)}>
-            {resumable && (
-              <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), nav(playPath(t, nextEp?.id, { restart: true })))} testId="title-restart">
-                <span>Play from beginning</span>
-                <Icon name="restart" size={20} />
-              </Focusable>
-            )}
             <Focusable className={`tmenu-row${listed ? ' on' : ''}`} label={listed ? 'Remove from My List' : 'Add to My List'} selected={listed} onEnter={toggleList} testId="menu-mylist">
               <span>{listed ? 'Remove from My List' : 'Add to My List'}</span>
               <Icon name={listed ? 'check' : 'plus'} size={20} />

@@ -127,10 +127,50 @@ export interface NativeHandoffOpts {
 /** Back out of a player with no page of this app behind it (opened by a link or the box's home screen): never a raw history step,
  *  which reloaded an old document or did nothing and left the loading screen up (The Odyssey on the Zidoo, 21 Dec 2026) */
 export function leavePlay(nav: NavigateFunction): void {
-  const idx = (window.history?.state as { idx?: number } | null | undefined)?.idx;
-  if (typeof idx === 'number' && idx > 0) nav(-1);
-  else nav('/', { replace: true });
+  if (pagesBehind()) nav(-1);
+  else if (!leaveLinkedVisit()) nav('/', { replace: true });
 }
+
+/** is there a page of this app behind the one on screen? (history.length counts the pages before the app too) */
+function pagesBehind(): boolean {
+  const idx = (window.history?.state as { idx?: number } | null | undefined)?.idx;
+  return typeof idx === 'number' && idx > 0;
+}
+
+/**
+ * This visit was opened by another app (evsiu Home's Play button, a voice request): the TV app marks such an address with link=1
+ * (core/VoiceLink.kt `linked`). Read once at start: every link loads a new document, and the mark must outlive the first page.
+ */
+const LINKED = typeof location !== 'undefined' && new URLSearchParams(location.search ?? '').get('link') === '1';
+
+/** the TV app can be closed from the page (Android TV, Fire TV, Google TV, Zidoo) */
+export const canExitNative = (): boolean => typeof native()?.exitApp === 'function';
+
+/** close the TV app; false where there is none */
+export function exitNative(): boolean {
+  const n = native();
+  if (typeof n?.exitApp !== 'function') return false;
+  try {
+    n.exitApp();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Back with nothing behind the page in a visit another app opened: back to that app, not to a Home the person never came from */
+export function leaveLinkedVisit(linked = LINKED): boolean {
+  return linked && !pagesBehind() && exitNative();
+}
+
+/** the player page is gone (Back while the film was still opening): the native player must not come up over the page that is there now */
+let dropPending: (() => void) | null = null;
+export function dropNativePlay(): void {
+  dropPending?.();
+}
+/** the app asks "is the player gone?" 1.5 s after it came back on screen. A play handed over since then has simply not opened yet: its
+ *  player's own return to the app always comes later than this */
+const GONE_MIN_MS = 1_400;
 
 /** consecutive autoplayed episodes, for "Still watching?" (the web player keeps its own count for its own plays) */
 let nativeStreak = 0;
@@ -451,6 +491,8 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     ads,
     // a party plays films and episodes natively only on apps that carry it through (party:1); others keep the web player
     ...(withParty ? { party: true } : {}),
+    // the app keeps its own copy of the place (SpotKeeper.kt), but not of a play nobody is watching
+    ...(s.untracked ? { untracked: true } : {}),
     prefs: opts
       ? {
           flow: opts.flow,
@@ -507,6 +549,12 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       return;
     }
     if (e.playSessionId !== s.playSessionId) return;
+    // the player opened after its page was left (an app that could not call it back in time): close it
+    if (dropped) {
+      if (e.type === 'closed') delete w.__evsiuNativeEvent;
+      else if (e.type === 'start' || e.type === 'progress') n.closePlayer?.();
+      return;
+    }
     w.__evsiuNativeLast = e;
     if (e.type !== 'progress') crumb(`n:${e.type}`, e.type === 'error' ? `${e.code ?? ''} ${e.recover ?? ''}` : Math.round(e.positionSec));
     // the native player's faults reach the BFF log (the Fire TV has no devtools): what failed, where, live or not, and what happens next
@@ -632,11 +680,24 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         break;
     }
   };
+  const handedAt = Date.now();
+  let dropped = false;
+  dropPending = () => {
+    if (dropped || w.__evsiuNativeEvent !== onEvent) return;
+    dropped = true;
+    crumb('n:dropped');
+    ahead?.stop();
+    party?.close();
+    const at = w.__evsiuNativeLast?.playSessionId === s.playSessionId ? w.__evsiuNativeLast.positionSec : s.startSec;
+    report(at, 'stop');
+    n.closePlayer?.();
+  };
   w.__evsiuNativeEvent = onEvent;
   // the app's safety net: it is back on screen with no player open, yet this page still waits for one (the player died, its last event
   // was lost, or it refused the play). The page then leaves the loading screen as if the player had closed
   w.__evsiuNativeGone = (why) => {
-    if (w.__evsiuNativeEvent !== onEvent) return false;
+    if (w.__evsiuNativeEvent !== onEvent || dropped) return false;
+    if (why === 'resume' && Date.now() - handedAt < GONE_MIN_MS) return false;
     const positionSec = w.__evsiuNativeLast?.playSessionId === s.playSessionId ? w.__evsiuNativeLast.positionSec : s.startSec;
     sendClientLog('native-gone', { why: why ?? '', pos: Math.round(positionSec), live: !!s.live });
     const say = (o: object) => onEvent(JSON.stringify({ playSessionId: s.playSessionId, positionSec, ...o }));

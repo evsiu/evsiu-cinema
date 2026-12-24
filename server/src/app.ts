@@ -66,7 +66,8 @@ import { KeepTagSync } from './catalog/keeptag';
 import { SecretBox } from './security/totp';
 import { registerRound5 } from './routes/account';
 import { canSelfRestart, registerSetupRoutes } from './routes/setup';
-import { SetupStore } from './setup/store';
+import { serverValue, SetupStore } from './setup/store';
+import { ServiceHealth } from './setup/health';
 import { altmountProviders } from './setup/providers';
 import { registerDownloads } from './catalog/downloads';
 import { registerRound8, type Round8 } from './routes/status-notify';
@@ -1406,7 +1407,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string } }>('/api/playback/position/:id', async (req) => catalog.positionInfo(session(req), req.params.id));
   app.post<{ Body: ReportBody }>(API.report, async (req) => {
     const body = typeof req.body === 'string' ? (JSON.parse(req.body) as ReportBody) : req.body;
-    req.log.info({ ev: body.event, pos: Math.round(body.positionSec), at: body.at, queued: body.queued }, 'playback report'); // positionSec + event: what the device really sent (Fire TV bunching)
+    req.log.info({ ev: body.event, pos: Math.round(body.positionSec), at: body.at, queued: body.queued, ...(body.backup ? { backup: true } : {}) }, 'playback report'); // positionSec + event: what the device really sent (Fire TV bunching)
     await catalog.report(session(req), body);
     return { ok: true };
   });
@@ -1440,17 +1441,21 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     guest: { is: guestReq, keys: guestKeys },
   });
   // Settings > Setup (admin): enter / test keys, stored sealed next to the state database; automatic updates on/off
+  const setupStore = new SetupStore(dirname(cfg.stateFile), secret);
+  // one check of every service for Settings › Setup and System health alike
+  const services = new ServiceHealth((n) => setupStore.get(n) ?? serverValue(n), fetchImpl);
   registerSetupRoutes(app, cfg, catalog, {
     adminSession: r5.adminSession,
     ip,
     limit: r5.limit,
-    store: new SetupStore(dirname(cfg.stateFile), secret),
+    store: setupStore,
+    services,
     updaterDir: join(dirname(cfg.stateFile), 'updater'),
     cacheDir: process.env.CACHE_DIR,
     fetchImpl,
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
-  r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl });
+  r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl, services });
   // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there
   registerAlexa(app, cfg, catalog, { session: (req) => session(req), ip, fetchImpl, verify: alexaVerify });
   // downloads & offline licences: the device keeps the bytes, this keeps who has what and when it ends

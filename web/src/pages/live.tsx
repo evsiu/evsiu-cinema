@@ -5,8 +5,9 @@
 import { useHueMap } from '../fx/titleHue';
 import '../styles/sports.css';
 import { memo, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { keepHop } from '../nav/tabs';
+import { useRewriteAddress } from '../nav/rewrite';
 import { createWarmScheduler, type WarmScheduler } from '../../../shared/live/warm';
 import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SLOT_MS, visibleRows, type GuideFocus } from '../../../shared/live/guide';
 import { multiviewMax } from '../../../shared/quality/caps';
@@ -74,7 +75,9 @@ const TABS = [
 export function LiveTabRedirect() {
   const { tab } = useParams();
   const loc = useLocation();
-  return <Navigate to="/live" replace state={{ ...keepHop(loc.state), liveTab: tab }} />;
+  const rewrite = useRewriteAddress();
+  useEffect(() => rewrite('/live', { ...keepHop(loc.state), liveTab: tab }), [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
 }
 
 export function LivePage() {
@@ -83,12 +86,13 @@ export function LivePage() {
   const loc = useLocation();
   // Guide / Channels / Recordings are views of the one Live page (one address, /live): page state, remembered on Back and on a return
   // to the Live tab, never a history entry. An old /live/<tab> link (a recording notification) lands here with the view in the state.
+  const rewrite = useRewriteAddress();
   const asked = (loc.state as { liveTab?: string } | null)?.liveTab;
   const [tabRaw, setTab] = usePageState('tab', 'guide', true);
   useEffect(() => {
     if (!asked) return;
     setTab(asked);
-    nav('/live', { replace: true, state: keepHop(loc.state) }); // used once: a later Back to this entry restores what was picked since
+    rewrite('/live', keepHop(loc.state)); // used once: a later Back to this entry restores what was picked since
   }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const want = asked ?? tabRaw;
   const tab = TABS.some((t) => t.id === want) ? want : 'guide';

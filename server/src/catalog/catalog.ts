@@ -37,7 +37,7 @@ import { discoverParams, discoverParamsFromQuery } from '../../../shared/search/
 import { parseQuery } from '../../../shared/search/parse';
 import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
-import { tmdbCombinedCredits } from '../upstream/tmdb-credits';
+import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
@@ -277,6 +277,18 @@ export interface PlayOptions {
   /** a measurement script, not a person watching: the play gets its read-ahead but no whole-title fill and does not count as
    *  "watched" for the integrity check, so test plays don't pull whole films over the home internet line (T-Mobile, 10 Dec) */
   probe?: boolean;
+  /** a browser driven by a script, or a device switched to test plays (web/src/data/live/LiveSource.ts): like `probe`, it never moves a
+   *  saved place. TRACK_AUTOMATED=on (the test stack) records such plays like anyone's */
+  automated?: boolean;
+}
+
+/** what a page shows of a saved place: the ledger's, or undefined when Jellyfin's copy is newer (another app) or there is none (ProgressService.beforePlay's rule) */
+function ledgerUser(r: LedgerRow | undefined, ud: BaseItemDto['UserData'] | undefined): { progress?: number; positionSec?: number; played: boolean } | undefined {
+  if (!r) return undefined;
+  const jfHasPlace = (ud?.PlaybackPositionTicks ?? 0) > 0 || !!ud?.Played;
+  if (jfHasPlace && (Date.parse(ud?.LastPlayedDate ?? '') || 0) > r.updatedAt + 5000) return undefined;
+  const on = resumable({ ...r, hidden: false });
+  return { progress: on ? rowProgress(r) : undefined, positionSec: on ? r.positionSec : undefined, played: r.played };
 }
 
 export { HttpError };
@@ -1886,6 +1898,12 @@ export class LiveCatalog {
     }
     if (s.profile.isKids && !allowedForProfile(base, s.profile)) throw new HttpError(403, 'This title is not available on this profile');
     if (!base.user?.inMyList && base.tmdbId && (await wlKeysP)?.has(`${base.kind === 'show' ? 'tv' : 'movie'}:${base.tmdbId}`)) base = { ...base, user: { ...base.user, inMyList: true } };
+    // on the NAS: the button says what Play will do, so it reads the place Play starts from (the ledger's, unless Jellyfin's is newer)
+    if (jfItem && base.kind === 'movie') {
+      const tmdb = Number(jfItem.ProviderIds?.Tmdb) || base.tmdbId;
+      const u = tmdb ? ledgerUser(this.state.ledger.get(s.userId, movieKey(tmdb)), jfItem.UserData) : undefined;
+      if (u) base = { ...base, user: { ...base.user, ...u } };
+    }
     // not on the NAS (never was, or evicted): the ledger still knows this profile's place
     if (!jfItem && pid.src === 'tmdb') {
       if (pid.kind === 'movie') {
@@ -1911,12 +1929,13 @@ export class LiveCatalog {
       const [jfSeasons, eps, nextUp] = await Promise.all([
         this.jf.userCached(s.userId, `seasons:${sid}`, () => this.jf.seasons(s.token, s.userId, sid)),
         this.jf.userCached(s.userId, `episodes:${sid}`, () => this.jf.episodes(s.token, s.userId, sid)),
-        this.jf.userCached(s.userId, 'nextup1', () => this.jf.nextUp(s.token, s.userId, 1)).catch(() => []),
+        this.jfNextOf(s, sid),
       ]);
       seasons = jfSeasons
         .filter((x) => (x.IndexNumber ?? 0) > 0)
         .map((x) => ({ number: x.IndexNumber ?? 0, name: x.Name ?? `Season ${x.IndexNumber}`, availability: { state: 'ready' as const }, episodes: eps.filter((e) => e.SeasonId === x.Id).map((e) => episodeFrom(e, base.id)) }));
-      const n = nextUp.find((e) => e.SeriesId === jfItem!.Id);
+      seasons = this.withLedgerPlaces(s, this.showKeys(jfItem, showTmdb), seasons, eps);
+      const n = nextUp;
       nextEpisodeId = n ? `jfep-${n.Id}` : seasons[0]?.episodes[0]?.id;
       // episodes TMDB lists that aren't on the NAS: listed too, each with its own "Get" (only with Sonarr: that's what gets one)
       // an episode Jellyfin lists but Sonarr says has no file any more (deleted) is a ghost: shown as "Get", not playable
@@ -1930,6 +1949,14 @@ export class LiveCatalog {
       const eps = seasons.flatMap((q) => q.episodes);
       const lastPlayed = eps.map((e, i) => (e.user?.played ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps[lastPlayed + 1] ?? eps[0])?.id;
+    }
+    // Play on the show starts where this profile is in it (the Continue Watching rule), whatever Jellyfin's own list says
+    const place = base.kind === 'show' && seasons ? this.progress.placeIn(s.userId, this.showKeys(jfItem, showTmdb)) : null;
+    if (place && seasons) {
+      const [sn, en] = place.kind === 'next' ? [place.season, place.episode] : [place.row.season!, place.row.episode!];
+      const all = seasons.flatMap((q) => q.episodes).filter((e) => e.season > 0 || e.season === sn);
+      const want = all.find((e) => e.season === sn && e.number === en) ?? (place.kind === 'next' && sn > 0 ? all.filter((e) => e.season > sn || (e.season === sn && e.number > en)).sort((a, b) => a.season - b.season || a.number - b.number)[0] : undefined);
+      if (want && !tmdbUnreleased(want.airDate, want.availability.state === 'ready' || want.availability.state === 'partial', Date.now())) nextEpisodeId = want.id;
     }
     // episodes that have not aired and are not on the NAS: Play / Get are disabled with "Not released yet — <date>" (TMDB / Sonarr air date)
     if (seasons) {
@@ -2114,12 +2141,31 @@ export class LiveCatalog {
     return this.cs!.combinedCredits(tmdbId, seerrUserId);
   }
 
+  /**
+   * How many episodes the shows have in which this person's one to three episodes may be most of it (a two-part drama's lead). TMDB's credits
+   * don't say, so the show is asked, and only when their first episode came with the show's own premiere. A show not answered in time stays
+   * unknown on this visit and is known on the next.
+   */
+  private async shortSeriesLengths(cast: SeerrCredit[]): Promise<Map<number, number>> {
+    const out = new Map<number, number>();
+    const tmdb = this.sharedTmdb;
+    if (!tmdb) return out;
+    const ids = [...new Set(cast.filter(maybeShortSeriesLead).map((c) => c.id))];
+    const read = mapLimit(ids, 6, async (id) => {
+      const n = await this.cache.get(`tvlen:${id}`, TTL.seerrPerson, async () => Number((await tmdb.raw(`/tv/${id}`, {}))?.number_of_episodes ?? 0)).catch(() => 0);
+      if (n) out.set(id, n);
+    });
+    await withTimeout(read.then(() => undefined), 1500, undefined);
+    return out;
+  }
+
   async person(s: Session, id: string): Promise<Person> {
     const pid = parsePersonId(id);
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
       if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
       const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.personCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
+      const lengths = await this.shortSeriesLengths(credits.cast);
       const life = { birthday: p.birthday, deathday: p.deathday };
       const today = new Date().toISOString().slice(0, 10);
       type Cls = PersonCredit & { cls: CreditClass };
@@ -2134,7 +2180,7 @@ export class LiveCatalog {
           seen.add(key);
           const { year, upcoming } = dateCredit(c, life, today);
           const nonFiction = isNonFiction(t.genres, c.genreIds);
-          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
+          const cls = posthumousClass(classifyCredit({ mediaType: c.mediaType, side, character: c.character, job: c.job, department: c.department, episodeCount: c.episodeCount, seriesEpisodes: lengths.get(c.id), genres: t.genres, genreIds: c.genreIds }), year, side, c.character, nonFiction, life);
           raw.push({
             title: t, role: c.character || c.job || '', side, cls,
             department: cls.chip === 'directing' ? 'Directing' : cls.chip === 'writing' ? 'Writing' : side === 'crew' ? 'Production' : 'Acting',
@@ -3841,6 +3887,46 @@ export class LiveCatalog {
     }
   }
 
+  /** a show's episodes with this profile's own places (the ledger's, unless Jellyfin's copy is newer) */
+  private withLedgerPlaces(s: Session, keys: string[], seasons: Season[], items: BaseItemDto[]): Season[] {
+    const rows = new Map(keys.flatMap((k) => this.state.ledger.byTitle(k)).filter((r) => r.profile === s.userId).map((r) => [`${r.season}:${r.episode}`, r]));
+    if (!rows.size) return seasons;
+    const ud = new Map(items.map((e) => [`jfep-${e.Id}`, e.UserData]));
+    return seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => {
+      const u = ledgerUser(rows.get(`${e.season}:${e.number}`), ud.get(e.id));
+      return u ? { ...e, user: { ...e.user, ...u } } : e;
+    }) }));
+  }
+
+  /** the ledger's keys for a series */
+  private showKeys(series: BaseItemDto | undefined, tmdb?: number): string[] {
+    const t = Number(series?.ProviderIds?.Tmdb) || tmdb;
+    const v = Number(series?.ProviderIds?.Tvdb) || undefined;
+    return [...(t ? [`ep:tmdb:${t}`] : []), ...(v ? [`ep:tvdb:${v}`] : [])];
+  }
+
+  /** Jellyfin's own next episode of one series (part-way ones too), for a show the ledger has never seen */
+  private jfNextOf(s: Session, seriesId: string): Promise<BaseItemDto | undefined> {
+    return this.jf.userCached(s.userId, `nextup:${seriesId}`, () => this.jf.nextUp(s.token, s.userId, 1, seriesId)).then((r) => r.find((e) => e.SeriesId === seriesId)).catch(() => undefined);
+  }
+
+  /**
+   * The episode a Play on the show itself starts: the part-way one, else the one after the last finished (the Continue Watching rule).
+   * It used to be Jellyfin's single most recent Next Up of ANY show, without part-way episodes: every other show began at S1 E1.
+   */
+  private async episodeToPlay(s: Session, series: BaseItemDto): Promise<string | undefined> {
+    const place = this.progress.placeIn(s.userId, this.showKeys(series));
+    if (place) {
+      const eps = await this.jf.episodes(s.token, s.userId, series.Id!);
+      const [season, episode] = place.kind === 'next' ? [place.season, place.episode] : [place.row.season!, place.row.episode!];
+      const at = (e: BaseItemDto) => (e.ParentIndexNumber ?? 1) * 10_000 + (e.IndexNumber ?? 0);
+      const want = season * 10_000 + episode;
+      const hit = eps.find((e) => at(e) === want) ?? (place.kind === 'next' && season > 0 ? eps.filter((e) => at(e) > want).sort((a, b) => at(a) - at(b))[0] : undefined);
+      if (hit?.Id) return hit.Id;
+    }
+    return (await this.jfNextOf(s, series.Id!))?.Id ?? undefined;
+  }
+
   private async playOnce(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
@@ -3866,7 +3952,7 @@ export class LiveCatalog {
         ? o.episodeId.slice(5)
         : tmdbEp
           ? (await this.jf.episodeBySE(s.token, s.userId, top.Id!, Number(tmdbEp[1]), Number(tmdbEp[2])))?.Id
-          : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === top.Id)?.Id ?? (await this.jf.episodes(s.token, s.userId, top.Id!, { limit: 1 }))[0]?.Id;
+          : (await this.episodeToPlay(s, top)) ?? (await this.jf.episodes(s.token, s.userId, top.Id!, { limit: 1 }))[0]?.Id;
       if (!epJf) throw new HttpError(404, 'No episodes in your library');
       itemId = epJf;
       const [ep, after, around] = await Promise.all([
@@ -3897,7 +3983,9 @@ export class LiveCatalog {
     // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
     const known = o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // a device download writes no progress and is no screen, but the file must stay until it is whole on the device (inUseKeepEntries)
-    const meta = o.download ? null : known;
+    // a test or a measurement is nobody watching: it must not move the profile's places (they moved Edison's several times, Dec 2026)
+    const untracked = !o.download && item.Type !== BaseItemKind.TvChannel && (!!o.probe || (!!o.automated && process.env.TRACK_AUTOMATED !== 'on'));
+    const meta = o.download || untracked ? null : known;
     // the ledger check (and its write-back) runs in parallel with PlaybackInfo; Jellyfin only uses the start position
     // for transcodes, so a direct play never waits for it (a transcode whose start moved is re-asked below)
     const ledgerP = meta ? this.progress.beforePlay(s.userId, s.token, meta, item).catch(() => undefined) : Promise.resolve(undefined);
@@ -4104,6 +4192,7 @@ export class LiveCatalog {
     const token = this.playTokens.issue({ sid: s.id, itemId, playSessionId: info.PlaySessionId, est: new ThroughputEstimator(), head: head?.id, liveUrl: liveUp, liveName: liveUp ? chName || undefined : undefined, ...(liveUp && isLive && o.preview ? { livePreview: true } : {}), ...(liveUp && isLive && !o.preview && !remoteLimit ? { liveRewind: true, liveSound: liveDolby(caps), ...(o.nativeTv && caps.video.hevc ? { liveHevcOk: true } : {}) } : {}), ...(liveUp && isLive && !o.preview ? liveCapOf(o.qualityCap) : {}) });
     if (o.download) this.downloadStarted(s, info.PlaySessionId, known);
     if (meta) this.progress.begin(info.PlaySessionId, s.userId, itemId, meta, { startSec, resumed: o.startSec === undefined && startSec > 0 });
+    if (untracked) this.noteUntracked(info.PlaySessionId);
     if (!preview) this.streamStarted(s, info.PlaySessionId);
     else this.notePreviewPlay(info.PlaySessionId);
     if (isLive && src.LiveStreamId) this.liveStreams.set(info.PlaySessionId, src.LiveStreamId);
@@ -4196,7 +4285,8 @@ export class LiveCatalog {
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.
     // Skipped for live TV, direct play, previews/trailers, Samsung's AVPlay (its own audio picker), a file this server cannot read itself, and MULTI_AUDIO=off.
-    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO, audioCodec: streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index ?? tracks.audio.find((t) => t.isDefault)?.index ?? tracks.audio[0]?.index))?.Codec ?? undefined });
+    const heard = streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index ?? tracks.audio.find((t) => t.isDefault)?.index ?? tracks.audio[0]?.index));
+    let multiGate: string | null = multiAudioGate({ protocol, isLive, preview, transcodingUrl: src.TranscodingUrl, path: src.Path, audioTracks: tracks.audio.length, clientClass: o.clientClass, env: process.env.MULTI_AUDIO, audioCodec: heard?.Codec ?? undefined, audioChannels: heard?.Channels ?? undefined });
     if (!multiGate) {
       multiGate = 'unreadable-or-unparsed';
       const mUrl = src.TranscodingUrl!;
@@ -4319,6 +4409,7 @@ export class LiveCatalog {
       prev,
       quality: `${protocol === 'direct' ? 'Direct Play' : 'Transcode (HLS)'} · ${video?.DisplayTitle ?? ''}`.trim(),
       ephemeral: preview,
+      ...(untracked ? { untracked: true } : {}),
       ...(preview ? { preview: true } : {}),
       qualityPath,
       source: srcInfo,
@@ -4386,6 +4477,15 @@ export class LiveCatalog {
     if (this.previewPlays.size > 2000) this.previewPlays.clear();
     this.previewPlays.add(playSessionId);
   }
+
+  /** plays that must not move a saved place (tests, measurements) */
+  private untrackedPlays = new Set<string>();
+  private noteUntracked(playSessionId: string) {
+    this.untrackedPlays.add(playSessionId);
+    if (this.untrackedPlays.size > 2000) this.untrackedPlays.delete(this.untrackedPlays.values().next().value as string);
+  }
+  /** plays whose stop has been handled: the TV app's backup of that stop is then old news */
+  private endedPlays = new Set<string>();
 
   private streamStarted(s: Session, playSessionId: string) {
     const m = this.activeStreams.get(s.userId) ?? new Map<string, number>();
@@ -4526,7 +4626,7 @@ export class LiveCatalog {
     if (!itemId) return { state: 'not-on-nas' };
     let it = await this.jf.itemCached(s.token, s.userId, itemId);
     if (it.Type === BaseItemKind.Series) {
-      const epId = episodeId?.startsWith('jfep-') ? episodeId.slice(5) : (await this.jf.nextUp(s.token, s.userId, 1).catch(() => [])).find((e) => e.SeriesId === it.Id)?.Id;
+      const epId = episodeId?.startsWith('jfep-') ? episodeId.slice(5) : await this.episodeToPlay(s, it).catch(() => undefined);
       if (!epId) return { state: 'no-episode' };
       it = await this.jf.itemCached(s.token, s.userId, epId);
     }
@@ -5719,9 +5819,17 @@ export class LiveCatalog {
     }
     // another profile's play (a report that device held while that profile was signed in): never filed here, never sent to Jellyfin as this user
     if (this.progress.ownedByOther(b.playSessionId, s.userId)) return;
-    const out = this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
+    // the TV app's own copy of a report: only when the page that should have sent it has gone quiet (22 Dec: a Zidoo build whose page heard nothing lost every place)
+    if (b.backup && (this.endedPlays.has(b.playSessionId) || !this.progress.backupNeeded(b.playSessionId, b.event))) return;
+    if (!b.backup) this.progress.heard(b.playSessionId);
+    const untracked = !!b.untracked || this.untrackedPlays.has(b.playSessionId);
+    if (b.event === 'stop') {
+      this.endedPlays.add(b.playSessionId);
+      if (this.endedPlays.size > 5000) this.endedPlays.delete(this.endedPlays.values().next().value as string);
+    }
+    const out: ReportOutcome = untracked ? { row: null, accepted: false, position: b.positionSec } : this.progress.reportChecked(s.userId, b.playSessionId, b.positionSec, b.event, { at: b.at, sentAt: b.sentAt, creditsAtSec: b.creditsAtSec });
     let outcome: ReportOutcome | undefined = out.row ? out : undefined;
-    if (!out.row && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
+    if (!out.row && !untracked && b.itemId && !this.previewPlays.has(b.playSessionId) && (b.queued || b.event !== 'start')) {
       // no live play session (the server restarted, or the report was held on the device and arrives late): the item says what it is
       try {
         const it = await this.jf.itemCached(s.token, s.userId, b.itemId);
@@ -5770,7 +5878,10 @@ export class LiveCatalog {
       } else this.warmer.position(b.playSessionId, b.positionSec);
     }
     try {
-      if (!(refused && b.event !== 'stop')) await this.jf.report(s.token, b.event, jfReport);
+      // Jellyfin would file an untracked play's position (or its absence) as the profile's: only its transcode is ended
+      if (untracked) {
+        if (b.event === 'stop') await this.jf.stopEncoding(s.token, b.playSessionId).catch(() => undefined);
+      } else if (!(refused && b.event !== 'stop')) await this.jf.report(s.token, b.event, jfReport);
     } finally {
       // a play that stopped moved Up Next: rebuild this profile's Home now (after Jellyfin has the stop), so going back
       // to Home shows the new place

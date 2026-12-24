@@ -214,6 +214,12 @@ html body .settings-page.settings-calm .settings-update-ready .settings-list > .
   box-shadow: var(--atv-top-light, none) !important;
 }
 
+/* two groups one after the other without a heading between them (Settings > Server: the two folded tools) */
+html body .settings-page.settings-calm .settings-section > .settings-list + .settings-list,
+html body .settings-page.settings-calm .settings-section > .settings-detail + .settings-list {
+  margin-top: 1rem;
+}
+
 /* Stats (Settings > Stats, pages/StatsSection.tsx): lines of the same plate as every other list. The name on the left, thin figures in
    three fixed columns, so the columns line up from line to line. A line without a name (Can't get) spreads its figures over the row. */
 html body .settings-page.settings-calm .settings-list > .setting.stat-row {
@@ -267,6 +273,9 @@ html body .settings-page.settings-calm .stat-sub {
 }
 html body .settings-page.settings-calm .stat-note {
   margin: 0.9rem 1.4rem 0;
+}
+html.layout-tv body .settings-page.settings-calm .stat-row:not(.stat-row-wide) .stat-fig {
+  flex-basis: 25%; /* a six-digit estimate at TV size keeps clear of the next figure */
 }
 html.layout-tv body .settings-page.settings-calm .stat-big {
   font-size: max(var(--tv-dat, 28px), 2.7rem);

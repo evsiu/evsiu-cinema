@@ -39,3 +39,26 @@ describe('weekly release: approved pull requests are never left out', () => {
     expect(elsewhere.map((p: { number: number }) => p.number)).toEqual([4]);
   });
 });
+
+// @ts-expect-error plain .mjs script
+import { MAX_CI_TRIES, ranOutOfTime } from '../../scripts/release-plan.mjs';
+
+describe('weekly release: CI that ran out of time is started again, a real failure is not', () => {
+  const run = (over = {}) => ({ status: 'completed', conclusion: 'cancelled', run_attempt: 1, ...over });
+  const ok = { conclusion: 'success', notes: [] };
+  // the two annotations GitHub left on integration's shard 5/8 on 23 Dec 2026
+  const late = { conclusion: 'cancelled', notes: ['The job has exceeded the maximum execution time of 1h0m0s', 'The operation was canceled.'] };
+  it('starts it again when every unfinished job hit its time limit', () => {
+    expect(ranOutOfTime(run(), [ok, late])).toBe(true);
+  });
+  it('leaves failed tests, runs stopped by hand, running and passed runs alone', () => {
+    expect(ranOutOfTime(run(), [ok, late, { conclusion: 'failure', notes: ['Process completed with exit code 1.'] }])).toBe(false);
+    expect(ranOutOfTime(run(), [ok, { conclusion: 'cancelled', notes: ['The operation was canceled.'] }])).toBe(false);
+    expect(ranOutOfTime(run({ conclusion: 'failure' }), [late])).toBe(false);
+    expect(ranOutOfTime(run({ status: 'in_progress', conclusion: null }), [late])).toBe(false);
+    expect(ranOutOfTime(run({ conclusion: 'success' }), [ok])).toBe(false);
+  });
+  it('gives up after three tries', () => {
+    expect(ranOutOfTime(run({ run_attempt: MAX_CI_TRIES }), [late])).toBe(false);
+  });
+});

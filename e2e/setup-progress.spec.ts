@@ -35,7 +35,7 @@ test('the indexer row says what Prowlarr has, and Add puts another one in', asyn
   await openSetup(page, 'mockSpeed=6&fx=off');
   const row = page.getByTestId('setup-open-indexer');
   await expect(row).toContainText('NZBgeek in Prowlarr');
-  await expect(row.locator('.setup-dot')).toHaveClass(/\bset\b/);
+  await expect(row.locator('.setup-dot')).toHaveClass(/\bok\b/);
   await row.click();
   await expect(page.getByTestId('setup-indexers')).toHaveText(/NZBgeek/);
   await page.getByTestId('setup-input-USENET_INDEXER_NAME').fill('NZBFinder');
@@ -50,7 +50,7 @@ test('the provider row says what AltMount has, and Add another provider puts a b
   await openSetup(page, 'mockSpeed=6&fx=off');
   const row = page.getByTestId('setup-open-usenet');
   await expect(row).toContainText('news.newshosting.com in AltMount');
-  await expect(row.locator('.setup-dot')).toHaveClass(/\bset\b/);
+  await expect(row.locator('.setup-dot')).toHaveClass(/\bok\b/);
   await row.click();
   await expect(page.getByTestId('setup-providers')).toHaveText(/news\.newshosting\.com/);
   await page.getByTestId('setup-provider-add-open').click();
@@ -63,3 +63,22 @@ test('the provider row says what AltMount has, and Add another provider puts a b
   await expect(page.getByTestId('setup-provider-add')).toHaveCount(0);
   await expect(row).toContainText('news.newshosting.com, news.eweka.nl (backup) in AltMount');
 });
+
+for (const layout of ['', '&layout=tv']) {
+  test(`a service that needs attention has a red light, everything that works a green one${layout ? ' (TV)' : ''}`, async ({ page }) => {
+    await openSetup(page, `mockSpeed=6&fx=off&mockProwlarr=paused${layout}`);
+    const row = page.getByTestId('setup-open-prowlarr');
+    await expect(row.locator('.setup-dot')).toHaveClass(/\bbad\b/);
+    // and says why without being pointed at
+    await expect(row.locator('small')).toBeVisible();
+    await expect(row.locator('small')).toContainText('NZBgeek paused by Prowlarr');
+    await expect(page.getByTestId('setup-open-indexer').locator('.setup-dot')).toHaveClass(/\bbad\b/);
+    await expect(page.getByTestId('setup-open-jellyfin').locator('.setup-dot')).toHaveClass(/\bok\b/);
+    // set up nowhere: an empty ring, not a light
+    await expect(page.getByTestId('setup-open-alerts').locator('.setup-dot')).toHaveClass(/\boff\b/);
+    await page.screenshot({ path: test.info().outputPath('setup-lights.png') });
+    // the line on Settings > Server says the same
+    await page.goto(`/settings/server?mockSpeed=6&fx=off&mockProwlarr=paused${layout}`);
+    await expect(page.getByTestId('setup-attention')).toContainText('Needs attention: Prowlarr');
+  });
+}

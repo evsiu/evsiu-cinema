@@ -38,11 +38,7 @@ html.glass-baked:not([data-theme='day']) .hero .hero-art::after, html.glass-bake
 
 /* one material: the older TV plates (slate-blue, much darker) become the same clear glass as the round buttons and search fields, so the top bar, the
    sub bars and every panel match (Edison, 21 Dec 2026: "not all things got the liquid glass like some of the top bars or sub bars") */
-html.glass-baked:not([data-theme='day']) {
-  --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.34);
-  --atv-ctl: linear-gradient(165deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.14));
-  --atv-plate-hi: linear-gradient(165deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.28));
-}
+html.glass-baked:not([data-theme='day']) { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.34); }
 html.glass-baked:not([data-theme='day']) .tabbar[data-gl], html.glass-baked:not([data-theme='day']) .phonebar[data-gl], html.glass-baked:not([data-theme='day']) .sg-seg[data-gl],
 html.glass-baked:not([data-theme='day']) .glass-seg[data-gl], html.glass-baked:not([data-theme='day']) .gp-seg[data-gl], html.glass-baked:not([data-theme='day']) .sg-rail[data-gl],
 html.glass-baked:not([data-theme='day']) .set-rail[data-gl], html.glass-baked:not([data-theme='day']) .vp-bottom[data-gl], html.glass-baked:not([data-theme='day']) .vp-strip[data-gl] {
@@ -68,3 +64,19 @@ html.glass-baked .hero-pan { will-change: auto; }
 html.glass-baked:not([data-theme='day']) .page-backdrop { display: none; }
 html.glass-baked:not([data-theme='day']):not(.npv) { background: #000; }
 html.glass-baked:not([data-theme='day']) { --atv-shadow-card: 0 0 transparent; }
+
+/* a page switch (nav/pageFade.ts noBlend) changes in one step: no blend of two 4K pictures */
+html.glass-baked::view-transition-group(*), html.glass-baked::view-transition-old(*), html.glass-baked::view-transition-new(*) { animation: none; }
+html.glass-baked::view-transition-old(*) { display: none; }
+
+/* the focused tile's glow, already drawn: the same light as --atv-glow (within 2 of 255 a pixel at 4K), but a small picture stretched around the
+   tile. As a live shadow it was blurred again for every frame of the tile's growth. focus-glow.webp = --atv-glow around a 162 px box with 22 px
+   corners and 60 px of room on each side, at half size: draw it again when the tint, the shadow or --atv-r-card changes. */
+html.glass-baked:not([data-theme='day']).kbd .page:not(.sx2) .fx.is-focused .fx-lift .card-art { box-shadow: none; }
+html.glass-baked:not([data-theme='day']).kbd .page:not(.sx2) .fx.is-focused .fx-shadow {
+  left: -60px; right: -60px; top: -60px; bottom: -60px; box-sizing: border-box; background: none;
+  border: 1px solid transparent; border-image: url('./focus-glow.webp?inline') 70 fill / 140px stretch;
+}
+/* Settings' category list: the focused name grows by 3 %. Growing it over 180 ms drew its text again at every size (the Zidoo's own self-check,
+   23 Dec 2026: the only stutter on that page); the colours still fade. */
+html.glass-baked body .settings-page.settings-calm .set-nav-item { transition-property: background-color, color; }

@@ -49,6 +49,7 @@ class MainActivity : TvActivity(), PageHost {
     override var base: String = ""
         private set
     private var lastBack = 0L
+    private var lastBackPath = ""
 
     /** a voice / deep-link request that arrived before the page was ready (cold start): the first load opens it */
     private var pendingPath: String? = null
@@ -83,6 +84,7 @@ class MainActivity : TvActivity(), PageHost {
         prefs = Prefs(this)
         val appCtx = applicationContext
         DiagSender.start(appCtx) { Prefs(appCtx).let { p -> p.server?.let { it to p.homeSession } } } // DiagSender.kt: logs, crashes, freezes to the server
+        SpotSender.flush(appCtx) // a place an earlier run could not save (SpotSender.kt)
         val server = prefs.server
         if (server == null) {
             startActivity(Intent(this, SetupActivity::class.java))
@@ -92,7 +94,7 @@ class MainActivity : TvActivity(), PageHost {
         base = server
         setContentView(R.layout.activity_main)
         offline = findViewById(R.id.offline)
-        findViewById<Button>(R.id.retry).setOnClickListener { load() }
+        findViewById<Button>(R.id.retry).setOnClickListener { wait.reset(); reopen() }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
         updatePill = findViewById(R.id.update_pill)
         updatePill.setOnClickListener { openUpdates() }
@@ -107,7 +109,9 @@ class MainActivity : TvActivity(), PageHost {
         // saved copies whose time is up are deleted on start (and any download the app was closed in the middle of carries on)
         Thread { try { OfflineDownloads.sweep(this) } catch (_: RuntimeException) { /* next start */ } }.start()
         // a rebuild (the page's engine died) keeps the intent it was opened with: following it again would start that film a second time
-        pendingPath = if (savedInstanceState == null) voicePath(intent) else null
+        // (nor when the app is picked from the recent apps: Android hands it the link of last time)
+        val again = (intent?.flags ?: 0) and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        pendingPath = if (savedInstanceState == null && !again) voicePath(intent)?.let { VoiceLink.linked(it) } else null
         // restoreState answers null when it had nothing usable (a big back stack is dropped): load fresh instead of a blank screen
         if (savedInstanceState == null || pendingPath != null || !page.restore(savedInstanceState)) load() else watchPage(LOAD_CHECK_MS)
     }
@@ -128,6 +132,58 @@ class MainActivity : TvActivity(), PageHost {
 
     override fun onPageError(description: String) {
         showOffline("${getString(R.string.offline_body)} ($description)")
+        ui.removeCallbacks(serverLook)
+        ui.postDelayed(serverLook, wait.failed())
+    }
+
+    // ---------------------------------------------------------------- the server is away: open the page as soon as it is back
+
+    private val wait = com.evsiu.cinema.core.ServerWait()
+    private var looking = false
+
+    /** the page that could not be loaded (a voice search or an evsiu:// link keeps its target) */
+    private var lastPath = "/"
+
+    private val serverLook = Runnable { lookForServer() }
+
+    private fun lookForServer() {
+        if (!front || looking || isFinishing || offline.visibility != View.VISIBLE) return
+        looking = true
+        val url = "$base/healthz"
+        Thread {
+            var conn: java.net.HttpURLConnection? = null
+            val up = try {
+                conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 4_000
+                    readTimeout = 4_000
+                    useCaches = false
+                    instanceFollowRedirects = false
+                    setRequestProperty("Connection", "close")
+                }
+                com.evsiu.cinema.core.ServerWait.up(conn.responseCode)
+            } catch (_: Exception) {
+                false
+            } finally {
+                conn?.disconnect()
+            }
+            ui.post {
+                looking = false
+                if (!front || isFinishing || isDestroyed || offline.visibility != View.VISIBLE) return@post
+                if (up) {
+                    android.util.Log.i("EvsiuPage", "server is back") // read by emulator-smoke.sh
+                    wait.reopened()
+                    reopen()
+                } else {
+                    ui.postDelayed(serverLook, wait.next())
+                }
+            }
+        }.start()
+    }
+
+    private fun reopen() {
+        // (a page that reloaded itself during the outage was not opened by load(): its own address then)
+        pendingPath = pendingPath ?: lastPath.takeIf { it != "/" } ?: com.evsiu.cinema.core.PageRescue.path(base, page.url)
+        load()
     }
 
     override fun onPageGone() {
@@ -157,6 +213,8 @@ class MainActivity : TvActivity(), PageHost {
         // ?layout=tv: the web app remembers it, so Google TV / Shield (whose UA it doesn't know) get the 10-foot layout
         val path = pendingPath ?: "/"
         pendingPath = null
+        lastPath = path
+        ui.removeCallbacks(serverLook)
         page.load(base + VoiceLink.withTvLayout(path))
         watchPage(LOAD_CHECK_MS)
     }
@@ -189,7 +247,7 @@ class MainActivity : TvActivity(), PageHost {
             val verdict = com.evsiu.cinema.core.PageRescue.verdict(v)
             android.util.Log.i("EvsiuPage", "check: $verdict") // read by emulator-smoke.sh
             when (verdict) {
-                com.evsiu.cinema.core.PageRescue.FINE -> Unit
+                com.evsiu.cinema.core.PageRescue.FINE -> wait.reset()
                 // the page is alive but could not run the check: that says nothing about what it shows, so it is never reloaded for it
                 com.evsiu.cinema.core.PageRescue.UNKNOWN -> DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page check", "answer" to v?.take(80), "url" to page.url))
                 else -> rescue(verdict)
@@ -234,8 +292,17 @@ class MainActivity : TvActivity(), PageHost {
         }
         val path = voicePath(intent) ?: return
         if (!::page.isInitialized || base.isEmpty()) return
-        pendingPath = path
+        // from another app (evsiu Home): Back returns there. A voice request over this app, or over its player, stays in this app
+        pendingPath = if (away && PlayerHub.owner == null) VoiceLink.linked(path) else path
         load()
+    }
+
+    /** something else has been on screen since this page was last in front: another app, or our own player */
+    private var away = false
+
+    override fun onStop() {
+        away = true
+        super.onStop()
     }
 
     private fun showOffline(detail: String) {
@@ -332,15 +399,24 @@ class MainActivity : TvActivity(), PageHost {
         if (offline.visibility == View.VISIBLE) return finish()
         if (!::page.isInitialized) return finish()
         val path = page.url?.let { Uri.parse(it).path } ?: "/"
-        if (path == "/profiles" || path == "/server-setup") return finish()
-        // the web app's own back stack (panels, pages, sidebar) listens for Escape; a quick double Back on a top-level
-        // page (where Back opens the sidebar) leaves the app like the tvOS TV app does from its sidebar
+        if (path == "/server-setup") return finish()
+        // a film or title another app opened, still loading: nothing of ours is behind it, so Back takes it back there at once
+        if (page.loading && VoiceLink.isLinked(page.url)) return finish()
+        // two quick presses count only when both were on Home: the first of two on another page used to close the app by accident
         val now = SystemClock.uptimeMillis()
-        if (now - lastBack < 350 && path in TOP_LEVEL) return finish()
+        val twiceOnHome = path == "/" && lastBackPath == "/" && now - lastBack < 350
         lastBack = now
+        lastBackPath = path
+        // the web app's own back stack (panels, pages, leaving from Home: web/src/native/leave.ts) listens for Escape
         page.back()
-        // the page took the press only if its script still runs; a page that is still loading gets longer
-        askPage("1", if (page.loading) 12_000 else 4_000) { v -> if (v == null) rescue("back") }
+        // the page took the press only if its script still runs; a page that is still loading gets longer. A server whose web app does
+        // not leave by itself yet keeps the old way out
+        askPage("window.__evsiuBackRule?2:1", if (page.loading) 12_000 else 4_000) { v ->
+            when {
+                v == null -> rescue("back")
+                v == "1" && !page.loading && (path == "/profiles" || twiceOnHome) -> finish()
+            }
+        }
     }
 
     /**
@@ -355,6 +431,8 @@ class MainActivity : TvActivity(), PageHost {
     override fun onResume() {
         super.onResume()
         front = true
+        away = false
+        if (::offline.isInitialized && offline.visibility == View.VISIBLE) ui.post(serverLook)
         if (::page.isInitialized) page.resume()
         // no player open (one that never started, e.g. a bad spec): nothing plays. A player in picture-in-picture is still open while
         // this activity resumes behind it: clearing the flag then let an update install mid-film
@@ -375,6 +453,7 @@ class MainActivity : TvActivity(), PageHost {
     override fun onPause() {
         front = false
         ui.removeCallbacks(pageCheck)
+        ui.removeCallbacks(serverLook)
         DiagSender.flushFrames()
         preview?.pause()
         // keep JavaScript alive while the native player runs (it reports progress through the page)
@@ -424,6 +503,5 @@ class MainActivity : TvActivity(), PageHost {
             "var n=document.getElementById('npv-bg');if(n){var nc=getComputedStyle(n);o.push('npv-bg '+nc.display+' '+nc.left+','+nc.top+' '+nc.width+'x'+nc.height+' sh='+nc.boxShadow.slice(0,40));}" +
             "o.push('cs='+getComputedStyle(document.documentElement).colorScheme);return o.join(' | ');})()"
         const val PV_CSS_JS = "(function(){var s=document.createElement('style');s.textContent='html.npv{color-scheme:normal!important}';document.head.appendChild(s);})()"
-        val TOP_LEVEL = setOf("/", "/movies", "/shows", "/sports", "/live", "/mylist", "/search")
     }
 }

@@ -37,6 +37,8 @@ interface ActivePlay extends PlayMeta {
   /** where this play began (the rewound resume start) and the saved point it resumed from: reports between the two keep the saved point */
   startSec?: number;
   from?: number;
+  /** when the page that owns this play last reported anything (server clock): while it does, the TV app's backup reports are not needed */
+  heardAt?: number;
   /** the playhead has reached `from`: after that every position is the person's own */
   passed?: boolean;
 }
@@ -50,6 +52,10 @@ export interface ReportOutcome {
 }
 
 const secs = (t?: number | null) => (t ? t / 10_000_000 : 0);
+/** how long a Play waits for Jellyfin to take the ledger's position (the play itself does not need it) */
+const WRITE_BACK_WAIT_MS = 1500;
+/** a page reports every 10 s: quiet for longer than this, the TV app's own backup reports count */
+const BACKUP_QUIET_MS = 25_000;
 const num = (v: unknown) => Number(v ?? 0) || undefined;
 
 /**
@@ -120,12 +126,47 @@ export class ProgressService {
       return row && resumable(row) ? resumeStart(row.positionSec) : undefined;
     }
     const differs = needsWriteBack(row, jf);
-    if (differs && (row.updatedAt >= jfAt || row.itemId !== item.Id)) {
-      await this.writeBack(profile, userToken, row, item.Id!);
+    // Jellyfin's copy is newer but holds no place where ours does (a play it closed without a position, a probe, a few seconds in another
+    // app): the saved place stays, and goes back to Jellyfin. Only a real position, or a finish in another Jellyfin app, replaces it
+    const keepOurs = differs && jfAt > row.updatedAt && row.positionSec > 0 && !(jf.positionSec > 0) && (!jf.played || await this.falsePlayed(row, jfAt, item.Id!));
+    if (differs && (row.updatedAt >= jfAt || row.itemId !== item.Id || keepOurs)) {
+      // best effort and bounded: a slow or failing Jellyfin must not cost the resume point the ledger already knows
+      const wrote = this.writeBack(profile, userToken, row, item.Id!).catch(() => undefined);
+      await Promise.race([wrote, new Promise<void>((r) => { setTimeout(r, WRITE_BACK_WAIT_MS).unref?.(); })]);
     } else if (differs && jfAt > row.updatedAt) {
       row = this.ledger.record(profile, { ...this.ev(meta, jfAt, 'jellyfin'), positionSec: jf.positionSec, played: jf.played || undefined, itemId: item.Id ?? undefined });
     } else if (row.itemId !== item.Id && item.Id) this.ledger.markSynced(profile, row.key, item.Id, this.now());
     return resumable(row) ? resumeStart(row.positionSec) : row.played && row.positionSec === 0 ? 0 : undefined;
+  }
+
+  /** is Jellyfin's newer Played mark on a part-way title only its own bookkeeping (importFromJellyfin's rule), not a finish somewhere else? */
+  private async falsePlayed(row: LedgerRow, jfAt: number, itemId: string): Promise<boolean> {
+    if (suspectJellyfinPlayed(row, jfAt)) return true;
+    if (!partWayByReport(row) || !this.jf.playbackStops) return false;
+    const stops = await Promise.race([this.jf.playbackStops(row.updatedAt).catch(() => undefined), new Promise<undefined>((r) => { setTimeout(() => r(undefined), WRITE_BACK_WAIT_MS).unref?.(); })]);
+    const c = stops?.get(itemId.replace(/-/g, '').toLowerCase());
+    return !!c && c.app > 0 && c.other === 0;
+  }
+
+  /**
+   * Where this profile is in one series (any of its title keys), however long ago and even when it was taken off Continue Watching:
+   * the episode a Play on the show itself starts (title page, evsiu Home, voice). The same rule as the Continue Watching row.
+   */
+  placeIn(profile: string, titleKeys: string[]): ShowPlace | null {
+    const rows = titleKeys.flatMap((k) => this.ledger.byTitle(k)).filter((r) => r.profile === profile).map((r) => ({ ...r, hidden: false }));
+    return showPlace(rows);
+  }
+
+  /** the page that owns this play reported (any event, taken or refused) */
+  heard(playSessionId: string): void {
+    const a = this.active.get(playSessionId);
+    if (a) a.heardAt = this.now();
+  }
+
+  /** has the page gone quiet? The TV app's backup report is used only then; a stop always is (a handled stop is caught before this) */
+  backupNeeded(playSessionId: string, event: string): boolean {
+    const a = this.active.get(playSessionId);
+    return !a || event === 'stop' || !a.heardAt || this.now() - a.heardAt > BACKUP_QUIET_MS;
   }
 
   private ev(meta: PlayMeta, at: number, source: LedgerEvent['source']): LedgerEvent {

@@ -161,6 +161,14 @@ export function kidsCeiling(kind: MediaKind, maxCert = 'PG'): string {
   return kind === 'movie' ? (['G', 'PG', 'PG-13', 'R'][lvl] ?? 'PG') : (['TV-G', 'TV-PG', 'TV-14', 'TV-MA'][lvl] ?? 'TV-PG');
 }
 
+/** the rating a discover list stops at: the kids ceiling, the shelf's own film rating, or the stricter of both */
+function certLimit(kind: MediaKind, filmCert: string | undefined, o: Pick<CollectionPlanOptions, 'kids' | 'kidsMaxCert'>): { certLte?: string } {
+  const own = kind === 'movie' ? filmCert : undefined;
+  if (!o.kids) return own ? { certLte: own } : {};
+  const kids = kidsCeiling(kind, o.kidsMaxCert);
+  return { certLte: own && certLevel(own) < certLevel(kids) ? own : kids };
+}
+
 /** does a candidate fit the recipe's per-kind genre / language rules? */
 function fitsRecipe(def: CollectionDef, c: Candidate): boolean {
   const kq: KindQuery | undefined = c.kind === 'movie' ? def.source.movie : def.source.tv;
@@ -264,7 +272,7 @@ export async function planCollection<D>(b: CollectionBackend<D>, idOrDef: string
         ...(s.released?.gte ? { dateGte: s.released.gte } : {}),
         dateLte: lte,
         ...(s.providers?.length ? { providers: s.providers } : {}),
-        ...(o.kids ? { certLte: kidsCeiling(kind, o.kidsMaxCert) } : {}),
+        ...certLimit(kind, s.filmCert, o),
       };
       let variants: DiscoverQuery[] = [base];
       if (kind === 'tv' && networks.length) {

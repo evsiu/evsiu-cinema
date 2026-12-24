@@ -53,7 +53,12 @@ export async function setVp(page: Page, vp: Vp) {
 }
 export async function go(page: Page, url: string, vp?: Vp) {
   await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
-  await page.evaluate((u) => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, url);
+  // an entry as the router writes it, with a key of its own: without one every page opened here is "default", and Back can't tell which one to restore
+  await page.evaluate((u) => {
+    const idx = ((history.state as { idx?: number } | null)?.idx ?? 0) + 1;
+    history.pushState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx }, '', u);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, url);
   await page.waitForTimeout(600);
   // the route swap itself (the old page's <main> giving way to the new one, a lazy chunk arriving) is not the page's own shift; what loads after it is
   await page.evaluate(() => { (window as any).__cls = 0; (window as any).__clsSrc = []; });
@@ -338,7 +343,7 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       });
       if (small.size) add('tap-target', '44px', [...small].slice(0, 10).join(' | '));
     }
-    // the brand stamp (seal + wordmark) in the top bar stays: present, painted, the size its stylesheet gives it (TV 2.8rem seal; the word is hidden by design only on a portrait tablet, 761-1100px)
+    // the brand stamp (seal + wordmark) in the top bar stays: present, painted, the size its stylesheet gives it (TV seal 3 % of the width, 2.8rem on a narrow page: tv.css; the word is hidden by design only on a portrait tablet, 761-1100px)
     {
       const seal = document.querySelector('.tabbar-wrap .brand-seal') as HTMLElement | null;
       const word = document.querySelector('.tabbar-wrap .brand-word') as HTMLElement | null;
@@ -347,7 +352,8 @@ export async function measure(page: Page, vp: Vp, name: string): Promise<Measure
       else {
         const r = seal.getBoundingClientRect();
         if (r.width < 20 || Math.abs(r.width - r.height) > 2) add('brand', 'seal', `seal ${Math.round(r.width)}x${Math.round(r.height)}`);
-        if (tv && Math.abs(r.width - 2.8 * rem) > 1.5) add('brand', 'seal', `TV seal ${r.width.toFixed(1)}px, want ${(2.8 * rem).toFixed(1)}`);
+        const want = vw > 1100 ? 0.03 * vw : 2.8 * rem;
+        if (tv && Math.abs(r.width - want) > 1.5) add('brand', 'seal', `TV seal ${r.width.toFixed(1)}px, want ${want.toFixed(1)}`);
         if (r.left < 0 || r.right > vw || r.top < 0) add('brand', 'seal', `seal off screen at ${Math.round(r.left)},${Math.round(r.top)}`);
       }
       const hiddenByDesign = vw >= 761 && vw <= 1100;

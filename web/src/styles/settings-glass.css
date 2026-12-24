@@ -102,6 +102,7 @@ html body .settings-page.settings-calm .setting[data-focused="true"] .setting-la
   }
 }
 /* the "Update available" row keeps its line: it is the news */
+html body .settings-page.settings-calm .setting-says .setting-label small, /* a red or yellow light always says why */
 html body .settings-page.settings-calm .setting-update-ready .setting-label small {
   display: block;
 }
