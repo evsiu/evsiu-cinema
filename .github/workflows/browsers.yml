@@ -12,6 +12,7 @@ on:
       - 'e2e/support/**'
       - 'tests/helpers/**'
       - 'playwright.xbrowser.config.ts'
+      - 'playwright.features.config.ts'
       - 'package-lock.json'
       - '.github/workflows/browsers.yml'
   pull_request:
@@ -63,5 +64,31 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl info | grep 'Default Sink'
       - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
+        env:
+          CI: "true"
+
+  # downloading, removing, cancelling, managing, watch parties, sports, languages ...: the everyday features on the two other engines
+  features:
+    name: Features on ${{ matrix.browser }} ${{ matrix.shard }}/3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [Safari, Firefox]
+        shard: [1, 2, 3]
+        include:
+          - { browser: Safari, install: webkit, project: safari }
+          - { browser: Firefox, install: firefox, project: firefox }
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps ${{ matrix.install }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - run: npx playwright test -c playwright.features.config.ts --project=${{ matrix.project }} --project=${{ matrix.project }}-live --shard=${{ matrix.shard }}/3 --trace off
         env:
           CI: "true"

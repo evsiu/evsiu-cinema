@@ -1209,6 +1209,9 @@ html.kbd .popon-chip.is-focused,
   color: var(--ink1);
   line-height: 1.45;
 }
+.source-col .avail {
+  white-space: normal; /* "Not released yet — Dec 18, 2026" wraps in a phone's half-width column */
+}
 .source-col p {
   font-size: 0.82rem;
 }

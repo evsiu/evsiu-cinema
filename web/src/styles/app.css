@@ -1251,7 +1251,12 @@ html.layout-tv .toast { font-size: var(--tv-lab, 22px); }
   gap: 2rem;
   padding: 0 var(--gutter);
 }
+.page h1,
+.details-col p {
+  overflow-wrap: anywhere; /* one very long word breaks instead of widening the page */
+}
 .details-col {
+  min-width: 0; /* a long word or mark inside must not push the page wider than a phone */
   border-radius: var(--radius);
   padding: 1.2rem 1.4rem;
   background: var(--surface);

@@ -60,7 +60,8 @@ for (const size of sizes) {
   await context.route('**/api/**', (r) => {
     const req = r.request();
     const path = new URL(req.url()).pathname;
-    if ((req.method() === 'GET' && !/\/api\/(stream|livehls)\//.test(path)) || SAFE_POST.test(path)) return r.continue();
+    // (two reads do something: status with heal=1 can ask for a title again, voice/pending takes a waiting Alexa command)
+    if ((req.method() === 'GET' && !/\/api\/(stream|livehls|status|voice)\//.test(path)) || SAFE_POST.test(path)) return r.continue();
     blocked.push(`${req.method()} ${path}`);
     return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
   });

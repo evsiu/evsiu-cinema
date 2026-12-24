@@ -192,6 +192,12 @@ export class LiveSource implements CinemaSource {
           return memo.data as T;
         }
         // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
+        // "slow down" (429) says for how long: a page waits that out instead of telling the person it didn't load
+        const slow = get && res.status === 429 && i < 3 ? Number(res.headers.get('retry-after')) : 0;
+        if (slow > 0 && slow <= 5) {
+          await new Promise((r) => setTimeout(r, slow * 1000));
+          continue;
+        }
         if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
       } catch (e) {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
