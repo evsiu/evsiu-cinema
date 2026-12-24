@@ -16,7 +16,7 @@ const why = (page: Page) => page.evaluate(() => {
   return JSON.stringify({ t: v.currentTime, ready: v.readyState, paused: v.paused, seeking: v.seeking, error: v.error?.message, to: w.__to, said: w.__said?.join(' '),
     loaded: Array.from({ length: v.buffered.length }, (_, i) => `${v.buffered.start(i).toFixed(2)}-${v.buffered.end(i).toFixed(2)}`).join(' ') });
 });
-const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.message}\n${await why(page)}`); };
+const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.message}\n${await why(page).catch((w: Error) => `the page could not say more: ${w.message}`)}`); };
 /** the film goes on by itself */
 const runsOn = (page: Page, from: number) => expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(explain(page));
 
