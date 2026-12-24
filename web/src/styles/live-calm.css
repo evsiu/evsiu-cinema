@@ -103,12 +103,15 @@ html.layout-tv .page.lv2 .gp { border-right: 0.45rem solid transparent; backgrou
 
 /* Channels on a TV: the tiles sit on the page's own edges (sports.css gave them a second gutter), four across, the programme on now as
    the line that reads first and what is next smaller under it (the TV text floor had made "next" larger than "now") */
+/* in line with the tabs above (the page has its gutter already) */
+.live-page.lv2 .channel-tiles { padding-inline: 0; }
+@media (min-width: 761px) { .live-page.lv2 .channel-tiles { grid-template-columns: repeat(auto-fill, minmax(23rem, 1fr)); } }
 html.layout-tv .live-page.lv2 .channel-tiles { padding-inline: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.6rem 1.5rem; }
 html.layout-tv .lv2 .channel-tile { padding: 1rem; gap: 1.1rem; align-items: center; }
 html.layout-tv .lv2 .ct-art { width: 9.6rem; height: auto; aspect-ratio: 16 / 9; }
 @supports not (aspect-ratio: 1 / 1) { html.layout-tv .lv2 .ct-art { height: 5.4rem; } }
 html.layout-tv .lv2 .ct-meta { gap: 0.35rem; }
-html.layout-tv .lv2 .ct-name { font-size: max(var(--tv-lab), 0.9rem); color: rgba(235, 240, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.layout-tv .lv2 .ct-name { font-size: max(var(--tv-lab), 0.9rem); color: rgba(235, 240, 255, 0.62); line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 html.layout-tv .lv2 .ct-now { font-size: max(26px, 1.2rem); color: #fff; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 html.layout-tv .lv2 .ct-next { font-size: max(var(--tv-lab), 0.85rem) !important; color: rgba(235, 240, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the VPN mark goes top left on the picture, clear of the number (bottom left) and the star (top right) */

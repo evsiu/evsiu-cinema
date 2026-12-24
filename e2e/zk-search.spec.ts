@@ -2,6 +2,7 @@
 // got are split, themes are browsable from the empty Search screen, a theme page lists them all, and the D-pad reaches Load more.
 // Mock mode: ?synthSearch=60 pads the demo catalog with 60 Christmas films and 20 series (a third of them in the library).
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 
 async function signIn(page: Page, extra = '') {
   await page.goto(`/profiles?mockSpeed=6&layout=tv&synthSearch=60${extra}`);
@@ -109,6 +110,23 @@ test('page search fields never wait for Enter: Browse hands over at once and kee
   await expect(page.getByTestId('browse-page')).toBeVisible(); // stays: no jump back to Search
 });
 
+// 24 Dec: the glow's code arrives after the field, and went around it: the field was made anew under the typing, which lost the keyboard
+test('the glow on the search field arrives without taking the field away from someone who is typing', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await signIn(page);
+  await page.route(/border-beam|BorderBeam|index\.es-/, async (r) => (await held, r.continue()));
+  await page.goto('/search?layout=web&fx=full');
+  const field = page.getByTestId('search-input');
+  await field.click();
+  await page.keyboard.type('lo');
+  release();
+  await expect(page.locator('.line-beam')).toBeAttached();
+  await expect(field).toBeFocused();
+  await page.keyboard.type('ng');
+  await expect(field).toHaveValue('long');
+});
+
 test('TV: the Movies search field opens the grid keyboard on the Search page, limited to movies', async ({ page }) => {
   await signIn(page);
   await page.goto('/movies');
@@ -141,6 +159,6 @@ test('TV keyboard languages: pinyin picks a character, Hangul builds syllables, 
   await expect(page.getByTestId('kb-lang')).toHaveText('한');
   for (const k of 'ㅎㅏㄴㄱㅜㄱ') await tap(k);
   await expect(page.getByTestId('search-input')).toHaveValue('한국');
-  await page.reload();
+  await reload(page);
   await expect(page.getByTestId('kb-lang')).toHaveText('한');
 });

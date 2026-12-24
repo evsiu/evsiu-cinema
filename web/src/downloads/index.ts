@@ -30,16 +30,18 @@ export function ensureServiceWorker(): Promise<void> {
 }
 
 /** Offline start needs the app's scripts in the worker's cache: copy what this page already loaded and pull in the chunks
- *  the offline player needs (hls.js, the Downloads page), which the worker caches as they pass through it. */
+ *  the offline player needs (hls.js, the Downloads page, the offline screen). */
 async function precacheShell(): Promise<void> {
   try {
+    // first, so the copy below has them too: on the first save the worker may not be in charge of this page yet. OfflineApp was missing (24 Dec
+    // 2026): with Wi-Fi on and the server out of reach the page said "Reconnecting" and never showed what was saved
+    await Promise.all([import('hls.js'), import('../pages/downloads'), import('./ui'), import('./OfflineApp')].map((p) => p.catch(() => undefined)));
     const c = await caches.open(SHELL_CACHE);
     const urls = performance
       .getEntriesByType('resource')
       .map((e) => e.name)
       .filter((u) => new URL(u).origin === location.origin && /\/(assets|avatars)\//.test(u));
     await Promise.all(urls.map((u) => c.match(u).then(async (hit) => { if (!hit) await c.add(u).catch(() => undefined); })));
-    await Promise.all([import('hls.js'), import('../pages/downloads'), import('./ui')].map((p) => p.catch(() => undefined)));
   } catch {
     /* best effort */
   }

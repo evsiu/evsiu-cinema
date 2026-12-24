@@ -86,7 +86,22 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 
 /* ---- Settings on a phone: the heading starts below the floating Back button, not under it ---- */
 @media (max-width: 760px) {
-  .settings-page > .page-title { margin-top: calc(env(safe-area-inset-top, 0px) + 6.9rem); }
+  .settings-page > .page-title,
+  .remote-page > .page-title { margin-top: calc(env(safe-area-inset-top, 0px) + 6.9rem); }
+}
+
+/* ---- a tapped settings row stays "hovered" on a phone or tablet; its plate is clear there, so app.css's black hover text could not be read ---- */
+@media (hover: none) {
+  html:not(.kbd) .settings-calm .settings-list > .setting:hover { color: var(--ink); }
+}
+
+/* ---- long league and player names on a phone: the TV and desktop sizes won there and cut words in two ("Associati / on", "Ferrant / e").
+   --nm is the longest word's letter count (pages/PlayerPage.tsx) ---- */
+@media (max-width: 760px) {
+  html:not(.layout-tv) body .sx2.league-page.lm:not(.lm-v2) .lm-title h1 { font-size: 2.6rem; }
+}
+@media (max-width: 900px) {
+  html:not(.layout-tv) body .sx2 .pp-who h1 { font-size: min(clamp(2.2rem, 11vw, 3.4rem), calc((100vw - 32px) / (var(--nm, 8) * 0.7))); }
 }
 
 /* ---- the preparing screen: the poster fills a box whose size comes from the card alone, so a late image cannot move the card ---- */

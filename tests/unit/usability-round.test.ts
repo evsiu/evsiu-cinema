@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { partyTicketOf, linkCodeOf } from '../../shared/partyLink';
 import { subtitleMode } from '../../shared/title-prefs';
-import { mainSubtitles, plainTrackName } from '../../shared/track-order';
+import { mainSubtitles, plainTrackName } from '../../shared/subtitle-list';
 import type { Settings } from '../../shared/types';
 import { titleFor } from '../../web/src/app/pageTitle';
 import { shelfStop, trapTarget } from '../../web/src/nav/tabKey';

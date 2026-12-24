@@ -107,6 +107,16 @@ function LeagueBody({ league }: { league: League }) {
   const [custom, setCustom] = useState(false);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
   const [tabRaw, setTab] = usePageStateOf<Tab | 'overview'>('tab', 'scores');
+  /** the tabs strip has no plate of its own; once it holds at the top and the page runs under it, it gets one (.s4-nav.stuck) */
+  const navIo = useRef<IntersectionObserver | null>(null);
+  const navTop = useCallback((mark: HTMLDivElement | null) => {
+    navIo.current?.disconnect();
+    const strip = mark?.nextElementSibling;
+    if (!strip || typeof IntersectionObserver === 'undefined') return;
+    const top = parseFloat(getComputedStyle(strip).top) || 0;
+    navIo.current = new IntersectionObserver(([e]) => strip.classList.toggle('stuck', !e!.isIntersecting && e!.boundingClientRect.top <= top + 1), { rootMargin: `-${Math.ceil(top) + 1}px 0px 0px 0px` });
+    navIo.current.observe(mark);
+  }, []);
   const v2On = !!settings.sportsV2;
   // (Sports v2: one Stats tab has the standings and the stat leaders; a Leaders tab remembered from before opens there)
   const tab: Tab = tabRaw === 'overview' ? 'scores' : v2On && tabRaw === 'leaders' ? 'standings' : tabRaw;
@@ -303,6 +313,7 @@ function LeagueBody({ league }: { league: League }) {
           ))}
         </FocusSection>
       )}
+      {!v2 && <div aria-hidden="true" ref={navTop} />}
       {!v2 && (
         <div className="s4-nav">
           {tabsEl}

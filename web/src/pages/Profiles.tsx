@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Profile } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { ProfileAvatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
-import { PartyEnded } from '../party/PartyEnded';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 
+/** (the app's first download has no room for a screen that only an ended party's link opens) */
+const PartyEnded = lazy(() => import('../party/PartyEnded').then((m) => ({ default: m.PartyEnded })));
 
 /** one "Who's watching?" tile; holding OK offers Switch / Manage (PIN and admin steps stay in the page's handlers) */
 function ProfileTile({ p, current, busy, enter, manage }: { p: Profile; current: boolean; busy: boolean; enter: () => void; manage?: () => void }) {
@@ -197,7 +198,7 @@ export function PartyPage() {
     return () => void (on = false);
   }, [profile?.id, ticket]); // eslint-disable-line react-hooks/exhaustive-deps
   const gone = err as (Error & { status?: number; play?: string }) | null;
-  if (gone?.status === 410) return <PartyEnded play={gone.play} />;
+  if (gone?.status === 410) return <Suspense fallback={<div className="profiles-page"><Spinner label="Joining the watch party" /></div>}><PartyEnded play={gone.play} /></Suspense>;
   return (
     <div className="profiles-page" data-testid="party-page">
       <h1 className="profiles-title">Watch party</h1>

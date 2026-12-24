@@ -116,6 +116,8 @@ function start(source: CinemaSource) {
   }, 4000);
   // a new server build reloads at the next route change (never mid-playback)
   startUpdateCheck({ isBusy: () => location.pathname.startsWith('/play') || location.hash.startsWith('#/play') });
+  // the app times itself on every device (plays, skips, pages, buttons): own chunk, after the page
+  setTimeout(() => void import('./app/feel').then((m) => m.startFeel(source instanceof LiveSource ? (b) => source.sendFeel(b) : null)).catch(() => undefined), 1500);
   // passive client-link sampling from real traffic starts right away (no speed test on app start)
   linkSampler.start();
   // after the home page settles: prefetch the code-split chunks and build the typeahead index

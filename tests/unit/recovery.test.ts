@@ -1,6 +1,6 @@
 // Round 8 (8C) · player recovery policy (shared/player-recovery.ts)
 import { describe, expect, it } from 'vitest';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick } from '../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick } from '../../shared/player-recovery';
 
 describe('player recovery policy', () => {
   it('hls network errors: startLoad with backoff 3×, then a new session', () => {
@@ -74,6 +74,17 @@ describe('player recovery policy', () => {
     // waiting for the network, or for a jump that is still on its way: not stuck
     expect(shouldUnstick({ ...o, aheadSec: 1.2 })).toBe(false);
     expect(shouldUnstick({ ...o, seeking: true })).toBe(false);
+  });
+
+  it('a jump that never lands is asked again after 3, 6 and 12 s, and what is loaded counts from the clock to the first hole', () => {
+    const asks = (waitedMs: number) => [0, 1, 2, 3].map((tries) => shouldSeekAgain({ waitedMs, tries }));
+    expect(asks(2_900)).toEqual([false, false, false, false]);
+    expect(asks(3_000)).toEqual([true, false, false, false]);
+    expect(asks(12_000)).toEqual([true, true, true, false]);
+    const film = (currentTime: number, ...r: [number, number][]) => loadedAhead({ currentTime, buffered: { length: r.length, start: (i) => r[i]![0], end: (i) => r[i]![1] } });
+    expect(film(2, [0.08, 4], [6, 60])).toBe(2);
+    expect(film(5, [0.08, 4], [6, 60])).toBe(0);
+    expect(film(0, [0.08, 4])).toBe(4);
   });
 
   it('a clock that slips back a moment before it stops was still running; a jump was not', () => {

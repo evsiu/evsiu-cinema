@@ -138,7 +138,8 @@ const QUEUED_MS = 250;
  *  lagged ran out of the guide's top and on through the header to the top bar. One more press, once the screen has caught up, leaves. */
 let pressFresh = true;
 export const arrowPressFresh = (): boolean => pressFresh;
-let lastMove: { from: string; to: string; dir: Dir } | null = null;
+/** `caret`: what had DOM focus when the arrow was pressed (a field entered after that keeps it, see focusDomAfterPaint) */
+let lastMove: { from: string; to: string; dir: Dir; caret: Element | null } | null = null;
 
 function elementOf(key: string): HTMLElement | null {
   return document.querySelector(`[data-fk="${key.replace(/["\\]/g, '\\$&')}"]`);
@@ -310,7 +311,7 @@ function flushPending(): void {
     }
     const to = nextFocusKey(cur, dir, true);
     if (to) {
-      lastMove = { from: cur, to, dir };
+      lastMove = { from: cur, to, dir, caret: document.activeElement };
       cur = to;
     }
   }
@@ -401,7 +402,7 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
     trail = [];
     runX = null;
   }
-  lastMove = { from: cur, to, dir };
+  lastMove = { from: cur, to, dir, caret: document.activeElement };
   if (!isChrome(to)) chromeEntry = null;
   else if (!isChrome(cur)) chromeEntry = cur;
   // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
@@ -526,17 +527,20 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
 let initialFocus: { key: string; at: number } | null = null;
 
 let domFocusToken = 0;
-function focusDomAfterPaint(el: HTMLElement | null): void {
+function focusDomAfterPaint(el: HTMLElement | null, before: Element | null): void {
   const token = ++domFocusToken;
   requestAnimationFrame(() =>
     setTimeout(() => {
       const a = document.activeElement;
       if (token !== domFocusToken || !el?.isConnected || el.contains(a)) return; // (or in the field OK just opened inside it)
+      const field = a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement;
+      // a field entered since the ring moved is the newer choice: taking the caret back lost what was typed next (a new profile's name)
+      if (field && a !== before) return;
       // round 10: a sheet's text field being typed in keeps the caret when the sheet puts the D-pad ring on its button
       const sheet = a?.closest('.modal');
       const own = el.closest('.modal');
       // (nor does a late focus move for something behind the sheet take the caret out of it)
-      if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && sheet && (!own || own === sheet)) return;
+      if (field && sheet && (!own || own === sheet)) return;
       el.focus({ preventScroll: true });
     }, 0),
   );
@@ -683,7 +687,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       if (!quiet) {
         focusKick(ref.current as HTMLElement);
         // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
-        focusDomAfterPaint(ref.current as HTMLElement);
+        focusDomAfterPaint(ref.current as HTMLElement, lastMove ? lastMove.caret : document.activeElement);
       }
       onFocused?.();
     },

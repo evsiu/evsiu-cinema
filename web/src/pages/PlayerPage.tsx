@@ -262,7 +262,7 @@ export function PlayerPage() {
         <div className="pp-main">
           <div className="pp-who">
             <p className="pp-kicker">{[league.short, data.pos, data.active === false ? 'Inactive' : undefined].filter(Boolean).join(' · ')}</p>
-            <h1 data-testid="player-name">{first && <span className="pp-first">{first} </span>}<span className="pp-last">{last}</span></h1>
+            <h1 data-testid="player-name" style={{ ['--nm' as string]: Math.max(...`${last}`.split(/[\s-]/).map((w) => w.length), 6) }}>{first && <span className="pp-first">{first} </span>}<span className="pp-last">{last}</span></h1>
             <div className="pp-chips">
               {t && (
                 <Focusable as="div" className="pp-team" onEnter={() => t.id && nav(`/sports/team/${encodeURIComponent(lid)}/${encodeURIComponent(t.id)}`)} testId="player-team" label={`${t.name} team page`}>

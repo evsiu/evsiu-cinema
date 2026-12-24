@@ -1,7 +1,7 @@
 // The subtitle half of the player's Language menu: Off, one row per language, the other versions behind one row, and "Subtitle options"
 // (when they show by themselves, their size and their look), which act on the picture behind the menu at once.
 import { useEffect, useState } from 'react';
-import { mainSubtitles, plainTrackName } from '../../../shared/track-order';
+import { mainSubtitles, plainTrackName } from '../../../shared/subtitle-list';
 import { subtitleMode } from '../../../shared/title-prefs';
 import type { Settings, Track } from '../../../shared/types';
 import { Icon } from '../components/Icon';

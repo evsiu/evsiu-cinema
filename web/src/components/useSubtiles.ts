@@ -1,7 +1,6 @@
 // A tile opts into the Hold-Select layer with one line:
 //   const hold = useSubtiles('poster', { t });  ...  <Focusable extraProps={hold} .../>
 // It returns the data-* props the key / pointer side looks for (nav/holdKeys.ts) and registers the function that builds the list.
-import { addToMultiview } from '../app/multiview';
 import { toggleMyList } from '../data/myList';
 import { hasFile, removedLine } from '../data/removed';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -35,7 +34,7 @@ export function useSubtileEnv(): SubtileEnv {
       favoriteTeams: settings.favoriteTeams ?? [],
       setFavoriteTeams: (next) => setSettings({ ...settingsRef.current, favoriteTeams: next }),
       changed: bump,
-      addToMultiview: (id, name) => addToMultiview(id, name, source.caps().cls, toast, (path) => nav(path)),
+      addToMultiview: (id, name) => void import('../app/multiview').then((m) => m.addToMultiview(id, name, source.caps().cls, toast, (path) => nav(path)), () => toast('Couldn’t add it. Try again', 'err')), // (loaded when picked)
     }),
     [nav, toast, profile?.isKids, settings.spoilerFree, settings.favoriteTeams, setSettings, source, bump],
   );

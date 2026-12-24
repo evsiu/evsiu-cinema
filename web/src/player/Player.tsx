@@ -19,7 +19,7 @@ import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { usePlayRoute } from './PlayDock';
+import { canFloat, usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
@@ -57,7 +57,7 @@ import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { dropNativePlay, handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -73,7 +73,7 @@ import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
 import { hoverNone, pictureClick, canFullscreen, isFullscreen, toggleFullscreen } from './pictureClick';
 import { KEY_LIST, letterAct, type LetterAct } from './letterKeys';
-import { mainSubtitles } from '../../../shared/track-order';
+import { mainSubtitles } from '../../../shared/subtitle-list';
 import { isPhone, isTvLayout } from '../app/layout';
 import '../styles/player-mid.css';
 import '../styles/player-freeze.css';
@@ -1525,8 +1525,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // timer: 'playing' events, which restart the watchdog's, can come over and over from an engine whose clock does not move
       const u = unstuck.current;
       const step = v.currentTime - u.t;
-      const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
-      const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
+      const aheadSec = loadedAhead(v);
       if (step) unstuck.current = { t: v.currentTime, ran: clockRan(step, u.ran), n: 0, since: now };
       else if (v.seeking || aheadSec < 2) u.since = now;
       else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
@@ -1730,7 +1729,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!el || !started.current) return;
       const actuallyPlaying = !el.paused && !el.ended;
       // while we are quietly resuming a pause nobody asked for, the icon stays on Pause
-      setPlaying(actuallyPlaying || (wantPlay.current && leaving.current) || (wantPlay.current && !holdPaused && el.paused && !el.ended && autoResumes.current.length > 0 && Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500));
+      setPlaying(actuallyPlaying || (wantPlay.current && leaving.current) || (wantPlay.current && !holdPaused && el.paused && !el.ended && (awaitingReady.current || Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500)));
     }, 400);
     return () => clearInterval(id);
   }, [session, holdPaused]);
@@ -1744,6 +1743,34 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       clearTimeout(recoverTimer.current);
       document.removeEventListener('visibilitychange', vis);
     };
+  }, []);
+  // a jump whose spot is loaded and yet never lands: Safari's engine now and then loses a seek that comes while a piece is being added
+  // (WebKit on Linux after a long pause, 1 time in 5; 24 Dec 2026), and then waits for ever, paused or not. Seeking again, there or anywhere
+  // else, does not free it; a new buffer from hls.js does
+  const lostSeek = useRef({ t: -1, since: 0, n: 0 });
+  useEffect(() => {
+    const id = setInterval(() => {
+      const v = video.current;
+      const s = lostSeek.current;
+      if (!v || !v.seeking) {
+        s.t = -1;
+        return;
+      }
+      const now = Date.now();
+      if (Math.abs(v.currentTime - s.t) > 0.5) lostSeek.current = { t: v.currentTime, since: now, n: 0 };
+      else {
+        const aheadSec = loadedAhead(v);
+        if (aheadSec < 2) s.since = now;
+        else if (shouldSeekAgain({ waitedMs: now - s.since, tries: s.n })) {
+          s.n++;
+          s.since = now;
+          breadcrumb('seek-again', { t: s.t, ready: v.readyState, n: s.n, ahead: aheadSec, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+          if (hls.current) hls.current.recoverMediaError();
+          else v.currentTime = s.t;
+        }
+      }
+    }, 500);
+    return () => clearInterval(id);
   }, []);
   // after any seek or a fresh buffer the element plays on by itself
   useEffect(() => {
@@ -1823,7 +1850,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           v.muted = true;
           soundOnNextTouch(v);
           v.play().catch(() => setPlaying(false));
-        } else setPlaying(false);
+        } else if ((err as { name?: string })?.name === 'AbortError') ensureRef.current('start'); // Safari drops a play() that meets the load or seek of a fresh stream: asked again when it is ready, and the button stays on Pause
+        else setPlaying(false);
       });
     }
   }, [holdPaused]);
@@ -2879,8 +2907,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   // Picture in Picture: the standard API (Chrome, Edge, Firefox, Safari on Mac and iPad) or Safari's own presentation mode (iPhone)
   type WkVideo = HTMLVideoElement & { webkitSupportsPresentationMode?: (m: string) => boolean; webkitSetPresentationMode?: (m: string) => void; webkitPresentationMode?: string };
-  const pipOk = typeof document !== 'undefined' && (!!(document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled
-    || (typeof HTMLVideoElement !== 'undefined' && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
+  const pipOk = canFloat();
   const togglePip = async () => {
     try {
       const v = video.current as WkVideo | null;
@@ -3196,6 +3223,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
     },
     ended: () => {
+      // nothing has played yet: the saved place is past the end of this copy (a shorter cut than last time). Safari and Firefox report the
+      // end at once, Chrome only after a play(), and the player closed itself under the "Resume?" question. It starts from the beginning
+      // instead, as Chrome does.
+      if (!started.current && !session.live && session.startSec > 0) {
+        if (holdsPlayback()) return;
+        video.current!.currentTime = 0;
+        return ensurePlaying('past-end');
+      }
       report('stop');
       if (sleep?.kind === 'episode') {
         setSleep(null);
@@ -3226,6 +3261,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           crossOrigin="anonymous"
           preload="auto"
           loop={!!session.live}
+          // Firefox has no Picture in Picture a page can start; it lays its own "Pop out" button on a video instead, which in the small corner
+          // player covered Forward and Close and took their presses. In the full player that button stays
+          disablePictureInPicture={mini && !pipOk}
           data-testid="video"
         >
           {session.subtitleTracks
