@@ -253,13 +253,13 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
   }
   // the single-file demo never streams HLS; the constant check lets the bundler drop hls.js from it
   (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : import('hls.js')).then(
-    ({ default: Ctor }) => {
+    ({ default: Ctor, FetchLoader }) => {
       if (destroyed) return;
       if (!Ctor.isSupported()) {
         v.src = url;
         return;
       }
-      const times = isLiveConfig(o.config) ? null : truePieceTimes(Ctor.DefaultConfig.loader as unknown as Parameters<typeof truePieceTimes>[0]);
+      const times = isLiveConfig(o.config) ? null : truePieceTimes(Ctor.DefaultConfig.loader as unknown as Parameters<typeof truePieceTimes>[0], typeof fetch === 'function' && typeof ReadableStream === 'function' ? (FetchLoader as unknown as Parameters<typeof truePieceTimes>[1]) : undefined);
       h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(times ? { ...VOD_LOAD_POLICIES, fLoader: times.loader as unknown as HlsConfig['fLoader'] } : {}), ...o.config });
       const untime = times?.watch(h as unknown as Parameters<typeof times.watch>[0], Ctor.Events, v);
       unwatch = untime;

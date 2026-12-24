@@ -108,6 +108,11 @@ await Promise.all(
   Array.from({ length: Number(process.env.TABS ?? 8) }, async () => {
     for (let c = cases.shift(); c; c = cases.shift()) {
       const p = await b.newPage();
+      // MBPS=20 RTT=60: a phone's connection
+      if (process.env.MBPS) {
+        const bytes = (Number(process.env.MBPS) * 1e6) / 8;
+        await (await p.context().newCDPSession(p)).send('Network.emulateNetworkConditions', { offline: false, latency: Number(process.env.RTT ?? 60), downloadThroughput: bytes, uploadThroughput: bytes });
+      }
       const [pic, snd] = c.split('-').map(Number);
       const rnd = dice(pic * 7919 + snd * 31 + 17 + Number(process.env.SEED ?? 0));
       await p.goto(base);
@@ -125,7 +130,7 @@ await Promise.all(
           await p.waitForTimeout(gap);
         }
         const asked = Date.now();
-        const ok = await p.waitForFunction((x) => { const v = document.querySelector('video')!; return v.currentTime > x + 0.3 && v.currentTime < x + 30 && !v.seeking; }, to, { timeout: 5_000 + 2 * (pic + snd) }).then(() => true, () => false);
+        const ok = await p.waitForFunction((x) => { const v = document.querySelector('video')!; return v.currentTime > x + 0.3 && v.currentTime < x + 30 && !v.seeking; }, to, { timeout: (process.env.MBPS ? 25_000 : 5_000) + 2 * (pic + snd) }).then(() => true, () => false);
         if (!ok) { frozen.push(`${c} at ${to}`); console.log(`FROZEN ${c} [${path.slice(-5).join(', ')}]: ` + (await p.evaluate(() => (window as unknown as { why: () => string }).why()))); break; }
         waits.push(Date.now() - asked);
         const [now, seen] = await p.evaluate(() => (window as unknown as { shows: () => number[] }).shows());
@@ -140,6 +145,6 @@ await Promise.all(
 await b.close();
 srv.close();
 waits.sort((x, y) => x - y);
-console.log(`${jumps} starts and jumps: ${frozen.length} frozen, ${wrong.length} at the wrong place; wait middle ${waits[waits.length >> 1]} ms, slowest ${waits[waits.length - 1]} ms`);
+console.log(`${jumps} starts and jumps: ${frozen.length} frozen, ${wrong.length} at the wrong place; wait middle ${waits[waits.length >> 1]} ms, one in ten over ${waits[Math.floor(waits.length * 0.9)]} ms, slowest ${waits[waits.length - 1]} ms`);
 for (const w of [...frozen, ...wrong].slice(0, 12)) console.log('  ' + w);
 process.exit(frozen.length + wrong.length ? 1 : 0);

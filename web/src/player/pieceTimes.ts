@@ -13,6 +13,8 @@
 //  - a piece that arrives is put at the time written in it (a piece an earlier run left behind can still differ), before hls.js compares.
 import type Hls from 'hls.js';
 
+import { PieceSplitter } from './earlyPicture';
+
 /** a fragment of hls.js, as far as it is touched here */
 export interface PieceFrag {
   type?: string;
@@ -81,10 +83,20 @@ export function placePiece(f: PieceFrag, data: Uint8Array, clock: number): boole
   return true;
 }
 
-type LoaderCtor = new (c: unknown) => { load(ctx: { frag?: PieceFrag }, cfg: unknown, cb: { onSuccess: (r: { data?: unknown }, ...rest: unknown[]) => void }): void };
+type OnSuccess = (r: { data?: unknown }, ...rest: unknown[]) => void;
+type OnProgress = (stats: unknown, ctx: unknown, data: ArrayBuffer, net: unknown) => void;
+interface Loader {
+  stats: unknown;
+  load(ctx: { frag?: PieceFrag }, cfg: { highWaterMark?: number }, cb: { onSuccess: OnSuccess; onProgress?: OnProgress }): void;
+  abort(): void;
+  destroy(): void;
+}
+type LoaderCtor = new (c: unknown) => Loader;
 interface TimesHls {
+  config?: { progressive?: boolean };
   on(ev: string, fn: (ev: string, d: Record<string, unknown>) => void): void;
   levels?: { details?: Details }[];
+  bufferController?: { unblockAudio?: () => void };
   fragmentTracker?: { removeFragmentsInRange?: (start: number, end: number, type: string, gapsOnly: boolean, unbuffered: boolean) => void };
 }
 interface Details {
@@ -92,36 +104,108 @@ interface Details {
   fragments: PieceFrag[];
 }
 
-/** a film's pieces at their true times: `loader` goes into hls.js's settings (fLoader), `watch` starts once the instance exists */
-export function truePieceTimes(Base: LoaderCtor): { loader: LoaderCtor; watch: (h: TimesHls, events: typeof Hls.Events, v: HTMLVideoElement) => () => void } {
+/** with less than this loaded ahead a piece is passed on in parts (s) */
+const NEAR_SEC = 10;
+/** bytes that make a first look worth it: less than this and the head may not even be in */
+const EARLY_BYTES = 64 * 1024;
+
+/**
+ * A film's pieces at their true times: `loader` goes into hls.js's settings (fLoader), `watch` starts once the instance exists.
+ * With `Streamed` (hls.js's fetch loader) a picture piece asked for while the picture waits is passed on as it comes in (earlyPicture.ts).
+ */
+export function truePieceTimes(Base: LoaderCtor, Streamed?: LoaderCtor): { loader: LoaderCtor; watch: (h: TimesHls, events: typeof Hls.Events, v: HTMLVideoElement) => () => void } {
   /** the film's time 0 on the pieces' clock, as hls.js found it from the first piece */
   let clock: number | null = null;
+  let waiting = () => false;
   class PieceLoader extends Base {
-    override load(ctx: { frag?: PieceFrag }, cfg: unknown, cb: { onSuccess: (r: { data?: unknown }, ...rest: unknown[]) => void }): void {
+    private early: Loader | null = null;
+    constructor(private settings: unknown) {
+      super(settings);
+    }
+    override load(...[ctx, cfg, cb]: Parameters<Loader['load']>): void {
       const f = ctx.frag;
       if (f?.type !== 'main' || f.sn === 'initSegment') return super.load(ctx, cfg, cb);
+      const place = (d: Uint8Array) => clock !== null && placePiece(f, d, clock);
+      const { onProgress, onSuccess } = cb;
+      if (onProgress && f.initSegment && Streamed && waiting()) {
+        let cut: PieceSplitter | null = null;
+        // the first piece of a film is asked for together with the film's head: until that is here the bytes wait
+        let held: Uint8Array[] = [];
+        const split = (d?: Uint8Array): Uint8Array[] => {
+          if (d) held.push(d);
+          const init = cut ? null : f.initSegment?.data;
+          const track = init ? pictureTrack(init) : null;
+          if (track) cut = new PieceSplitter(track.scale, track.id, place);
+          if (!cut) return [];
+          const out = held.flatMap((x) => cut!.push(x));
+          held = [];
+          return out;
+        };
+        const give = (stats: unknown, net: unknown, d: Uint8Array) => {
+          if (d.length) onProgress(stats, ctx, (d.byteLength === d.buffer.byteLength ? d.buffer : d.slice().buffer) as ArrayBuffer, net);
+        };
+        const inner = (this.early = new Streamed(this.settings));
+        inner.stats = this.stats; // hls.js took this one over before the load
+        return inner.load(ctx, { ...cfg, highWaterMark: EARLY_BYTES }, {
+          ...cb,
+          onProgress: (stats, _c, data, net) => {
+            for (const d of split(new Uint8Array(data))) give(stats, net, d);
+          },
+          onSuccess: (r, ...rest) => {
+            const blocks = split();
+            const last = cut?.end();
+            if (last && !cut!.split) place(last);
+            for (const d of [...blocks, ...(last ? [last] : held)]) give(this.stats, rest[2], d);
+            onSuccess(r, ...rest);
+          },
+        });
+      }
       super.load(ctx, cfg, {
         ...cb,
+        // hls.js set to take pieces in parts gets the whole one here, just before onSuccess
+        ...(onProgress ? { onProgress: (stats: unknown, c: unknown, data: ArrayBuffer, net: unknown) => (place(new Uint8Array(data)), onProgress(stats, c, data, net)) } : {}),
         onSuccess: (r, ...rest) => {
-          if (clock !== null && r.data instanceof ArrayBuffer) placePiece(f, new Uint8Array(r.data), clock);
-          cb.onSuccess(r, ...rest);
+          if (!onProgress && r.data instanceof ArrayBuffer) place(new Uint8Array(r.data));
+          onSuccess(r, ...rest);
         },
       });
     }
+    override abort(): void {
+      if (this.early) this.early.abort();
+      else super.abort();
+    }
+    override destroy(): void {
+      this.early?.destroy();
+      super.destroy();
+    }
   }
   const watch = (h: TimesHls, events: typeof Hls.Events, v: HTMLVideoElement) => {
+    waiting = () => {
+      if (v.seeking || v.readyState < 3) return true;
+      // a picture that has just started, or barely keeps up: a whole piece may come too late
+      const t = v.currentTime;
+      for (let i = 0; i < v.buffered.length; i++) if (t >= v.buffered.start(i) && t < v.buffered.end(i)) return v.buffered.end(i) - t < NEAR_SEC;
+      return true;
+    };
+    // on from the start: hls.js asks for the first piece before anyone else hears that the list is here
+    if (Streamed && h.config) h.config.progressive = true;
     const listed = new WeakMap<Details, { start: number; duration: number }[]>();
     h.on(events.INIT_PTS_FOUND, (_e, d) => {
       if (d.id === 'main' && typeof d.initPTS === 'number' && typeof d.timescale === 'number') clock ??= d.initPTS / d.timescale;
     });
     h.on(events.LEVEL_LOADED, (_e, d) => {
       const x = d.details as Details;
+      // pieces in parts: only for the fragmented MP4 this can split (hls.js reads the setting at every load)
+      if (h.config) h.config.progressive = !!Streamed && !x.live && !!x.fragments[0]?.initSegment;
       if (!x.live && !listed.has(x)) listed.set(x, x.fragments.map((f) => ({ start: f.start, duration: f.duration })));
     });
     const onSeeking = (e: Event) => {
       if (e.target !== v) return;
       const t = v.currentTime;
       for (let i = 0; i < v.buffered.length; i++) if (t >= v.buffered.start(i) - 0.1 && t < v.buffered.end(i)) return;
+      // hls.js holds a sound piece back until the picture beside it is in. That picture is not coming any more, and until the piece was let
+      // go no sound was asked for at the new spot (up to 1.3 s on a 20 Mbit line)
+      h.bufferController?.unblockAudio?.();
       for (const l of h.levels ?? []) {
         const x = l.details;
         const was = x && listed.get(x);

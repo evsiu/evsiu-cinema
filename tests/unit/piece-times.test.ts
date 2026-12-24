@@ -58,11 +58,12 @@ describe('around a jump', () => {
     const fns = new Map<string, (e: string, d: Record<string, unknown>) => void>();
     const x = truePieceTimes(Base as never);
     const drop = vi.fn();
+    const unblockAudio = vi.fn();
     const frags = [0, 3, 6, 9].map((t, i) => new Frag(i, t, 3));
     const details = { live: false, fragments: frags };
     const doc = new EventTarget();
     const v = { ownerDocument: doc, currentTime: 0, buffered: { length: 1, start: () => 0, end: () => 5 } };
-    const off = x.watch({ on: (e, f) => void fns.set(e, f), levels: [{ details }], fragmentTracker: { removeFragmentsInRange: drop } }, { INIT_PTS_FOUND: 'pts', LEVEL_LOADED: 'level' } as unknown as typeof Hls.Events, v as unknown as HTMLVideoElement);
+    const off = x.watch({ on: (e, f) => void fns.set(e, f), levels: [{ details }], bufferController: { unblockAudio }, fragmentTracker: { removeFragmentsInRange: drop } }, { INIT_PTS_FOUND: 'pts', LEVEL_LOADED: 'level' } as unknown as typeof Hls.Events, v as unknown as HTMLVideoElement);
     fns.get('level')!('level', { details });
     const seek = (t: number, target: unknown = v) => {
       v.currentTime = t;
@@ -74,7 +75,7 @@ describe('around a jump', () => {
       (new x.loader({}) as unknown as { load: (...a: unknown[]) => void }).load({ frag }, {}, { onSuccess: got });
       expect(got).toHaveBeenCalledOnce();
     };
-    return { frags, drop, seek, load, off, clock: (id: string, s: number) => fns.get('pts')!('pts', { id, initPTS: s * 1000, timescale: 1000 }) };
+    return { frags, drop, unblockAudio, seek, load, off, clock: (id: string, s: number) => fns.get('pts')!('pts', { id, initPTS: s * 1000, timescale: 1000 }) };
   };
   it('out of the loaded part: the playlist\'s own times count again, and no piece counts as loaded by its number', () => {
     const x = mk();
@@ -92,6 +93,17 @@ describe('around a jump', () => {
     x.frags[3]!.setStart(1);
     x.seek(9);
     expect(x.frags[3]!.start).toBe(1);
+  });
+  it('a sound piece held back for the picture of the old spot is let go by a jump out of the loaded part, and only by that', () => {
+    const x = mk();
+    x.seek(4);
+    x.seek(9, {});
+    expect(x.unblockAudio).not.toHaveBeenCalled();
+    x.seek(9);
+    expect(x.unblockAudio).toHaveBeenCalledOnce();
+    x.off();
+    x.seek(12);
+    expect(x.unblockAudio).toHaveBeenCalledOnce();
   });
   it('moves a piece only once the clock is known, and never the sound', () => {
     const x = mk();
