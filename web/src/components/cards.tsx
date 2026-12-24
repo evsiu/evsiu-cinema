@@ -325,9 +325,10 @@ const noteRowHeight = (id: string, layout: string, shell: HTMLElement | null) =>
   const h = sec.offsetHeight;
   if (h <= 0) return;
   rowHeights.set(rowHeightKey(id), h);
-  // (a note that wraps under the title makes that one row taller, not its kind)
-  const head = sec.querySelector<HTMLElement>('.row-head');
-  const wrapped = head ? Math.max(0, head.offsetHeight - (head.querySelector<HTMLElement>('.row-title')?.offsetHeight ?? head.offsetHeight)) : 0;
+  // (a title that wraps, or stands above its note, makes that one row taller, not its kind: counted with a title of one line)
+  const title = sec.querySelector<HTMLElement>('.row-head .row-title');
+  const line = title ? parseFloat(getComputedStyle(title).lineHeight) : NaN;
+  const wrapped = line > 0 ? Math.max(0, Math.round(title!.closest<HTMLElement>('.row-head')!.offsetHeight - line)) : 0;
   kindHeights.set(kindHeightKey(layout), h - wrapped);
 };
 

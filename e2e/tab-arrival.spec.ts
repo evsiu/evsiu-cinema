@@ -72,16 +72,18 @@ for (const l of LAYOUTS.slice(0, 2))
     expect(seen.filter((r) => r >= 0), seen.join(' ')).toEqual([0, 1, 2, 3]);
   });
 
-// (the narrow TV: the note beside the first row's title wraps there, which makes that row taller than the ones below it)
+// (the narrow TV: the first row's title wraps beside its note there, which makes that row taller than the ones below it)
 for (const l of [...LAYOUTS, { name: 'narrow TV', w: 900, h: 540, q: 'layout=tv&' }])
   test(`${l.name}: nothing moves when the rows below the screen are filled in`, async ({ page }) => {
     await open(page, l);
+    // slowed down: the rows are then filled in over several frames, as on a TV
+    await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
     const tops = await page.evaluate(async () => {
       const out: number[][] = [];
       const read = () => [...document.querySelectorAll('[data-testid="page-show"] [data-row-id]')].slice(0, 4).map((r) => Math.round(r.getBoundingClientRect().top + scrollY));
       document.querySelector<HTMLElement>('[data-testid="tab-shows"]')!.click();
-      for (let t = 0; t < 2500; t += 50) {
-        await new Promise((r) => setTimeout(r, 50));
+      for (const end = performance.now() + 2500; performance.now() < end; ) {
+        await new Promise((r) => requestAnimationFrame(r)); // every frame: a wrong height can last for a few only
         const x = read();
         if (x.length) out.push(x);
       }
