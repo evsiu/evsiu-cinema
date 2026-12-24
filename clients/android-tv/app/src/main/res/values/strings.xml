@@ -29,7 +29,7 @@
     <string name="tunneling_body">Decoder → display with hardware A/V sync. Applies from the next play.</string>
     <string name="sound_output">Soundbar audio</string>
     <string name="audio_sync">Audio sync</string>
-    <string name="lead_in">After a skip</string>
+    <string name="lead_in">After a skip or pause</string>
     <string name="lead_in_off">picture starts right away</string>
     <string name="lead_in_on">picture waits %1$d ms for the soundbar</string>
     <string name="audio_sync_off">in step</string>
