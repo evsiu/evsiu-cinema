@@ -163,6 +163,21 @@ describe('GET /api/preview (server-direct trailer clips)', () => {
     expect((await app.inject({ method: 'GET', url: st.url!, headers: { range: `bytes=${body.length + 10}-` } })).statusCode).toBe(416);
     expect((await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid) })).json()).toMatchObject({ ready: true, cached: true });
     expect(svc.health().muxer).toMatchObject({ clips: 1, active: 0 });
+    // finished, it has an address of its own as a plain MP4 (one request for a browser instead of a hop per block): the same frames at the same times
+    const done: PreviewStatus = (await app.inject({ method: 'GET', url: `${T}/status`, headers: H(sid) })).json();
+    expect(done.url).toBe(`${st.url}&i=1`);
+    const whole = (await app.inject({ method: 'GET', url: done.url! })).rawPayload;
+    expect(boxes(whole)).toEqual(['ftyp', 'moov', 'mdat']);
+    const g = join(mkdtempSync(join(tmpdir(), 'evsiu-clip-')), 'plain.mp4');
+    writeFileSync(g, whole);
+    const md5 = (x: string) => execFileSync('ffmpeg', ['-v', 'error', '-i', x, '-map', '0', '-f', 'framemd5', '-'], { maxBuffer: 1e8 }).toString();
+    expect(md5(g)).toBe(md5(f));
+    const from = whole.length - body.length + 1000; // over the seam between the new head and the clip's own bytes
+    for (const [x, y] of [[0, 1], [10, from], [from, whole.length - 1], [3000, 3000]]) {
+      const q = await app.inject({ method: 'GET', url: done.url!, headers: { range: `bytes=${x}-${y}` } });
+      expect(q.headers['content-range']).toBe(`bytes ${x}-${y}/${whole.length}`);
+      expect(q.rawPayload.equals(whole.subarray(x, y! + 1))).toBe(true);
+    }
   });
 
   it('a device that cannot read a frame (Fire TV web view / native player) is told "pending" until the bars are measured, then gets them', async () => {

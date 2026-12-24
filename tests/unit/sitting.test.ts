@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sitting, SkipJoiner } from '../../web/src/player/sitting';
+import { bufferedTo, Sitting, SkipJoiner, StepLander } from '../../web/src/player/sitting';
 
 const ep = (n: number, titleId = 'show-1') => ({ titleId, itemId: `ep-${n}` });
 
@@ -43,5 +43,38 @@ describe('quick skips join into one jump', () => {
     const j = new SkipJoiner();
     const out = Array.from({ length: 31 }, (_, i) => j.press(i * 33, i > 0));
     expect(out.filter((x) => x !== 'drop').length).toBeLessThanOrEqual(9);
+  });
+});
+
+describe('steps on the play bar', () => {
+  it('one press into a part the player holds lands at once, and only once', () => {
+    const s = new StepLander();
+    expect(s.press(600, 610, 640)).toBe(true);
+    expect(s.rest(610)).toBe(false);
+  });
+  it('more presses add up: the first lands at once, the sum when they stop', () => {
+    const s = new StepLander();
+    expect([s.press(600, 610, 640), s.press(610, 620, 640), s.press(610, 640, 640)]).toEqual([true, false, false]);
+    expect(s.rest(640)).toBe(true);
+    expect(s.press(640, 650, 670)).toBe(true); // a new row
+  });
+  it('a part not loaded waits for the last press: one question to the server, not five', () => {
+    const s = new StepLander();
+    expect([s.press(600, 610, 605), s.press(600, 620, 605)]).toEqual([false, false]);
+    expect(s.rest(620)).toBe(true);
+  });
+  it('a short step back lands at once, a long one waits', () => {
+    expect(new StepLander().press(600, 590, 600)).toBe(true);
+    expect(new StepLander().press(600, 540, 600)).toBe(false);
+  });
+  it('there and back again in one row ends where it says', () => {
+    const s = new StepLander();
+    s.press(600, 610, 640);
+    s.press(610, 600, 640);
+    expect(s.rest(600)).toBe(true);
+  });
+  it('bufferedTo: to the end of the piece the clock is in, a gap ends it', () => {
+    const buffered = { length: 2, start: (i: number) => [0, 50][i]!, end: (i: number) => [30, 90][i]! } as TimeRanges;
+    expect([10, 40, 60].map((currentTime) => bufferedTo({ currentTime, buffered }))).toEqual([29.5, 40, 89.5]);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { vodBufferFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hls';
+import { vodBufferFor, watchIdleLoads, watchSeekLoads, type IdleWatchEvents, type IdleWatchHls, type SeekWatchHls } from '../../web/src/player/hls';
 
 describe('VOD buffer fits the browser buffer (vodBufferFor)', () => {
   it('keeps the 60 s ahead / 20 s behind defaults for ordinary bitrates', () => {
@@ -69,5 +69,57 @@ describe('a jump always asks for the picture (watchSeekLoads)', () => {
     vi.advanceTimersByTime(2600);
     expect(startLoad).toHaveBeenCalledWith(4433);
     vi.useRealTimers();
+  });
+});
+
+describe('a picture that waits while nobody loads (watchIdleLoads)', () => {
+  const NAMES = ['FRAG_LOADING', 'FRAG_LOADED', 'FRAG_BUFFERED', 'BUFFER_APPENDED', 'BUFFER_CREATED', 'BUFFER_FLUSHED', 'ERROR'] as const;
+  const mk = () => {
+    vi.useFakeTimers();
+    const fns = new Map<string, (e: string, d: never) => void>();
+    const startLoad = vi.fn();
+    const h = { on: (e: string, f: never) => void fns.set(e, f), off: (e: string) => void fns.delete(e), startLoad } as unknown as IdleWatchHls;
+    const v = Object.assign(new EventTarget(), { readyState: 1, currentTime: 908, ended: false });
+    const stop = watchIdleLoads(h, Object.fromEntries(NAMES.map((n) => [n, n])) as IdleWatchEvents, v as unknown as HTMLVideoElement);
+    return { v, startLoad, fns, fire: (e: (typeof NAMES)[number], d: unknown = {}) => fns.get(e)?.(e, d as never), done: () => (stop(), vi.useRealTimers()) };
+  };
+  it('starts the loaders again, at most twice for one wait', () => {
+    const x = mk();
+    x.fire('FRAG_LOADED', { frag: { type: 'main' } });
+    vi.advanceTimersByTime(1000);
+    expect(x.startLoad).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(600);
+    expect(x.startLoad).toHaveBeenCalledWith(908);
+    vi.advanceTimersByTime(30_000);
+    expect(x.startLoad).toHaveBeenCalledTimes(2);
+    x.done();
+    expect(x.fns.size).toBe(0);
+  });
+  it('never cuts a slow piece, one going into the buffer, or a retry after an error, and does nothing while the film plays', () => {
+    let x = mk();
+    x.fire('FRAG_LOADED', { frag: { type: 'main' } });
+    x.fire('FRAG_LOADING', { frag: { type: 'audio', stats: { loading: { end: 0 } } } });
+    vi.advanceTimersByTime(60_000);
+    expect(x.startLoad).not.toHaveBeenCalled();
+    x.done();
+    x = mk();
+    x.fire('FRAG_LOADED', { frag: { type: 'main' } });
+    x.fire('BUFFER_CREATED', { tracks: { video: { buffer: { updating: true } } } });
+    vi.advanceTimersByTime(60_000);
+    expect(x.startLoad).not.toHaveBeenCalled();
+    x.done();
+    x = mk();
+    x.fire('FRAG_LOADED', { frag: { type: 'main' } });
+    x.fire('ERROR');
+    vi.advanceTimersByTime(9000);
+    expect(x.startLoad).not.toHaveBeenCalled();
+    x.done();
+    x = mk();
+    vi.advanceTimersByTime(60_000); // the very first piece of a cold film is still to come
+    x.fire('FRAG_LOADED', { frag: { type: 'main' } });
+    x.v.readyState = 4;
+    vi.advanceTimersByTime(60_000);
+    expect(x.startLoad).not.toHaveBeenCalled();
+    x.done();
   });
 });

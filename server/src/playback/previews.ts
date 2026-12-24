@@ -26,13 +26,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { HomeData, PreviewStatus, TitleKind, TitleSummary } from '../../../shared/types';
 export type { PreviewStatus };
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
 import { parseRange } from './headstore';
+import { plainHead } from './clipHead';
 import { detectBars, type Bars } from '../../../shared/letterbox';
 import { networkOf } from '../security/ratelimit';
 import { loadSecret } from '../security/security';
@@ -728,6 +729,8 @@ const r1 = (x: number) => Math.floor(x * 10) / 10;
 // ---------- RAM clip cache ----------
 export interface Clip {
   body: Buffer;
+  /** what makes it a plain MP4 (clipHead.ts); null = it goes out as it was made */
+  plain?: { head: Buffer; from: number } | null;
   height: number;
   startSec: number;
   at: number;
@@ -995,7 +998,7 @@ export class PreviewMuxer {
       this.stats.lastMuxMs = Date.now() - done.startedAt;
       const body = done.complete();
       if (body) {
-        this.clips.set(cacheKey, { body, height: v.height, startSec, at: Date.now() });
+        this.clips.set(cacheKey, { body, plain: plainHead(body), height: v.height, startSec, at: Date.now() });
         this.onComplete?.(cacheKey, body);
       } else if (done.killed) this.stats.killed++;
       else if (done.error) {
@@ -1445,13 +1448,14 @@ export class PreviewService {
     if (prebuffer) this.muxer.prebuffer(ck, r, v);
     // the clip route picks the same variant from the same want (a <video> can't send headers: it rides in the URL)
     const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}${want.native ? '&n=1' : ''}` : '';
+    const clip = this.muxer.clips.get(ck);
     return {
       ready: true, kind: 'youtube', state: 'ready', height: v.height, codec: v.codec ?? 'avc1', startSec: previewStart(r.durationSec), durationSec: r.durationSec,
       clipSec: r.durationSec > 0 ? Math.max(1, Math.min(this.cfg.clipSec, Math.floor(r.durationSec - previewStart(r.durationSec)))) : this.cfg.clipSec,
-      url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}${wq}`,
+      url: `/api/preview/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?t=${this.token(s, kind, id)}${wq}${plainTag(clip)}`,
       ...(this.bars.get(t.key!) ? { bars: this.bars.get(t.key!)! } : {}),
       ...(this.looks.get(t.key!) ? { endSec: this.looks.get(t.key!)!.endSec } : {}),
-      cached: !!this.muxer.clips.get(ck),
+      cached: !!clip,
     };
   }
   /**
@@ -1468,7 +1472,7 @@ export class PreviewService {
     }
     const v = this.pickVariant(r, maxHeight, want);
     const wq = want.need !== DEFAULT_WANT.need || want.vp9 !== DEFAULT_WANT.vp9 ? `&h=${want.need}&v=${want.vp9}${want.native ? '&n=1' : ''}` : '';
-    return { ready: true, state: 'ready', height: v.height, codec: v.codec ?? 'avc1', durationSec: r.durationSec, url: `/api/yt/${key}?t=${this.token(s, 'yt', key)}${wq}` };
+    return { ready: true, state: 'ready', height: v.height, codec: v.codec ?? 'avc1', durationSec: r.durationSec, url: `/api/yt/${key}?t=${this.token(s, 'yt', key)}${wq}${plainTag(this.muxer.clips.get(fullKey(key, v)))}` };
   }
   /** background URL resolution for what a page shows first (hero, first ~8 of the first 2 rows, Up Next) */
   warmPage(s: Session, page: Pick<HomeData, 'hero' | 'rows'> | null | undefined): void {
@@ -1541,7 +1545,7 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
   /** a clip from RAM (ranges), or the running / a new mux streamed as it is made */
   const serve = async (req: FastifyRequest, reply: FastifyReply, key: string, ck: string, r: ResolvedPreview, v: PreviewVariant, full: boolean) => {
     const clip = svc.muxer.clips.get(ck);
-    if (clip) return sendClip(req, reply, clip.body);
+    if (clip) return sendClip(req, reply, clip.body, (req.query as { i?: string }).i === '1' ? clip.plain : null);
     if (svc.failedRecently(ck)) return reply.code(502).header('Cache-Control', 'no-store').send({ error: 'The trailer could not be opened', code: 'preview_failed' });
     const opened = svc.muxer.open(ck, r, v, false, full);
     if (!opened) return reply.code(503).header('Retry-After', '2').header('Cache-Control', 'no-store').send({ error: 'Previews are busy' });
@@ -1642,16 +1646,29 @@ export function registerPreviews(app: FastifyInstance, cfg: Config, catalog: Liv
     }
     const v = svc.pickVariant(r, maxHeight(req), parseWant(req.query, req.headers['user-agent']));
     reply.header('x-evsiu-preview-height', String(v.height)).header('x-evsiu-preview-codec', v.codec ?? 'avc1');
-    return serve(req, reply, key, `${key}:full:${clipKey(key, v).split(':')[1]}`, r, v, true);
+    return serve(req, reply, key, fullKey(key, v), r, v, true);
   });
   return svc;
 }
 
-function sendClip(req: FastifyRequest, reply: FastifyReply, body: Buffer) {
-  const r = parseRange(req.headers.range, body.length);
+/** a finished clip's plain form has its own address: a browser that began with the clip as it was being made must not get other bytes for it */
+const plainTag = (c: Clip | undefined) => (c?.plain ? '&i=1' : '');
+const fullKey = (key: string, v: PreviewVariant) => `${key}:full:${clipKey(key, v).split(':')[1]}`;
+
+function sendClip(req: FastifyRequest, reply: FastifyReply, body: Buffer, plain?: Clip['plain']) {
+  const parts = plain ? [plain.head, body.subarray(plain.from)] : [body];
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const r = parseRange(req.headers.range, size);
   reply.header('content-type', 'video/mp4').header('accept-ranges', 'bytes').header('cache-control', 'private, max-age=300').header('x-evsiu-preview', 'ram').header('content-encoding', 'identity');
-  if (!r) return reply.code(416).header('content-range', `bytes */${body.length}`).send();
-  const part = req.headers.range ? body.subarray(r.start, r.end + 1) : body;
-  if (req.headers.range) reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${body.length}`);
-  return reply.header('content-length', String(part.length)).send(part);
+  if (!r) return reply.code(416).header('content-range', `bytes */${size}`).send();
+  const [from, to] = req.headers.range ? [r.start, r.end + 1] : [0, size];
+  if (req.headers.range) reply.code(206).header('content-range', `bytes ${r.start}-${r.end}/${size}`);
+  const out: Buffer[] = [];
+  let at = 0;
+  for (const p of parts) {
+    const cut = p.subarray(Math.max(0, from - at), Math.max(0, to - at));
+    if (cut.length) out.push(cut);
+    at += p.length;
+  }
+  return reply.header('content-length', String(to - from)).send(out.length === 1 ? out[0] : Readable.from(out, { objectMode: false }));
 }
