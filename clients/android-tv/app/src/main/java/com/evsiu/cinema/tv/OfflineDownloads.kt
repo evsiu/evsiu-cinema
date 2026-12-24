@@ -32,7 +32,9 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -53,6 +55,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object OfflineDownloads {
     private const val DIR = "offline"
     private const val LIST = "copies.json"
+    private const val PIECES = 4
     /** request data of a keyed copy (kept in Media3's index, so its removal finds the same keys) */
     private val KEYED = byteArrayOf(1)
     private val tidied = AtomicBoolean(false)
@@ -96,7 +99,8 @@ object OfflineDownloads {
     /** each copy's own downloader: a keyed one (request data set) files its pieces under the copy, an older one by address */
     private fun downloaders(ctx: Context): DownloaderFactory {
         val http = DefaultHttpDataSource.Factory().setUserAgent("evsiuCinemaTV/${BuildConfig.VERSION_NAME}").setAllowCrossProtocolRedirects(false)
-        val executor = Executors.newSingleThreadExecutor()
+        // a copy in pieces is fetched four pieces at a time, like in a browser (one at a time left the line idle between two pieces)
+        val executor = ThreadPoolExecutor(PIECES, PIECES, 30, TimeUnit.SECONDS, LinkedBlockingQueue()).apply { allowCoreThreadTimeOut(true) }
         return DownloaderFactory { request ->
             val source = CacheDataSource.Factory().setCache(cache(ctx)).setUpstreamDataSourceFactory(http)
             if (request.data.isNotEmpty()) keyed(source, request.id)

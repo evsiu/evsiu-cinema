@@ -86,7 +86,7 @@ export interface EngineDeps {
   native?: import('../native/downloads').NativeDl | null;
   /** how often the native progress is read (ms; default 1000) */
   pollMs?: number;
-  /** how many looks a just-started native copy may still answer as before (default 6) */
+  /** how many looks a just-started native copy may still answer as before (default 15, about 9 s) */
   settlePolls?: number;
   /** this device's id at the server (one licence per title per device) */
   deviceId?: string;
@@ -119,6 +119,8 @@ function shapeOf(session: PlaybackSession, texts: ReadonlyMap<string, string>): 
 export class DownloadEngine {
   private listeners = new Set<Listener>();
   private running = new Map<string, { ac: AbortController; done: Promise<void> }>();
+  /** copies being deleted: what still runs for one never writes its row again */
+  private gone = new Set<string>();
   private now: () => number;
   constructor(private d: EngineDeps) {
     this.now = d.now ?? Date.now;
@@ -323,12 +325,13 @@ export class DownloadEngine {
       let bytes = l.bytesDone || 0;
       const conc = this.d.concurrency ?? 4;
       let i = 0;
+      const here = await this.d.files.names(id);
       // one failed segment stops the other workers too (they used to keep fetching until the list ran out)
       let failure: unknown = null;
       const worker = async () => {
         while (i < bin.length && failure === null) {
           const r = bin[i++];
-          if (!(await this.d.files.has(id, r.name))) {
+          if (!here.has(r.name)) {
             const buf = await buf$(r.url);
             await this.d.files.put(id, r.name, buf, contentTypeFor(r.name));
             bytes += buf.byteLength;
@@ -344,7 +347,8 @@ export class DownloadEngine {
       await Promise.all(Array.from({ length: conc }, guarded));
       if (failure !== null) throw failure;
       // never call a copy complete unless every file it plays is really there (a cleared cache, a write the browser dropped)
-      for (const r of bin) if (!(await this.d.files.has(id, r.name))) throw new Error('A part of this download is missing — tap to retry');
+      const saved = await this.d.files.names(id);
+      if (bin.some((r) => !saved.has(r.name))) throw new Error('A part of this download is missing — tap to retry');
       await set({ entry: entryName, bytesDone: bytes });
     }
   }
@@ -353,6 +357,7 @@ export class DownloadEngine {
     const id = l.rec.id;
     const set = async (p: Partial<LocalDownload>) => {
       Object.assign(l, p);
+      if (this.gone.has(id)) return;
       await this.d.meta.put(l);
       this.emit();
     };
@@ -365,19 +370,25 @@ export class DownloadEngine {
       if (!session) throw new Error('No stream to download from');
       const used = (await this.passes(l, session, ac.signal, set))!;
       // 4. subtitles → local VTT (best effort; a missing one never fails the download)
-      const subs: LocalDownload['subs'] = [];
+      const tracks = inYourOrder(used.subtitleTracks ?? [], undefined, true).filter((t) => !t.dup && t.url && (!t.format || t.format === 'vtt'));
+      const got: (LocalDownload['subs'][number] | undefined)[] = [];
       let k = 0;
-      for (const t of inYourOrder(used.subtitleTracks ?? [], undefined, true)) {
-        if (t.dup || !t.url || (t.format && t.format !== 'vtt')) continue;
-        try {
-          const text = await this.d.fetchText(new URL(t.url, location.href).toString(), ac.signal);
-          const name = `sub${k++}.vtt`;
-          await this.d.files.put(id, name, text, 'text/vtt');
-          subs.push({ label: t.label, language: t.language, name });
-        } catch {
-          /* skip */
+      const subWorker = async () => {
+        while (k < tracks.length) {
+          const at = k++;
+          const t = tracks[at]!;
+          const name = `sub${at}.vtt`;
+          try {
+            await this.d.files.put(id, name, await this.d.fetchText(new URL(t.url!, location.href).toString(), ac.signal), 'text/vtt');
+            got[at] = { label: t.label, language: t.language, name };
+          } catch {
+            /* skip */
+          }
         }
-      }
+      };
+      // a film can have 30 languages: one after another they were a wait at 95 %
+      await Promise.all(Array.from({ length: 4 }, subWorker));
+      const subs = got.filter((x): x is LocalDownload['subs'][number] => !!x);
       if (ac.signal.aborted) throw aborted();
       await set({ subs, progress: 1, status: 'done', error: undefined, reason: undefined });
       await this.d.api.complete(id, l.bytesDone).then((v) => set({ rec: { ...l.rec, ...v } })).catch(() => undefined);
@@ -441,9 +452,11 @@ export class DownloadEngine {
       await set({ nativeUrl: url, entry: 'native', shape, ...(fresh ? { bytesDone: 0, progress: 0 } : {}) });
     } else if (['downloading', 'done'].includes((await this.nativeState(id)).state)) asked = false; // ('queued' is also how a paused one reads: starting it again is harmless)
     else if (nat.start({ ...this.nativeCopy(l), bytes: size(null) }) === 'space') throw noRoom();
-    const wait = this.d.pollMs ?? 1000;
+    let looks = 0;
+    // closer at the start (it should show at once that it is running) and near the end, once a second in between
+    const wait = (near: boolean) => this.d.pollMs ?? (looks++ < 8 || near ? 300 : 1000);
     // the app takes a moment to note a start: until then it still tells how the last try ended (or that it knows no such copy)
-    let settle = asked ? (this.d.settlePolls ?? 6) : 0;
+    let settle = asked ? (this.d.settlePolls ?? 15) : 0;
     for (;;) {
       if (signal.aborted) {
         nat.pause(id);
@@ -458,7 +471,7 @@ export class DownloadEngine {
         throw Object.assign(new Error('Download failed'), { status: 410 }); // its stream is gone: a fresh one carries on
       }
       if (live && (Math.abs(st.progress * 0.95 - l.progress) >= 0.01 || st.bytes !== l.bytesDone)) await set({ progress: Math.min(0.95, st.progress * 0.95), bytesDone: st.bytes });
-      await sleep(wait, signal).catch(() => undefined);
+      await sleep(wait(st.progress > 0.98), signal).catch(() => undefined);
     }
   }
 
@@ -534,18 +547,25 @@ export class DownloadEngine {
     return !p || !l.rec.profile || l.rec.profile === p;
   }
 
+  /** the row goes first, so the list answers at once; its bytes follow (cut short by a closed app: sweepOrphans finds them at the next start) */
   private async wipe(id: string): Promise<void> {
-    await this.halt(id);
-    this.d.native?.remove(id);
-    await this.d.files.removeAll(id);
-    await this.d.meta.remove(id);
+    this.gone.add(id);
+    try {
+      await this.d.meta.remove(id);
+      this.emit();
+      await this.halt(id);
+      // (a write that was already on its way when the row went)
+      await this.d.meta.remove(id);
+      this.d.native?.remove(id);
+      await this.d.files.removeAll(id);
+    } finally {
+      this.gone.delete(id);
+    }
   }
 
   async remove(id: string): Promise<void> {
-    await this.wipe(id);
-    this.emit();
     // no connection: the licence is given back by the next sync (or by downloading it again)
-    await this.d.api.revoke(id).catch(() => undefined);
+    await Promise.all([this.wipe(id), this.d.api.revoke(id).catch(() => undefined)]);
     this.emit();
   }
 

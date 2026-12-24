@@ -116,6 +116,9 @@ export interface Form {
   fn: (F: number, H: number, P: SwarmParamsFx) => El[];
 }
 export const FORMS: Record<string, Form> = {};
+/** the whole finish runs this much faster than its forms are written (3.65 s): the title is ready, nobody should wait for the tick. About 1.6 s, while the
+ *  player's own start already runs (Player.tsx `early`) */
+export const FINISH_SPEED = 2.25;
 export const FORM_LEAD = 0.35; // the orbit speeds up for this long before the first blob leaves it
 const TAU = Math.PI * 2;
 /** n points evenly spaced along a polyline */
@@ -322,7 +325,7 @@ export class SwarmEngineFx extends SwarmEngine {
     const fid: FinishId = inp.finish ?? 'drop';
     const form = FORMS[fid];
     const rAge = this.fAge;
-    this.fAge = P.ready > 0 && inp.state === 'ready' ? this.fAge + dt : 0;
+    this.fAge = P.ready > 0 && inp.state === 'ready' ? this.fAge + dt * FINISH_SPEED : 0;
     let fin = 0, hand = 0, done = P.done, fxAlpha = 1, boost = 0;
     if (form) {
       boost = 4.2 * sm(rAge / 0.7);

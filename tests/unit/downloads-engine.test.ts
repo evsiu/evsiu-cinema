@@ -149,9 +149,8 @@ describe('download engine: out of space, expiry setting, renewal', () => {
   });
   it('never calls a copy complete when a file is missing', async () => {
     const { e, files } = make();
-    const has = files.has.bind(files);
-    let checks = 0;
-    files.has = async (id, name) => (name === 'r1.ts' && ++checks > 1 ? false : has(id, name));
+    const put = files.put.bind(files);
+    files.put = async (id, name, ...r) => (name === 'r1.ts' ? undefined : put(id, name, ...r)); // a write the browser dropped
     const l = await e.start(opts);
     expect(l.status).toBe('error');
   });
@@ -515,5 +514,69 @@ describe('download engine: one resume point with normal watching', () => {
     await e.sendPosition('d1');
     expect((await meta.get('d1'))!.positionSec).toBe(0);
     expect(position).toHaveBeenCalledWith('d1', expect.objectContaining({ positionSec: 60 }));
+  });
+});
+
+describe('download engine: answers at once', () => {
+  it('a deleted copy leaves the list before its files are cleared, and nothing brings its row back', async () => {
+    const { e, files, meta } = make();
+    await e.start(opts);
+    let clear!: () => void;
+    const slow = new Promise<void>((r) => (clear = r));
+    const removeAll = files.removeAll.bind(files);
+    files.removeAll = async (id) => (await slow, removeAll(id));
+    const rows: number[] = [];
+    e.subscribe(() => void meta.all().then((l) => rows.push(l.length)));
+    const gone = e.remove('d1');
+    await vi.waitFor(() => expect(rows).toEqual([0]));
+    expect(await files.has('d1', 'r1.ts')).toBe(true); // still being cleared
+    clear();
+    await gone;
+    expect(files.files.size).toBe(0);
+    expect(await meta.all()).toEqual([]);
+  });
+  it('deleting a copy that is being saved: the row goes at once and stays away, however late the running piece lands', async () => {
+    const { e, files, meta, api } = make();
+    let land!: () => void;
+    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = () => new Promise<ArrayBuffer>((r) => (land = () => r(new ArrayBuffer(5))));
+    const saving = e.start(opts);
+    await vi.waitFor(() => expect(land).toBeTypeOf('function'));
+    const gone = e.remove('d1');
+    await vi.waitFor(async () => expect(await meta.all()).toEqual([]));
+    expect(api.revoke).toHaveBeenCalledWith('d1'); // the server stops making the stream right away, not after the clearing
+    land();
+    await Promise.all([gone, saving]);
+    expect(await meta.all()).toEqual([]);
+    expect(files.files.size).toBe(0);
+  });
+  it('subtitles are fetched together, keep their order, and one that is missing does not shift the others', async () => {
+    let open = 0;
+    let most = 0;
+    const subtitleTracks = ['eng', 'fre', 'ger', 'spa', 'ita', 'dut'].map((language, index) => ({ index, label: language, language, url: `/s/${language}.vtt`, format: 'vtt' }));
+    const { e, files } = make({ create: vi.fn(async () => ({ download: view(), session: { ...(session as object), subtitleTracks } as never, estimateBytes: 1 })) });
+    const d = (e as never as { d: { fetchText: (u: string) => Promise<string> } }).d;
+    const plain = d.fetchText;
+    d.fetchText = async (u) => {
+      if (!u.includes('/s/')) return plain(u);
+      most = Math.max(most, ++open);
+      await new Promise((r) => setTimeout(r, u.includes('eng') ? 20 : 2));
+      open--;
+      if (u.includes('ger')) throw new Error('404');
+      return `WEBVTT ${u}`;
+    };
+    const l = await e.start(opts);
+    expect(l.status).toBe('done');
+    expect(most).toBe(4);
+    expect(l.subs.map((s) => s.language).sort()).toEqual(['dut', 'eng', 'fre', 'ita', 'spa']);
+    expect(l.subs[0]!.language).toBe('eng');
+    for (const s of l.subs) expect(files.files.get(`d1/${s.name}`)!.body).toContain(s.language);
+  });
+  it('what is already here is read once, not asked for piece by piece', async () => {
+    const { e, files } = make();
+    const has = vi.spyOn(files, 'has');
+    const names = vi.spyOn(files, 'names');
+    await e.start(opts);
+    expect(has).not.toHaveBeenCalled();
+    expect(names).toHaveBeenCalledTimes(2);
   });
 });

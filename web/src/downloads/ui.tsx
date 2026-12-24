@@ -18,9 +18,19 @@ export function useDownloads(): { items: LocalDownload[]; ready: boolean; suppor
   const supported = supportsDownloads(source);
   const [items, setItems] = useState<LocalDownload[]>([]);
   const [ready, setReady] = useState(!supported);
+  // one read at a time: a fast save reports many times a second, and only the newest state matters
+  const reading = useRef<{ again: boolean } | null>(null);
   const reload = useCallback(() => {
     if (!supported) return;
-    void getEngine(source).list().then((l) => (setItems(l.sort((a, b) => b.rec.issuedAt - a.rec.issuedAt)), setReady(true)));
+    if (reading.current) return void (reading.current.again = true);
+    const mine = (reading.current = { again: false });
+    void getEngine(source).list()
+      .then((l) => (setItems(l.sort((a, b) => b.rec.issuedAt - a.rec.issuedAt)), setReady(true)))
+      .catch(() => undefined)
+      .then(() => {
+        reading.current = null;
+        if (mine.again) reload();
+      });
   }, [source, supported]);
   useEffect(() => {
     if (!supported) return;

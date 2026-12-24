@@ -46,9 +46,9 @@ export function DownloadsPage() {
   const total = items.reduce((n, d) => n + (d.bytesDone || 0), 0);
   const del = async (d: LocalDownload | 'all') => {
     const e = getEngine(source);
-    if (d === 'all') await getQueue(source).cancel(queue.items.map((q) => q.key));
-    for (const x of d === 'all' ? items : [d]) await e.remove(x.rec.id);
+    // the dialog and the rows go at once; the bytes are cleared behind them
     setAsk(null);
+    await Promise.all([d === 'all' ? getQueue(source).cancel(queue.items.map((q) => q.key)) : undefined, ...(d === 'all' ? items : [d]).map((x) => e.remove(x.rec.id))]);
     reload();
     toast(d === 'all' ? 'All downloads deleted' : `${d.rec.title} deleted`, 'ok');
   };
