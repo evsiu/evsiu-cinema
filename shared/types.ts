@@ -1156,6 +1156,8 @@ export interface PlaybackSession {
   source?: SourceInfo;
   audioOut?: { codec: string; channels: number; passthrough: boolean };
   bitrateMbps?: number;
+  /** the server converts the picture: the most it sends (Mbps); `fixed` = Original was picked, so it is never lowered without asking */
+  convert?: { mbps: number; fixed?: boolean };
   peakMbps?: number;
   /** "Who's on screen" */
   cast?: Credit[];

@@ -5,9 +5,13 @@
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
 
 const FRESH_MS = 10 * 60_000;
+const PROBE_READ_MS = 1000;
+/** less than this says nothing about a link */
+const PROBE_MIN_BYTES = 32 * 1024;
+const PASSIVE_MIN_BYTES = 512 * 1024;
 
 class LinkSampler {
-  private est = new ThroughputEstimator(0.3, 512 * 1024, 80);
+  private est = new ThroughputEstimator(0.3, PASSIVE_MIN_BYTES, 80);
   private at = 0;
   private started = false;
 
@@ -50,28 +54,42 @@ class LinkSampler {
     return Date.now() - this.at < FRESH_MS ? this.est.mbps : null;
   }
 
-  /** Small active probe: ≤ 1 s / ≤ 4 MB. */
+  /**
+   * Small active probe: ≤ 1 s of reading / ≤ 4 MB. The server stops SENDING after a second, but what the network had queued by then kept
+   * coming for 2-5 s on a phone away from home, with the film waiting (23 Dec), so the reading stops after a second too.
+   */
   async probe(url: string, headers: Record<string, string>): Promise<number | null> {
+    const stop = new AbortController();
+    // nothing at all in 3 s: no answer, never a hung start
+    let timer = setTimeout(() => stop.abort(), 3000);
+    let bytes = 0;
+    let t0 = performance.now();
+    let last = t0;
     try {
-      const t0 = performance.now();
-      const res = await fetch(url, { cache: 'no-store', headers });
-      let bytes = 0;
+      const res = await fetch(url, { cache: 'no-store', headers, signal: stop.signal });
+      if (!res.ok) return null;
       const reader = res.body?.getReader();
-      if (reader)
+      if (reader) {
+        clearTimeout(timer);
+        t0 = last = performance.now();
+        timer = setTimeout(() => stop.abort(), PROBE_READ_MS);
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           bytes += value.length;
+          last = performance.now();
         }
-      const ms = performance.now() - t0;
-      // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
-      this.est.reset();
-      this.est.add(bytes, ms);
-      this.at = Date.now();
-      return this.est.mbps;
+      }
     } catch {
-      return null;
+      /* cut off after its second (or the network failed): what arrived until then is the measurement */
+    } finally {
+      clearTimeout(timer);
     }
+    if (bytes < PROBE_MIN_BYTES) return null;
+    // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
+    this.est.seed((bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6);
+    this.at = Date.now();
+    return this.est.mbps;
   }
 }
 

@@ -384,7 +384,7 @@ export default function PlayerPage() {
         setSession(s);
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
-        if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+        if (rc === null && (s.convert?.mbps ?? s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         const t0 = Date.now();
         let verified = false;
         for (;;) {
@@ -399,7 +399,19 @@ export default function PlayerPage() {
               rc = v;
               continue;
             }
+            // no measurement: a guess never lowers the picture
+            if (s.convert) return afterStart(s);
           }
+          // a converted film on a link that can't carry it: it is being re-made for this device anyway, so it starts at a rate that fits
+          // instead of asking first (it asks only when Original was picked)
+          if (st.plan && s.convert && !s.convert.fixed && st.plan.bottleneck === 'client' && st.plan.mode !== 'now') {
+            w.__evsiuSmart = st.plan;
+            unclaimed.current = null;
+            void source.reportPlayback(s, s.startSec, 'stop').catch(() => {});
+            return void (await begin({ maxBitrateMbps: st.plan.fallbackMbps, skipSmart: true }));
+          }
+          // nothing measured yet, and the link carries the converted picture: play, the converter reads the film as it goes
+          if (!st.plan && s.convert) return afterStart(s);
           if (st.plan) {
             w.__evsiuSmart = st.plan;
             if (st.plan.mode === 'now' || st.ready) return afterStart(s);

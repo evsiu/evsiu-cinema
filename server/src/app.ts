@@ -269,8 +269,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   // round 9: Server-Timing on API answers (DevTools and scripts/live-timing.js show the BFF's own time per request)
   const started = new WeakMap<object, bigint>();
   app.addHook('onRequest', async (req) => void started.set(req.raw, process.hrtime.bigint()));
-  // HTTP compression for JSON/HTML/JS (media and images are already compressed)
-  await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
+  // HTTP compression for JSON/HTML/JS (media and images are already compressed), and for HLS playlists: the piece list of a 2 h film is
+  // 2-3 MB of near-identical lines, 3 s on a phone away from home before the first piece could even be asked for (23 Dec). It is sent
+  // compressed only to a player that says it accepts that; a TV player that doesn't ask gets it as it is.
+  await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript|application\/(vnd\.apple\.|x-)mpegurl|audio\/(x-)?mpegurl)/i });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
     return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
@@ -2515,12 +2517,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     let bytes = 0;
     let counted = false;
     const count = () => {
-      if (counted) return;
+      if (counted || isList) return;
       counted = true;
       pt.est.add(bytes, Date.now() - started);
       (s.throughput ??= new ThroughputEstimator()).add(bytes, Date.now() - started);
     };
     const body = source;
+    // a playlist is compressed on its way out: its size here says nothing about the link
+    const isList = /mpegurl/i.test(upstream.headers.get('content-type') ?? '');
     const from = /\/stream(\?|$)/.test(rest + qs) ? Number(/^bytes (\d+)-/.exec(upstream.headers.get('content-range') ?? 'bytes 0-')?.[1] ?? NaN) : NaN;
     body.on('data', (c: Buffer) => {
       bytes += c.length;
