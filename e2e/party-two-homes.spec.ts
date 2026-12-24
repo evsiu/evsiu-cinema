@@ -625,8 +625,11 @@ test('a party ends when its player is left: playing that title again later (Cont
   await a.getByTestId('title-party').click();
   await expect(a.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
   // back to the title page (in the app, no reload) without pressing Leave: the party ends on this device
+  // (with the picture already up, Back keeps the film, and its party, in the corner: closing that is what leaves the player)
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.3);
   await a.goBack();
   await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
+  await a.getByTestId('mini-close').click({ force: true });
   await expect.poll(() => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status), { timeout: 10_000 }).toBe('off');
   expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).toBeNull();
   // Play (or Resume) on the same title: no party, no panel
