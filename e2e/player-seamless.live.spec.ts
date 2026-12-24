@@ -191,9 +191,13 @@ test('quality switches keep the language that is playing, also when it was never
     s.audioTracks = s.audioTracks.map((t) => ({ ...t, isDefault: false, language: on(t) ? 'fr' : 'pt', label: on(t) ? 'French' : 'Portuguese' })).sort((a, b) => Number(on(a)) - Number(on(b)));
   });
   expect(playing).toBeDefined();
+  // (a start that stalls on a slow machine is asked for again by the player itself: that is its rescue, not a quality pick; seen once, on CI's
+  // WebKit, 24 Dec 2026)
+  const starts = plays.length;
+  if (starts > 1) console.log(`the player asked for the film ${starts} times before it ran`);
   await pickQuality(page);
   await pickQuality(page);
-  expect(plays.slice(1).map((p) => p.audioIndex)).toEqual([playing, playing]);
+  expect(plays.slice(starts).map((p) => p.audioIndex)).toEqual([playing, playing]);
   await showBar(page);
   await page.getByTestId('vp-tracks').click();
   await expect(page.getByTestId('tracks-panel').locator('.vp-opt.on').filter({ hasText: 'French' }).first()).toBeVisible();

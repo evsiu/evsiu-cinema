@@ -1,4 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { isSlow, Lane } from './slowLane';
+import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
@@ -184,13 +186,20 @@ export class LiveSource implements CinemaSource {
       try {
         const e = early;
         early = undefined;
-        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const ask = () => fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        res = e ? await e : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
           return memo.data as T;
         }
         // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
+        // "slow down" (429) says for how long: a page waits that out instead of telling the person it didn't load
+        const slow = get && res.status === 429 && i < 3 ? Number(res.headers.get('retry-after')) : 0;
+        if (slow > 0 && slow <= 5) {
+          await new Promise((r) => setTimeout(r, slow * 1000));
+          continue;
+        }
         if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
       } catch (e) {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
@@ -410,10 +419,18 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
     return r?.trailer ?? null;
   }
+  private previewAsks: AbortController[] = [];
+  private slow = new Lane();
   /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
   async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number; native?: boolean } = {}): Promise<PreviewStatus | null> {
     const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined, n: opts.native ? '1' : undefined };
-    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true });
+    // the server may hold the answer for seconds while it looks for the clip, also after the tile was left: at most three open, the oldest
+    // gives way (the server keeps looking, and the next ask finds it)
+    const stop = new AbortController();
+    if (this.previewAsks.push(stop) > 3) this.previewAsks.shift()!.abort();
+    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true, signal: stop.signal }).finally(() => {
+      this.previewAsks = this.previewAsks.filter((x) => x !== stop);
+    });
     if (!r || typeof r.ready !== 'boolean') return null;
     return r.url ? { ...r, url: this.base + r.url } : r;
   }
@@ -850,8 +867,17 @@ export class LiveSource implements CinemaSource {
   /** Web Push subscription for this browser (needs a secure context, a service worker and the user's permission) */
   private async subscribePush(): Promise<boolean> {
     if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return false;
-    const perm = Notification.permission === 'default' ? await Promise.race([Notification.requestPermission(), new Promise<NotificationPermission>((r) => setTimeout(() => r('default'), 15_000))]) : Notification.permission;
-    if (perm !== 'granted') return false;
+    if (Notification.permission === 'default') {
+      // Firefox keeps its question open until it is answered: the reminder is already set, so say so after a moment
+      // instead of waiting in silence, and still sign this device up when "Allow" comes later
+      const asked = Notification.requestPermission();
+      const answer = await Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      if (answer === null) void asked.then((p) => p === 'granted' && this.registerPush()).catch(() => undefined);
+      if (answer !== 'granted') return false;
+    }
+    return Notification.permission === 'granted' && this.registerPush();
+  }
+  private async registerPush(): Promise<boolean> {
     // no service worker (http://IP, blocked, still installing): in-app only
     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
     if (!reg) return false;
@@ -911,9 +937,11 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
+      const askedAt = performance.now();
       return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
+        notePlay(s, askedAt);
         return s;
       });
     });
@@ -961,6 +989,11 @@ export class LiveSource implements CinemaSource {
       return;
     }
     await this.call(API.report, { method: 'POST', body, background: true }).then(done);
+  }
+
+  /** the timings this device took of itself (app/feel.ts); keepalive: the last ones leave as the app is put away */
+  async sendFeel(body: unknown): Promise<void> {
+    if (this.session) await this.call(API.feel, { method: 'POST', body: JSON.stringify(body), keepalive: true, noResume: true, background: true });
   }
 
   /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */

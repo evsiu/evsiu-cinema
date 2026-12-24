@@ -27,6 +27,8 @@ interface BrandPageData {
 }
 
 const MIN_ROW = 4;
+/** how long a brand page waits for its service's own page before it opens without it */
+const SERVICE_MS = 3000;
 
 /** hero candidates: the first titles with a backdrop, spread across the rows so one franchise doesn't fill all six */
 function heroFrom(rows: Row[]): TitleSummary[] {
@@ -74,14 +76,22 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       const series = live && !seasonPage && brand && source.getTileSeries ? source.getTileSeries(brand.id).then((r) => r.rows.filter((x) => x.items.length >= 2), () => [] as Row[]) : null;
       let hero: TitleSummary[] = [];
       let note: string | undefined;
-      if (brand?.service) {
-        const svc = await source.getService(brand.service);
-        // Apple TV style: no Top 10 / Popular / genre shelves on a brand page, just the brand's own collections
-        const plain = svc.rows.filter((r) => r.layout !== 'top10' && !/top ?10|popular|genre/i.test(`${r.id} ${r.title}`));
-        lead.push(...plain);
+      // the service's own page comes first and makes the banner; one that takes long is not waited for: the tile's own lists open the page
+      // and the service's rows join below them (24 Dec 2026: with no answer from it the page stayed grey for good)
+      const asked = brand?.service ? source.getService(brand.service) : null;
+      const take = (svc: Awaited<NonNullable<typeof asked>>) => {
         service = svc.rows;
-        hero = svc.hero;
-        if (!svc.rows.length) note = profile?.isKids ? `Nothing from ${brand.label} for this profile right now.` : svc.unavailable;
+        if (!svc.rows.length) note = profile?.isKids ? `Nothing from ${brand!.label} for this profile right now.` : svc.unavailable;
+        // Apple TV style: no Top 10 / Popular / genre shelves on a brand page, just the brand's own collections
+        return svc.rows.filter((r) => r.layout !== 'top10' && !/top ?10|popular|genre/i.test(`${r.id} ${r.title}`));
+      };
+      let late = false;
+      if (asked) {
+        const svc = await Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), SERVICE_MS))]);
+        if (svc) {
+          lead.push(...take(svc));
+          hero = svc.hero;
+        } else late = true;
       }
       // everything at once when it is quick; a slow list never holds the page: what is here shows, the rest joins underneath it
       const rows = await arrivingRows({
@@ -92,6 +102,14 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
           setState({ data: { home: { hero, rows: now } } });
         },
       });
+      if (late && asked && rows.length) {
+        if (alive) setState({ data: { home: { hero: hero.length ? hero : (hero = heroFrom(rows)), rows: [...rows] } } });
+        rows.push(...await asked.then(take, () => []));
+      } else if (late && asked) {
+        const svc = await asked; // nothing else to show: the service is the page after all
+        rows.push(...take(svc));
+        hero = svc.hero;
+      }
       if (!rows.length) rows.push(...service);
       // an old link to a holiday that is not in season (its card is only up while its collections are open)
       if (seasonPage && !tile) note = 'This holiday isn’t in season right now.';

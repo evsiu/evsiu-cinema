@@ -3,6 +3,7 @@
 // scheduled. In the demo the rules run in the browser on the sample boards and guide (the server runs them every 30 min: server/src/sports/
 // autorec.ts); the demo's NBA games air on ESPN / ABC / TNT / NBC, the college tournament on none of our channels.
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 import { inkContrast } from './support/ink';
 import { go, pinSportsClock, signIn, VPS } from './support/sportsLayout';
 
@@ -50,7 +51,7 @@ test('Recording: pick teams league by league; their games on our channels are sc
   await expect(page.getByTestId('sports-recording')).toBeVisible();
   // after a reload: the same picks, the same schedule
   await expect(page.locator('.rx.saving')).toHaveCount(0);
-  await page.reload();
+  await reload(page);
   await page.getByTestId('sports-view-recording').click();
   await expect(page.locator('[data-testid^="rx-mine-nba-"]')).toHaveCount(8);
   await expect(page.getByTestId('rx-up').first()).toBeVisible();
@@ -71,7 +72,7 @@ test('Recording: every playoff game of a league, and the days kept', async ({ pa
   await expect(page.getByTestId('rx-keep-14')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rx-keep-7')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('.rx.saving')).toHaveCount(0);
-  await page.reload();
+  await reload(page);
   await page.getByTestId('sports-view-recording').click();
   await expect(page.getByTestId('rx-keep-14')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rx-playoffs-mens-college-basketball')).toHaveAttribute('aria-pressed', 'true');

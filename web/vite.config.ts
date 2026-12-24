@@ -97,11 +97,56 @@ export function preloadHints(): Plugin {
   };
 }
 
+/**
+ * A part of the app that did not load is asked for once more before anything else happens. Safari keeps a script whose request was lost
+ * (a weak connection, or cancelled because the page before this one was still loading it) as failed, for the next page and after a reload
+ * too: no request goes out again and the page ends on "This page hit a problem" (24 Dec 2026). Reading the files with fetch() first makes
+ * it let go of them. Safari and Firefox also remember the failure for as long as the page is open, so the last try is under another address
+ * (?again; the first one can never start in that page, so nothing runs twice). A part that is really gone fails each time and goes on to
+ * app/updateCheck.ts, which reloads the page.
+ */
+export function askAgain(): Plugin {
+  const swap = (code: string, from: RegExp, to: string) => {
+    if (!from.test(code)) throw new Error(`vite's preload helper changed: ${from} is not in it (web/vite.config.ts askAgain)`);
+    return code.replace(from, to);
+  };
+  return {
+    name: 'evsiu-ask-again',
+    apply: 'build',
+    enforce: 'post',
+    transform(code, id) {
+      if (!id.includes('vite/preload-helper')) return;
+      const again = swap(code, /baseModule\(\)\.catch\(handlePreloadError\)/,
+`baseModule().catch(() => new Promise((r) => setTimeout(r, 150))
+          .then(() => Promise.all([...(deps || []).filter((d) => d.endsWith(".js")).map((d) => assetsURL(d, importerUrl)), ...(String(baseModule).match(/[\\w.-]+\\.js(?=["'\`])/g) || []).map((f) => new URL(f, import.meta.url).href)]
+            .map((u) => fetch(u, { credentials: "same-origin" }).then((x) => x.arrayBuffer()).catch(() => 0))))
+          .then(baseModule)).catch(() => {
+          self.__again = "?again";
+          try { return baseModule(); } finally { self.__again = ""; }
+        }).catch(handlePreloadError)`);
+      return {
+        code: swap(again, /link\.addEventListener\(\s*"error",\s*\(\) => rej\((new Error\([^)]*\))\)\s*\)/,
+          'link.addEventListener("error", () => setTimeout(() => { const l = link.cloneNode(); l.addEventListener("load", res); l.addEventListener("error", () => rej($1)); link.replaceWith(l); }, 150))'),
+        map: null,
+      };
+    },
+    // after vite's own pass over the finished files, which needs the plain addresses
+    generateBundle: {
+      order: 'post',
+      handler(_o, bundle) {
+        let n = 0;
+        for (const f of Object.values(bundle)) if (f.type === 'chunk') f.code = f.code.replace(/\bimport\((["'`])(\.\/[\w.-]+\.js)\1\)/g, (_m, q: string, file: string) => (n++, `import(${q}${file}${q}+(self.__again||""))`));
+        if (!n) throw new Error('no part of the app is loaded on demand any more? (web/vite.config.ts askAgain)');
+      },
+    },
+  };
+}
+
 // Main build: served by the BFF (server/) or any static host. BASE can be overridden for sub-path hosting.
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints(), buildJson(), swVersion()],
+  plugins: [react(), libassAssets(), preloadHints(), buildJson(), swVersion(), askAgain()],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },

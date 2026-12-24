@@ -1665,9 +1665,16 @@ export class LiveCatalog {
   async genre(s: Session, id: string): Promise<{ genre: Genre; rows: Row[] }> {
     const g = genreById(id);
     if (!g) throw new HttpError(404, 'Unknown genre');
+    const list = async (kind: TitleKind) => {
+      if (!this.cs) return null;
+      const keywords = await this.searchSvc.genreKeywords(s, id, kind);
+      if (keywords === '') return null;
+      const media = kind === 'movie' ? 'movie' : 'tv';
+      return this.sharedDiscover(media, { ...discoverParams(kind, { genre: id }), ...(keywords ? { keywords } : {}), ...this.kidsParams(s, kind) }).catch(() => null);
+    };
     const [movies, tv, local] = await Promise.all([
-      this.cs && g.tmdbMovieId ? this.sharedDiscover('movie', { ...discoverParams('movie', { genre: id }), ...this.kidsParams(s, 'movie') }).catch(() => null) : null,
-      this.cs && g.tmdbTvId ? this.sharedDiscover('tv', { ...discoverParams('show', { genre: id }), ...this.kidsParams(s, 'show') }).catch(() => null) : null,
+      list('movie'),
+      list('show'),
       this.jf.items(s.token, s.userId, { genres: jellyfinGenreNames(g), limit: 40 }).catch(() => []),
     ]);
     const [nas, ms, ts] = await Promise.all([
@@ -1701,7 +1708,7 @@ export class LiveCatalog {
 
   async browse(s: Session, f0: BrowseFilters): Promise<BrowseResult> {
     // English by default; 'any' lifts the language filter, anything else is that original language
-    const f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' || f0.service ? undefined : 'en') };
+    let f: BrowseFilters = { ...f0, language: f0.language === 'any' ? undefined : f0.language || (f0.where === 'nas' || f0.service ? undefined : 'en') };
     const kinds: TitleKind[] = f.kind === 'movie' ? ['movie'] : f.kind === 'show' ? ['show'] : ['movie', 'show'];
     const page = Math.max(1, Math.min(Math.floor(500 / BROWSE_UPSTREAM_PAGES), Math.floor(f.page ?? 1)));
     let items: TitleSummary[] = [];
@@ -1727,8 +1734,13 @@ export class LiveCatalog {
       // ones. Pages past TMDB's last one are skipped; the answers of one kind are merged without repeats (discover can repeat a title across pages).
       const first = (page - 1) * BROWSE_UPSTREAM_PAGES + 1;
       const sizes = new Map<TitleKind, number>();
+      let byKeyword = false;
       const perKind = await Promise.all(kinds.map(async (k) => {
-        const one = (n: number) => (k === 'movie' ? this.sharedDiscover('movie', { ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...scope, page: n }) : this.sharedDiscover('tv', { ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...scope, page: n })).catch(() => null);
+        const keywords = await this.searchSvc.genreKeywords(s, f.genre, k);
+        if (keywords === '') return [];
+        if (keywords) byKeyword = true;
+        const only = { ...scope, ...(keywords ? { keywords } : {}) };
+        const one = (n: number) => (k === 'movie' ? this.sharedDiscover('movie', { ...discoverParams('movie', { ...f, page: n }), ...this.kidsParams(s, 'movie'), ...only, page: n }) : this.sharedDiscover('tv', { ...discoverParams('show', { ...f, page: n }), ...this.kidsParams(s, 'show'), ...only, page: n })).catch(() => null);
         const got = await Promise.all(Array.from({ length: BROWSE_UPSTREAM_PAGES }, (_, i) => one(first + i)));
         // the size of this list, remembered: a page past the end of ONE media type (a service has more films than shows) says nothing, and the total must not shrink as you scroll
         const tk = `${k}|${JSON.stringify({ ...f, page: 0 })}|${JSON.stringify(scope)}`;
@@ -1759,6 +1771,8 @@ export class LiveCatalog {
           if ((any.totalPages ?? 0) > Math.max(last, first + BROWSE_UPSTREAM_PAGES - 1)) hasMore = true;
         }
       }
+      // (a title found by its keyword doesn't name the genre itself: Double Indemnity says Crime, never Noir)
+      if (byKeyword) f = { ...f, genre: undefined };
       // both media types on one page: interleave by popularity so a page isn't all films then all shows
       if (kinds.length > 1 && (f.sort ?? 'popular') === 'popular') items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     }

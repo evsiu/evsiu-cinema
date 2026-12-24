@@ -59,9 +59,13 @@ test('the shelf: the season is the first card, then every house, in order', asyn
 
 test('every tile opens a page with its stage and rows, without errors', async ({ page }) => {
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(String(e.message)));
-  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  // WebKit's words for a request that was still open when the test left the page (the same address, so nothing can refuse it)
+  // (and Firefox's for a font: 2152398850 = NS_BINDING_ABORTED, cut off by leaving; any other font error still counts)
+  const LEFT = /127\.0\.0\.1:\d+\/\S* due to access control checks|download failed .*status=2152398850/;
+  page.on('pageerror', (e) => !LEFT.test(String(e.message)) && errors.push(String(e.message)));
+  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && !LEFT.test(m.text()) && errors.push(m.text()));
   await signIn(page);
+  test.slow(); // some twenty-five pages one after another
   for (const id of ['season', 'season-halloween', ...BRANDS.map((b) => b.id)]) {
     await page.goto('/?date=2026-10-20');
     const tile = page.getByTestId(`brand-tile-${id}`);
@@ -80,8 +84,11 @@ test('every tile opens a page with its stage and rows, without errors', async ({
     const note = await page.getByTestId('brand-note').count();
     expect(rows > 0 || note > 0, `${id}: rows or a note`).toBe(true);
     if (!id.startsWith('season')) await expect(page.getByTestId('brand-stage')).toContainText(BRANDS.find((b) => b.id === id)!.tagline);
+    // the page's last pieces (its season scene) are in before it is left: a piece cut off by leaving is an error in Firefox
+    await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
     await page.goBack();
     await expect(page.getByTestId('home')).toBeVisible();
+    await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
   }
   expect(errors).toEqual([]);
 });
