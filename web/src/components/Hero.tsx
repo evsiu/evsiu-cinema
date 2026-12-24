@@ -13,7 +13,8 @@ import { comingBadge } from '../../../shared/release-gate';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
-import { noteTitle } from '../data/pages';
+import { constrainedNetwork } from '../app/netinfo';
+import { noteTitle, registerTopArt } from '../data/pages';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
 import { playPath, titlePath } from './cards';
@@ -68,6 +69,22 @@ const heroArt = (x: TitleSummary | undefined, p: boolean) => (p ? x?.poster : x?
 
 let heroVisible = true;
 let lastKeyAt = 0;
+/** the width the big picture was last asked at, for a page opened from one without a hero (Sports, Live) */
+let heroWidth = 0;
+registerTopArt((data) => {
+  const t = (data as { hero?: TitleSummary[] } | undefined)?.hero?.[0];
+  if (!t || constrainedNetwork()) return null;
+  const now = document.querySelector<HTMLImageElement>('.hero-img.in');
+  if (now) heroWidth = measureWidth(now) ?? 0;
+  const bd = artRaw(heroArt(t, portraitPhone()));
+  const lg = artRaw(t.logo);
+  const waits = [
+    heroWidth && bd?.includes('/api/img?') ? warmPicture(sizedUrl(bd, heroWidth)) : null,
+    lg?.includes('/api/img?') ? warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560))) : null,
+  ].filter(Boolean);
+  return waits.length ? Promise.all(waits) : null;
+});
+
 /** run `fn` once when the tab is visible again or the person touches the app (the latest caller wins) */
 let attentionFn: (() => void) | null = null;
 function waitForAttention(fn: () => void): void {

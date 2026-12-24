@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MAX_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -56,7 +56,7 @@ describe('page cross-fade', () => {
     fakeDoc(false);
     expect(fadeSupported()).toBe(false);
     const update = vi.fn();
-    expect(fadeLocation('/', '/movies', update)).toBe(false);
+    expect(fadeLocation('/', '/title/movie/1', update)).toBe(false);
     expect(update).not.toHaveBeenCalled();
     fadeSwap(update);
     expect(update).toHaveBeenCalledTimes(1);
@@ -66,7 +66,7 @@ describe('page cross-fade', () => {
     fakeDoc(true);
     const update = vi.fn();
     let captured = false;
-    expect(fadeLocation('/', '/movies', update)).toBe(true);
+    expect(fadeLocation('/', '/title/movie/1', update)).toBe(true);
     expect(update).not.toHaveBeenCalled(); // the old screen is captured first
     void done[0]!.then(() => (captured = true));
     await Promise.resolve();
@@ -84,8 +84,8 @@ describe('page cross-fade', () => {
 
   it('a switch made while one is running applies at once (rapid presses stay live)', async () => {
     fakeDoc(true);
-    expect(fadeLocation('/', '/movies', vi.fn())).toBe(true);
-    expect(fadeLocation('/movies', '/shows', vi.fn())).toBe(false);
+    expect(fadeLocation('/', '/title/movie/1', vi.fn())).toBe(true);
+    expect(fadeLocation('/title/movie/1', '/shows', vi.fn())).toBe(false);
     await Promise.resolve();
   });
 
@@ -102,7 +102,7 @@ describe('page cross-fade', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fakeDoc(true);
     let finished = false;
-    expect(fadeLocation('/', '/sports', vi.fn())).toBe(true);
+    expect(fadeLocation('/', '/title/movie/1', vi.fn())).toBe(true);
     void done[0]!.then(() => (finished = true));
     await vi.advanceTimersByTimeAsync(WAIT_MS - 10);
     expect(finished).toBe(false);
@@ -164,7 +164,7 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     const seen: (string | null)[] = [];
     const off = subscribePending(() => seen.push(fadePending()));
     const update = vi.fn();
-    expect(fadeLocation('/', '/movies', update)).toBe(true);
+    expect(fadeLocation('/title/movie/1', '/movies', update)).toBe(true);
     expect(fadePending()).toBe('/movies');
     await macro();
     expect(done).toHaveLength(0); // no transition yet: nothing is frozen while the page loads
@@ -172,7 +172,8 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     await macro();
     expect(done).toHaveLength(1);
     expect(update).toHaveBeenCalledTimes(1);
-    expect(fadePending()).toBe(null); // the route itself now says which tab is on
+    expect(fadePending()).toBe('/movies');
+    fadeCommitted('/movies'); // the route itself now says which tab is on
     expect(seen).toEqual(['/movies', null]);
     off();
   });
@@ -197,7 +198,7 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     const first = vi.fn();
     const second = vi.fn();
     fadeLocation('/', '/movies', first);
-    fadeLocation('/movies', '/shows', second);
+    fadeLocation('/title/movie/1', '/shows', second);
     expect(fadePending()).toBe('/shows');
     waits.forEach((r) => r());
     await macro();
@@ -209,7 +210,7 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     fakeDoc(true);
     setFadePrepare(() => null);
     const update = vi.fn();
-    fadeLocation('/', '/movies', update);
+    fadeLocation('/', '/title/movie/1', update);
     expect(fadePending()).toBe(null);
     await Promise.resolve();
     expect(update).toHaveBeenCalledTimes(1);
@@ -222,7 +223,7 @@ describe('a page still on its loading placeholders', () => {
     fakeDoc(true);
     (document as unknown as { querySelector: (s: string) => unknown }).querySelector = (sel: string) => (sel.includes('aria-busy') ? {} : null);
     let captured = false;
-    fadeLocation('/', '/sports', () => {});
+    fadeLocation('/title/movie/1', '/sports', () => {});
     await vi.advanceTimersByTimeAsync(0);
     void done[0]!.then(() => (captured = true));
     fadeCommitted();
@@ -234,10 +235,14 @@ describe('a page still on its loading placeholders', () => {
   });
 });
 
-describe('on a TV the top bar answers first (23 Dec 2026)', () => {
-  it('marks the new tab at the press and builds the page only once the underline has slid, also when nothing is left to load', async () => {
+describe('the top bar answers first (TVs 23 Dec 2026, every device 24 Dec)', () => {
+  const narrow = (yes: boolean) => vi.stubGlobal('matchMedia', () => ({ matches: yes }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([['a computer', []], ['a TV', ['layout-tv']], ['the Zidoo', ['layout-tv', 'glass-baked']]])('%s: marks the new tab at the press and builds the page only once the underline has slid', async (_name, classes) => {
     vi.useFakeTimers();
-    fakeDoc(true, ['layout-tv']);
+    narrow(false);
+    fakeDoc(true, classes);
     const update = vi.fn();
     expect(fadeLocation('/', '/movies', update)).toBe(true);
     expect(fadePending()).toBe('/movies');
@@ -245,18 +250,69 @@ describe('on a TV the top bar answers first (23 Dec 2026)', () => {
     expect(done).toHaveLength(0); // the screen is still live
     await vi.advanceTimersByTimeAsync(20);
     expect(update).toHaveBeenCalledTimes(1);
+    expect(fadePending()).toBe('/movies'); // not back to the old tab while the new page is being built
+    fadeCommitted('/movies');
     expect(fadePending()).toBeNull();
   });
-  it.each([['/', '/profiles'], ['/profiles', '/']])('no wait from %s to %s: the profile picker has no bar, and the remote must answer for the page on screen', (from, to) => {
+  it('a busy screen: the slide is counted from the first drawn frame', async () => {
+    vi.useFakeTimers();
+    narrow(false);
+    fakeDoc(true);
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    fadeLocation('/', '/movies', vi.fn());
+    await vi.advanceTimersByTimeAsync(300); // busy: no frame yet, the underline has not moved
+    expect(done).toHaveLength(0);
+    frames.shift()!();
+    frames.shift()!();
+    await vi.advanceTimersByTimeAsync(SLIDE_MS - 30);
+    expect(done).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(done).toHaveLength(1);
+    fadeCommitted('/movies');
+  });
+  it('a screen that never draws does not hold the page for ever', async () => {
+    vi.useFakeTimers();
+    narrow(false);
+    fakeDoc(true);
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    fadeLocation('/', '/movies', vi.fn());
+    await vi.advanceTimersByTimeAsync(SLIDE_MAX_MS + 10);
+    expect(done).toHaveLength(1);
+    fadeCommitted('/movies');
+  });
+  it('a phone has no underline: the tab is marked at once and nothing waits', () => {
+    narrow(true);
+    fakeDoc(true);
+    expect(fadeLocation('/', '/movies', vi.fn())).toBe(true);
+    expect(fadePending()).toBe('/movies');
+    expect(done).toHaveLength(1);
+    fadeCommitted('/movies');
+  });
+  it('the mark goes away by itself when the pressed address sent on to another one', async () => {
+    vi.useFakeTimers();
+    narrow(true);
+    fakeDoc(true);
+    fadeLocation('/', '/live', vi.fn());
+    fadeCommitted('/live/guide');
+    expect(fadePending()).toBe('/live');
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(fadePending()).toBeNull();
+  });
+  it.each([['/', '/profiles'], ['/profiles', '/'], ['/', '/title/movie/1'], ['/title/movie/1', '/movies'], ['/live', '/live/guide']])('no wait from %s to %s: the underline has nowhere to slide', (from, to) => {
+    narrow(false);
     fakeDoc(true, ['layout-tv']);
     expect(fadeLocation(from, to, vi.fn())).toBe(true);
-    expect(fadePending()).toBeNull();
     expect(done).toHaveLength(1);
+    fadeCommitted(to);
+    expect(fadePending()).toBeNull();
   });
-  it('the slide is over before the page is built', async () => {
+  it('the slide is over when the browser stops drawing (one frame after it was asked), on every layout', async () => {
     const { readFileSync } = await import('node:fs');
     const css = readFileSync(new URL('../../web/src/styles/zl-black-glass.css', import.meta.url), 'utf8');
-    expect(Number(/html\.layout-tv \.tabbar \.tab-underline\.ready \{ transition: transform (\d+)ms/.exec(css)?.[1])).toBeLessThan(SLIDE_MS);
+    const slides = [...css.matchAll(/\.tab-underline\.ready \{ transition: transform (\d+)ms/g)].map((m) => Number(m[1]));
+    expect(slides).toHaveLength(1);
+    expect(slides[0]).toBeLessThanOrEqual(SLIDE_MS + 16);
   });
   it('a 4K box never blends two pictures: an in-page switch is applied at once', () => {
     fakeDoc(true, ['layout-tv', 'glass-baked']);
