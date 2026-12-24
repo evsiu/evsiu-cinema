@@ -47,7 +47,7 @@ import { perfReset } from '../nav/perfProbe';
 import { swarmBudgetLine } from '../fx/tvBudget';
 import { buildDiffers, fetchServerBuild, loadedBuild } from '../app/updateCheck';
 import type { BuildReport } from '../../../shared/api';
-import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeDebugProbe, nativeSound, nativeVersion, setNativeDebugProbe, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
+import { SOUND_CHOICES, fetchAppUpdate, hasNativeUpdates, inNativeShell, nativeCheckUpdates, nativeDebugProbe, nativeSound, nativeVersion, shownVersion, setNativeDebugProbe, setNativeSound, type AppUpdateStatus, type SoundChoice } from '../native/bridge';
 import { adsPerBreak } from '../player/ads';
 import { inWebOsShell, webOsChangeServer } from '../native/webos';
 import { TV_SOUND_CHOICES, setTvSound, tvSound, tvWebSoundAvailable } from '../quality/tvSound';
@@ -185,8 +185,7 @@ const SOUND_HINT: Record<SoundChoice, string> = {
 /** the TV app's update status for this page: the installed version, and a newer build on the server (null outside the TV app) */
 function useAppUpdate(): AppUpdateStatus | null {
   const [st, setSt] = useState<AppUpdateStatus | null>(() => {
-    const v = nativeVersion();
-    return inNativeShell() ? { installed: v?.replace(/\s*\(\d+\)$/, '') || null, available: null } : null;
+    return inNativeShell() ? { installed: shownVersion(nativeVersion()), ready: false, available: null } : null;
   });
   useEffect(() => {
     if (!inNativeShell()) return;
@@ -209,21 +208,21 @@ function UpdateRow({ st, focusKey, testId }: { st: AppUpdateStatus; focusKey: st
     ? 'On Who’s watching, press Menu ☰, then Check for updates'
     : st.available
       ? `Version ${st.available} is ready`
-      : ver;
+      : st.ready ? 'A newer build is ready' : ver;
   return (
     <Focusable
       focusKey={focusKey}
-      className={`setting${st.available ? ' setting-update-ready' : ''}`}
+      className={`setting${st.ready ? ' setting-update-ready' : ''}`}
       testId={testId}
       onEnter={direct ? nativeCheckUpdates : () => nav('/profiles')}
-      label={st.available ? 'Update available' : 'Check for updates'}
+      label={st.ready ? 'Update available' : 'Check for updates'}
     >
       <span className="setting-label">
-        {st.available ? 'Update available' : 'Check for updates'}
+        {st.ready ? 'Update available' : 'Check for updates'}
         {hint && <small>{hint}</small>}
       </span>
       <span className="setting-val">
-        {st.available && direct ? 'Update' : null} <Icon name="chevronRight" size={16} />
+        {st.ready && direct ? 'Update' : null} <Icon name="chevronRight" size={16} />
       </span>
     </Focusable>
   );
@@ -815,7 +814,7 @@ export default function SettingsPage() {
     setFocus(`SET-nav-${open.id}`);
   }, split && isTvLayout());
 
-  const updateBanner = update?.available && (
+  const updateBanner = update?.ready && (
     <section className="settings-section settings-update-ready" data-testid="update-ready">
       <FocusSection focusKey="SETTINGS-update-ready" className="settings-list">
         <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />

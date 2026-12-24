@@ -1516,8 +1516,10 @@ export class LiveCatalog {
     const brand = BRANDS.find((b) => b.id === tileId);
     if (!brand || !brand.collections?.length || !this.sharedTmdb || !this.seerr || (s.profile.isKids && !brand.kids)) return { rows: [] };
     const key = `tile-series:${tileId}:${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}`;
-    return this.cache.get(key, 12 * 3600_000, async () => {
+    let whole = true;
+    const answer = await this.cache.get(key, 12 * 3600_000, async () => {
       const reads = await Promise.all(brand.collections!.map((id) => this.collectionRow(s, id, { limit: 400, budgetMs: 20_000 }).catch(() => null)));
+      whole = reads.every((r) => r && !r.partial);
       const films = new Map<number, TitleSummary>();
       for (const r of reads) for (const it of r?.row?.items ?? []) if (it.title.kind === 'movie' && it.title.tmdbId) films.set(it.title.tmdbId, it.title);
       const pick = [...films.values()].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 400);
@@ -1553,6 +1555,9 @@ export class LiveCatalog {
       }
       return { rows };
     });
+    // worked out from lists that were still being built: right for now, but not the answer for the next 12 hours
+    if (!whole) this.cache.invalidateWhere((k) => k === key);
+    return answer;
   }
 
   /**
@@ -5680,7 +5685,8 @@ export class LiveCatalog {
   /**
    * Build every brand page's collections (limit 100, the size the page asks for) so the first visit after a restart is a
    * cache hit: a cold NEON / Disney+ / studio page used to answer "no titles" until the lookups behind it finished.
-   * Two at a time; a failure leaves that collection to be built on demand.
+   * Two at a time; a failure leaves that collection to be built on demand. Then each tile's film series, one tile at a time: working
+   * those out reads hundreds of films, and the first person to open Crunchyroll after a restart waited 25 s for it (24 Dec 2026).
    */
   brandsWarmedAt: number | null = null;
   async warmBrands(): Promise<void> {
@@ -5688,6 +5694,10 @@ export class LiveCatalog {
     if (!svc) return;
     const ids = [...new Set(BRANDS.flatMap((b) => b.collections))];
     for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => svc.row(id, { limit: 100 }).catch(() => null)));
+    if (this.cfg.jellyfinApiKey) {
+      const s: Session = { id: 'warm-tiles', token: this.cfg.jellyfinApiKey, userId: '', username: '', profile: { id: '', name: '', isKids: false } as Session['profile'] };
+      for (const b of [...BRANDS].sort((x, y) => Number(!!y.major) - Number(!!x.major))) await this.tileSeries(s, b.id).catch(() => null);
+    }
     this.brandsWarmedAt = Date.now();
   }
 
@@ -5730,7 +5740,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:', 'tile-series:'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
