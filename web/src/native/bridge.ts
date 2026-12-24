@@ -272,10 +272,21 @@ export function inNativeShell(): boolean {
 }
 
 export interface AppUpdateStatus {
-  /** the installed build's name without the code ("0.1.0-main.90"), or null when the app does not say */
+  /** the installed app's version as people see it ("0.18.8"), or null when the app does not say */
   installed: string | null;
-  /** the newer build on the server ("0.1.0-main.91"), or null when this one is current (or the server could not be asked) */
+  /** the server has a newer build */
+  ready: boolean;
+  /** its version, or null when the number people see stays the same (a build between two releases) */
   available: string | null;
+}
+
+/**
+ * What people see of an app's version name: the release number, the same on every device ("0.18.8"). Builds between releases add
+ * a build number ("0.18.8-381 (381)"), which only logs show. Names from before 24 Dec 2026 ("0.1.0-main.374") say nothing: null.
+ */
+export function shownVersion(name: string | null | undefined): string | null {
+  const v = /^(\d+\.\d+\.\d+)(?![\d.])/.exec(name ?? '')?.[1];
+  return v && v !== '0.1.0' ? v : null;
 }
 
 /**
@@ -286,17 +297,18 @@ export interface AppUpdateStatus {
 export async function fetchAppUpdate(signal?: AbortSignal): Promise<AppUpdateStatus | null> {
   const v = nativeVersion();
   if (!inNativeShell()) return null;
-  const installed = v?.replace(/\s*\(\d+\)$/, '') || null;
+  const installed = shownVersion(v);
   const code = Number(/\((\d+)\)\s*$/.exec(v ?? '')?.[1] ?? NaN);
   try {
     // the gecko build (the only one with ready()) has its own line of builds: the standard one's number says nothing about it
     const r = await fetch(`/api/app/android/latest${native()?.ready ? '?engine=gecko' : ''}`, { signal, cache: 'no-store' });
-    if (!r.ok) return { installed, available: null };
+    if (!r.ok) return { installed, ready: false, available: null };
     const j = (await r.json()) as { versionCode?: number; versionName?: string; package?: string };
     const newer = Number.isFinite(code) && typeof j.versionCode === 'number' && j.versionCode > code && (!j.package || j.package === 'com.evsiu.cinema.tv');
-    return { installed, available: newer ? (j.versionName ?? `build ${j.versionCode}`) : null };
+    const offered = shownVersion(j.versionName);
+    return { installed, ready: newer, available: newer && offered !== installed ? offered : null };
   } catch {
-    return { installed, available: null };
+    return { installed, ready: false, available: null };
   }
 }
 

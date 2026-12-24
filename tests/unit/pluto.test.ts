@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fetchXumo, isPlutoSelf, mergePluto, mergeRows, samsungRows, plutoFetch, plutoGroup, plutoIdOf, PlutoSession, plutoSkip, plutoUrl, plutoXmltv, xumoXmltv, type PlutoChannel } from '../../server/src/live/pluto';
 import { allowedUpstream, allowPlutoSelf } from '../../server/src/live/livehls';
-import { dropRestreams, isRestream, type IptvEntry } from '../../server/src/live/iptvorg';
+import { dropRestreams, isRestream, rebroadcastHosts, setRebroadcastHosts, type IptvEntry } from '../../server/src/live/iptvorg';
 
 const ID = '5d4af2ffa9506ab29cf38c38';
 const jwt = (exp: number) => `x.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.y`;
@@ -120,6 +120,28 @@ describe('re-streams', () => {
     expect(isRestream('https://tvsen6.aynaott.com/x.m3u8')).toBe(true);
     expect(isRestream('https://d2sybdl23b9psq.cloudfront.net/x.m3u8')).toBe(false);
     expect(isRestream(`http://192.168.1.5:3000/iptv/pluto/${ID}.m3u8?k=1`)).toBe(false);
+  });
+  it('ESPN needs the VPN also when a re-broadcaster with a real host name carries it (24 Dec 2026: edge02.cdn.omxx.net hid its VPN mark)', () => {
+    for (const u of ['http://23.237.104.27:8080/USA_ESPN1/index.m3u8', 'http://85.237.89.160:9590/usa-s/ESPN-HD/index.m3u8', 'http://edge02.cdn.omxx.net/live/en/us/unit/espn/index.m3u8', 'http://212.5.144.156:8080/espn/index.m3u8']) expect(isRestream(u)).toBe(true);
+    expect(isRestream('https://d3b6q2ou5kp8ke.cloudfront.net/ESPNTheOcho.m3u8')).toBe(false); // ESPN's own free channel
+  });
+  it('a new re-broadcaster gives itself away: pay channels of three rival companies on one host', () => {
+    const on = (host: string, ids: string[]) => ids.map((channel) => ({ channel, url: `https://${host}/${channel}/index.m3u8` }));
+    const found = rebroadcastHosts([
+      ...on('new.pirate.example', ['ESPN.us', 'HBOLatinAmerica.us', 'NFLNetwork.us', 'Local.us']),
+      ...on('jmp2.uk', ['ComedyCentral.us', 'BET.us', 'TennisChannel.us']),
+      ...on('turnerlive.warnermediacdn.com', ['CNN.us', 'TNT.us', 'TBS.us', 'CartoonNetwork.us']),
+      ...on('content.uplynk.com', ['ABC.us', 'CBS.us', 'Fox.us', 'NBC.us']),
+      ...on('ocho.example', ['ESPN8TheOcho.us', 'HBO.us', 'MTV.us']),
+      { channel: 'ESPN.us', url: 'not a url' }, { channel: null, url: 'https://x.example/a' },
+    ]);
+    expect([...found]).toEqual(['new.pirate.example']);
+    try {
+      setRebroadcastHosts(found);
+      expect(isRestream('https://new.pirate.example/ESPN.us/index.m3u8')).toBe(true);
+      expect(isRestream('https://jmp2.uk/ComedyCentral.us/index.m3u8')).toBe(false);
+    } finally { setRebroadcastHosts([]); }
+    expect(isRestream('https://new.pirate.example/ESPN.us/index.m3u8')).toBe(false);
   });
   it('drops re-streams except ESPN and the pinned feeds; a channel keeps its official streams', () => {
     const pool = [

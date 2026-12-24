@@ -200,8 +200,10 @@ html.layout-tv .vp-times > span { font-size: max(var(--tv-dat), 1em) !important;
 /* a figure inside a label's span (.setting > span, .prepare-numbers > span) must not lose to the label size on specificity */
 html.layout-tv .setting .setting-val,
 html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat), 1em) !important; }
-/* the VPN mark is a word, so it keeps the text floor (the guide gives it the room: it sits on the logo, not beside it) */
+/* the LIVE and VPN marks share one size (24 Dec 2026, Edison: LIVE looked small beside VPN); they are words, so they keep the text floor (the guide gives VPN the room: it sits on the logo, not beside it) */
+html:not(.layout-tv) .lps-badge,
 html:not(.layout-tv) .ch-vpn { font-size: max(14px, 0.62rem) !important; }
+html.layout-tv .lps-badge,
 html.layout-tv .ch-vpn { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 
