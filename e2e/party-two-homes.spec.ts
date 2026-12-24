@@ -8,6 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { allowClipboard } from './support/clipboard';
 
 const RELAY_PORT = 4341;
 /** a short party link on the test relay, and the code in one (or in a long link's fragment) */
@@ -72,7 +73,7 @@ test.afterAll(() => {
 
 async function home(browser: Browser, port: number): Promise<Page> {
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1600, height: 900 } });
-  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await allowClipboard(ctx);
   const page = await ctx.newPage();
   await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());

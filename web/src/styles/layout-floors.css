@@ -92,7 +92,7 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 
 /* ---- a tapped settings row stays "hovered" on a phone or tablet; its plate is clear there, so app.css's black hover text could not be read ---- */
 @media (hover: none) {
-  html:not(.kbd) .settings-calm .settings-list > .setting:hover:not(.is-focused):not([data-focused='true']) { color: var(--ink); }
+  html:not(.kbd) .settings-calm .settings-list > .setting:hover { color: var(--ink); }
 }
 
 /* ---- long league and player names on a phone: the TV and desktop sizes won there and cut words in two ("Associati / on", "Ferrant / e").

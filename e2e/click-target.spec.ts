@@ -127,7 +127,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   test(`hit test, ${name}: every visible control is what a click at its centre lands on`, async ({ browser }) => {
     test.setTimeout(240_000);
     const touch = name === 'phone' || name === 'tablet';
-    const ctx = await browser.newContext({ viewport: size, hasTouch: touch, isMobile: name === 'phone' });
+    const ctx = await browser.newContext({ viewport: size, hasTouch: touch, ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: name === 'phone' }) });
     const page = await ctx.newPage();
     const q = name === 'tv' ? '?layout=tv' : '';
     await signIn(page, q);

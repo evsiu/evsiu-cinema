@@ -59,8 +59,10 @@ test('the shelf: the season is the first card, then every house, in order', asyn
 
 test('every tile opens a page with its stage and rows, without errors', async ({ page }) => {
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(String(e.message)));
-  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(m.text()));
+  // WebKit's words for a request that was still open when the test left the page (the same address, so nothing can refuse it)
+  const LEFT = /127\.0\.0\.1:\d+\/\S* due to access control checks/;
+  page.on('pageerror', (e) => !LEFT.test(String(e.message)) && errors.push(String(e.message)));
+  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && !LEFT.test(m.text()) && errors.push(m.text()));
   await signIn(page);
   for (const id of ['season', 'season-halloween', ...BRANDS.map((b) => b.id)]) {
     await page.goto('/?date=2026-10-20');

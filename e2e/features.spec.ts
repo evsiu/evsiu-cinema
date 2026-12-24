@@ -1,6 +1,7 @@
 // Round 6: features from the traceability matrix (FEATURES.md) that had no end-to-end test yet, plus the round-6
 // quality features in the browser (8K on a 4K screen, the audio track the BFF/mock chose).
 import { expect, test, type Page } from '@playwright/test';
+import { allowClipboard } from './support/clipboard';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -28,7 +29,7 @@ test('rate a title: thumbs toggle and persist', async ({ page }) => {
 });
 
 test('share copies the title link', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await allowClipboard(context);
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));

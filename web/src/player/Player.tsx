@@ -1702,7 +1702,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!el || !started.current) return;
       const actuallyPlaying = !el.paused && !el.ended;
       // while we are quietly resuming a pause nobody asked for, the icon stays on Pause
-      setPlaying(actuallyPlaying || (wantPlay.current && leaving.current) || (wantPlay.current && !holdPaused && el.paused && !el.ended && autoResumes.current.length > 0 && Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500));
+      setPlaying(actuallyPlaying || (wantPlay.current && leaving.current) || (wantPlay.current && !holdPaused && el.paused && !el.ended && (awaitingReady.current || Date.now() - (autoResumes.current[autoResumes.current.length - 1] ?? 0) < 2500)));
     }, 400);
     return () => clearInterval(id);
   }, [session, holdPaused]);
@@ -1795,7 +1795,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           v.muted = true;
           soundOnNextTouch(v);
           v.play().catch(() => setPlaying(false));
-        } else setPlaying(false);
+        } else if ((err as { name?: string })?.name === 'AbortError') ensureRef.current('start'); // Safari drops a play() that meets the load or seek of a fresh stream: asked again when it is ready, and the button stays on Pause
+        else setPlaying(false);
       });
     }
   }, [holdPaused]);
