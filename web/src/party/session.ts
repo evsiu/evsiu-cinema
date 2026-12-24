@@ -170,6 +170,7 @@ class PartyHub {
     engine.start();
     tabs.open();
     wakeUp.on();
+    this.watchLeft();
   }
 
   private onEvent(e: PartyEvent) {
@@ -201,14 +202,19 @@ class PartyHub {
     // only a real move to another title is announced: the same title in another player (a TV handing the web player's
     // title to its own player, whose details fill in later) must not state its not-yet-started 0:00 as the party's spot
     if (p && this.engine && before && !sameTitle(before, p.title())) this.engine.localTitle();
+    this.watchLeft();
+  }
+  /** no player here and this device is back to browsing (not on the way to the next episode, not on a party page): the party ends here.
+   *  A later Play of the same title (Continue Watching) is an ordinary play; only Watch party starts one (Edison, 11 Dec). Looked at again
+   *  for as long as a party has no player: someone who left before the party was made, or before the picture came, stayed in it for good
+   *  (24 Dec 2026, seen in Firefox) */
+  private watchLeft(): void {
     clearTimeout(this.leftTimer);
-    // the player closed and this device went back to browsing (not on to the next episode, not into a party page): the party
-    // ends here. A later Play of the same title (Continue Watching) is an ordinary play; only Watch party starts one (Edison, 11 Dec)
-    if (!p && this.view.status !== 'off')
-      this.leftTimer = setTimeout(() => {
-        const path = globalThis.location?.pathname ?? '';
-        if (!this.player && this.view.status !== 'off' && !this.view.remote && !/^\/(play|together)\//.test(path)) this.leave();
-      }, LEFT_AFTER_MS);
+    if (this.player || this.view.status === 'off' || this.view.remote) return;
+    this.leftTimer = setTimeout(() => {
+      if (/^\/(play|together)\//.test(globalThis.location?.pathname ?? '')) this.watchLeft();
+      else if (!this.player && this.view.status !== 'off' && !this.view.remote) this.leave();
+    }, LEFT_AFTER_MS);
   }
   private leftTimer: ReturnType<typeof setTimeout> | undefined;
   /** where the party is, as this device sees it (a remote: its stand-in's paper clock) */
@@ -257,6 +263,7 @@ class PartyHub {
     this.engine?.wake();
   }
   leave(): void {
+    clearTimeout(this.leftTimer);
     this.engine?.stop();
     this.engine = null;
     tab.set(null);

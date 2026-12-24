@@ -625,9 +625,14 @@ test('a party ends when its player is left: playing that title again later (Cont
   await a.goto('/title/movie/m-meridian');
   await a.getByTestId('title-party').click();
   await expect(a.getByTestId('party-panel')).toBeVisible({ timeout: 30_000 });
-  // back to the title page (in the app, no reload) without pressing Leave: the party ends on this device
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.2);
+  // back to the title page (in the app, no reload) without pressing Leave: the film goes on in the corner, and so does its party. Closing
+  // the corner player leaves the party on this device
   await a.goBack();
   await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
+  await expect(a.getByTestId('mini-player')).toBeVisible();
+  await a.getByTestId('mini-player').hover();
+  await a.getByTestId('mini-close').click();
   await expect.poll(() => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status), { timeout: 10_000 }).toBe('off');
   expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).toBeNull();
   // Play (or Resume) on the same title: no party, no panel
@@ -636,6 +641,34 @@ test('a party ends when its player is left: playing that title again later (Cont
   await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
   await expect(a.getByTestId('party-panel')).toHaveCount(0);
   expect(await a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status)).toBe('off');
+});
+
+// 24 Dec: left before the party was made, nothing ended it, and this device stayed in a party nobody could see
+test('leaving the player before its party has been made ends that party too', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await home(browser, HOMES[0]);
+  await a.addInitScript(() => {
+    // the party's key takes a moment to make (a slow phone)
+    const real = crypto.subtle.importKey.bind(crypto.subtle);
+    crypto.subtle.importKey = (async (...args: Parameters<typeof real>) => (await new Promise((r) => setTimeout(r, 6000)), real(...args))) as typeof crypto.subtle.importKey;
+  });
+  await a.goto('/title/movie/m-meridian');
+  await a.getByTestId('title-party').click();
+  await expect.poll(async () => (await video(a))?.t ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.1);
+  await a.goBack();
+  await expect(a).toHaveURL(/\/title\/movie\/m-meridian/);
+  // with its first picture just in, the player goes on in the corner; a moment earlier Back closes it
+  await a.waitForTimeout(800);
+  if (await a.getByTestId('mini-player').count()) {
+    await a.getByTestId('mini-player').hover();
+    await a.getByTestId('mini-close').click();
+  }
+  await expect(a.locator('video')).toHaveCount(0);
+  const status = () => a.evaluate(() => (window as unknown as { __evsiuParty: { current: { status: string } } }).__evsiuParty.current.status);
+  expect(await status()).toBe('off'); // not made yet
+  await a.waitForTimeout(7000); // the party is made by now
+  await expect.poll(status, { timeout: 10_000 }).toBe('off');
+  expect(await a.evaluate(() => sessionStorage.getItem('evsiu.party'))).toBeNull();
 });
 
 test('a party on another relay: the join page says so, and the admin can switch this server to it', async ({ browser }) => {

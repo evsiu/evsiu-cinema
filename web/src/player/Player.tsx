@@ -18,7 +18,7 @@ import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { usePlayRoute } from './PlayDock';
+import { canFloat, usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
 import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
@@ -2846,8 +2846,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   // Picture in Picture: the standard API (Chrome, Edge, Firefox, Safari on Mac and iPad) or Safari's own presentation mode (iPhone)
   type WkVideo = HTMLVideoElement & { webkitSupportsPresentationMode?: (m: string) => boolean; webkitSetPresentationMode?: (m: string) => void; webkitPresentationMode?: string };
-  const pipOk = typeof document !== 'undefined' && (!!(document as Document & { pictureInPictureEnabled?: boolean }).pictureInPictureEnabled
-    || (typeof HTMLVideoElement !== 'undefined' && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
+  const pipOk = canFloat();
   const togglePip = async () => {
     try {
       const v = video.current as WkVideo | null;
@@ -3177,6 +3176,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           crossOrigin="anonymous"
           preload="auto"
           loop={!!session.live}
+          // Firefox has no Picture in Picture a page can start; it lays its own "Pop out" button on a video instead, which in the small corner
+          // player covered Forward and Close and took their presses. In the full player that button stays
+          disablePictureInPicture={mini && !pipOk}
           data-testid="video"
         >
           {session.subtitleTracks

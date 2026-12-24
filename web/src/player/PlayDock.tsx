@@ -28,6 +28,11 @@ export const usePlayRoute = (): PlayRoute | null => useContext(Ctx);
 
 const PlayerPage = lazy(() => import('./Player'));
 
+/** this browser lets a page float its video outside the window (Firefox has no such thing: its own button on the video does it) */
+export const canFloat = (): boolean =>
+  typeof document !== 'undefined' &&
+  (!!document.pictureInPictureEnabled || (typeof HTMLVideoElement !== 'undefined' && 'webkitSetPresentationMode' in HTMLVideoElement.prototype));
+
 interface Loc { pathname: string; search: string }
 const isPlay = (p: string): boolean => /^\/play\/[^/]+/.test(p);
 
@@ -125,7 +130,7 @@ export function PlayDockHost(): ReactNode {
               <button className="pd-btn" aria-label="Forward 10 seconds" data-testid="mini-fwd" onClick={() => ctl.current?.seekBy(10)}><Icon name="fwd10" size={20} /></button>
             </div>
             <div className="pd-side pd-end">
-              <button className="pd-btn" aria-label="Float outside the window" data-testid="mini-pip" onClick={() => ctl.current?.pip()}><Icon name="pip" size={18} /></button>
+              {canFloat() && <button className="pd-btn" aria-label="Float outside the window" data-testid="mini-pip" onClick={() => ctl.current?.pip()}><Icon name="pip" size={18} /></button>}
               <button className="pd-btn" aria-label="Close player" data-testid="mini-close" onClick={close}><Icon name="close" size={18} /></button>
             </div>
           </div>
