@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import './e2e/support/engineFaults';
 
 // The TV layout on Gecko (the gecko build of the TV app) and on Chromium 83 (the Zidoo Z9X 8K's system web view): e2e-engines/.
 // CHROMIUM_83 = path to a Chromium 83 binary (CI: snapshot 756066 = 83.0.4103.0); without it that project is skipped.

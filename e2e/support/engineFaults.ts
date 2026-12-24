@@ -1,5 +1,5 @@
-// Two faults of Playwright's own Firefox and WebKit builds on page loads, dealt with in one place for every test that runs on them (the two
-// configs that use these engines import this file). Measured on 24 Dec 2026:
+// Two faults of Playwright's own Firefox and WebKit builds on page loads, dealt with in one place for every test that runs on them (every
+// config that uses these engines imports this file). Measured on 24 Dec 2026:
 //  - Firefox: now and then Playwright loses touch with a page as it loads. The page itself is fine (20 of 20 such pages said they had loaded in
 //    under half a second and were drawing at full speed), but no question to it is ever answered, nor is the load ever reported.
 //  - WebKit: about 1 load in several hundred answers "WebKit encountered an internal error". The process that went away also keeps the
