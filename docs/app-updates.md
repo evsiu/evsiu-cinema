@@ -19,14 +19,15 @@ GitHub Actions (android.yml)          NAS                                      T
 ```
 
 1. **CI** builds a release APK, signed with the persistent `evsiu media` key, with `versionCode = GITHUB_RUN_NUMBER` (so it
-   only ever goes up) and `versionName = 0.1.0-main.<run>`.
+   only ever goes up) and `versionName = 0.18.8` in a release, `0.18.8-<run>` in a build between two releases. People only ever see `0.18.8`, the
+   same number on the web, every TV app and evsiu Home (`shownVersion` in `bridge.ts` and both `AppUpdate.kt`).
 2. **apk-fetch** (see `deploy/setup/src/fetch-apk.ts`) copies it into `ANDROID_APK_DIR`
    (`/mnt/apps/appdata/evsiu-cinema/apk/evsiu-cinema-androidtv.apk` on the NAS) after verifying the release's `SHA256SUMS`.
 3. **The BFF** (`clients/server/apk-routes.ts`, `apk-meta.ts`) serves that file at `/get/firetv` and describes it at
    `GET /api/app/android/latest`:
 
    ```json
-   {"versionCode":57,"versionName":"0.1.0-main.57","sha256":"…64 hex…","size":12345678,
+   {"versionCode":57,"versionName":"0.18.8-57","sha256":"…64 hex…","size":12345678,
     "url":"/get/evsiu-cinema-androidtv.apk","minSdk":25,"package":"com.evsiu.cinema.tv"}
    ```
 
@@ -50,7 +51,7 @@ that is not in a release still goes there by hand and only with Edison's OK; `de
 ## What the user sees
 
 - **Automatic check**: when the app starts or is resumed, at most once per ~6 h, never while a video plays. If a newer
-  `versionCode` exists a small capsule "Update available (v0.1.0-main.57)" appears top-right of the main screen. Tap it, or
+  `versionCode` exists a small capsule "Update available (v0.18.8)" appears top-right of the main screen. Tap it, or
   press **Menu** on the remote, to open the update card.
 - **In Settings**: when a newer build is on the server, **Update available** sits at the top of Settings (it opens the update
   card). **This TV > Check for updates** is always there with the installed version. Apps from before 7 Dec 2026 (no
