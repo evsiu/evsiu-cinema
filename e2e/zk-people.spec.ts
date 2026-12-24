@@ -4,7 +4,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { signIn, VPS } from './support/appLayout';
 import { press as settled } from './support/dpad';
-import { loadFresh } from './support/reload';
 
 const dir = 'test-results/people';
 if (process.env.PEOPLE_SHOTS) mkdirSync(dir, { recursive: true });
@@ -118,7 +117,7 @@ test('a person with nothing in the library opens on everything, and says so; sor
 test('kids profile: no adult credits, no external bio', async ({ page }) => {
   await signIn(page, VPS[2]!);
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-kids').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/person/p-idris');
@@ -155,9 +154,9 @@ test('search: People filter with role chips; people cards show role and known-fo
 
 test('D-pad: every chip and the first tile are reachable from the first focus, on TV', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  await loadFresh(page, '/profiles?mockSpeed=6&layout=tv');
+  await page.goto('/profiles?mockSpeed=6&layout=tv');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6&layout=tv');
+  await page.goto('/profiles?mockSpeed=6&layout=tv');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/person/p-idris?layout=tv');

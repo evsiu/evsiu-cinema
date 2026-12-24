@@ -1,12 +1,11 @@
 // Which presses make a history entry (web/src/nav/tabs.ts): every tab keeps its address, but hopping between tabs does not stack Back,
 // the tab you are on makes no entry, and sub-tabs / filters inside a page never push.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

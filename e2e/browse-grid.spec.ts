@@ -2,10 +2,9 @@
 // windowed (a long list keeps the DOM small, the D-pad still walks it). Mock mode (MockSource): /browse?browseSynth=N pads the demo catalog.
 import { expect, test } from '@playwright/test';
 import { press } from './support/dpad';
-import { loadFresh } from './support/reload';
 
 test.beforeEach(async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 });

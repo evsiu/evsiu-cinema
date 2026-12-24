@@ -1,11 +1,10 @@
 // Round 30: your own ads (mock: one demo ad) and the player registering itself as a media player.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

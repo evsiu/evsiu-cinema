@@ -6,17 +6,16 @@
 //  • D-pad: Right/Left walk the shelf, Enter opens a tile, Back returns to Home.
 import { expect, test, type Page } from '@playwright/test';
 import { BRANDS, shelfBrands } from '../shared/catalog/brands';
-import { loadFresh } from './support/reload';
 
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page, who: 'edison' | 'kids' = 'edison', path = '/profiles?mockSpeed=6') {
-  await loadFresh(page, path);
+  await page.goto(path);
   await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
   });
-  await loadFresh(page, path);
+  await page.goto(path);
   await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -61,7 +60,8 @@ test('the shelf: the season is the first card, then every house, in order', asyn
 test('every tile opens a page with its stage and rows, without errors', async ({ page }) => {
   const errors: string[] = [];
   // WebKit's words for a request that was still open when the test left the page (the same address, so nothing can refuse it)
-  const LEFT = /127\.0\.0\.1:\d+\/\S* due to access control checks/;
+  // (and Firefox's for a font: 2152398850 = NS_BINDING_ABORTED, cut off by leaving; any other font error still counts)
+  const LEFT = /127\.0\.0\.1:\d+\/\S* due to access control checks|download failed .*status=2152398850/;
   page.on('pageerror', (e) => !LEFT.test(String(e.message)) && errors.push(String(e.message)));
   page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && !LEFT.test(m.text()) && errors.push(m.text()));
   await signIn(page);

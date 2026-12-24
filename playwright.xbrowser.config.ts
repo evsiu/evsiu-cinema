@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import './e2e/support/engineFaults';
 
 // The player and every page on each browser family people use (e2e/*xbrowser.spec.ts), on the production build in MODE=mock.
 // Safari = WebKit at Mac, iPhone and iPad size; Chrome and Edge = the real, branded browsers (they decode H.264, Chromium doesn't).

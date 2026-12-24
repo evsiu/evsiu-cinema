@@ -1,7 +1,6 @@
 // Settings, kept calm: short rows, follow-up rows only when their switch is on, diagnostics behind About > Device details,
 // and the Fire TV app's Soundbar audio + Check for updates in a "This TV" group (only when the app advertises them).
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 import './support/dpadCrawl'; // the __evsiuNav type
 
 const CAPS = JSON.stringify({
@@ -16,9 +15,9 @@ const CAPS = JSON.stringify({
 });
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

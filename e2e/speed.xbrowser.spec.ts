@@ -4,7 +4,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { hasFfmpeg } from '../tests/helpers/realfilm';
 import { closeFilm, open, time } from './support/realplay';
-import { loadFresh } from './support/reload';
 
 type Row = { k: string; what: string; ms: number | null; end?: string; loaded?: boolean; presses?: number; by?: number; askMs?: number; doneMs?: number; artMs?: number; file?: Record<string, unknown> };
 const rows = (page: Page): Promise<Row[]> => page.evaluate(() => (window as unknown as { __evsiuFeel?: () => never[] }).__evsiuFeel?.() ?? []);
@@ -103,7 +102,7 @@ const PAGES = ['/movies', '/shows', '/sports', '/live', '/mylist', '/search', '/
 
 test('every page is up soon after the press, and every button answers at once', async ({ page }) => {
   test.setTimeout(240_000);
-  await loadFresh(page, '/profiles');
+  await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await ready(page);

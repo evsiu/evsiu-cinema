@@ -10,7 +10,6 @@
 // Progress reports and requests are answered in the page (page.route) so the shared fake server's state — used by
 // e2e/live.spec.ts afterwards — is not changed.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 import { resetMeridian } from './support/fixture-state';
 
 // most of these start The Long Meridian from its fixture resume point (the prompt's Restart); an earlier play on the
@@ -45,7 +44,7 @@ const recovery = (page: Page) => page.evaluate(() => (((window as unknown as W).
 async function signIn(page: Page) {
   // keep the shared fake server's progress / request state as live.spec.ts expects it
   await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
-  await loadFresh(page, '/profiles');
+  await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
@@ -76,7 +75,7 @@ test('Android TV bridge: native caps → /api/play, hand-off to the native playe
     };
   });
   await signIn(page);
-  await loadFresh(page, '/title/movie/tmdb-movie-900001');
+  await page.goto('/title/movie/tmdb-movie-900001');
   await expect(page.getByTestId('title-page')).toBeVisible();
   const play = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/play/'));
   await playTitle(page);
@@ -118,7 +117,7 @@ test('recovery: the stream link answers 401 → Reconnecting… → a new /api/p
   });
   const plays: { startSec?: number }[] = [];
   page.on('request', (r) => r.method() === 'POST' && r.url().includes('/api/play/') && plays.push(r.postDataJSON() as { startSec?: number }));
-  await loadFresh(page, '/title/movie/tmdb-movie-900001');
+  await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
   await expect(page.getByTestId('reconnecting')).toBeVisible();
   await page.screenshot({ path: 'test-results/screens/c8-reconnecting-1080.png' });
@@ -144,7 +143,7 @@ test('recovery gives up honestly when the NAS keeps refusing: a small notice, ba
   await signIn(page);
   let block = true;
   await page.route('**/api/stream/**', (r) => (block ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
-  await loadFresh(page, '/title/movie/tmdb-movie-900001');
+  await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
   await expect(page.locator('.toast').filter({ hasText: 'Lost the connection' })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('title-page')).toBeVisible();
@@ -189,7 +188,7 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
     localStorage.setItem('evsiu.playerEngine', 'avplay');
   });
   await signIn(page);
-  await loadFresh(page, '/title/movie/tmdb-movie-900001');
+  await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
   await page.getByTestId('resume-restart').click();
   await expect(page.getByTestId('avplayer')).toBeAttached();
@@ -245,7 +244,7 @@ test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible
   const chrome = browserName === 'chromium';
   if (chrome) await page.addInitScript(() => ((window as unknown as W).chrome ??= {}));
   await signIn(page);
-  await loadFresh(page, '/title/movie/tmdb-movie-900001');
+  await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
@@ -290,7 +289,7 @@ test('Preparing: transient poll errors are retried, a stalled state says so, Not
     if (polls <= 3) return polls === 2 ? r.abort('connectionreset') : r.fulfill({ status: 503, body: 'upstream unavailable' });
     return r.fulfill({ json: { titleId: 'tmdb-movie-960005', availability: { state: 'preparing' }, event: { step: 'searching', progress: 0.18, message: 'No release found on your indexers yet · Radarr keeps checking new uploads', stage: 'no-releases', stalled: true } } });
   });
-  await loadFresh(page, '/title/movie/tmdb-movie-960005');
+  await page.goto('/title/movie/tmdb-movie-960005');
   await playTitle(page);
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(() => polls, { timeout: 40_000 }).toBeGreaterThan(3);

@@ -2,7 +2,7 @@
 // The fake Jellyfin serves a small MP4 (direct play), so this exercises the licence API, the Cache API store, the
 // service worker's /_dl/ route with Range, the Downloads page and the offline player.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh, reload } from './support/reload';
+import { reload } from './support/reload';
 import { reach } from './support/gone';
 
 test.describe.configure({ mode: 'serial' });
@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'allow' });
 
 async function signIn(page: Page, base = '') {
-  await loadFresh(page, `${base}/profiles`);
+  await page.goto(`${base}/profiles`);
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');

@@ -1,15 +1,15 @@
 // Round 6: features from the traceability matrix (FEATURES.md) that had no end-to-end test yet, plus the round-6
 // quality features in the browser (8K on a 4K screen, the audio track the BFF/mock chose).
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh, reload } from './support/reload';
+import { reload } from './support/reload';
 import { allowClipboard } from './support/clipboard';
 
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page, speed = 6) {
-  await loadFresh(page, `/profiles?mockSpeed=${speed}`);
+  await page.goto(`/profiles?mockSpeed=${speed}`);
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, `/profiles?mockSpeed=${speed}`);
+  await page.goto(`/profiles?mockSpeed=${speed}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

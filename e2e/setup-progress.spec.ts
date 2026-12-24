@@ -1,12 +1,11 @@
 // Settings › Setup (demo data): long jobs show a bar (Update now), the indexer row reads what Prowlarr has and Add puts
 // one more in, and a test shows a working bar while it runs. Phone, desktop and TV layouts.
 import { expect, test } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function openSetup(page: import('@playwright/test').Page, q: string) {
-  await loadFresh(page, `/profiles?${q}`);
+  await page.goto(`/profiles?${q}`);
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, `/profiles?${q}`);
+  await page.goto(`/profiles?${q}`);
   await page.getByTestId('profile-edison').click();
   await page.waitForSelector('[data-testid="home"]', { timeout: 20000 });
   await page.goto(`/settings/setup?${q}`);

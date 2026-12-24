@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { allowClipboard } from './support/clipboard';
-import { loadFresh } from './support/reload';
 
 const RELAY_PORT = 4341;
 /** a short party link on the test relay, and the code in one (or in a long link's fragment) */
@@ -81,10 +80,9 @@ async function home(browser: Browser, port: number): Promise<Page> {
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${port}`, viewport: { width: 1600, height: 900 } });
   await allowClipboard(ctx);
   const page = await ctx.newPage();
-  const open = () => loadFresh(page, '/profiles?mockSpeed=6');
-  await open();
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await open();
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   return page;
@@ -206,9 +204,9 @@ async function tvHome(browser: Browser, port: number): Promise<Page> {
     };
   });
   const page = await ctx.newPage();
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   return page;
@@ -500,7 +498,7 @@ test('Back always leaves a party player: from the chat box, and when the party l
   // a friend opens the link in a fresh tab: the player is the first page of the app in it
   const ctx = await browser.newContext({ baseURL: `http://127.0.0.1:${HOMES[1]}`, viewport: { width: 1600, height: 900 } });
   const first = await ctx.newPage();
-  await loadFresh(first, '/profiles?mockSpeed=6');
+  await first.goto('/profiles?mockSpeed=6');
   await first.getByTestId('profile-edison').click();
   await expect(first.getByTestId('home')).toBeVisible();
   const b = await ctx.newPage();

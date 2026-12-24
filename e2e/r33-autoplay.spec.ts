@@ -1,11 +1,10 @@
 // Round 33: one play/pause rule — it plays by itself, and stays paused only after a person pauses it.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function open(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/play/m-glasshouse?restart=1');
@@ -45,9 +44,9 @@ test('a seek anywhere on the bar plays, even from a manual pause', async ({ page
 });
 
 test('Preparing screen: no invented percentage before a source loads, real bytes while it loads', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=3');
+  await page.goto('/profiles?mockSpeed=3');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=3');
+  await page.goto('/profiles?mockSpeed=3');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/title/movie/m-ashfall');
@@ -64,9 +63,9 @@ test('Preparing screen: no invented percentage before a source loads, real bytes
 });
 
 test('autoplay next episode starts by itself (no loader left, no press needed); Previous goes back', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/play/s-lowtide?episode=s-lowtide-s1e2&restart=1');
@@ -88,9 +87,9 @@ test('autoplay next episode starts by itself (no loader left, no press needed); 
 });
 
 test('the next-episode countdown really counts down and hands over; panels sit above the play bar', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/play/s-lowtide?episode=s-lowtide-s1e4&restart=1');

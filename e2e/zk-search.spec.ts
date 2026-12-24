@@ -2,10 +2,10 @@
 // got are split, themes are browsable from the empty Search screen, a theme page lists them all, and the D-pad reaches Load more.
 // Mock mode: ?synthSearch=60 pads the demo catalog with 60 Christmas films and 20 series (a third of them in the library).
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh, reload } from './support/reload';
+import { reload } from './support/reload';
 
 async function signIn(page: Page, extra = '') {
-  await loadFresh(page, `/profiles?mockSpeed=6&layout=tv&synthSearch=60${extra}`);
+  await page.goto(`/profiles?mockSpeed=6&layout=tv&synthSearch=60${extra}`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -91,9 +91,9 @@ test('D-pad: Down walks through the library, into the available titles, to Load 
 // 10 Dec (Edison: "do we have to press Enter when we search?"): no field waits for Enter. Browse's "Search everything" opens the
 // full Search at the first letter and typing carries on there; a page whose own list has nothing that matches hands over by itself.
 test('page search fields never wait for Enter: Browse hands over at once and keeps the typing; Back does not bounce', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6&layout=web');
+  await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6&layout=web');
+  await page.goto('/profiles?mockSpeed=6&layout=web');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/browse');

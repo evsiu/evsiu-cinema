@@ -2,12 +2,11 @@
 // the screen leaves, this title leaves the pipeline queue, nothing stays marked "preparing", and asking again starts a fresh request.
 // (The live path, Sonarr / Radarr / Seerr, is exercised by tests/unit/episode-cancel.test.ts: tests/live-fake has no request queue behind the catalog.)
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=0.5');
+  await page.goto('/profiles?mockSpeed=0.5');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=0.5');
+  await page.goto('/profiles?mockSpeed=0.5');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

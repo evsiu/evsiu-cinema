@@ -5,7 +5,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { isMobile } from './support/phone';
 import { mkdirSync } from 'node:fs';
 import { press } from './support/dpad';
-import { loadFresh } from './support/reload';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
@@ -13,9 +12,9 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${n
 test.describe.configure({ mode: 'serial' });
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -24,7 +23,7 @@ const video = (page: Page) => page.evaluate(() => (window as unknown as { __evsi
 
 test('add profile (admin): name, poster avatar picked with the D-pad, kids limit, limits → appears on Who’s watching; edit and delete exports the history', async ({ page }) => {
   await signIn(page);
-  await loadFresh(page, '/profiles?layout=tv'); // the 10-foot layout: D-pad name keyboard
+  await page.goto('/profiles?layout=tv'); // the 10-foot layout: D-pad name keyboard
   await expect(page.getByTestId('profile-add')).toBeVisible();
   await page.getByTestId('profile-add').click();
   await expect(page.getByTestId('profile-editor')).toBeVisible();
@@ -93,7 +92,7 @@ test('invite: admin creates a one-time code (QR + link) → the link opens one s
   await page.getByTestId('invite-close').click();
   await expect(page.getByTestId('invite-list')).toContainText('Grandma');
   // the guest's device: no profile selected; the link opens straight on one screen (name + picture), Start watching signs in
-  await loadFresh(page, '/profiles');
+  await page.goto('/profiles');
   await expect(page.getByTestId('profiles-manage')).toBeVisible();
   await expect(page.getByText('Invite code')).toHaveCount(0); // no code entry on Who's watching any more
   await page.goto(`/invite/${code.toLowerCase()}`);
@@ -109,7 +108,7 @@ test('invite: admin creates a one-time code (QR + link) → the link opens one s
   // once only
   await page.goto(`/invite/${code}`);
   await expect(page.getByTestId('invite-reason')).toContainText(/used|expired|no longer/i);
-  await loadFresh(page, '/profiles');
+  await page.goto('/profiles');
   await expect(page.getByTestId('profile-rosa')).toBeVisible();
 });
 
@@ -199,7 +198,7 @@ test.describe('phone 390×844', () => {
 
 test('a name field entered right after a D-pad press keeps the caret', async ({ page }) => {
   await signIn(page);
-  await loadFresh(page, '/profiles?layout=tv');
+  await page.goto('/profiles?layout=tv');
   await page.getByTestId('profile-add').click();
   await expect(page.getByTestId('nk-A')).toHaveAttribute('data-focused', 'true');
   // the ring moves, and the field is entered before that move's own focus has landed (it waits for a painted frame)

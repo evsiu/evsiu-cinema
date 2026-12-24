@@ -1,10 +1,9 @@
 // A press while one page fades into the next counts (24 Dec 2026). The browser lays a picture of the page over the page for that moment and gives
 // it every click and tap, so a second tab pressed quickly did nothing at all, in every browser (web/src/nav/fadePress.ts).
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function home(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6&layout=web&fx=full');
+  await page.goto('/profiles?mockSpeed=6&layout=web&fx=full');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.waitForTimeout(1000); // (the way in from the profiles is a fade too)

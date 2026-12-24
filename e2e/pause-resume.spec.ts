@@ -5,7 +5,6 @@
 //   - the section marks stay visible over the played (blue) part of the bar.
 import { expect, test, type Page } from '@playwright/test';
 import { mobile } from './support/phone';
-import { loadFresh } from './support/reload';
 
 type W = Record<string, unknown>;
 const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);
@@ -13,9 +12,9 @@ const sessionOf = (page: Page) => page.evaluate(() => ((window as unknown as W).
 
 async function signIn(page: Page, opts?: Record<string, number>) {
   if (opts) await page.addInitScript((o) => ((window as unknown as W).__evsiuRecoveryOpts = o), opts);
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

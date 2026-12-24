@@ -1,12 +1,11 @@
 // Round 21: the Sports hub (mock): league picker, day strip, game cards with badges, the detail sheet and following a team,
 // standings, headlines, spoiler-free scores, and the library below.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh } from './support/reload';
 
 async function signIn(page: Page) {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -115,9 +114,9 @@ test('standings and headlines tabs', async ({ page }) => {
 });
 
 test('kids profile sees no scores', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   const kid = page.getByTestId('profile-kids');
   await expect(kid).toBeVisible();
   {

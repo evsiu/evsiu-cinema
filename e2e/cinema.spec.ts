@@ -4,16 +4,15 @@ import { isMobile } from './support/phone';
 import { leavePlayer } from './support/player';
 import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
-import { loadFresh } from './support/reload';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
 
 async function signIn(page: Page, who: 'edison' | 'guest' | 'kids' = 'edison', speed = 6) {
-  await loadFresh(page, `/profiles?mockSpeed=${speed}`);
+  await page.goto(`/profiles?mockSpeed=${speed}`);
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, `/profiles?mockSpeed=${speed}`);
+  await page.goto(`/profiles?mockSpeed=${speed}`);
   await expect(page.getByTestId(`profile-${who}`)).toBeVisible();
   await page.getByTestId(`profile-${who}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
@@ -39,9 +38,9 @@ const focusedRow = async (page: Page) => {
 test.describe.configure({ mode: 'serial' });
 
 test('profiles → PIN → home with hero and ≥8 rows', async ({ page }) => {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles');
+  await page.goto('/profiles');
   await expect(page.getByText('Who’s watching?')).toBeVisible();
   await expect(page.getByTestId('profile-kids')).toBeVisible();
   await page.keyboard.press('ArrowRight'); // show focus ring (D-pad mode)

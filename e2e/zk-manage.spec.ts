@@ -1,13 +1,13 @@
 // zk-manage (mock project): Up Next / Recently played Manage mode, Clear all with an in-app confirm, Undo, and Manage storage (admin only).
 // The list controls take a title off the row and (server side, after the Undo window) off the NAS; the storage panel previews before it deletes. Screenshots go to $ZK_SHOTS when set.
 import { expect, test, type Page } from '@playwright/test';
-import { loadFresh, reload } from './support/reload';
+import { reload } from './support/reload';
 
 const SHOTS = process.env.ZK_SHOTS;
 async function signIn(page: Page, id = 'edison') {
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.evaluate(() => localStorage.clear());
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId(`profile-${id}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }

@@ -2,7 +2,6 @@
 // left, come back, and the player is within 1 s of where it was. The BFF side (ledger, Jellyfin, clocks) is tests/contract/resume-reliability.test.ts.
 import { expect, test, type Page } from '@playwright/test';
 import { leavePlayer } from './support/player';
-import { loadFresh } from './support/reload';
 
 type W = { __evsiuReports: { event: string; positionSec: number; itemId: string }[]; __evsiuPlayer?: { video: HTMLVideoElement; session: { startSec: number } } };
 const T = (page: Page) => page.evaluate(() => (window as unknown as W).__evsiuPlayer?.video.currentTime ?? 0);
@@ -11,7 +10,7 @@ const reports = (page: Page) => page.evaluate(() => (window as unknown as W).__e
 /** `layout`: 'tv' = the Fire TV / Tizen layout, where Back leaves the player (unmounts it); 'web' docks it as a mini player */
 async function signIn(page: Page, profile = 'edison', layout: 'tv' | 'web' = 'tv') {
   await page.addInitScript(() => { (window as unknown as W).__evsiuReports = []; });
-  await loadFresh(page, `/profiles?mockSpeed=6&layout=${layout}`);
+  await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
   await page.getByTestId(`profile-${profile}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
 }
@@ -122,14 +121,14 @@ test('resume points are per profile: another profile starts fresh, the first one
   await playTo(page, 30);
   await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-kids').click();
   await expect(page.getByTestId('home')).toBeVisible();
   // the kids profile holds no resume point for it: the saved spot lives in the first profile's own state
   const holders = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('evsiu.cinema.state.') && (JSON.parse(localStorage.getItem(k) ?? '{}') as { resume?: Record<string, unknown> }).resume?.['m-ashfall']));
   expect(holders.length).toBe(1);
   expect(holders[0]).toContain('edison');
-  await loadFresh(page, '/profiles?mockSpeed=6');
+  await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/play/m-ashfall');
