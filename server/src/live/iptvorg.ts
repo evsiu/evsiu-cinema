@@ -251,13 +251,50 @@ export function splitChannels(pool: IptvEntry[], rules = SPLIT_CHANNELS): IptvEn
  * channel; a channel whose only streams were re-streams leaves the lineup. ESPN's channels keep theirs (no free ESPN exists), and so do
  * the pinned streams (the real live CNN). Measured 12 Dec: 99 raw-IP channels, 29 tvzamora, aynaott/aynascope, freem3u, antik.sk...
  */
-const RESTREAM_HOSTS = /(^|\.)(tvzamora\.com|boldmss\.com|aynascope\.net|aynaott\.com|tvnow247\.today|iptvperu\.tv|freem3u\.xyz|antik\.sk|wonvt\.st|indevs\.in|cammonitorplus\.net|305streamhd\.com|usnlive\.com)$/i;
+const RESTREAM_HOSTS = /(^|\.)(tvzamora\.com|boldmss\.com|aynascope\.net|aynaott\.com|tvnow247\.today|iptvperu\.tv|freem3u\.xyz|antik\.sk|wonvt\.st|indevs\.in|cammonitorplus\.net|305streamhd\.com|usnlive\.com|omxx\.net|onnethn\.com|nxplay\.com\.br|netplaygo\.com\.br|pontiscloud\.com|rundle\.tv|(yaskar661|keralive)\.workers\.dev|livehub-voidnet\.onrender\.com|tinyurl\.com)$/i;
+/**
+ * New re-broadcast hosts turn up faster than a list is edited (24 Dec 2026: edge02.cdn.omxx.net carried ESPN, HBO, the NFL Network and 50
+ * more as if it were an official feed, so ESPN counted as "also plays without a VPN" and lost its VPN mark). What gives one away: no real
+ * service carries the pay channels of three rival companies on one address. Checked that day against all 18,700 iptv-org streams: every host
+ * with three or more was a re-broadcaster, and the official ones (Pluto, Amagi, broadcasters' own) stopped at two.
+ */
+const PAY_OWNERS: RegExp[] = [
+  /^(espn(?!8)[a-z0-9]*|secnetwork|accnetwork|disney(channel|junior|xd)|freeform|fxx?|fxm|nationalgeographic|natgeowild)$/,
+  /^(hbo[a-z0-9]*|cinemax|tnt|tbs|tcm|cnn|cartoonnetwork|discoverychannel|tlc|hgtv|foodnetwork|animalplanet|investigationdiscovery|travelchannel|discoveryfamily|sciencechannel)$/,
+  /^(mtv2?|vh1|bet|cmt|comedycentral|nickelodeon|nickjr|nicktoons|paramountnetwork|showtime[a-z0-9]*|themoviechannel|tvland|cbssportsnetwork)$/,
+  /^(usanetwork|syfy|bravo|e|eentertainment|oxygen(truecrime)?|golfchannel|msnbc|msnow|cnbc(world)?|universaltv)$/,
+  /^(foxnews(channel)?|foxbusiness|foxsports[12]|fs[12]|bigtennetwork)$/,
+  /^(ae|history2?|lifetime|lifetimemovienetwork|fyi)$/,
+  /^(amc|amcseries|ifc|sundancetv|wetv|bbcamerica)$/,
+  /^starz[a-z]*$/,
+  /^(nflnetwork|nflredzone|nbatv|mlbnetwork|nhlnetwork|yesnetwork|nesn|tennischannel)$/,
+  /^(axn|axnwhite|sonychannel|sonymovies)$/,
+  /^(skysports[a-z0-9]*|tntsports[a-z0-9]*|premiersports[0-9]*|skycinema[a-z0-9]*)$/,
+  /^(tsn[0-9]?|sportsnet[a-z0-9]*)$/,
+];
+/** the hosts that carry pay channels of three or more rival companies; `channel` is an iptv-org id ("HBOLatinAmerica.us") */
+export function rebroadcastHosts(streams: Pick<IptvStreamRow, 'channel' | 'url'>[]): Set<string> {
+  const owners = new Map<string, Set<number>>();
+  for (const s of streams) {
+    const id = (s.channel ?? '').replace(/\.[a-z]+$/i, '').replace(/(LatinAmerica|MiddleEast|Arabia|Europe|EMEA|Asia|Canada|UK)$/, '').toLowerCase();
+    const o = id ? PAY_OWNERS.findIndex((r) => r.test(id)) : -1;
+    if (o < 0) continue;
+    let h = '';
+    try { h = new URL(s.url).hostname.toLowerCase(); } catch { continue; }
+    const set = owners.get(h);
+    if (set) set.add(o); else owners.set(h, new Set([o]));
+  }
+  return new Set([...owners].filter(([, o]) => o.size >= 3).map(([h]) => h));
+}
+/** what the last sweep found with rebroadcastHosts (kept on disk with the sweep's other results) */
+let foundHosts: ReadonlySet<string> = new Set();
+export const setRebroadcastHosts = (hosts: Iterable<string>): void => { foundHosts = new Set(hosts); };
 export function isRestream(url: string): boolean {
   if (/\/iptv\/pluto\/[0-9a-f]{24}\.m3u8/i.test(url)) return false; // our own Pluto address (server/src/live/pluto.ts)
   let h = '';
   try { h = new URL(url).hostname.replace(/^\[|\]$/g, ''); } catch { return false; }
   // a bare public address (a private / loopback one is a test stand-in or the LAN, never a channel host)
-  return ((/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) && !isPrivateHost(h)) || RESTREAM_HOSTS.test(h);
+  return ((/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) && !isPrivateHost(h)) || RESTREAM_HOSTS.test(h) || foundHosts.has(h.toLowerCase());
 }
 export const RESTREAM_KEEP = /^espn/i;
 export function dropRestreams(pool: IptvEntry[], keep = RESTREAM_KEEP, pinned = PINNED_STREAMS): { pool: IptvEntry[]; dropped: number; channels: number } {
@@ -444,7 +481,7 @@ async function probeAll(entries: IptvEntry[], f: Fetch, concurrency = 24, timeou
 
 export interface IptvStatus { enabled: boolean; channels: number; candidates: number; refreshedAt?: number; error?: string; epg: boolean; countries: string[]; /** the channel check's tally (playing / hidden) */ check?: unknown }
 
-interface RefreshState { refreshedAt?: number; candidates?: number; alts?: [string, string[]][]; kicked?: { hash: string; at: number } }
+interface RefreshState { refreshedAt?: number; candidates?: number; alts?: [string, string[]][]; kicked?: { hash: string; at: number }; /** rebroadcastHosts of the last sweep */ rebroadcast?: string[] }
 
 export class IptvOrg {
   private m3u = '';
@@ -485,12 +522,13 @@ export class IptvOrg {
       if (this.m3u && typeof k.refreshedAt === 'number') this.st = { ...this.st, refreshedAt: k.refreshedAt, candidates: k.candidates ?? 0 };
       if (this.m3u && Array.isArray(k.alts)) this.altMap = new Map(k.alts);
       this.kicked = k.kicked;
+      if (Array.isArray(k.rebroadcast)) setRebroadcastHosts(k.rebroadcast);
     } catch { /* none yet: the first sweep writes it */ }
   }
   /** what a restart needs to skip a sweep that ran lately: when it ran, its alternative streams, and what Jellyfin was last told to read */
   private kicked?: RefreshState['kicked'];
   private saveState(): void {
-    const k: RefreshState = { refreshedAt: this.st.refreshedAt, candidates: this.st.candidates, alts: [...this.altMap], kicked: this.kicked };
+    const k: RefreshState = { refreshedAt: this.st.refreshedAt, candidates: this.st.candidates, alts: [...this.altMap], kicked: this.kicked, rebroadcast: [...foundHosts] };
     try { mkdirSync(this.dir, { recursive: true }); writeFileSync(join(this.dir, 'refresh-state.json'), JSON.stringify(k)); } catch { /* best effort */ }
   }
   /** ms until the next sweep is due: a playlist swept less than refreshHours ago is not swept again just because the server restarted */
@@ -917,6 +955,7 @@ export class IptvOrg {
     if (!this.cfg.enabled) return this.st;
     try {
       const [channels, streams, feeds, logos] = await Promise.all([this.json<IptvChannelRow[]>('channels'), this.json<IptvStreamRow[]>('streams'), this.json<IptvFeedRow[]>('feeds').catch(() => [] as IptvFeedRow[]), this.json<IptvLogoRow[]>('logos').catch(() => [] as IptvLogoRow[])]);
+      setRebroadcastHosts(rebroadcastHosts(streams));
       // probe a wider pool than we publish, so dead links don't leave holes
       this.hostHdrs = new Map();
       let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 }, this.hostHdrs);
