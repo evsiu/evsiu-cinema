@@ -51,6 +51,19 @@ const barFirst = (from: string, to: string): boolean => {
   return !!a && !!b && a !== b && !(typeof matchMedia !== 'undefined' && matchMedia('(max-width: 760px)').matches);
 };
 export const SLIDE_MS = 110;
+/** the longest a busy screen may take to draw the pressed tab before the page is built anyway */
+export const SLIDE_MAX_MS = 600;
+/** resolves once the underline has slid: counted from the first frame that shows the pressed tab, not from the press. On a slow or busy screen that
+ *  frame can come later than the whole slide takes, and the page was then built with the underline still on the old tab (24 Dec 2026, CI) */
+function slid(): Promise<void> {
+  return new Promise((res) => {
+    const cap = setTimeout(res, SLIDE_MAX_MS);
+    const go = (ms: number) => setTimeout(() => (clearTimeout(cap), res()), ms);
+    if (typeof requestAnimationFrame === 'undefined') go(SLIDE_MS);
+    // the first callback runs before the frame with the pressed tab is drawn, the second one after it
+    else requestAnimationFrame(() => requestAnimationFrame(() => go(SLIDE_MS - 16)));
+  });
+}
 /** a 4K TV box (the Zidoo): blending two full 3840 x 2160 pictures on every frame is too much, so a page changes in one step there. It still runs as a
  *  transition (without a fade, styles/glass-baked.css), so the old page shows until the new one's pictures are in; an in-page switch is applied at once */
 const noBlend = (): boolean => !!doc()?.documentElement?.classList?.contains('glass-baked');
@@ -189,8 +202,8 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
     return false;
   }
   const needs = prepare?.(to, from) ?? null;
-  const ready = barFirst(from, to) ? Promise.all([needs, new Promise<void>((res) => setTimeout(res, SLIDE_MS))]) : needs;
-  if (!ready) {
+  const bar = barFirst(from, to);
+  if (!needs && !bar) {
     // the new tab is marked in the same frame, not after the page is built (a phone's bar)
     pendingState = state;
     setPending(tabOf(from) && tabOf(to) ? to : null);
@@ -201,7 +214,9 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   // its underline slides), and the transition starts once it is in, so the frozen part of the switch is only drawing the page
   pendingState = state;
   setPending(to);
-  void Promise.race([ready, new Promise<void>((res) => setTimeout(res, PREP_MS))]).then(() => {
+  const ready = needs && Promise.race([needs, new Promise<void>((res) => setTimeout(res, PREP_MS))]);
+  const slide = bar ? slid() : null; // (after the mark: its first frame is the one that shows it)
+  void Promise.all([ready, slide]).then(() => {
     if (token !== prepToken) return;
     if (allowed()) start(update, true, () => token !== prepToken);
     else {

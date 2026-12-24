@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MAX_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -253,6 +253,33 @@ describe('the top bar answers first (TVs 23 Dec 2026, every device 24 Dec)', () 
     expect(fadePending()).toBe('/movies'); // not back to the old tab while the new page is being built
     fadeCommitted('/movies');
     expect(fadePending()).toBeNull();
+  });
+  it('a busy screen: the slide is counted from the first drawn frame', async () => {
+    vi.useFakeTimers();
+    narrow(false);
+    fakeDoc(true);
+    const frames: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    fadeLocation('/', '/movies', vi.fn());
+    await vi.advanceTimersByTimeAsync(300); // busy: no frame yet, the underline has not moved
+    expect(done).toHaveLength(0);
+    frames.shift()!();
+    frames.shift()!();
+    await vi.advanceTimersByTimeAsync(SLIDE_MS - 30);
+    expect(done).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(30);
+    expect(done).toHaveLength(1);
+    fadeCommitted('/movies');
+  });
+  it('a screen that never draws does not hold the page for ever', async () => {
+    vi.useFakeTimers();
+    narrow(false);
+    fakeDoc(true);
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    fadeLocation('/', '/movies', vi.fn());
+    await vi.advanceTimersByTimeAsync(SLIDE_MAX_MS + 10);
+    expect(done).toHaveLength(1);
+    fadeCommitted('/movies');
   });
   it('a phone has no underline: the tab is marked at once and nothing waits', () => {
     narrow(true);

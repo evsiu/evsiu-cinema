@@ -325,7 +325,10 @@ const noteRowHeight = (id: string, layout: string, shell: HTMLElement | null) =>
   const h = sec.offsetHeight;
   if (h <= 0) return;
   rowHeights.set(rowHeightKey(id), h);
-  kindHeights.set(kindHeightKey(layout), h);
+  // (a note that wraps under the title makes that one row taller, not its kind)
+  const head = sec.querySelector<HTMLElement>('.row-head');
+  const wrapped = head ? Math.max(0, head.offsetHeight - (head.querySelector<HTMLElement>('.row-title')?.offsetHeight ?? head.offsetHeight)) : 0;
+  kindHeights.set(kindHeightKey(layout), h - wrapped);
 };
 
 export function RowView({ row, index, onChanged, underHero = false }: { row: Row; index: number; onChanged?: () => void; /** the rows start below a full banner (Home, Movies, Shows, a service) */ underHero?: boolean }) {

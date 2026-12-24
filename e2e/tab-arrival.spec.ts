@@ -9,7 +9,7 @@ const LAYOUTS = [
   { name: 'computer', w: 1440, h: 900, q: '' },
 ] as const;
 
-async function open(page: Page, l: (typeof LAYOUTS)[number]): Promise<void> {
+async function open(page: Page, l: { w: number; h: number; q: string }): Promise<void> {
   await page.setViewportSize({ width: l.w, height: l.h });
   await page.goto(`/profiles?${l.q}mockSpeed=6`);
   await page.getByTestId('profile-edison').click();
@@ -37,7 +37,8 @@ for (const l of LAYOUTS)
     });
     expect(r.path).toBe('/mylist');
     expect(Math.abs(r.end - r.from)).toBeGreaterThan(100);
-    expect(Math.abs(r.atBuild - r.end), JSON.stringify(r)).toBeLessThan(3);
+    // (the slide eases out: on a loaded machine its last frame can be a few pixels short, which is not the jump this guards against)
+    expect(Math.abs(r.atBuild - r.end) / Math.abs(r.end - r.from), JSON.stringify(r)).toBeLessThan(0.05);
   });
 
 for (const l of LAYOUTS.slice(0, 2))
@@ -71,7 +72,8 @@ for (const l of LAYOUTS.slice(0, 2))
     expect(seen.filter((r) => r >= 0), seen.join(' ')).toEqual([0, 1, 2, 3]);
   });
 
-for (const l of LAYOUTS)
+// (the narrow TV: the note beside the first row's title wraps there, which makes that row taller than the ones below it)
+for (const l of [...LAYOUTS, { name: 'narrow TV', w: 900, h: 540, q: 'layout=tv&' }])
   test(`${l.name}: nothing moves when the rows below the screen are filled in`, async ({ page }) => {
     await open(page, l);
     const tops = await page.evaluate(async () => {
