@@ -8,7 +8,7 @@ import base, { desktopFirefox } from './playwright.xbrowser.config';
 // Run one: npx playwright test -c playwright.features.config.ts --project=safari zk-manage
 const MOCK = ['cinema', 'features', 'zk-manage', 'zk-download', 'r32-delete', 'b20-cancel', 'r9-avatar', 'r10-episodes', 'r38-customize', 'settings-calm', 'start-from-beginning', 'collections',
   'r13-brands', 'r14-ui', 'r16-quality', 'r21-sports', 'r30-ads', 'r33-autoplay', 'r35-mini-player', 'r39-record-game', 'round4', 'round5', 'zk-people', 'zk-search', 'click-target', 'b5-upnext-resume',
-  'pause-resume', 'r10-volume', 'lang-picker', 'browse-grid', 'tab-history', 'b19-sports-v2', 'b20-league-games', 'b21-sports-recording', 'setup-progress', 'c8-recovery', 'resume-reliability', 'party-two-homes', 'fade-press'];
+  'pause-resume', 'r10-volume', 'lang-picker', 'browse-grid', 'tab-history', 'b19-sports-v2', 'b20-league-games', 'b21-sports-recording', 'setup-progress', 'c8-recovery', 'resume-reliability', 'party-two-homes', 'fade-press', 'lost-part'];
 const LIVE = ['downloads', 'player-seamless', 'language-switch', 'c8-player', 'live', 'r12-janitor', 'b14-clear'];
 const mock = new RegExp(`/(${MOCK.join('|')})\\.spec\\.ts$`);
 const live = new RegExp(`/(${LIVE.join('|')})\\.live\\.spec\\.ts$|/live\\.spec\\.ts$`);
