@@ -72,27 +72,28 @@ export interface SubWindowOptions {
   keep?: number;
   /** a window that takes longer is cut there: its cues so far are kept (a long quiet stretch must not read on and on) */
   timeoutMs?: number;
-  run?: (args: string[], timeoutMs: number) => Promise<{ out: string; raw?: Buffer; complete: boolean }>;
+  run?: (args: string[], timeoutMs: number, signal?: AbortSignal) => Promise<{ out: string; raw?: Buffer; complete: boolean }>;
 }
 
 /** reads windows with ffmpeg; same window asked twice = one read; the last `keep` windows stay in memory */
 export class SubWindows {
   private cache = new Map<string, string | Buffer>();
-  private inflight = new Map<string, Promise<string | Buffer | null>>();
+  private inflight = new Map<string, { p: Promise<string | Buffer | null>; askers: number; stop: AbortController }>();
   private running = 0;
   private queue: (() => void)[] = [];
   stats = { reads: 0, hits: 0, failed: 0 };
   constructor(private o: SubWindowOptions = {}) {}
 
-  read(file: string, spec: string, win: number): Promise<string | null> {
-    return this.get(`${file}|${spec}|${win}`, windowArgs(file, spec, win), ({ out }) => vttOf(windowCues(parseVtt(out), win))) as Promise<string | null>;
+  read(file: string, spec: string, win: number, signal?: AbortSignal): Promise<string | null> {
+    return this.get(`${file}|${spec}|${win}`, windowArgs(file, spec, win), ({ out }) => vttOf(windowCues(parseVtt(out), win)), signal) as Promise<string | null>;
   }
 
-  readSup(file: string, spec: string, win: number): Promise<Buffer | null> {
-    return this.get(`${file}|${spec}|${win}|sup`, supArgs(file, spec, win), ({ raw }) => raw ?? Buffer.alloc(0)) as Promise<Buffer | null>;
+  readSup(file: string, spec: string, win: number, signal?: AbortSignal): Promise<Buffer | null> {
+    return this.get(`${file}|${spec}|${win}|sup`, supArgs(file, spec, win), ({ raw }) => raw ?? Buffer.alloc(0), signal) as Promise<Buffer | null>;
   }
 
-  private get(key: string, args: string[], make: (r: { out: string; raw?: Buffer }) => string | Buffer): Promise<string | Buffer | null> {
+  /** `signal`: this asker has gone (a jump). A read every asker has left is stopped, so it does not read on beside the picture's jump */
+  private get(key: string, args: string[], make: (r: { out: string; raw?: Buffer }) => string | Buffer, signal?: AbortSignal): Promise<string | Buffer | null> {
     const hit = this.cache.get(key);
     if (hit !== undefined) {
       this.stats.hits++;
@@ -100,29 +101,47 @@ export class SubWindows {
       this.cache.set(key, hit);
       return Promise.resolve(hit);
     }
-    const had = this.inflight.get(key);
-    if (had) return had;
-    const p = this.slot()
-      .then(() => (this.o.run ?? runFfmpeg(this.o.ffmpeg ?? 'ffmpeg'))(args, this.o.timeoutMs ?? 20_000))
-      .then(({ out, raw, complete }) => {
-        this.stats.reads++;
-        const vtt = make({ out, raw });
-        // a window cut short is served but not kept: the next ask reads it again (by then the mount has more of it cached)
-        if (complete) this.cache.set(key, vtt);
-        while (this.cache.size > (this.o.keep ?? 400)) this.cache.delete(this.cache.keys().next().value as string);
-        return vtt;
-      })
-      .catch(() => {
-        this.stats.failed++;
-        return null;
-      })
-      .finally(() => {
-        this.inflight.delete(key);
-        this.running--;
-        this.queue.shift()?.();
-      });
-    this.inflight.set(key, p);
-    return p;
+    if (signal?.aborted) return Promise.resolve(null);
+    let job = this.inflight.get(key);
+    if (!job) {
+      const stop = new AbortController();
+      const p = this.slot()
+        .then(() => {
+          if (stop.signal.aborted) throw new Error('nobody waits');
+          return (this.o.run ?? runFfmpeg(this.o.ffmpeg ?? 'ffmpeg'))(args, this.o.timeoutMs ?? 20_000, stop.signal);
+        })
+        .then(({ out, raw, complete }) => {
+          this.stats.reads++;
+          const vtt = make({ out, raw });
+          // a window cut short is served but not kept: the next ask reads it again (by then the mount has more of it cached)
+          if (complete) this.cache.set(key, vtt);
+          while (this.cache.size > (this.o.keep ?? 400)) this.cache.delete(this.cache.keys().next().value as string);
+          return vtt;
+        })
+        .catch(() => {
+          if (!stop.signal.aborted) this.stats.failed++;
+          return null;
+        })
+        .finally(() => {
+          if (this.inflight.get(key)?.p === p) this.inflight.delete(key);
+          this.running--;
+          this.queue.shift()?.();
+        });
+      job = { p, askers: 0, stop };
+      this.inflight.set(key, job);
+    }
+    const mine = job;
+    mine.askers++;
+    if (signal) {
+      const left = () => {
+        if (--mine.askers > 0) return;
+        if (this.inflight.get(key) === mine) this.inflight.delete(key); // someone asking from here on starts a new read
+        mine.stop.abort();
+      };
+      signal.addEventListener('abort', left, { once: true });
+      void mine.p.finally(() => signal.removeEventListener('abort', left));
+    }
+    return mine.p;
   }
 
   private slot(): Promise<void> {
@@ -135,7 +154,7 @@ export class SubWindows {
 }
 
 function runFfmpeg(bin: string) {
-  return (args: string[], timeoutMs: number): Promise<{ out: string; raw: Buffer; complete: boolean }> =>
+  return (args: string[], timeoutMs: number, signal?: AbortSignal): Promise<{ out: string; raw: Buffer; complete: boolean }> =>
     new Promise((resolve, reject) => {
       const proc = spawn(bin, args, { stdio: ['ignore', 'pipe', 'ignore'] });
       const chunks: Buffer[] = [];
@@ -144,6 +163,7 @@ function runFfmpeg(bin: string) {
         cut = true;
         proc.kill('SIGKILL');
       }, timeoutMs);
+      signal?.addEventListener('abort', () => proc.kill('SIGKILL'), { once: true });
       proc.stdout.on('data', (c: Buffer) => chunks.push(c));
       proc.on('error', (e) => (clearTimeout(t), reject(e)));
       proc.on('close', (code) => {
