@@ -3,7 +3,6 @@
 // remuxed live channel plays in a Multiview tile on Chrome too (it used to get <video src=*.m3u8> and stay black).
 import type Hls from 'hls.js';
 import type { ErrorData, HlsConfig } from 'hls.js';
-import type { SeekWatchHls } from './hlsTuning';
 
 type HlsCtor = typeof Hls;
 
@@ -19,6 +18,78 @@ export interface AttachOptions {
   /** hls.js could not be loaded (offline chunk, the single-file demo) */
   onLoadError?: (e: Error) => void;
 }
+
+/** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
+const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
+
+/**
+ * Buffer lengths that fit the browser's media buffer at this bitrate. Chrome holds ~150 MB of video per element; a 4K remux at
+ * 30-60 Mbps fills that with ~20-40 s, so the 60 s ahead + 20 s behind defaults overflowed (12 Dec, The Odyssey in Chrome: "The
+ * SourceBuffer is full" every few seconds, the same 20-60 MB piece fetched twice, from Usenet, while the next jump waited).
+ * Seconds that fit `budgetBytes` in total: a short stretch behind (the 10 s back button), the rest ahead.
+ */
+export function vodBufferFor(bitsPerSec: number, budgetBytes = HLS_DEFAULTS.maxBufferSize ?? 120e6): { maxBufferLength: number; backBufferLength: number } {
+  const base = { maxBufferLength: HLS_DEFAULTS.maxBufferLength ?? 60, backBufferLength: HLS_DEFAULTS.backBufferLength ?? 20 };
+  if (!(bitsPerSec > 0)) return base;
+  const total = (budgetBytes * 8) / bitsPerSec;
+  if (total >= base.maxBufferLength + base.backBufferLength) return base;
+  const back = Math.round(Math.min(base.backBufferLength, Math.max(4, total * 0.2)));
+  return { maxBufferLength: Math.round(Math.max(12, Math.min(base.maxBufferLength, total - back))), backBufferLength: back };
+}
+
+/** the slice of hls.js the seek watchdog needs (a fake in the unit test) */
+export interface SeekWatchHls {
+  on(ev: string, fn: (ev: string, data: { frag?: { type?: string } }) => void): void;
+  off(ev: string, fn: (ev: string, data: { frag?: { type?: string } }) => void): void;
+  /** hls.js's main (picture) loader: restarting it alone leaves the sound's request in flight */
+  streamController?: { startLoad?: (pos: number) => void };
+}
+
+/**
+ * After a jump the picture's loader must ask for the new spot at once. 12 Dec (The Odyssey, Chrome): after an audio switch it
+ * asked for nothing for 20 s, until the stall check restarted every loader (and with them the sound's request in flight). Now a
+ * jump that has not asked for a picture piece within `afterMs`, while the element still waits, restarts the picture's loader alone
+ * at the playhead. Returns the detach.
+ */
+export function watchSeekLoads(h: SeekWatchHls, events: { FRAG_LOADING: string }, v: HTMLVideoElement, afterMs = 2500, onKick?: (t: number) => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // when the last main piece was asked for. hls.js hears 'seeking' first (its listener was added at attachMedia) and may ask
+  // for the new spot's piece in that same task, before ours runs: a piece asked for just before our 'seeking' counts too
+  // (12 Dec live: the watchdog cut a jump's first piece in flight after 2.5 s and asked for it again)
+  let mainAt = -Infinity;
+  const onFrag = (_e: string, d: { frag?: { type?: string } }) => {
+    if (d.frag?.type === 'main') mainAt = performance.now();
+  };
+  const onSeeking = () => {
+    const seekAt = performance.now();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (mainAt >= seekAt - 50 || v.readyState >= 3) return;
+      const sc = h.streamController;
+      if (typeof sc?.startLoad !== 'function') return;
+      onKick?.(v.currentTime);
+      sc.startLoad(v.currentTime);
+    }, afterMs);
+  };
+  h.on(events.FRAG_LOADING, onFrag);
+  v.addEventListener('seeking', onSeeking);
+  return () => {
+    clearTimeout(timer);
+    h.off(events.FRAG_LOADING, onFrag);
+    v.removeEventListener('seeking', onSeeking);
+  };
+}
+
+/** VOD only: a cold Usenet article fetch + an ffmpeg start can take well over hls.js's default 10 s to first byte, which aborted
+ *  and retried the first segment / playlist. Same retry counts as the hls.js 1.7 defaults; live keeps its own settings. */
+const VOD_LOAD_POLICIES = {
+  fragLoadPolicy: {
+    default: { maxTimeToFirstByteMs: 30000, maxLoadTimeMs: 120000, timeoutRetry: { maxNumRetry: 4, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 6, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
+  },
+  playlistLoadPolicy: {
+    default: { maxTimeToFirstByteMs: 20000, maxLoadTimeMs: 20000, timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 }, errorRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 8000 } },
+  },
+} as unknown as Partial<HlsConfig>;
 
 /** live callers (the player's live branch, live preview tiles) tune the live edge / start rendition; they keep hls.js's own load policies */
 function isLiveConfig(c: Partial<HlsConfig> | undefined): boolean {
@@ -66,29 +137,27 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
     return () => void (destroyed = true);
   }
   // the single-file demo never streams HLS; the constant check lets the bundler drop hls.js from it
-  (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : Promise.all([import('hls.js'), import('./hlsTuning')])).then(
-    ([{ default: Ctor, FetchLoader }, tuning]) => {
+  (import.meta.env.VITE_DEMO === '1' ? Promise.reject(new Error('no HLS in demo')) : import('hls.js')).then(
+    ({ default: Ctor }) => {
       if (destroyed) return;
       if (!Ctor.isSupported()) {
         v.src = url;
         return;
       }
-      const sound = tuning.soundFirstLoader(FetchLoader);
-      h = new Ctor({ startPosition: o.startSec || -1, ...tuning.HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : { ...tuning.VOD_LOAD_POLICIES, fLoader: sound.fLoader }), ...o.config });
-      sound.watch(h as never, Ctor.Events.INIT_PTS_FOUND);
+      h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(isLiveConfig(o.config) ? {} : VOD_LOAD_POLICIES), ...o.config });
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
         if (destroyed || !data.fatal) return;
         o.onFatal?.(data, Ctor);
       });
       if (o.onFragLoaded) h.on(Ctor.Events.FRAG_LOADED, () => o.onFragLoaded?.());
-      // VOD: size the buffer to the stream's bitrate (hlsTuning.ts vodBufferFor) unless the caller set its own lengths
+      // VOD: size the buffer to the stream's bitrate (vodBufferFor) unless the caller set its own lengths
       if (!isLiveConfig(o.config) && o.config?.maxBufferLength === undefined) {
         const hh = h;
-        unwatch = tuning.watchSeekLoads(hh as unknown as SeekWatchHls, Ctor.Events, v, 2500, (t) => console.info('[hls] picture loader restarted after a jump at', t.toFixed(1)));
+        unwatch = watchSeekLoads(hh as unknown as SeekWatchHls, Ctor.Events, v, 2500, (t) => console.info('[hls] picture loader restarted after a jump at', t.toFixed(1)));
         hh.on(Ctor.Events.MANIFEST_PARSED, (_e, d) => {
           const bps = Math.max(0, ...d.levels.map((l) => Math.max(l.bitrate || 0, l.averageBitrate || 0)));
-          const fit = tuning.vodBufferFor(bps);
+          const fit = vodBufferFor(bps);
           hh.config.maxBufferLength = fit.maxBufferLength;
           hh.config.maxMaxBufferLength = fit.maxBufferLength;
           hh.config.backBufferLength = fit.backBufferLength;

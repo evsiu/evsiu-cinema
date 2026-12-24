@@ -33,14 +33,14 @@ Shots: `before-*` / `after-*` for `tv1080`, `tv720`, `desk` x `vod`, `live`; `af
 ```
 BAR HIDDEN (playing, timer ran out)
   Down / Up        reveal bar, cursor on SCRUBBER (Live: Play)         [was: Down opened the top strip]
-  Left / Right     the same + one seek step (VOD); Live: reveal only
+  Left / Right     the same + one seek step (Live too, inside what the server keeps)
   OK               reveal + toggle play/pause
   Skip / Up-Next card has the cursor: its own arrows; Down goes to the bar
 BAR SHOWN
   rows (top->bottom): [tab strip, only via Up] -> scrub bar (Live: channel row) -> controls -> More row
   Up   at the top edge of the bar -> open the tab strip (cursor on its Info tab);  otherwise one row up (engine geometry)
   Down at the bottom edge -> nothing (never opens the strip);                      otherwise one row down
-  Left / Right  the control's own (seek steps 10,10,20,20,30,30,30,60 s while pressed in a row; one seek lands 600 ms after the last press)
+  Left / Right  the control's own (seek steps 10,10,20,20,30,30,30,60 s while pressed in a row; the first press lands at once where the film is loaded, else one seek 350 ms after the last press)
   cursor lost (bar hid under it, element unmounted): the first arrow puts it back on the scrub bar
 INSIDE strip / panel / More row / volume slider: the engine / the control keep their arrows
 MODAL (resume, still watching, burn-in ask): every arrow and OK is the modal's

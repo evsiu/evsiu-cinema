@@ -144,6 +144,7 @@ import com.evsiu.cinema.core.Segments
 import com.evsiu.cinema.core.ServerCheck
 import com.evsiu.cinema.core.SessionActions
 import com.evsiu.cinema.core.StallWatch
+import com.evsiu.cinema.core.StepLander
 import com.evsiu.cinema.core.SubtitleLook
 import com.evsiu.cinema.core.SubtitlePick
 import com.evsiu.cinema.core.TrackMatch
@@ -199,7 +200,6 @@ class PlayerActivity : TvActivity(), Player.Listener {
         /** the reduced-sound notice was shown in this app start (tellBareSink) */
         private var bareSinkTold = false
         private const val HIDE_AFTER_MS = 5000L
-        private const val SCRUB_COMMIT_MS = 700L
         private const val TUNE_TIMEOUT_MS = 20_000L
         private const val SAFE_START_MS = 12_000L
         private const val AD_TICK_MS = 50L
@@ -298,6 +298,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private var initialTracksApplied = false
     private var lastFps = 0f
     private var scrubTarget: Long? = null
+    private val steps = StepLander()
     private var activeSegment: SegmentSpec? = null
     private var subtitleIndex = -1
 
@@ -519,6 +520,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         initialTracksApplied = false
         lastFps = 0f
         scrubTarget = null
+        steps.rest(-1L)
         activeSegment = null
         retryPending = false
         goodSince = 0L
@@ -1846,6 +1848,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val p = player ?: return
         ui.removeCallbacks(commitScrub)
         scrubTarget = null
+        steps.rest(-1L)
         scrub.scrubMs = null
         updateTrick(null)
         lastSeekAt = SystemClock.elapsedRealtime()
@@ -2700,8 +2703,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scrub.scrubMs = t
         elapsed.text = if (isLive) LiveShift.behindLabel(LiveShift.behindMs(liveDefaultMs(p), t)) else formatClock(t)
         updateTrick(t)
+        if (steps.press(p.currentPosition, t, p.bufferedPosition)) seekTo(t)
         ui.removeCallbacks(commitScrub)
-        ui.postDelayed(commitScrub, SCRUB_COMMIT_MS)
+        ui.postDelayed(commitScrub, StepLander.REST_MS)
         scheduleHide()
     }
 
@@ -2711,7 +2715,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scrubTarget = null
         scrub.scrubMs = null
         updateTrick(null)
-        seekTo(t)
+        if (steps.rest(t)) seekTo(t)
     }
 
     private fun skipSegment() {
@@ -3454,6 +3458,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     /** a finger on the scrub bar: follows it with the preview, seeks when it lifts */
     private fun touchScrub(ms: Long?, done: Boolean) {
+        steps.rest(-1L)
         ui.removeCallbacks(commitScrub)
         ui.removeCallbacks(hide)
         if (ms == null) {
@@ -3688,6 +3693,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             scrubTarget != null -> {
                 ui.removeCallbacks(commitScrub)
                 scrubTarget = null
+                steps.rest(-1L)
                 scrub.scrubMs = null
                 updateTrick(null)
             }

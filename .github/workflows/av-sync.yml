@@ -4,9 +4,9 @@ name: AV sync
 
 on:
   push:
-    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "web/src/player/hls.ts", "web/src/player/hlsTuning.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   pull_request:
-    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "web/src/player/hls.ts", "web/src/player/hlsTuning.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
+    paths: ["server/src/playback/audiohls.ts", "server/src/playback/fmp4.ts", "server/src/app.ts", "tests/av-sync/**", ".github/workflows/av-sync.yml"]
   workflow_dispatch:
     inputs:
       seconds:
@@ -33,8 +33,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: ffmpeg
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && ffmpeg -version | head -1
-      - name: No start freezes while sound and picture arrive (real Chrome, on the runner already)
-        run: npx tsx tests/av-sync/start-race.ts
       - name: Synthetic clips
         run: bash tests/av-sync/clips.sh av-clips "${{ inputs.seconds || '600' }}"
       - name: Jellyfin 10.11.11 on the clips

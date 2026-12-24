@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { chunkFor, vodBufferFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hlsTuning';
+import { vodBufferFor, watchSeekLoads, type SeekWatchHls } from '../../web/src/player/hls';
 
 describe('VOD buffer fits the browser buffer (vodBufferFor)', () => {
   it('keeps the 60 s ahead / 20 s behind defaults for ordinary bitrates', () => {
@@ -69,18 +69,5 @@ describe('a jump always asks for the picture (watchSeekLoads)', () => {
     vi.advanceTimersByTime(2600);
     expect(startLoad).toHaveBeenCalledWith(4433);
     vi.useRealTimers();
-  });
-});
-
-describe('sound is passed on as it arrives', () => {
-  it('from 4 KB for sound (a whole piece of stereo is under hls.js\'s own 128 KB); picture and init pieces as hls.js has them', () => {
-    expect(chunkFor('audio', 131072)).toBe(4096);
-    expect(chunkFor('main', 131072)).toBe(131072);
-    expect(chunkFor('audio', Infinity)).toBe(Infinity);
-    expect(chunkFor('audio', undefined)).toBeUndefined();
-  });
-  it('whole until the picture\'s clock is known: a late part overtook the ones hls.js had parked and the start froze', () => {
-    expect(chunkFor('audio', 131072, false)).toBe(Infinity);
-    expect(chunkFor('main', 131072, false)).toBe(131072);
   });
 });

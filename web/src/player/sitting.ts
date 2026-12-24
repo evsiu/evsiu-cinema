@@ -64,3 +64,41 @@ export class SkipJoiner {
     return gap < SKIP_JOIN_MS ? 'join' : 'now';
   }
 }
+
+/** steps on the play bar (a remote's or keyboard's arrows): this long after the last press the bar counts as let go. A thumb pressing
+ *  again and again leaves 150-300 ms between presses */
+export const STEP_REST_MS = 350;
+/** a step back this short is still on the server (it was just played), so it opens as fast as what the player holds */
+const JUST_PLAYED_SEC = 30;
+
+/**
+ * Steps on the play bar. Every press used to wait 0.6 s (TV app: 0.7 s) before anything moved, also into a part the player already
+ * held, which opens in under 0.1 s (24 Dec, measured). Now the first press of a row lands at once when its spot is ready; the presses
+ * after it add up and land as one jump when they stop, so a row of presses into parts not loaded still asks the server once.
+ */
+export class StepLander {
+  private landed: number | null = null;
+  private busy = false;
+  /** true = go to `target` now. Either way `rest()` comes STEP_REST_MS after the last press */
+  press(from: number, target: number, bufferedTo: number): boolean {
+    const first = !this.busy;
+    this.busy = true;
+    if (!first) return false;
+    const now = target >= from ? target <= bufferedTo : from - target <= JUST_PLAYED_SEC;
+    if (now) this.landed = target;
+    return now;
+  }
+  /** the presses stopped (or OK, or a finger took over) at `target`: true = it still has to go there */
+  rest(target: number): boolean {
+    const go = this.landed !== target;
+    this.landed = null;
+    this.busy = false;
+    return go;
+  }
+}
+
+/** how far the player holds the film without a gap from where it is (s) */
+export function bufferedTo(v: { currentTime: number; buffered: TimeRanges }): number {
+  for (let i = 0; i < v.buffered.length; i++) if (v.currentTime >= v.buffered.start(i) - 0.1 && v.currentTime <= v.buffered.end(i)) return v.buffered.end(i) - 0.5;
+  return v.currentTime;
+}

@@ -65,8 +65,6 @@ services:
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}                   # the Access application's AUD tag
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-media.evsiu.com}                   # extra host names besides PUBLIC_URL, IPs, *.ts.net (DNS-rebinding guard)
       TUNNEL_STREAMING: block
-      # a jump's first picture piece straight from Jellyfin's transcode folder as ffmpeg writes it (server/src/playback/firstpiece.ts)
-      JF_TRANSCODES: /jf-transcodes
       REQUIRE_ACCESS_ON_TUNNEL: "true"
       DEFAULT_MAX_STREAMS: "2"
       DEFAULT_REMOTE_MBPS: "8"
@@ -78,7 +76,6 @@ services:
       - /mnt/apps/appdata/evsiu-cinema/cache:/cache
       - /mnt/apps/appdata/evsiu-cinema/heads:/heads
       - /mnt/apps/appdata/evsiu-cinema/apk:/apk:ro
-      - /mnt/apps/appdata/jellyfin-transcode:/jf-transcodes:ro   # Jellyfin's /cache/transcodes
       - /mnt/tank/backups/evsiu-cinema:/backups
       - /mnt/tank/media:/media:ro
       - type: bind                        # the rclone mount (evsiu-ondemand app); rslave: a remount reaches us
