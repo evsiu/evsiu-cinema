@@ -67,6 +67,16 @@ object AppUpdate {
         return if (ServerCheck.sameOrigin(b, url)) url else null
     }
 
+    /**
+     * What people see of a version name: the release number, the same on every device ("0.18.8"). Builds between releases add a
+     * build number ("0.18.8-381"), which only logs show. Names from before 24 Dec 2026 ("0.1.0-main.374") say nothing: "".
+     */
+    fun shownVersion(name: String): String =
+        name.substringBefore('-').takeIf { Regex("""\d+\.\d+\.\d+""").matches(it) && it != "0.1.0" } ?: ""
+
+    /** the version to name in an offer, "" when the number people see stays the same (a build between two releases) */
+    fun offeredVersion(offered: String, installed: String): String = shownVersion(offered).takeIf { it != shownVersion(installed) } ?: ""
+
     fun isNewer(remoteVersionCode: Long, installedVersionCode: Long): Boolean = remoteVersionCode > installedVersionCode
 
     /**

@@ -44,6 +44,7 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
+          HOME_TOKEN: '${{ secrets.HOME_RELEASE_TOKEN }}' # only if evsiu/evsiu-home is private
           BUMP: '${{ github.event.inputs.bump || ''patch'' }}'
           SHIP_WITHOUT_APPROVED: '${{ github.event.inputs.ship_without_approved || ''false'' }}'
         run: node scripts/release-plan.mjs >> "$GITHUB_OUTPUT"
