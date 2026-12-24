@@ -2,6 +2,7 @@
 // change the media element's volume (ramped, no clicks), the level is a fill, and it persists across a reload
 // (this device's localStorage only). Phones keep Mute only and always play at full (iOS has no page-controlled volume).
 import { expect, test, type Page } from '@playwright/test';
+import { mobile } from './support/phone';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -100,7 +101,7 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
 });
 
 test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...mobile(browser.browserType().name()), userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
   await signIn(page);
   await play(page);
@@ -111,7 +112,7 @@ test('player volume on a phone: Mute only, no slider', async ({ browser }) => {
 });
 
 test('a phone always plays at full level: a level saved earlier (or on a computer) never turns it down', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...mobile(browser.browserType().name()), userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   const page = await ctx.newPage();
   await signIn(page);
   await page.evaluate(() => localStorage.setItem('evsiu.cinema.player.volume', JSON.stringify({ v: 30, muted: true })));

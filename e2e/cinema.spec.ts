@@ -1,5 +1,6 @@
 // End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
 import { expect, test, type Page } from '@playwright/test';
+import { isMobile } from './support/phone';
 import { leavePlayer } from './support/player';
 import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
@@ -150,9 +151,7 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   const lift = await card.locator('.fx-lift').evaluate((el) => getComputedStyle(el).transform);
   expect(lift).not.toBe('none');
   await expect(card.locator('.card-meta')).toHaveCSS('opacity', '1');
-  // (a screen without a mouse shows every title, and Firefox without a window says it has none)
-  const touch = await page.evaluate(() => matchMedia('(hover: none)').matches);
-  await expect(page.locator('.poster-card:not(.is-focused) .card-meta').first()).toHaveCSS('opacity', touch ? '1' : '0');
+  await expect(page.locator('.poster-card:not(.is-focused) .card-meta').first()).toHaveCSS('opacity', '0');
   await expect.poll(() => page.locator('.page-backdrop .pb-layer.on img').count(), { timeout: 3000 }).toBeGreaterThan(0);
 });
 
@@ -385,7 +384,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
 });
 
 test.describe('phone 390×844 (touch)', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile, deviceScaleFactor: 2 });
   test('home / search / title / player at phone width', async ({ page }) => {
     await signIn(page, 'guest');
     const noHScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

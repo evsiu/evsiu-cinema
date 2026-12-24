@@ -3113,6 +3113,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
     },
     ended: () => {
+      // nothing has played yet: the saved place is past the end of this copy (a shorter cut than last time). Safari and Firefox report the
+      // end at once, Chrome only after a play(), and the player closed itself under the "Resume?" question. It starts from the beginning
+      // instead, as Chrome does.
+      if (!started.current && !session.live && session.startSec > 0) {
+        if (holdsPlayback()) return;
+        video.current!.currentTime = 0;
+        return ensurePlaying('past-end');
+      }
       report('stop');
       if (sleep?.kind === 'episode') {
         setSleep(null);

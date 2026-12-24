@@ -105,7 +105,7 @@ html.layout-tv .lv2 .channel-tile { padding: 1rem; gap: 1.1rem; align-items: cen
 html.layout-tv .lv2 .ct-art { width: 9.6rem; height: auto; aspect-ratio: 16 / 9; }
 @supports not (aspect-ratio: 1 / 1) { html.layout-tv .lv2 .ct-art { height: 5.4rem; } }
 html.layout-tv .lv2 .ct-meta { gap: 0.35rem; }
-html.layout-tv .lv2 .ct-name { font-size: max(var(--tv-lab), 0.9rem); color: rgba(235, 240, 255, 0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.layout-tv .lv2 .ct-name { font-size: max(var(--tv-lab), 0.9rem); color: rgba(235, 240, 255, 0.62); line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 html.layout-tv .lv2 .ct-now { font-size: max(26px, 1.2rem); color: #fff; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 html.layout-tv .lv2 .ct-next { font-size: max(var(--tv-lab), 0.85rem) !important; color: rgba(235, 240, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the VPN mark goes top left on the picture, clear of the number (bottom left) and the star (top right) */

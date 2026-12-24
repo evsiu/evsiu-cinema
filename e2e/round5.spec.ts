@@ -2,6 +2,7 @@
 // On-demand resume, Live TV (guide → tune → zap → record → recordings) and admin security. Also writes the
 // r5-*.png screenshots at 1920×1080.
 import { expect, test, type Page } from '@playwright/test';
+import { isMobile } from './support/phone';
 import { mkdirSync } from 'node:fs';
 import { press } from './support/dpad';
 
@@ -178,7 +179,7 @@ test('admin security: two-factor enrol with the demo code; the activity log reco
 });
 
 test.describe('phone 390×844', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile });
   test('round-5 screens fit the width (no page-wide horizontal scroll); the programme sheet stays on screen', async ({ page }) => {
     await signIn(page);
     for (const path of ['/live', '/live/recordings', '/live/channels', '/profiles/new', '/profiles/manage', '/settings', '/settings/picture', '/invite']) {

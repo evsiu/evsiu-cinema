@@ -6,8 +6,9 @@ const SHOTS = process.env.SHOTS;
 const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: `${SHOTS}/${name}.png` })));
 const BAD = /whole season|get season|get all|prepare season|download season|download all/i;
 
-/** the browser's storage estimate is the sandbox disk's: pin it so the guard is tested, not the machine */
-const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([u, q]) => { Object.defineProperty(navigator.storage, 'estimate', { value: async () => ({ usage: u, quota: q }), configurable: true }); }, [usage, quota] as const);
+/** the browser's storage estimate is the sandbox disk's: pin it so the guard is tested, not the machine (on the prototype: Safari makes
+ *  navigator.storage anew once nothing holds it, and the pin went with the old one) */
+const disk = (page: Page, usage: number, quota: number) => page.addInitScript(([u, q]) => { Object.defineProperty(StorageManager.prototype, 'estimate', { value: async () => ({ usage: u, quota: q }), configurable: true }); }, [usage, quota] as const);
 
 async function signIn(page: Page, who = 'edison', q = '') {
   await page.goto(`/profiles?mockSpeed=6${q}`);

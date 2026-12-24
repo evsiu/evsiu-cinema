@@ -70,6 +70,9 @@ jobs:
       - run: npx playwright test -c playwright.xbrowser.config.ts ${{ matrix.projects }} --trace off
         env:
           CI: "true"
+      # what was on screen when a test failed (the page as text), in the log itself
+      - if: failure()
+        run: find test-results -name error-context.md | head -12 | while read -r f; do echo "== $f"; head -c 5000 "$f"; echo; done
 
   # downloading, removing, cancelling, managing, watch parties, sports, languages ...: the everyday features on the two other engines
   features:
@@ -92,7 +95,19 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps ${{ matrix.install }}
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      # the machine has no sound card, and Firefox then never starts Web Audio (the sound effects): a silent sound server
+      - name: ffmpeg and a silent sound server
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          # left alone it holds two seconds of sound (a real card: a few hundredths), and Firefox's picture waits for the sound after every
+          # skip, so each one measured 1.9 s. One player that asks for a short delay keeps it short for all
+          (setsid nohup pacat --playback --raw --latency-msec=40 /dev/zero > /dev/null 2>&1 &)
+          sleep 2 && pactl list sinks | grep 'Latency:'
+          pactl info | grep 'Default Sink'
       - run: npx playwright test -c playwright.features.config.ts --project=${{ matrix.project }} --project=${{ matrix.project }}-live --shard=${{ matrix.shard }}/3 --trace off
         env:
           CI: "true"
+      # what was on screen when a test failed (the page as text), in the log itself
+      - if: failure()
+        run: find test-results -name error-context.md | head -12 | while read -r f; do echo "== $f"; head -c 5000 "$f"; echo; done

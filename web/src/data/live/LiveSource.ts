@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { isSlow, Lane } from './slowLane';
 import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
@@ -185,7 +186,8 @@ export class LiveSource implements CinemaSource {
       try {
         const e = early;
         early = undefined;
-        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const ask = () => fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        res = e ? await e : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
@@ -417,10 +419,18 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
     return r?.trailer ?? null;
   }
+  private previewAsks: AbortController[] = [];
+  private slow = new Lane();
   /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
   async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number; native?: boolean } = {}): Promise<PreviewStatus | null> {
     const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined, n: opts.native ? '1' : undefined };
-    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true });
+    // the server may hold the answer for seconds while it looks for the clip, also after the tile was left: at most three open, the oldest
+    // gives way (the server keeps looking, and the next ask finds it)
+    const stop = new AbortController();
+    if (this.previewAsks.push(stop) > 3) this.previewAsks.shift()!.abort();
+    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true, signal: stop.signal }).finally(() => {
+      this.previewAsks = this.previewAsks.filter((x) => x !== stop);
+    });
     if (!r || typeof r.ready !== 'boolean') return null;
     return r.url ? { ...r, url: this.base + r.url } : r;
   }

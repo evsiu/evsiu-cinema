@@ -4,6 +4,7 @@
 //     the button stays on Pause through the reconnect, and the new session plays from the paused spot;
 //   - the section marks stay visible over the played (blue) part of the bar.
 import { expect, test, type Page } from '@playwright/test';
+import { mobile } from './support/phone';
 
 type W = Record<string, unknown>;
 const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);
@@ -149,7 +150,7 @@ test('desktop: a click anywhere on the picture plays / pauses (like YouTube); a 
 });
 
 test('phone: a tap on the picture shows the controls and keeps playing', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...mobile(browser.browserType().name()) });
   const page = await ctx.newPage();
   await signIn(page);
   await page.goto('/play/m-glasshouse?restart=1');

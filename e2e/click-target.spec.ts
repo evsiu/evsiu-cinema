@@ -4,6 +4,7 @@
 //  - a pointer press left the D-pad ring where the page put it (Home: the hero's Play), so the next Enter / OK started the hero title;
 //  - every visible control must be the element the pointer hits at its centre: no overlay, scrim or hidden layer may sit on top of one.
 import { expect, test, type Page } from '@playwright/test';
+import { mobile } from './support/phone';
 import { waitForPlayback } from './support/player';
 
 async function signIn(page: Page, q = '') {
@@ -127,7 +128,7 @@ for (const [name, size] of Object.entries(SIZES)) {
   test(`hit test, ${name}: every visible control is what a click at its centre lands on`, async ({ browser }) => {
     test.setTimeout(240_000);
     const touch = name === 'phone' || name === 'tablet';
-    const ctx = await browser.newContext({ viewport: size, hasTouch: touch, ...(browser.browserType().name() === 'firefox' ? {} : { isMobile: name === 'phone' }) });
+    const ctx = await browser.newContext({ viewport: size, hasTouch: touch, ...(name === 'phone' ? mobile(browser.browserType().name()) : {}) });
     const page = await ctx.newPage();
     const q = name === 'tv' ? '?layout=tv' : '';
     await signIn(page, q);

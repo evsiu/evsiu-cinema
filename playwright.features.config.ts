@@ -1,5 +1,5 @@
 import { devices } from '@playwright/test';
-import base from './playwright.xbrowser.config';
+import base, { desktopFirefox } from './playwright.xbrowser.config';
 
 // Every everyday feature on Safari's and Firefox's engines too. These specs were written on Chromium (playwright.config.ts runs them there);
 // until 24 Dec 2026 downloading, removing, cancelling, managing, watch parties, sports, the language picker and more had never run anywhere
@@ -30,8 +30,8 @@ export default {
   }],
   projects: [
     { name: 'safari', testMatch: mock, use: { ...devices['Desktop Safari'], ...size } },
-    { name: 'firefox', testMatch: mock, use: { ...devices['Desktop Firefox'], ...size } },
+    { name: 'firefox', testMatch: mock, use: { ...devices['Desktop Firefox'], ...desktopFirefox, ...size } },
     { name: 'safari-live', testMatch: live, use: { ...devices['Desktop Safari'], ...size, baseURL: LIVE_URL } },
-    { name: 'firefox-live', testMatch: live, use: { ...devices['Desktop Firefox'], ...size, baseURL: LIVE_URL } },
+    { name: 'firefox-live', testMatch: live, use: { ...devices['Desktop Firefox'], ...desktopFirefox, ...size, baseURL: LIVE_URL } },
   ],
 };

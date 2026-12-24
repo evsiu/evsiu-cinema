@@ -2,13 +2,14 @@
 // The fake Jellyfin serves a small MP4 (direct play), so this exercises the licence API, the Cache API store, the
 // service worker's /_dl/ route with Range, the Downloads page and the offline player.
 import { expect, test, type Page } from '@playwright/test';
+import { reach } from './support/gone';
 
 test.describe.configure({ mode: 'serial' });
 // the suite blocks service workers by default; offline playback needs one
 test.use({ serviceWorkers: 'allow' });
 
-async function signIn(page: Page) {
-  await page.goto('/profiles');
+async function signIn(page: Page, base = '') {
+  await page.goto(`${base}/profiles`);
   await page.getByTestId('profile-edison').click();
   if (await page.getByTestId('pin-password').count()) {
     await page.getByTestId('pin-password').fill('1234');
@@ -17,7 +18,8 @@ async function signIn(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
-test('download a movie, play it offline, delete it', async ({ page, context }) => {
+test('download a movie, play it offline, delete it', async ({ page, context, baseURL }) => {
+  const server = await reach(context, baseURL!, process.env.RELAY === '1' || undefined);
   // the browser's storage quota follows the machine's free disk (a CI runner has about 1 GB): this spec is about the download,
   // not the space check (tests/unit covers plan.ts), so the device reports room for the plan's estimate
   await context.addInitScript(() => {
@@ -25,8 +27,8 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
     const real = st?.estimate?.bind(st);
     if (st && real) st.estimate = async () => ({ ...(await real()), quota: 50 * 1024 ** 3 });
   });
-  await signIn(page);
-  await page.goto('/title/movie/tmdb-movie-900001');
+  await signIn(page, server.base);
+  await page.goto(`${server.base}/title/movie/tmdb-movie-900001`);
   await page.getByTestId('title-download').click(); // the Download button on the movie page (no longer inside the ... menu)
   await page.getByTestId('dl-q-small').click();
   // Start is offered once the device's free space has been read (a slow runner clicked it while it was still disabled and the sheet stayed open)
@@ -42,7 +44,7 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await expect(item.locator('.dl-state')).toContainText(/Watch within 1\d days/, { timeout: 60_000 });
 
   // network gone: the list and the file still work
-  await context.setOffline(true);
+  await server.gone();
   await page.reload();
   await expect(page.getByTestId('offline-app')).toBeVisible({ timeout: 45_000 });
   await page.locator('[data-testid^="download-play-"]').first().click();
@@ -55,7 +57,7 @@ test('download a movie, play it offline, delete it', async ({ page, context }) =
   await expect(page.locator('.dl-state').first()).toContainText(/Leaves in/);
 
   // back online: the app replaces the offline screen by itself
-  await context.setOffline(false);
+  await server.back();
   await expect(page.getByTestId('downloads-page')).toBeVisible({ timeout: 60_000 });
 
   // delete
