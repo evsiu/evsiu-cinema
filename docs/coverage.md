@@ -22,7 +22,13 @@ Samsung* = `playwright.xbrowser.config.ts` (iPhone and iPad size on Safari's eng
 | Sports, leagues, recording a game | yes | yes | pages open | pages open |
 | Watch party, two homes | yes | yes | no | no |
 | Settings, profiles, Setup | yes | yes | one setting, pages open | pages open |
+| Casting | yes (Google Cast) | the button is not offered (Google makes it for Chrome and Edge only; Safari has AirPlay) | no | no need |
 | Remote control: every page reachable, Back | yes | no need | Home on Samsung | Back, open, play |
+
+**Traps the test browsers taught us (24 Dec 2026).** A press during a page fade lands on `<html>` (`fadePress.ts` hands it on). Firefox lays
+its own "Pop out" button on a video and takes the presses under it. A page that is closing is refused locks at once, so never ask again in a
+loop. Code that arrives late must not wrap what is already on the page: it is made anew and loses the keyboard. Reload in a test with
+`e2e/support/reload.ts`.
 
 ## Speed and looks
 
@@ -59,7 +65,7 @@ Samsung* = `playwright.xbrowser.config.ts` (iPhone and iPad size on Safari's eng
 - **Fire TV and Zidoo:** Dolby Vision, Dolby and DTS sound going out to the soundbar, the display switching to 24 Hz, frames per second on the real chip.
 - **Any TV or soundbar:** what the room hears (a soundbar that needs a moment after a skip).
 - **Cellular:** the real speed and delay. An iPhone does not tell a page which connection it is on.
-- **The live library:** real titles, artwork and channel lists have shapes the made-up ones lack. `node scripts/full-pass.mjs http://<server>:<port>` opens every page, tab and tile of a running server at phone, iPad, desktop and TV size and changes nothing there.
+- **The live library:** real titles, artwork and channel lists have shapes the made-up ones lack. Look at every page of a running server at phone, iPad, desktop and TV size after a large change to the pages.
 
 ---
 
