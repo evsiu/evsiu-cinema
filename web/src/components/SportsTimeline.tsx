@@ -4,7 +4,8 @@
 // loaded (guide + DVR): nothing is fetched here beyond the preview streams.
 import { SlideRow } from './SlideRow';
 import { ChannelLogo, logoMetaOf } from './ChannelLogo';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
@@ -18,11 +19,13 @@ import { PreviewVideo, useLivePreviews, usePreviewBudget } from './livePreviews'
 import { usePreviewFailures } from './previewBudget';
 import '../styles/sports-timeline.css';
 import '../styles/sports-b3.css';
-import { hasRemembered } from '../nav/restore';
+import { hasRemembered, visitRestores } from '../nav/restore';
 import { isTvLayout } from '../app/layout';
 import { fmtDate } from '../../../shared/date-format';
 
 type Seg = 'past' | 'live' | 'future';
+/** the tiles from "now" on that the first draw makes (more than fit on any screen) */
+const RAIL_FIRST = 12;
 
 const clock = (iso: string) => fmtDate(iso, { hour: 'numeric', minute: '2-digit' });
 const day = (iso: string) => {
@@ -88,6 +91,14 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
   const base = useMemo(() => buildTimelineCached(channels, rec, scope, scopeKey, now), [channels, rec, scopeKey, now]); // eslint-disable-line react-hooks/exhaustive-deps
   const tl = useMemo(() => onlySport(base, sport), [base, sport]);
   const total = tl.past.length + tl.live.length + tl.future.length;
+  // the rail opens at "now" with a handful of tiles in view, and a full day has some 180: the first draw makes what can be seen (and a few more), the
+  // rest follows once the page is on screen. Building all of them held the switch to Watch for 0.15 to 0.35 s on a TV (24 Dec 2026)
+  const [full, setFull] = useState(visitRestores);
+  useEffect(() => {
+    if (full || !total) return;
+    const t = setTimeout(() => startTransition(() => setFull(true)), 300);
+    return () => clearTimeout(t);
+  }, [full, total > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const section = useRef<HTMLElement>(null);
   const getRail = useCallback(() => section.current?.querySelector<HTMLDivElement>('.tl-rail') ?? null, []);
@@ -109,7 +120,11 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     if (!r || !a) return;
     r.scrollTo({ left: Math.max(0, a.offsetLeft - padL(r)), behavior: smooth && !tv ? 'smooth' : 'auto' });
   }, [tv, getRail]);
-  const goFuture = () => futureAnchor.current && getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
+  const goFuture = () => {
+    // pressed before the rest of the rail was drawn: the short rail ends before "Coming up" can come to the front
+    if (!full) flushSync(() => setFull(true));
+    if (futureAnchor.current) getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
+  };
   const goPast = () => getRail()?.scrollTo({ left: 0, behavior: tv ? 'auto' : 'smooth' });
   useLayoutEffect(() => {
     const k = `${scopeKey}|${sport}|${total > 0}`;
@@ -163,7 +178,7 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     );
     r.querySelectorAll<HTMLElement>('[data-live-tile]').forEach((n) => io.observe(n));
     return () => io.disconnect();
-  }, [tl.live.map((i) => i.channelId).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [full, tl.live.map((i) => i.channelId).join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!tv) return;
     const t = setTimeout(() => setDwellId(focusId), focusId ? 450 : 0);
@@ -300,9 +315,9 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
                 <small>{tl.future.length ? `Next up ${day(tl.future[0]!.start).toLowerCase()} at ${clock(tl.future[0]!.start)} →` : 'Check back soon'}</small>
               </div>
             )}
-            {tl.live.map(tile)}
+            {(full ? tl.live : tl.live.slice(0, RAIL_FIRST)).map(tile)}
             <div className="tl-mark soon" ref={futureAnchor} aria-hidden="true"><span>Coming up</span></div>
-            {tl.future.map(tile)}
+            {(full ? tl.future : tl.future.slice(0, Math.max(0, RAIL_FIRST - tl.live.length))).map(tile)}
             {tl.future.length === 0 && <div className="tl-quiet end"><small>Nothing else scheduled in the next 36 hours</small></div>}
           </FocusSection>
           {seg !== 'live' && (

@@ -11,8 +11,11 @@ import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
 import { auditOk, installOkAudit, notePressed } from './okAudit';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
+import { noteControl } from './swapMark';
 import './perfProbe';
 
+/** the engine's records of controls whose measure on being added has been skipped */
+const measuredOnce = new WeakSet<object>();
 let inited = false;
 export function initSpatialNav(): void {
   if (inited) return;
@@ -25,7 +28,18 @@ export function initSpatialNav(): void {
     // round 10 (TV audit): measure every focusable at its layout size around its on-screen centre. The focused
     // element's own scale (1.06–1.10) made its rectangle overlap its neighbour, which then wasn't "to the right" any
     // more: Right from Get never reached Play, "H" on the search keyboard was unreachable.
-    layoutAdapter: { measureLayout: async (component: { node: HTMLElement }) => ({ ...layoutRect(component.node), node: component.node }) } as never,
+    // The engine also measures every control the moment it is added, while the page is still being put together: the first of them made the browser lay
+    // out a page that was not finished (about a tenth of a tab switch, 24 Dec 2026). Nothing reads that first measure: the engine measures
+    // again when a control takes the focus or a section picks its child, and the arrows use their own (collect). So the first one is left out.
+    layoutAdapter: {
+      measureLayout: async (component: { node: HTMLElement; layout: unknown }) => {
+        if (!measuredOnce.has(component)) {
+          measuredOnce.add(component);
+          return component.layout;
+        }
+        return { ...layoutRect(component.node), node: component.node };
+      },
+    } as never,
   });
   // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
   // engine's sibling-section scoring, which jumped rows / skipped in-line neighbours (docs/dpad-navigation.md). The engine keeps
@@ -647,6 +661,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
     onEnterPress: () => {
       if (realKey) notePressed(realKey, 'enter');
       pressPop(ref.current as HTMLElement | null);
+      noteControl(ref.current as HTMLElement | null);
       // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
       // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
       lastMove = null;
@@ -695,6 +710,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
         if (e.detail > 0 && focusable) syncRingToPointer(realKey);
         if (realKey) notePressed(realKey, e.detail > 0 ? 'click' : 'key-click');
         pressPop(e.currentTarget as HTMLElement);
+        noteControl(e.currentTarget as HTMLElement);
         activation(unavailable, onEnter, onBlocked)?.();
       },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,

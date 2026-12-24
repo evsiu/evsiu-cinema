@@ -60,18 +60,27 @@ export function noteDecoded(url: string | undefined): void {
 export const isDecoded = (url: string | undefined): boolean => !!url && decoded.has(url);
 
 /** keep a few warmed pictures referenced so their decoded bitmaps stay in the memory cache until the page that needs them mounts */
-const kept: HTMLImageElement[] = [];
-/** fetch and decode a picture ahead of the page that will show it (a title's logo on a dwell, the Home hero's next slide) */
-export function warmPicture(url: string | undefined): void {
-  if (!url || decoded.has(url) || typeof Image === 'undefined') return;
-  if (kept.some((k) => k.src.endsWith(url))) return;
+const kept: { url: string; ready: Promise<void> }[] = [];
+/** fetch and decode a picture ahead of the page that will show it (a title's logo on a dwell, the Home hero's next slide, the big picture of the tab
+ *  in focus). Resolves once it can be painted at once (or failed); null when it already can */
+export function warmPicture(url: string | undefined): Promise<void> | null {
+  if (!url || decoded.has(url) || typeof Image === 'undefined') return null;
+  const on = kept.find((k) => k.url === url);
+  if (on) return on.ready;
   const im = new Image();
   im.decoding = 'async';
-  const ok = () => noteDecoded(url);
-  im.onload = () => (typeof im.decode === 'function' ? im.decode().then(ok, ok) : ok());
+  const ready = new Promise<void>((res) => {
+    const ok = () => {
+      noteDecoded(url);
+      res();
+    };
+    im.onload = () => (typeof im.decode === 'function' ? im.decode().then(ok, ok) : ok());
+    im.onerror = () => res();
+  });
   im.src = url;
-  kept.push(im);
+  kept.push(Object.assign({ url, ready }, { im }));
   if (kept.length > 4) kept.shift();
+  return ready;
 }
 
 /** the page and the parts of it with an entry animation of their own (the hero text rises) */
