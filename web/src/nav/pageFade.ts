@@ -19,6 +19,7 @@
 // at most WAIT_MS while the new one gets ready (it used to be blank for that time).
 
 import { flushSync } from 'react-dom';
+import { passPresses } from './fadePress';
 
 /** the longest the old screen is held while the new page commits and decodes its pictures (reveal's HOLD_MS + a frame) */
 export const WAIT_MS = 420;
@@ -161,9 +162,11 @@ function start(update: () => void, waitForPage: boolean, stale: () => boolean = 
     apply();
     return;
   }
+  const unwatch = passPresses(d, () => vt.skipTransition());
   const done = () => {
     running = false;
     commitWaiter = null;
+    unwatch();
   };
   vt.finished.then(done, done);
   vt.updateCallbackDone.catch(() => apply());

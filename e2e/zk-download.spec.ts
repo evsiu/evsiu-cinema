@@ -1,6 +1,7 @@
 // Download controls (mock project): a Download button on movie pages, per-episode icons and a Download menu on show pages, and no
 // "whole season / get season" wording on Home, rails or tiles. Pictures: SHOTS=<dir>.
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 
 const SHOTS = process.env.SHOTS;
 const shot = async (page: Page, name: string) => void (SHOTS && (await page.screenshot({ path: `${SHOTS}/${name}.png` })));
@@ -161,7 +162,7 @@ test('a season: cancel stops the one being saved and everything still waiting', 
 
 test('a season goes on after the app was closed half-way, and a waiting episode can be cancelled on the Downloads page', async ({ page }) => {
   await season(page);
-  await page.reload();
+  await reload(page);
   await page.goto('/downloads');
   const waiting = page.locator('[data-testid^="download-waiting-"]');
   await expect(waiting.first()).toBeVisible();

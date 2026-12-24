@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
 import { Icon } from '../components/Icon';
 import { isTvLayout } from '../app/layout';
@@ -45,7 +45,9 @@ export function PlayDockHost(): ReactNode {
   const [name, setName] = useState('');
   const tv = isTvLayout();
 
-  useEffect(() => {
+  // in the same step as the page under it, before it is painted: a moment later the new page was already there under a player still at full
+  // size, and a second Back in that moment (up to 0.7 s in Safari) went to the player again instead of the page (24 Dec 2026)
+  useLayoutEffect(() => {
     const was = isPlay(prev.current);
     prev.current = loc.pathname;
     if (isPlay(loc.pathname)) {

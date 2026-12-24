@@ -56,7 +56,7 @@ import type { PartyTitle } from '../../../shared/party';
 import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { dropNativePlay, handOffToNative, hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/bridge';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, RecoveryPolicy, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -1497,8 +1497,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // timer: 'playing' events, which restart the watchdog's, can come over and over from an engine whose clock does not move
       const u = unstuck.current;
       const step = v.currentTime - u.t;
-      const loaded = [...Array(v.buffered.length).keys()].find((i) => v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime);
-      const aheadSec = loaded === undefined ? 0 : v.buffered.end(loaded) - v.currentTime;
+      const aheadSec = loadedAhead(v);
       if (step) unstuck.current = { t: v.currentTime, ran: clockRan(step, u.ran), n: 0, since: now };
       else if (v.seeking || aheadSec < 2) u.since = now;
       else if (u.ran && shouldUnstick({ stillMs: now - u.since, aheadSec, seeking: v.seeking, tries: u.n })) {
@@ -1716,6 +1715,34 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       clearTimeout(recoverTimer.current);
       document.removeEventListener('visibilitychange', vis);
     };
+  }, []);
+  // a jump whose spot is loaded and yet never lands: Safari's engine now and then loses a seek that comes while a piece is being added
+  // (WebKit on Linux after a long pause, 1 time in 5; 24 Dec 2026), and then waits for ever, paused or not. Seeking again, there or anywhere
+  // else, does not free it; a new buffer from hls.js does
+  const lostSeek = useRef({ t: -1, since: 0, n: 0 });
+  useEffect(() => {
+    const id = setInterval(() => {
+      const v = video.current;
+      const s = lostSeek.current;
+      if (!v || !v.seeking) {
+        s.t = -1;
+        return;
+      }
+      const now = Date.now();
+      if (Math.abs(v.currentTime - s.t) > 0.5) lostSeek.current = { t: v.currentTime, since: now, n: 0 };
+      else {
+        const aheadSec = loadedAhead(v);
+        if (aheadSec < 2) s.since = now;
+        else if (shouldSeekAgain({ waitedMs: now - s.since, tries: s.n })) {
+          s.n++;
+          s.since = now;
+          breadcrumb('seek-again', { t: s.t, ready: v.readyState, n: s.n, ahead: aheadSec, engine: (w.__evsiuPlayer as { engine?: string } | undefined)?.engine });
+          if (hls.current) hls.current.recoverMediaError();
+          else v.currentTime = s.t;
+        }
+      }
+    }, 500);
+    return () => clearInterval(id);
   }, []);
   // after any seek or a fresh buffer the element plays on by itself
   useEffect(() => {

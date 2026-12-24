@@ -142,6 +142,8 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
       for (const m of ms) w.__maxRy = Math.max(w.__maxRy, Number((m.target as HTMLElement).style.getPropertyValue('--ry')) || 0);
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'] });
   });
+  // the pointer still lies where the profile was pressed: a card that scrolls under it leans to it instead (Safari's engine reports that move)
+  await page.mouse.move(0, 0);
   await press(page, 'ArrowRight');
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();

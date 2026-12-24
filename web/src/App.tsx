@@ -18,7 +18,7 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { leaveLinkedVisit } from './native/bridge';
 import { backOnHome, canLeaveApp, forgetLeave, leaveApp } from './native/leave';
-import { goTab } from './nav/tabs';
+import { goTab, setHistoryAt } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -454,6 +454,7 @@ export function App() {
   const basename = hash ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
   appBase = basename;
   appHistory ??= fadingHistory(hash ? createHashHistory({ v5Compat: true }) : createBrowserHistory({ v5Compat: true }), basename);
+  setHistoryAt(historyAt);
   return (
     <HistoryRouter history={appHistory} basename={basename} future={ROUTER_FUTURE}>
       <Shell />

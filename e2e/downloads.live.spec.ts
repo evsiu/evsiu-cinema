@@ -2,6 +2,7 @@
 // The fake Jellyfin serves a small MP4 (direct play), so this exercises the licence API, the Cache API store, the
 // service worker's /_dl/ route with Range, the Downloads page and the offline player.
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 import { reach } from './support/gone';
 
 test.describe.configure({ mode: 'serial' });
@@ -45,7 +46,7 @@ test('download a movie, play it offline, delete it', async ({ page, context, bas
 
   // network gone: the list and the file still work
   await server.gone();
-  await page.reload();
+  await reload(page);
   await expect(page.getByTestId('offline-app')).toBeVisible({ timeout: 45_000 });
   await page.locator('[data-testid^="download-play-"]').first().click();
   const v = page.getByTestId('offline-player').locator('video');

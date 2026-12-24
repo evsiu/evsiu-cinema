@@ -2,6 +2,7 @@
 // change the media element's volume (ramped, no clicks), the level is a fill, and it persists across a reload
 // (this device's localStorage only). Phones keep Mute only and always play at full (iOS has no page-controlled volume).
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 import { mobile } from './support/phone';
 
 async function signIn(page: Page) {
@@ -94,7 +95,7 @@ test('player volume: hover expands the slider; click, ↑/↓ and the wheel set 
   await expect.poll(async () => (await media(page))!, { timeout: 2000 }).toMatchObject({ vol: gain(30), muted: false });
   // persists on this device (localStorage); the level is per device, so nothing goes to the profile
   await page.waitForTimeout(600);
-  await page.reload();
+  await reload(page);
   await expect.poll(async () => (await media(page))?.t ?? 0, { timeout: 20_000 }).toBeGreaterThan(0.3);
   expect((await media(page))!).toMatchObject({ vol: gain(30), muted: false });
   await expect(page.getByTestId('vp-volume-slider')).toHaveAttribute('aria-valuenow', '30');
