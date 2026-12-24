@@ -18,6 +18,7 @@ import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
 import { usePageState } from '../nav/restore';
+import { arrivingRows } from './tileRows';
 
 interface BrandPageData {
   home: HomeData;
@@ -44,10 +45,12 @@ function heroFrom(rows: Row[]): TitleSummary[] {
   return [...cand.filter((t) => t.logo), ...cand.filter((t) => !t.logo)].slice(0, 6);
 }
 
-async function loadCollections(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined): Promise<Row[]> {
+/** one read per collection, each answering with its row (or nothing: too short, or it failed) */
+function collectionReads(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined): Promise<Row[]>[] {
   if (!source.getCuratedCollection) return [];
-  const res = await Promise.all(ids.map((id) => source.getCuratedCollection!(id, { limit: 100, date }).then((r) => r.row, () => null)));
-  return res.filter((r): r is Row => !!r && r.items.length >= MIN_ROW);
+  const read = (id: string) => source.getCuratedCollection!(id, { limit: 100, date }).then((r) => (r.row && r.row.items.length >= MIN_ROW ? [r.row] : []));
+  // a read that failed (a hiccup, a busy server) is asked once more: its row then joins the page instead of missing from it
+  return ids.map((id) => read(id).catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => read(id))).catch(() => []));
 }
 
 const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
@@ -64,23 +67,32 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
     let alive = true;
     setState({});
     (async () => {
-      const rows: Row[] = [];
+      const lead: Row[] = [];
+      let service: Row[] = [];
+      // the tile's own lists, then its film series (Iron Man, The Avengers …), each in release order (TMDB's own collections)
+      const own = live ? collectionReads(source, cols, override) : [];
+      const series = live && !seasonPage && brand && source.getTileSeries ? source.getTileSeries(brand.id).then((r) => r.rows.filter((x) => x.items.length >= 2), () => [] as Row[]) : null;
       let hero: TitleSummary[] = [];
       let note: string | undefined;
       if (brand?.service) {
         const svc = await source.getService(brand.service);
         // Apple TV style: no Top 10 / Popular / genre shelves on a brand page, just the brand's own collections
         const plain = svc.rows.filter((r) => r.layout !== 'top10' && !/top ?10|popular|genre/i.test(`${r.id} ${r.title}`));
-        rows.push(...plain);
+        lead.push(...plain);
+        service = svc.rows;
         hero = svc.hero;
         if (!svc.rows.length) note = profile?.isKids ? `Nothing from ${brand.label} for this profile right now.` : svc.unavailable;
       }
-      if (live) {
-        // the tile's own lists, then its film series (Iron Man, The Avengers …), each in release order (TMDB's own collections)
-        const [own, series] = await Promise.all([loadCollections(source, cols, override), !seasonPage && brand && source.getTileSeries ? source.getTileSeries(brand.id).then((r) => r.rows, () => [] as Row[]) : Promise.resolve([] as Row[])]);
-        rows.push(...own, ...series.filter((r) => r.items.length >= 2));
-      }
-      if (!rows.length && brand?.service) rows.push(...(await source.getService(brand.service)).rows);
+      // everything at once when it is quick; a slow list never holds the page: what is here shows, the rest joins underneath it
+      const rows = await arrivingRows({
+        lead, own, series,
+        show: (now) => {
+          if (!alive) return;
+          if (!hero.length) hero = heroFrom(now);
+          setState({ data: { home: { hero, rows: now } } });
+        },
+      });
+      if (!rows.length) rows.push(...service);
       // an old link to a holiday that is not in season (its card is only up while its collections are open)
       if (seasonPage && !tile) note = 'This holiday isn’t in season right now.';
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
