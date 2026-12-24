@@ -10,11 +10,14 @@ const rows = (page: Page): Promise<Row[]> => page.evaluate(() => (window as unkn
 const ready = (page: Page) => expect.poll(() => page.evaluate(() => '__evsiuFeel' in window), { timeout: 20_000 }).toBe(true);
 const say = (what: string, r: Row | undefined) => console.log(`speed ${test.info().project.name}: ${what} ${r?.ms} ms${r?.doneMs ? `, all done ${r.doneMs}` : ''}${r?.artMs ? `, pictures ${r.artMs}` : ''}`);
 
-/** a second clock: from now until the film's time goes on */
-const clock = (page: Page) => page.evaluate(() => {
+/** a second clock, from a press until the film's time goes on. The press and what it does (`to`: a jump the way the bar makes it) happen in
+ *  the same moment as the clock starts: a round trip from the test in between is time the film runs on, or that only one of the clocks counts */
+const clock = (page: Page, to?: number) => page.evaluate((s) => {
   const w = window as unknown as { __mine?: number };
   w.__mine = undefined;
+  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
   const t0 = performance.now();
+  if (s !== null) document.querySelector<HTMLVideoElement>('.vp video')!.currentTime = s;
   let at: number | null = null;
   const look = () => {
     const v = document.querySelector<HTMLVideoElement>('.vp video');
@@ -25,16 +28,11 @@ const clock = (page: Page) => page.evaluate(() => {
     requestAnimationFrame(look);
   };
   look();
-});
+}, to ?? null);
 const mine = async (page: Page) => {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __mine?: number }).__mine), { timeout: 45_000 }).toBeTruthy();
   return page.evaluate(() => (window as unknown as { __mine?: number }).__mine!);
 };
-/** a jump the way the bar makes it: the press, then the film's new place */
-const press = (page: Page, to: number) => page.evaluate((s) => {
-  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-  document.querySelector<HTMLVideoElement>('.vp video')!.currentTime = s;
-}, to);
 const last = async (page: Page, k: string, n: number) => {
   await expect.poll(async () => (await rows(page)).filter((r) => r.k === k).length, { timeout: 45_000, message: `${k} number ${n} is timed` }).toBeGreaterThanOrEqual(n);
   return (await rows(page)).filter((r) => r.k === k)[n - 1]!;
@@ -65,13 +63,13 @@ for (const [name, link] of Object.entries(LINKS)) test(`a film starts and skips 
 
   // a spot that is there already
   await expect.poll(() => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('.vp video')!; return v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0; }), { timeout: 30_000 }).toBeGreaterThan(9);
-  await clock(page);
-  await press(page, (await time(page)) + 5);
+  await clock(page, (await time(page)) + 5);
   const near = await last(page, 'skip', 1);
   say(`${name}, skip to a loaded spot`, near);
   expect(near.loaded).toBe(true);
   expect(near.by).toBeGreaterThan(2);
-  expect(Math.abs(near.ms! - (await mine(page)))).toBeLessThan(300);
+  const nearReal = await mine(page);
+  expect(Math.abs(near.ms! - nearReal), `the app says ${near.ms}, the second clock ${Math.round(nearReal)}`).toBeLessThan(300);
   expect(near.ms!).toBeLessThan(1500);
 
   // a spot that is not, which the server has to get first
@@ -79,12 +77,12 @@ for (const [name, link] of Object.entries(LINKS)) test(`a film starts and skips 
   test.info().annotations.push({ type: 'loaded up to', description: String(ahead) });
   if (ahead < 50) {
     extra = 700;
-    await clock(page);
-    await press(page, 55);
+    await clock(page, 55);
     const far = await last(page, 'skip', 2);
     say(`${name}, skip to a spot not loaded (0.7 s at the server)`, far);
     expect(far.loaded).toBe(false);
-    expect(Math.abs(far.ms! - (await mine(page)))).toBeLessThan(300);
+    const farReal = await mine(page);
+    expect(Math.abs(far.ms! - farReal), `the app says ${far.ms}, the second clock ${Math.round(farReal)}`).toBeLessThan(300);
     expect(far.ms!).toBeGreaterThan(600);
     expect(far.ms!).toBeLessThan(link.skip + extra);
     extra = 0;

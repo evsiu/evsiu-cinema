@@ -259,6 +259,7 @@ html.kbd .tab.is-focused,
   right: 0.6rem;
   width: 0.5rem;
   height: 0.5rem;
+  border-radius: 50%;
   background: var(--seal);
 }
 .avatar-btn {

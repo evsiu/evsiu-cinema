@@ -105,6 +105,8 @@ for (const size of sizes) {
       if (wrong) out.push(['an error is shown', text.slice(Math.max(0, wrong.index - 40), wrong.index + 80).replace(/\s+/g, ' ')]);
       const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 2 && b.height > 2 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < W && getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0.05; };
       const scrolls = (el) => { for (let e = el; e && e !== document.body; e = e.parentElement) if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(e).overflowX)) return true; return false; };
+      /** the real tap area: a small button often has an invisible larger box around it */
+      const finger = (e, b) => [[-15, 0], [15, 0], [0, -15], [0, 15]].every(([dx, dy]) => { const h = document.elementFromPoint(b.left + b.width / 2 + dx, b.top + b.height / 2 + dy); return !!h && (e === h || e.contains(h)); });
       for (const i of root.querySelectorAll('img')) if (vis(i) && i.complete && !i.naturalWidth && i.getAttribute('src')) out.push(['a picture is missing', `${name(i)} in ${name(i.closest('[data-testid]') ?? i.parentElement)}`]);
       const cards = Array.from(root.querySelectorAll('[data-testid^="card-"], [data-testid^="brand-tile-"], .channel-tile')).filter(vis);
       const bare = cards.filter((c) => !c.querySelector('img, canvas, svg, video') && !c.innerText.trim() && getComputedStyle(c).backgroundImage === 'none');
@@ -115,7 +117,7 @@ for (const size of sizes) {
         if ((b.right > W + 2 || b.left < -2) && !scrolls(e.parentElement)) out.push(['sticks out of the screen', name(e)]);
         const s = getComputedStyle(e);
         if (e.children.length === 0 && e.textContent.trim() && s.overflow !== 'visible' && s.textOverflow !== 'ellipsis' && !s.webkitLineClamp.match(/\d/) && e.scrollWidth > e.clientWidth + 2) out.push(['words cut off', `${name(e)} "${e.textContent.trim().slice(0, 40)}"`]);
-        if (phone && e.matches('button, a, [role="button"], .btn') && (b.height < 28 || b.width < 28) && !e.closest('p')) out.push(['small to tap', `${name(e)} ${Math.round(b.width)}x${Math.round(b.height)}`]);
+        if (phone && e.matches('button, a, [role="button"], .btn') && (b.height < 28 || b.width < 28) && !e.closest('p') && !finger(e, b)) out.push(['small to tap', `${name(e)} ${Math.round(b.width)}x${Math.round(b.height)}`]);
       }
       // two controls on top of each other
       const ctl = Array.from(root.querySelectorAll('button, a, .btn, [role="tab"]')).filter(vis).slice(0, 150);

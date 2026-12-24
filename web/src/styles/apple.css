@@ -895,6 +895,8 @@ html.layout-tv .service-page .svc-header{top:calc(var(--tab-h) + 2.4rem)}
   }
   .hero-dots {
     bottom: 5rem;
+    left: 50%; /* centred again (app.css moves it back by half): "left: auto" above ran six dots off a phone's left edge */
+    right: auto;
   }
 }
 
