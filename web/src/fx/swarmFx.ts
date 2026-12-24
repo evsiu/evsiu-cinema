@@ -116,9 +116,6 @@ export interface Form {
   fn: (F: number, H: number, P: SwarmParamsFx) => El[];
 }
 export const FORMS: Record<string, Form> = {};
-/** the whole finish runs this much faster than its forms are written (3.65 s): the title is ready, nobody should wait for the tick. About 1.6 s, while the
- *  player's own start already runs (Player.tsx `early`) */
-export const FINISH_SPEED = 2.25;
 export const FORM_LEAD = 0.35; // the orbit speeds up for this long before the first blob leaves it
 const TAU = Math.PI * 2;
 /** n points evenly spaced along a polyline */
@@ -325,7 +322,7 @@ export class SwarmEngineFx extends SwarmEngine {
     const fid: FinishId = inp.finish ?? 'drop';
     const form = FORMS[fid];
     const rAge = this.fAge;
-    this.fAge = P.ready > 0 && inp.state === 'ready' ? this.fAge + dt * FINISH_SPEED : 0;
+    this.fAge = P.ready > 0 && inp.state === 'ready' ? this.fAge + dt : 0;
     let fin = 0, hand = 0, done = P.done, fxAlpha = 1, boost = 0;
     if (form) {
       boost = 4.2 * sm(rAge / 0.7);
@@ -446,6 +443,8 @@ const arcCaps = (cx: number, cy: number, R: number, a0: number, a1: number, n: n
   return pathCaps(pts, r, u, full, c);
 };
 reg('check2', () => [cap(-0.2, 0.0, -0.07, 0.14, 0.042, 0), cap(-0.07, 0.14, 0.22, -0.17, 0.042, 0.5)]);
+// the Preparing screen's own finish: the title is ready, so the tick forms as fast as the blobs move smoothly, rests a moment and goes (2.45 s, was 3.65 s)
+Object.assign(FORMS.check2!, { dur: 1.3, hold: 0.2, handT: 0.5 });
 reg('g:pause', () => [cap(-0.1, -0.16, -0.1, 0.16, 0.052, 0), cap(0.1, -0.16, 0.1, 0.16, 0.052, 0.1)]);
 reg('g:exclaim', () => [cap(0, -0.2, 0, 0.06, 0.042, 0), dot(0, 0.2, 0.052, 0.3)]);
 reg('g:cross', () => [cap(-0.18, -0.18, 0.18, 0.18, 0.04, 0), cap(0.18, -0.18, -0.18, 0.18, 0.04, 0.2)]);

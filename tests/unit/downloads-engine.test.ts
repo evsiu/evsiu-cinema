@@ -537,14 +537,14 @@ describe('download engine: answers at once', () => {
   });
   it('deleting a copy that is being saved: the row goes at once and stays away, however late the running piece lands', async () => {
     const { e, files, meta, api } = make();
-    let land!: () => void;
-    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = () => new Promise<ArrayBuffer>((r) => (land = () => r(new ArrayBuffer(5))));
+    const land: (() => void)[] = [];
+    (e as never as { d: { fetchBuf: unknown } }).d.fetchBuf = () => new Promise<ArrayBuffer>((r) => land.push(() => r(new ArrayBuffer(5))));
     const saving = e.start(opts);
-    await vi.waitFor(() => expect(land).toBeTypeOf('function'));
+    await vi.waitFor(() => expect(land.length).toBe(2));
     const gone = e.remove('d1');
     await vi.waitFor(async () => expect(await meta.all()).toEqual([]));
     expect(api.revoke).toHaveBeenCalledWith('d1'); // the server stops making the stream right away, not after the clearing
-    land();
+    for (const f of land) f();
     await Promise.all([gone, saving]);
     expect(await meta.all()).toEqual([]);
     expect(files.files.size).toBe(0);

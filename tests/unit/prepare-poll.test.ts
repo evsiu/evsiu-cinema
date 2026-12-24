@@ -28,7 +28,7 @@ describe('LiveSource.prepare', () => {
     };
     let calls = 0;
     g.fetch = vi.fn(async (url: string) => {
-      if (!url.includes('/api/status/')) return new Response('{}', { status: 200 });
+      if (!url.includes('/api/status/')) return new Response(url.includes('/api/request') ? '{}' : '[]', { status: 200 });
       calls++;
       const seen = (new URL(url, 'http://tv.local').searchParams.get('sig') ?? '').split('|')[0];
       for (let i = 0; hold && i < 150 && at().step === seen; i++) await new Promise((r) => setTimeout(r, 20));
