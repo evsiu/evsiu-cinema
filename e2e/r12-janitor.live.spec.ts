@@ -31,9 +31,9 @@ test('Storage on the NAS: what is there, how big, when it leaves and why; then "
   const list = page.getByTestId('storage-list');
   await expect(list).toBeVisible();
   const due = list.getByTestId('storage-item').filter({ hasText: 'Family Animated Feature' });
-  await expect(due).toContainText('Nobody started it — leaves at the next clean-up');
+  await expect(due).toContainText('Nobody started it — leaves tonight');
   await expect(due).toContainText('3.2 GB');
-  await expect(list.getByTestId('storage-item').filter({ hasText: 'The Long Meridian' })).toContainText(/leaves (in|[A-Z][a-z]{2} \d)/);
+  await expect(list.getByTestId('storage-item').filter({ hasText: 'The Long Meridian' })).toContainText(/leaves (tonight|tomorrow|[A-Z][a-z]{2} \d)/);
   await expect(page.getByTestId('storage-summary')).toContainText('2 titles · 24.2 GB');
 
   // the title page of something on the NAS says when it leaves

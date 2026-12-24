@@ -180,7 +180,7 @@ html.glass-lite .tabbar-wrap::before {
 }
 /* (lite: with no blur the page's words ran through the logo as they passed under it: the logo steps aside while the page is scrolled) */
 html.glass-lite .tabbar-wrap .brand { transition: opacity 220ms var(--ease); }
-html.glass-lite .tabbar-wrap.scrolled .brand { opacity: 0; }
+html.glass-lite .tabbar-wrap.scrolled .brand { opacity: 0; pointer-events: none; }
 /* large text: the bar scrolls sideways instead of running off the screen */
 @media (min-width: 761px) {
   .tabbar-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr); }

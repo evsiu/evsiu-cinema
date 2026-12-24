@@ -1,7 +1,7 @@
 /* My List / Downloads on a phone: two halves in one pill (components/PhoneListSeg.tsx) */
 .phone-seg { display: none; }
 @media (max-width: 760px) {
-  html:not(.layout-tv) .phone-seg { display: inline-flex; padding: 3px; border-radius: 99px; margin: calc(4.4rem + env(safe-area-inset-top, 0px)) var(--gutter) 0; }
+  html:not(.layout-tv) .phone-seg { display: inline-flex; gap: 6px; padding: 3px; border-radius: 99px; margin: calc(4.4rem + env(safe-area-inset-top, 0px)) var(--gutter) 0; }
   html:not(.layout-tv) .phone-seg + .page-title, html:not(.layout-tv) .phone-seg + .list-head { margin-top: 0.9rem !important; padding-top: 0 !important; }
   html:not(.layout-tv) .phone-seg + .list-head .page-title { margin-top: 0 !important; padding-top: 0 !important; }
   .phone-seg button { min-height: 44px; padding: 0 1.2rem; border: 0; border-radius: 99px; background: none; color: var(--ink2); font: inherit; font-size: max(15px, 0.95rem); }

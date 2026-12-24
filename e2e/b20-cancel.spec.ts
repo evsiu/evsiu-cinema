@@ -46,7 +46,7 @@ for (const c of CASES) {
 
 test('Preparing shows the source detail the server reports, and only that', async ({ page }) => {
   await signIn(page);
-  await page.goto('/play/m-ashfall?mockSpeed=3');
+  await page.goto('/play/m-ashfall?mockSpeed=1');
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 15_000 });
   // plain words for everyone; the server's own message (the mock's search step names its indexers) is behind the admin's Details
   await expect(page.getByTestId('prepare')).not.toContainText(/Resolving|Grabbing|Importing|indexer/);

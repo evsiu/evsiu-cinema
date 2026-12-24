@@ -12,3 +12,5 @@ html.layout-tv .slide-btn { display: none; }
 .slide-row { min-width: 0; max-width: 100%; }
 /* Home's rows: the arrows sit in the page's margin, over the edge of the pictures */
 .row > .slide-row > .slide-btn { top: 50%; margin-top: -1.35rem; }
+/* the pictures' lift room reaches up over the row's title: the title stays on top, so a click on it lands on it */
+.row > .row-head { position: relative; z-index: 1; }

@@ -173,7 +173,7 @@ function SportsPageV1() {
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>
           {(['home', 'watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
-              {v === 'watch' ? <>Watch{liveNowCount > 0 && <span className="sw-badge" title={`${liveNowCount} channels showing sport now`}>{liveNowCount} {liveNowCount === 1 ? 'channel' : 'channels'} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
+              {v === 'watch' ? <>Watch{liveNowCount > 0 && <span className="sw-badge" title={`${liveNowCount} channels showing sport now`}>{liveNowCount} <span className="sw-noun">{liveNowCount === 1 ? 'channel' : 'channels'} </span>live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
             </Focusable>
           ))}
         </FocusSection>
