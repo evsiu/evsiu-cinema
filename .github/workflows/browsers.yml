@@ -9,6 +9,8 @@ on:
       - 'web/**'
       - 'shared/**'
       - 'e2e/*xbrowser*'
+      - 'e2e/support/**'
+      - 'tests/helpers/**'
       - 'playwright.xbrowser.config.ts'
       - 'package-lock.json'
       - '.github/workflows/browsers.yml'

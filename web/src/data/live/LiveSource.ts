@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
@@ -911,9 +912,11 @@ export class LiveSource implements CinemaSource {
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
+      const askedAt = performance.now();
       return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
+        notePlay(s, askedAt);
         return s;
       });
     });
@@ -961,6 +964,11 @@ export class LiveSource implements CinemaSource {
       return;
     }
     await this.call(API.report, { method: 'POST', body, background: true }).then(done);
+  }
+
+  /** the timings this device took of itself (app/feel.ts); keepalive: the last ones leave as the app is put away */
+  async sendFeel(body: unknown): Promise<void> {
+    if (this.session) await this.call(API.feel, { method: 'POST', body: JSON.stringify(body), keepalive: true, noResume: true, background: true });
   }
 
   /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */

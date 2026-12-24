@@ -47,11 +47,20 @@ viewer something that works instead.
 | `npm run lint:compat` | a web feature that Samsung's Chromium 85 or Gecko lacks |
 | `e2e/tizen.spec.ts`, `e2e/webos.spec.ts` | the Samsung and LG apps not starting, or not running the server's version |
 | CI "TV emulators" | the Android apps, the Zidoo's included, not installing, starting or opening |
+| CI "Browsers" (`e2e/*.xbrowser.spec.ts`) | the player, every page and the everyday actions failing on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge, an Android phone or Samsung's browser; a start, a skip, a page or a button getting slow there, at home or over a phone's connection (`e2e/speed.xbrowser.spec.ts`) |
 | `scripts/apk-gate.ts` (android.yml) | an APK that an installed app would refuse: other key, older version, wrong processor or Android level |
 | `scripts/release-plan.mjs` | a release while the TV apps' builds are red |
 | `scripts/release-complete.mjs` (daily) | a release that is missing a device's app: it is built again |
 
 A new page needs a line in `e2e-engines/pages.ts`; the unit test names the page if it is forgotten.
+
+## How fast it is on the real devices
+
+The app times itself in normal use (`web/src/app/feel.ts`; the TV player's own report): Play pressed to a moving picture, a skip to a
+moving picture (loaded spot or not), a page to its content, a button to what it changes. The server keeps the numbers for 14 days in
+`<CACHE_DIR>/feel/`, by device, connection (`home`, `tailscale`, `away`, `tunnel`) and kind of file, without titles, names or ids. An
+admin reads them with `GET /api/feel` (`?days=1&device=iphone&net=home&kind=skip`, `&raw=1` for the rows). An iPhone does not tell a
+page whether it is on Wi-Fi or cellular: only the address it comes from is known.
 
 Not covered: real Samsung, LG and Apple TV sets, and Dolby Vision or Atmos on real hardware. Those need a person and a TV.
 

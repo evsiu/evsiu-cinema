@@ -79,6 +79,8 @@ export const API = {
   /** the player tells the server what went wrong (proven sources: server/src/pipeline/proven.ts classifies it) */
   fault: '/api/playback/fault',
   clientLog: '/api/client-log',
+  /** the timings a device takes of itself (shared/feel.ts) */
+  feel: '/api/feel',
   image: '/api/img',
   stream: '/api/stream',
   liveHls: '/api/livehls',
