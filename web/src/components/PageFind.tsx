@@ -65,6 +65,8 @@ export function PageFind({ value, onChange, placeholder, focusKey = 'PAGE-FIND',
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (scope || global) && q) go();
           else if (e.key === 'Escape') (onChange(''), input.current?.blur());
+          // Up / Down leave the field and take the ring with them (Left / Right move the caret)
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') return input.current?.blur();
           e.stopPropagation(); // typing: the D-pad engine must not move focus
         }}
       />

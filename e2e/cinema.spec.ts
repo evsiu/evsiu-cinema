@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { leavePlayer } from './support/player';
 import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
+import { pickSetting } from './support/settings';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
@@ -158,7 +159,7 @@ test('play a Ready title: resume-free start, skip intro, scrub with trickplay, b
   await signIn(page);
   await page.goto('/title/movie/m-meridian');
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect(page.getByText('In your library').first()).toBeVisible();
+  await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible();
   await page.waitForTimeout(500);
   await shot(page, '05-title-ready-1080');
   await page.keyboard.press('Enter'); // Play is focused
@@ -244,7 +245,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   await shot(page, '14-person-1080');
   await page.getByTestId('person-grid').getByTestId('card-m-ashfall').click();
   await expect(page.getByTestId('title-page')).toBeVisible();
-  await expect(page.getByText(/Streams on demand|^On demand$/).first()).toBeVisible();
+  await expect(page.getByText(/^On demand$/).first()).toBeVisible();
   await shot(page, '15-title-ondemand-1080');
   // every step the Preparing view shows (a short step like "mounted" can come and go between two samples on a busy runner)
   await page.evaluate(() => {
@@ -280,7 +281,7 @@ test('search "hana morikawa" → person → On-demand title → Play → Prepari
   expect(pcts.filter(Boolean)).toEqual([...pcts.filter(Boolean)].sort((a, b) => a - b)); // monotonic
   await waitPlaying(page);
   await leavePlayer(page);
-  await expect(page.getByText('In your library').first()).toBeVisible(); // flipped to Ready
+  await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible(); // flipped to Ready
 });
 
 /** whether the mock's saved profile state has this title on My List */
@@ -319,14 +320,16 @@ test('browse with filters', async ({ page }) => {
   const all = Number((await count.textContent())!.split(' ')[0]);
   await page.getByTestId('filter-kind-movie').click(); // All → Movies
   await page.getByTestId('filter-more').click();
-  await page.getByTestId('filter-decade').click(); // Any → 2020s
+  await page.getByTestId('filter-decade').click(); // its list opens
+  await page.getByTestId('opt-decade-2020').click();
   await expect(page).toHaveURL(/kind=movie/);
   await expect(page).toHaveURL(/decade=2020/);
   await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBeLessThan(all);
   await page.getByTestId('filter-reset').click();
   await expect.poll(async () => Number((await count.textContent())!.split(' ')[0])).toBe(all);
   await page.getByTestId('filter-kind-movie').click();
-  await page.getByTestId('filter-where').click(); // In your library
+  await page.getByTestId('filter-where').click();
+  await page.getByTestId('opt-where-nas').click();
   await expect(page).toHaveURL(/where=nas/);
   // the grid re-renders when the fetch for the new filter lands: poll until every card is on the NAS
   const labels = () => page.locator('.title-grid [data-availability]').evaluateAll((els) => els.map((e) => e.getAttribute('data-availability')));
@@ -375,7 +378,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
   await page.waitForTimeout(600);
   await shot(page, '23-sports-1080');
   await page.goto('/settings/appearance');
-  await page.getByTestId('setting-theme').click(); // Night → Day
+  await pickSetting(page, 'theme', 'Day');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'day');
   await page.goto('/');
   await page.waitForTimeout(600);

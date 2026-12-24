@@ -2,11 +2,14 @@
 // the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
+import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { NewsPic } from '../components/NewsPic';
 import { imgUrl } from '../components/imgUrl';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { setTeamRecording } from '../app/pendingRec';
+import { TEAM_LEAGUES, type AutoRecStatus, type AutoRecTeam } from '../../../shared/sports-autorec';
 import { oddsVisible } from '../../../shared/odds';
 import { DepthChart, InjuryList, Later, PowerRating, RankBoard } from '../components/b4Lazy';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -18,6 +21,7 @@ import { Face, heroColors, heroVars, isCutout, num } from '../components/athlete
 import { CountUp } from '../components/athleteCharts';
 import { TeamFace } from '../components/sportsArt';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { safeNews } from '../../../shared/sports-spoilers';
 import { LEAGUE_TEAMS, leagueById, rankFraction, rankNumber, streakOf, teamKey, type RosterPlayer, type SportGame, type SportSide } from '../../../shared/sports';
 import { Badge } from './sportsHub';
 import { playerPath, untilLabel } from './PlayerPage';
@@ -33,6 +37,42 @@ import { fmtDate } from '../../../shared/date-format';
 
 type Mine = (g: SportGame) => SportSide | undefined;
 type Tab = 'overview' | 'schedule' | 'roster' | 'depth' | 'injuries' | 'stats' | 'news';
+
+/** "Record every game" beside Follow: the same household rule as Sports › Recording (not for kids, nor where the server has no DVR) */
+function RecordTeam({ team }: { team: AutoRecTeam }) {
+  const { source, profile, toast } = useApp();
+  const nav = useNavigate();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const can = !profile?.isKids && !!source.getAutoRec && TEAM_LEAGUES.includes(team.league);
+  const mine = (r: AutoRecStatus) => r.rules.teams.some((t) => t.league === team.league && t.teamId === team.teamId);
+  useEffect(() => {
+    let live = true;
+    setOn(null);
+    if (can) void source.getAutoRec!().then((r) => live && r.available && setOn(mine(r)), () => undefined);
+    return () => void (live = false);
+  }, [team.league, team.teamId, can]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (on === null) return null;
+  const flip = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const now = mine(await setTeamRecording(source, team, !on));
+      setOn(now);
+      if (now) toast(`Every ${team.name} game will be recorded`, 'ok', { label: 'See the list', run: () => nav('/live/recordings') });
+      else toast(`${team.name} games won’t be recorded from now on`, 'info');
+    } catch (e) {
+      toast(`Couldn’t change it: ${(e as Error).message || 'try again'}`, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Focusable className="chip gp-rec" onEnter={() => void flip()} testId="team-record" selected={on} label={on ? `Stop recording every ${team.name} game` : `Record every ${team.name} game`}>
+      <i className="rec-dot" aria-hidden="true" /> {on ? 'Recording every game' : 'Record every game'}
+    </Focusable>
+  );
+}
 
 /** form (W/L dots, oldest to newest) and the point margin of each of the last games as bars */
 function FormPanel({ games, mine }: { games: SportGame[]; mine: Mine }) {
@@ -96,6 +136,7 @@ export function TeamPage() {
   const nav = useNavigate();
   const league = leagueById(lid);
   const { data, error, reload } = useData(() => source.getTeamPage(lid, id), [lid, id], `team:${lid}:${id}`);
+  usePageTitle(data?.name);
   const key = teamKey(lid, id);
   // batch 4: depth chart, injuries, league rank strips and the power rating (each optional; a feed without it simply has no panel)
   const sp = leagueById(lid)?.sport;
@@ -160,7 +201,8 @@ export function TeamPage() {
   if (depth) tabs.push(['depth', 'Depth chart']);
   if (injuries) tabs.push(['injuries', 'Injuries']);
   if (hasStats || leagueStats) tabs.push(['stats', 'Stats']);
-  if (data.news?.length) tabs.push(['news', 'News']);
+  const news = safeNews(data.news ?? [], hide);
+  if (news.length) tabs.push(['news', 'News']);
   const cur: Tab = tabs.some(([k]) => k === tab) ? tab : 'overview';
   const upNext = next.find((g) => g.state === 'in') ?? next[0];
   const streak = hide ? undefined : streakOf([...done].reverse().map((g) => result(g)).filter((r) => r === 'W' || r === 'L' || r === 'T'));
@@ -195,6 +237,7 @@ export function TeamPage() {
                 <Focusable className="chip" onEnter={toggle} testId="team-follow" selected={on}>
                   <Icon name={on ? 'check' : 'plus'} size={15} /> {on ? 'Following' : 'Follow'}
                 </Focusable>
+                <RecordTeam team={{ league: lid, teamId: id, name: data.name, ...(data.short ? { short: data.short } : {}), ...(data.logo ? { logo: data.logo } : {}), ...(data.color ? { color: data.color } : {}) }} />
               </FocusSection>
             </div>
           </div>
@@ -247,10 +290,10 @@ export function TeamPage() {
                 <FocusSection focusKey="TP-LAST" className="tm-list">{done.slice(0, 3).map((g, i) => row(g, i, 'TPL'))}</FocusSection>
               </section>
             )}
-            {!!data.news?.length && (
+            {!!news.length && (
               <section className="gp-panel tm-wide" data-testid="tp-headlines">
                 <h3>Headlines</h3>
-                <ul className="pp-news">{data.news.slice(0, 3).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+                <ul className="pp-news">{news.slice(0, 3).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
               </section>
             )}
           </>
@@ -311,10 +354,10 @@ export function TeamPage() {
             </FocusSection>
           </section>
         )}
-        {cur === 'news' && !!data.news?.length && (
+        {cur === 'news' && !!news.length && (
           <section className="gp-panel tm-wide" data-testid="tp-news">
             <h3>Headlines</h3>
-            <ul className="pp-news">{data.news.map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+            <ul className="pp-news">{news.map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
           </section>
         )}
       </div>

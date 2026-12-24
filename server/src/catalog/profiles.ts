@@ -9,7 +9,7 @@
 //   BFF state  avatar id + version, limits as set here, who created it and when, invite codes (hashed), the audit trail
 import { randomBytes } from 'node:crypto';
 import type { UserDto, UserPolicy } from '@jellyfin/sdk/lib/generated-client/models/index.js';
-import { avatarEntry, loadAvatarFace, setAvatarStyleLoader, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../../shared/avatars';
+import { avatarEntry, isAvatarId, loadAvatarFace, setAvatarStyleLoader, defaultAvatarFor, normalizeAvatarInput, resolveAvatarId, squircleMaskSvg } from '../../../shared/avatars';
 import type { AdminProfile, CreatedInvite, Invite, InvitePublic, NewProfileInput, Profile, ProfileLimits, ProfilePatch, RedeemInput } from '../../../shared/types';
 import type { LedgerExport } from '../../../shared/ledger';
 import type { Config } from '../config';
@@ -225,6 +225,7 @@ export class ProfileAdmin {
     // validate before anything is written
     const avatar = patch.avatar !== undefined && patch.avatar !== null ? validAvatar(patch.avatar) : undefined;
     const changes: Record<string, unknown> = {};
+    const shown = resolveAvatarId(this.state.meta(id)?.avatar, u.Name ?? id);
     if (patch.name !== undefined && patch.name !== null && patch.name.trim() !== u.Name) {
       const name = validateName(patch.name);
       const all = await this.jf.listUsers();
@@ -252,11 +253,12 @@ export class ProfileAdmin {
       if (patch.kidsMax !== undefined) changes.kidsMax = patch.kidsMax;
     }
     let warning: string | undefined;
-    let m = this.state.setMeta(id, limits);
+    // a profile that never picked a picture shows one worked out from its name: it is kept from the first edit on, so a new name keeps the face
+    const keep = isAvatarId(meta?.avatar) ? undefined : shown;
+    let m = this.state.setMeta(id, { ...limits, ...(keep ? { avatar: keep } : {}) });
     if (avatar) {
       // the avatar already shown (an editor that sends every field) changes nothing — above all it keeps an uploaded
       // photo; a stored legacy id is rewritten (and its tile uploaded) when it's sent back unchanged
-      const shown = resolveAvatarId(meta?.avatar, u.Name ?? id);
       const unchanged = avatar === shown && (meta?.hasImage || meta?.avatar === avatar);
       if (!unchanged) {
         warning = await this.setAvatar(id, avatar);

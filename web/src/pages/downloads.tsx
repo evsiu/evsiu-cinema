@@ -1,7 +1,9 @@
 // Downloads: what is saved on THIS device, how long each copy lasts, and Play / Delete. Works with no network.
 import { useEffect, useState } from 'react';
 import { useApp } from '../app/context';
+import { useOnline } from '../app/online';
 import { Icon } from '../components/Icon';
+import { PhoneListSeg } from '../components/PhoneListSeg';
 import { Modal, Spinner, StateScene } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import { expiryLine } from '../../../shared/downloads';
@@ -31,14 +33,7 @@ export function DownloadsPage() {
   const [play, setPlay] = useState<LocalDownload | null>(null);
   const [ask, setAsk] = useState<LocalDownload | 'all' | null>(null);
   const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    addEventListener('online', on);
-    addEventListener('offline', off);
-    return () => (removeEventListener('online', on), removeEventListener('offline', off));
-  }, []);
+  const online = useOnline();
   useEffect(() => {
     void (navigator as unknown as { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 0 })).catch(() => undefined);
   }, [items.length]);
@@ -54,6 +49,7 @@ export function DownloadsPage() {
   };
   return (
     <div className="page downloads-page" data-testid="downloads-page">
+      <PhoneListSeg on="/downloads" />
       <h1 className="page-title">Downloads</h1>
       <p className="muted page-sub">Saved on this device so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. {expiryLine(expiry.keepDays, expiry.afterPlayHours)}</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}

@@ -1,5 +1,5 @@
 // Apple TV parity pages (code-split): Multiview, phone-as-remote, Collections.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { multiviewMax } from '../../../shared/quality/caps';
 import type { ImageRef, PlaybackSession, RemoteCommand, RemoteDevice } from '../../../shared/types';
@@ -13,8 +13,22 @@ import { useWakeLock } from '../player/mediaSession';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import { FindBand } from '../components/FindBand';
 import { matchesAll } from '../components/PageFind';
-import { Focusable, FocusSection, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { usePageState } from '../nav/restore';
+import { mvPath, saveMvPicks } from '../app/multiview';
+import { registerSubtiles } from '../components/subtileRegistry';
+import { useSubtiles } from '../components/useSubtiles';
+import { MultiviewPicker } from './MultiviewPicker';
+
+registerSubtiles('multiview', ({ title, swap, remove, full }) => [
+  ...(full ? [{ id: 'full', label: 'Full screen', hint: title, icon: 'play', run: full }] : []),
+  { id: 'swap', label: 'Swap', hint: 'Put something else here', icon: 'reorder', run: swap },
+  { id: 'remove', label: 'Remove', hint: title, icon: 'close', danger: true, run: remove },
+]);
+/** the data-hold props of a picture (hold OK: Full screen, Swap, Remove), as a component so each picture has its own */
+function MvHold({ ctx, children }: { ctx: { title: string; swap: () => void; remove: () => void; full?: () => void }; children: (hold: Record<string, string>) => ReactElement }) {
+  return children(useSubtiles('multiview', ctx, ctx.title));
+}
 
 /**
  * Up to 4 games at once; audio follows the selected tile. Samsung TVs: the S95 has two hardware decoders but a
@@ -28,8 +42,33 @@ export function MultiviewPage() {
   const cls = source.caps().cls;
   const max = multiviewMax(cls);
   const ids = [...new Set((qs.get('ids') ?? '').split(',').filter(Boolean))].slice(0, max);
-  // one entry per tile: its session, or why it can't play (shown on that tile — never a silent blank)
-  const [tiles, setTiles] = useState<MvTile[]>([]);
+  // one entry per picture on screen: its session, or why it can't play (shown on that tile — never a silent blank). Kept by id, so adding or
+  // swapping one picture leaves the others playing
+  const [byId, setById] = useState<Record<string, MvTile>>({});
+  const running = useRef(new Map<string, PlaybackSession>());
+  const tiles: MvTile[] = ids.map((id) => byId[id] ?? {});
+  /** the open list: a new picture, or another one in this place */
+  const [picking, setPicking] = useState<{ at: number } | null>(null);
+  const setIds = (next: string[]) => {
+    saveMvPicks(next);
+    nav(mvPath(next), { replace: true });
+  };
+  const place = (id: string) => {
+    const at = picking?.at ?? ids.length;
+    setPicking(null);
+    setIds(at < ids.length ? ids.map((x, i) => (i === at ? id : x)) : [...ids, id]);
+    setTimeout(() => setFocus(`MV-${Math.min(at, max - 1)}`), 60);
+  };
+  const removeAt = (i: number) => {
+    const next = ids.filter((_, k) => k !== i);
+    // (each picture keeps its own speaker and level)
+    setTileOn((a) => [...a.filter((_, k) => k !== i), true]);
+    setTvol((a) => [...a.filter((_, k) => k !== i), 1]);
+    setSel((s) => Math.max(0, Math.min(s > i ? s - 1 : s, next.length - 1)));
+    setIds(next);
+    setTimeout(() => setFocus(next.length ? `MV-${Math.min(i, next.length - 1)}` : 'mv-pick'), 60);
+  };
+  const addHere = () => setPicking({ at: ids.length });
   const [art, setArt] = useState<Record<string, ImageRef>>({});
   const [sel, setSel] = useState(0);
   // Multiview audio: only the selected tile is heard, at a modest default (several live streams are loud at 100%)
@@ -62,7 +101,8 @@ export function MultiviewPage() {
   const [decoders, setDecoders] = useState<number>(() => (cls === 'tizen' ? Number(load<number>('mv.decoders', 1)) || 1 : max));
   const [tick, setTick] = useState(0);
   const [retry, setRetry] = useState(0);
-  useInitialFocus(tiles.length ? 'MV-0' : null, [tiles.length > 0]);
+  const started = tiles.some((t) => t.s || t.error);
+  useInitialFocus(started ? 'MV-0' : null, [started]);
   useBackHandler(() => nav(-1));
   // an iPad / phone dims and locks while a page only shows video it doesn't count as playing
   useWakeLock(tiles.some((t) => !!t.s));
@@ -77,25 +117,42 @@ export function MultiviewPage() {
     return () => window.removeEventListener('keydown', k);
   });
 
+  const idKey = ids.join(',');
+  // start what is new, end what is gone: the stop closes live streams and frees the screens
+  useEffect(() => {
+    for (const [id, s] of running.current) {
+      if (ids.includes(id)) continue;
+      running.current.delete(id);
+      void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
+    }
+    setById((m) => Object.fromEntries(Object.entries(m).filter(([id]) => ids.includes(id))));
+    let alive = true;
+    for (const id of ids) {
+      if (running.current.has(id)) continue;
+      void source.startPlayback(id, {}).then(
+        (s) => {
+          // left (or swapped) before the game started: end it now
+          if (!alive || running.current.has(id)) return void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
+          running.current.set(id, s);
+          setById((m) => ({ ...m, [id]: { s } }));
+        },
+        (e: Error) => alive && setById((m) => ({ ...m, [id]: { error: e.message || 'Can’t play this one right now' } })),
+      );
+    }
+    return () => void (alive = false);
+  }, [idKey, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const live = running.current;
+    const stop = () => {
+      for (const s of live.values()) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
+      live.clear();
+    };
+    window.addEventListener('pagehide', stop);
+    return () => (window.removeEventListener('pagehide', stop), stop());
+  }, [source]);
+  // stills per tile: the event's art, keyed by the id the tile plays (a live game's channel, a recording)
   useEffect(() => {
     let alive = true;
-    const started: PlaybackSession[] = [];
-    void Promise.all(
-      ids.map((id) =>
-        source.startPlayback(id, {}).then(
-          (s): MvTile => {
-            started.push(s);
-            return { s };
-          },
-          (e: Error): MvTile => ({ error: e.message || 'Can’t play this one right now' }),
-        ),
-      ),
-    ).then((t) => {
-      if (alive) setTiles(t);
-      // left before the games started: end them now (frees the screens, closes Jellyfin's live streams)
-      else for (const s of started) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
-    });
-    // stills per tile: the event's art, keyed by the id the tile plays (a live game's channel, a recording)
     void source
       .getSports()
       .then((evs) => {
@@ -109,24 +166,8 @@ export function MultiviewPage() {
         setArt(m);
       })
       .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [qs.get('ids'), retry]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // every session ends when Multiview closes (or its set changes): the stop closes live streams and frees the screens
-  useEffect(() => {
-    const sessions = tiles.map((t) => t.s).filter((s): s is PlaybackSession => !!s);
-    if (!sessions.length) return;
-    const stop = () => {
-      for (const s of sessions) void source.reportPlayback(s, 0, 'stop').catch(() => undefined);
-    };
-    window.addEventListener('pagehide', stop);
-    return () => {
-      window.removeEventListener('pagehide', stop);
-      stop();
-    };
-  }, [tiles, source]);
+    return () => void (alive = false);
+  }, [source]);
 
   // stills refresh every 10 s
   useEffect(() => {
@@ -145,43 +186,54 @@ export function MultiviewPage() {
       setDecoders(2);
     });
     return () => void (stop = true);
-  }, [cls, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cls, byId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const picker = picking && (
+    <MultiviewPicker title={picking.at < ids.length ? 'Swap for' : 'Add to Multiview'} have={ids} onPick={place} onClose={() => (setPicking(null), setTimeout(() => setFocus(ids.length ? (picking.at < ids.length ? `MV-${picking.at}` : 'MV-add') : 'mv-pick'), 0))} />
+  );
   if (!ids.length)
     return (
       <div className="page">
-        <EmptyState title="No games picked" body="Choose two or more live games in Sports or the Live guide to watch them side by side." primary={{ label: 'Open Live TV', onEnter: () => nav('/live'), testId: 'mv-open-live' }} testId="mv-empty" scene="multiview" />
+        <EmptyState title="No games picked" body={`Choose up to ${max} live games or channels to watch side by side.`} primary={{ label: 'Choose what to watch', onEnter: addHere, testId: 'mv-pick' }} testId="mv-empty" scene="multiview" />
+        {picker}
       </div>
     );
-  if (!tiles.length) return <Spinner label="Starting games" />;
+  if (!started) return <Spinner label="Starting games" />;
   if (tiles.every((t) => t.error))
     return (
       <div className="page">
-        <EmptyState title="None of these games can play right now" body={tiles[0].error} primary={{ label: 'Try again', onEnter: () => (setTiles([]), setRetry((x) => x + 1)), testId: 'mv-retry' }} testId="mv-all-failed" scene="error" />
+        <EmptyState title="None of these games can play right now" body={tiles[0].error} primary={{ label: 'Try again', onEnter: () => (setById({}), setRetry((x) => x + 1)), testId: 'mv-retry' }} testId="mv-all-failed" scene="error" />
       </div>
     );
+  // an empty place on screen shows a plus (one picture, or the fourth corner of three); with two side by side the bar's plus adds, so they stay big
+  const gap = ids.length < max && ids.length !== 2;
   // which tiles decode video: the selected one first, then the next ones up to the decoder budget
   const live = new Set<number>([sel, ...sessions.map((_, i) => i).filter((i) => i !== sel)].slice(0, decoders));
   return (
-    <div className={`multiview mv-${tiles.length}`} data-testid="multiview" data-max={max} data-decoders={decoders}>
+    <div className={`multiview mv-${tiles.length + (gap ? 1 : 0)}`} data-testid="multiview" data-max={max} data-decoders={decoders}>
       <FocusSection focusKey="MV" className="mv-grid" row>
         {tiles.map((tile, i) => {
           const s = tile.s;
+          const full = s ? () => nav(`/play/${encodeURIComponent(ids[i])}?${s.live ? 'channel' : 'event'}=1`) : undefined;
+          const swap = () => setPicking({ at: i });
           return (
+            <MvHold key={ids[i]} ctx={{ title: s?.title ?? 'This picture', swap, remove: () => removeAt(i), full }}>{(hold) => (
             <Focusable
-              key={ids[i]}
               as="div"
+              extraProps={hold}
               focusKey={`MV-${i}`}
               className={`mv-tile${sel === i ? ' selected' : ''}`}
               onFocused={() => setSel(i)}
-              onEnter={() => s && nav(`/play/${encodeURIComponent(ids[i])}?${s.live ? 'channel' : 'event'}=1`)}
+              onEnter={() => (full ? full() : tile.error ? swap() : undefined)}
               testId={`mv-tile-${i}`}
               selected={sel === i}
-              label={`${s?.title ?? 'Unavailable'}${heard(i) ? ', audio on' : ''}`}
+              label={`${s?.title ?? (tile.error ? 'Unavailable' : 'Starting')}${heard(i) ? ', audio on' : ''}`}
             >
-              {!s ? (
+              {!s && !tile.error ? (
+                <Spinner />
+              ) : !s ? (
                 <p className="empty" data-testid={`mv-error-${i}`} role="status">
-                  {tile.error}
+                  {tile.error}. Press OK to swap it.
                 </p>
               ) : live.has(i) ? (
                 <MvVideo session={s} muted={!heard(i)} volume={vol * (tvol[i] ?? 1)} />
@@ -200,11 +252,24 @@ export function MultiviewPage() {
                     <Icon name="audio" size={18} />
                   </button>
                   <input type="range" min={0} max={100} value={Math.round((tvol[i] ?? 1) * 100)} onChange={(e) => setTvol((a) => a.map((x, k) => (k === i ? Number(e.target.value) / 100 : x)))} aria-label={`${s.title} volume`} className="mv-tvol" data-testid={`mv-tvol-${i}`} />
+                  <button type="button" tabIndex={-1} className="mv-spk" aria-label={`Swap ${s.title}`} title="Swap" data-testid={`mv-swap-${i}`} onClick={swap}>
+                    <Icon name="reorder" size={18} />
+                  </button>
+                  <button type="button" tabIndex={-1} className="mv-spk" aria-label={`Remove ${s.title}`} title="Remove" data-testid={`mv-remove-${i}`} onClick={() => removeAt(i)}>
+                    <Icon name="close" size={18} />
+                  </button>
                 </span>
               )}
             </Focusable>
+            )}</MvHold>
           );
         })}
+        {gap && (
+          <Focusable as="div" focusKey="MV-add" className="mv-tile mv-plus" onEnter={addHere} testId="mv-add" label="Add a game or channel">
+            <Icon name="plus" size={44} />
+            <span>Add a game or channel</span>
+          </Focusable>
+        )}
       </FocusSection>
       <FocusSection focusKey="MV-AUDIO" className="mv-audio glass glass-dark" row testId="mv-audio">
         <Focusable className="vp-btn" label="Close Multiview" onEnter={() => nav(-1)} testId="mv-close">
@@ -232,6 +297,11 @@ export function MultiviewPage() {
             {i + 1}
           </Focusable>
         ) : null))}
+        {ids.length === 2 && max > 2 && (
+          <Focusable className="vp-btn" focusKey="MV-add" label="Add a game or channel" title="Add" onEnter={addHere} testId="mv-add">
+            <Icon name="plus" size={18} />
+          </Focusable>
+        )}
         <span className="mv-audio-for mono" aria-live="polite">{mute ? 'Muted' : `${Math.round(vol * 100)}%`}</span>
       </FocusSection>
       {ids.length < (qs.get('ids') ?? '').split(',').filter(Boolean).length && (
@@ -239,6 +309,7 @@ export function MultiviewPage() {
           This device can decode {max} streams at once; showing the first {max}.
         </p>
       )}
+      {picker}
     </div>
   );
 }

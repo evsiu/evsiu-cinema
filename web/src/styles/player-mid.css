@@ -1,0 +1,15 @@
+/* the picture's middle controls: phones only (upright, or on their side: a short touch screen); computers and TVs have the keys and the bar */
+.vp-mid { display: none; }
+@media (max-width: 760px), (max-height: 500px) and (hover: none) {
+  .vp-mid { position: absolute; z-index: 3; left: 50%; top: 50%; display: flex; align-items: center; gap: clamp(1.4rem, 9vw, 3.4rem); transform: translate(-50%, -50%); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
+  .vp.show .vp-mid { opacity: 1; pointer-events: auto; }
+}
+/* on its side the bar takes the lower half: the buttons sit in the picture above it */
+@media (max-height: 500px) and (orientation: landscape) and (hover: none) { .vp-mid { top: 22%; } }
+.vp-mid button { width: 3.4rem; height: 3.4rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; color: #fff; background: rgba(0, 0, 0, 0.38); cursor: pointer; }
+.vp-mid .vp-mid-play { width: 4.4rem; height: 4.4rem; }
+.vp-mid button:active { background: rgba(255, 255, 255, 0.24); }
+.vp-keys { margin: 0; display: grid; gap: 0.7rem; }
+.vp-keys > div { display: flex; gap: 1.2rem; }
+.vp-keys dt { min-width: 7rem; font-weight: 500; }
+.vp-keys dd { margin: 0; color: var(--ink2); }

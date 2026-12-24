@@ -52,9 +52,9 @@ export type EndAction = 'next' | 'still-watching' | 'finale' | 'leave';
  * What the player does when an episode ends or the countdown reaches zero.
  *  streak: autoplayed episodes in a row (this one not counted yet); stillAfter: Settings "Still watching? after" (99 = never)
  */
-export function endOfPlay(i: { hasNext: boolean; nextBlocked: boolean; auto: boolean; autoplayNext: boolean; streak: number; stillAfter: number; episodic: boolean; sleepEpisode: boolean }): EndAction {
+export function endOfPlay(i: { hasNext: boolean; nextBlocked: boolean; auto: boolean; autoplayNext: boolean; streak: number; stillAfter: number; sleepEpisode: boolean }): EndAction {
   if (i.sleepEpisode) return 'leave';
-  if (!i.hasNext) return i.episodic ? 'finale' : 'leave';
+  if (!i.hasNext) return 'finale';                           // the last episode, or a film: the end card
   if (i.nextBlocked) return 'leave';                         // not out yet: nothing to play, and the player must not sit on the last frame
   if (i.auto && !i.autoplayNext) return 'leave';
   if (i.auto && i.streak + 1 >= i.stillAfter) return 'still-watching';

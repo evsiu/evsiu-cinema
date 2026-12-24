@@ -11,6 +11,11 @@
 .dl-ring-fg { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; transition: stroke-dashoffset .4s; }
 .ep-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; flex: none; }
 .dl-ep { width: 2.6rem; height: 2.6rem; margin-left: .2rem; background: rgba(255, 255, 255, .08); box-shadow: none; border: 0; }
+.ep-tools { display: flex; align-items: center; gap: .5rem; }
+.ep-tools:empty { display: none; }
+.ep-seen { opacity: .7; }
+.ep-seen.on, .ep-seen:hover, html.kbd .ep-seen.is-focused { opacity: 1; }
+.ep-seen.on { color: var(--accent, #9ad0ff); }
 .dl-ep.dl-done { color: var(--accent, #9ad0ff); }
 .dl-ep.dl-failed { color: #ffb0a8; }
 .dl-menu-wrap { position: relative; display: inline-flex; }
@@ -35,3 +40,4 @@ html.layout-tv .dl-ep { width: 3.2rem; height: 3.2rem; }
 .dl-panel .btn.btn-primary { background: rgba(140, 190, 255, .3) !important; color: var(--ink) !important; box-shadow: none !important; border: 0 !important; }
 html.kbd .dl-panel .btn.btn-primary.is-focused, .dl-panel .btn.btn-primary:hover { background: rgba(140, 190, 255, .46) !important; }
 .dl-menu .season-opt span { white-space: nowrap; }
+.dl-sheet { display: flex; flex-direction: column; max-height: 60vh; overflow-y: auto; overscroll-behavior: contain; }

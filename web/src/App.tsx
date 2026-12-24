@@ -1,3 +1,4 @@
+import { applyPageTitle } from './app/pageTitle';
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
@@ -6,6 +7,8 @@ import { fadeCommitted, fadeLocation, setFadePrepare } from './nav/pageFade';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
+import { isTvLayout } from './app/layout';
+import { OfflineLine } from './components/OfflineLine';
 
 import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer, warmPreviewPlayer } from './components/Preview';
@@ -178,6 +181,7 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
+  useEffect(applyPageTitle, [loc.pathname]);
   const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname === '/settings/picture' || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party') || loc.pathname.startsWith('/together/');
 
   useEffect(() => {
@@ -312,12 +316,19 @@ function Shell() {
           Test mode · ends {new Date(testUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
         </div>
       )}
+      {/* keyboards: the first Tab of a page jumps over the top bar (a TV's remote has no Tab) */}
+      {!bare && !isTvLayout() && (
+        <a className="skip-link" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
+          Skip to content
+        </a>
+      )}
       {!bare && <TabBar />}
       {!bare && <RouteBack />}
+      {!bare && <OfflineLine />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
-      <main className="main" id="main">
+      <main className="main" id="main" tabIndex={-1}>
         <PageBoundary route={loc.pathname}>
         <Suspense fallback={<Spinner overlay />}>
           {/* a tab press opens its page fresh: a new mount, even when the same page component was still on screen (nav/tabs.ts) */}

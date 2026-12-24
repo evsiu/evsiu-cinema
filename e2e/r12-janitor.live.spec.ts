@@ -38,7 +38,7 @@ test('Storage on the NAS: what is there, how big, when it leaves and why; then "
 
   // the title page of something on the NAS says when it leaves
   await page.goto('/title/movie/tmdb-movie-900001');
-  await expect(page.getByTestId('title-nas-leaves')).toContainText(/Leaves (in|at|[A-Z])/);
+  await expect(page.getByTestId('title-nas-leaves')).toContainText(/Leaves (tonight|tomorrow|[A-Z])/);
 
   await page.goto('/settings/server');
   await page.getByTestId('storage-open').click();

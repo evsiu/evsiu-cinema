@@ -12,12 +12,14 @@ import { STAGE_CAPTION, nextProgress, seedWeights, type PrepareKind, type Progre
 import { artRaw, sizedUrl } from '../components/art';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { clearPrepareStart, prepareStartedAt } from '../data/store';
+import { useApp } from '../app/context';
+import { invalidateTitle } from '../data/prefetch';
 
 // evsiu Media streams from Usenet: nothing here says "download".
 const STEPS: { step: PrepareStep; label: string; stage: string }[] = [
   { step: 'requested', label: 'Requested', stage: STAGES[0] },
-  { step: 'searching', label: 'Finding a source', stage: STAGES[1] },
-  { step: 'found', label: 'Source found', stage: STAGES[2] },
+  { step: 'searching', label: 'Finding a copy', stage: STAGES[1] },
+  { step: 'found', label: 'Copy found', stage: STAGES[2] },
   { step: 'mounted', label: 'Connected', stage: STAGES[3] },
   { step: 'library', label: 'Added to your library', stage: STAGES[3] },
   { step: 'ready', label: 'Ready to play', stage: STAGES[4] },
@@ -106,6 +108,11 @@ interface Props {
  */
 export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNotify, onRetry, onCancel, onFinished }: Props) {
   const [cancelling, setCancelling] = useState(false);
+  // where the copy comes from, its size, the server's own words: for the person who runs the server, on request
+  const admin = !!useApp().profile?.isAdmin;
+  const [details, setDetails] = useState(false);
+  // the title page (and its cards) must show "Getting ready" at once, not the page as it was before Play
+  useEffect(() => () => invalidateTitle(title.kind, title.id), [title.kind, title.id]);
   const loaderSize = useLoaderSize();
   const offline = useOffline();
   // each time "that source didn't work" appears the swarm sheds droplets once (a retry is visible, nothing else changes)
@@ -161,7 +168,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const failed = last?.step === 'failed' && !noRelease;
   // the file is here and being added to the library, or the source found did not work (another is being tried; the person may ask for one now)
   const notice = noRelease || failed || cancelling ? null : prepareNotice((live ?? last)?.stage);
-  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Importing' : notice === 'try-another' ? 'That source didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // nothing is on its way any more: the title page goes back to Play
+  const ended = failed || noRelease;
+  const endedRef = useRef(ended);
+  endedRef.current = ended;
+  useEffect(() => () => void (endedRef.current && clearPrepareStart(startKey)), [startKey]);
+  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Adding it to the library' : notice === 'try-another' ? 'That copy didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
   // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
   // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
@@ -175,7 +187,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
   const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
-  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another source' : modelStage ?? steps[activeIdx]!.stage;
+  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another copy' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
   const hint = cancelling || failed || noRelease ? null : pe?.degraded ? 'Reconnecting to your services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
@@ -188,7 +200,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (pe?.queue && pe.queue.ahead > 0) bits.push(`${pe.queue.ahead} ahead in the queue`);
   if (pe?.items && pe.items.queued + pe.items.imported > 0) bits.push(`${pe.items.imported} of ${pe.items.queued + pe.items.imported} imported`);
   if (view.retries > 0) bits.push(`${view.retries} ${view.retries === 1 ? 'retry' : 'retries'}`);
+  if (m.measured) bits.push(`${fmtBytes(m.doneBytes!)} of ${fmtBytes(m.sizeBytes!)}`, ...(m.speedBps ? [fmtSpeed(m.speedBps)] : []));
   const sourceLine = bits.join(' · ');
+  // everyone reads the same plain line; the server's own words only when something is in the way (they say what)
+  const trouble = failed || noRelease || view.stalled || !!pe?.degraded;
+  const line = cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : trouble && last?.message ? last.message : 'It plays by itself when it’s ready.';
   const ready = last?.step === 'ready';
   const rankOfId = (id: string) => LEDGER.findIndex((r) => r.ids.includes(id));
   // the active row: the model's stage when it has one, else the furthest step reached; everything before it is done
@@ -200,7 +216,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
     }
     return undefined;
   };
-  const liveFigure = m.measured && !noRelease ? `${Math.round(m.fraction * 100)}% · ${fmtBytes(m.doneBytes!)}` : '';
+  const liveFigure = m.measured && !noRelease ? `${Math.round(m.fraction * 100)}%` : '';
   // nothing but "waiting" is known: the hero arrangement (swarm centred and large, title under it)
   const tvLayout = typeof document !== 'undefined' && (document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('native-tv'));
   // (on a TV under 900 px tall the 440 px swarm and a centred title would not fit: it keeps the side-by-side arrangement)
@@ -238,7 +254,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             <div className="prepare-numbers">
               {noRelease ? (
                 <>
-                  <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a source'}”`}</span>
+                  <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a copy'}”`}</span>
                   <span data-testid="prepare-eta">{notOut ? 'Nothing to fetch yet' : 'Nothing to wait for right now'}</span>
                 </>
               ) : m.measured ? (
@@ -246,20 +262,8 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                   <span className="prepare-pct" data-testid="prepare-pct">
                     {Math.round(m.fraction * 100)}%
                   </span>
-                  <span>
-                    {fmtBytes(m.doneBytes!)} of {fmtBytes(m.sizeBytes!)}
-                  </span>
-                  {m.speedBps ? <span>{fmtSpeed(m.speedBps)}</span> : null}
                 </>
-              ) : (
-                <>
-                  <span>
-                    Step {Math.min(activeIdx + 1, steps.length)} of {steps.length}
-                  </span>
-                  {/* status words only: the app shows no time estimates (product rule) */}
-                  <span data-testid="prepare-eta">{last?.step === 'ready' ? 'Ready' : last?.step === 'mounted' || last?.step === 'library' ? 'Almost there' : last?.step === 'found' ? 'Waiting for the first data' : 'Finding a source'}</span>
-                </>
-              )}
+              ) : null}
               {!noRelease && (
                 <span className="prepare-elapsed" data-testid="prepare-elapsed">
                   {fmtElapsed(now - startedAt)} elapsed
@@ -270,11 +274,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
 
           {/* source line: only what the server reported (its own message; the size once a release is being measured); nothing is invented */}
           <p className="prepare-msg" data-testid="prepare-msg" role="status" aria-live="polite">
-            {cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : last?.message ?? 'Getting started…'}
+            {line}
           </p>
-          {sourceLine && !cancelling && (
+          {admin && details && !cancelling && (
             <p className="prepare-source muted" data-testid="prepare-source">
-              {sourceLine}
+              {[trouble ? '' : last?.message, sourceLine].filter(Boolean).join(' · ') || 'Nothing to show yet'}
             </p>
           )}
           {notOut && (
@@ -284,7 +288,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           )}
           {noRelease && !notOut && (
             <p className="prepare-msg muted" data-testid="prepare-no-release">
-              No working copy of this is available on Usenet right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
+              No working copy of this can be found right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
             </p>
           )}
           {notice === 'importing' && (
@@ -294,7 +298,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           )}
           {notice === 'try-another' && (
             <p className="prepare-msg muted" data-testid="prepare-try-another-note">
-              The copy that was found can’t be used. Another one is already being tried; you can also ask for a different source right now.
+              The copy that was found can’t be used. Another one is already being tried; you can also ask for a different one right now.
             </p>
           )}
           {verdict.state === 'slow' && !noRelease && (
@@ -328,7 +332,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           <FocusSection focusKey="PREP" className="prepare-actions" row>
             {notice === 'try-another' && onRetry && (
               <Focusable className="btn btn-primary" focusKey="PREP-another" onEnter={onRetry} testId="prepare-try-another">
-                <Icon name="restart" size={18} /> Try another source
+                <Icon name="restart" size={18} /> Try another copy
               </Focusable>
             )}
             {(failed || (noRelease && !notOut)) && onRetry && (
@@ -342,6 +346,11 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
             {onNotify && (
               <Focusable className="btn" focusKey="PREP-leave" onEnter={onLeave} testId="prepare-leave">
                 Back
+              </Focusable>
+            )}
+            {admin && !noRelease && (
+              <Focusable className="btn" focusKey="PREP-details" onEnter={() => setDetails((v) => !v)} selected={details} testId="prepare-details">
+                {details ? 'Hide details' : 'Details'}
               </Focusable>
             )}
             {onCancel && last?.step !== 'ready' && (
@@ -361,7 +370,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
               </Focusable>
             )}
           </FocusSection>
-          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; it keeps checking for new uploads.' : waiting ? 'You can leave; it keeps preparing.' : 'Playback starts automatically. You can leave; it keeps preparing.'}</p>
+          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; it keeps checking for new uploads.' : waiting ? 'You can leave; it keeps going.' : 'You can leave this screen. It keeps going in the background.'}</p>
         </div>
       </div>
     </div>

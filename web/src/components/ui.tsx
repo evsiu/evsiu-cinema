@@ -5,15 +5,16 @@ import { hueFill } from '../fx/loaderPalette';
 import { createPortal } from 'react-dom';
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { availabilityLabel } from '../../../shared/availability';
+import { availabilityLabel, isPlayable } from '../../../shared/availability';
 import type { Availability } from '../../../shared/types';
 import { comingBadge, isUnreleased, type UnreleasedInfo } from '../../../shared/release-gate';
 import { useApp } from '../app/context';
+import { preparingHere } from '../data/store';
 import { friendlyError } from '../app/errors';
 
 export { friendlyError };
-import { setToastAction, toastActionKey } from '../nav/toastKey';
-import { Focusable, FocusSection, getCurrentFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
+import { setToastAction, TOAST_KEY, toastActionKey, toastCameFrom } from '../nav/toastKey';
+import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, recoverFocus, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { isTvLayout } from '../app/layout';
 import { fadeSwap } from '../nav/pageFade';
 
@@ -48,11 +49,16 @@ const quietMark = (a: Availability, gated: boolean) => a.state === 'ondemand' &&
 export const posterMarkShown = (t: { availability: Availability; unreleased?: UnreleasedInfo }) =>
   !quietMark(t.availability, t.availability.state !== 'ready' && t.availability.state !== 'partial' && isUnreleased({ unreleased: t.unreleased }));
 
+/** what a card or page says about a title: the server's word, or "Getting ready" from the moment Play asked for it on this device (a list
+ *  read before that still says On demand) */
+export const shownAvailability = (t: { id: string; availability: Availability }): Availability =>
+  !isPlayable(t.availability) && t.availability.state !== 'preparing' && preparingHere(t.id) ? { state: 'preparing', progress: 0.1 } : t.availability;
+
 /** Availability is always mark + word, never colour alone (On demand, the default, is the one quiet exception: word only). */
 export function AvailabilityMark({ a, long, compact, unreleased }: { a: Availability; long?: boolean; compact?: boolean; unreleased?: UnreleasedInfo }) {
   // a title that isn't out cannot be fetched: "Get" would be a lie, so the mark says when it comes ("Not released yet — Nov 20, 2026")
   const gated = a.state !== 'ready' && a.state !== 'partial' && isUnreleased({ unreleased });
-  const label = gated ? (long ? unreleased!.label : comingBadge({ unreleased }) || 'Coming soon') : availabilityLabel(a, long);
+  const label = gated ? (long ? unreleased!.label : comingBadge({ unreleased }) || 'Coming soon') : availabilityLabel(a);
   return (
     <span className={`avail avail-${a.state}${gated ? ' avail-unreleased' : ''}${compact ? ' compact' : ''}`} data-availability={a.state} data-unreleased={gated ? 'true' : undefined}>
       {a.state === 'preparing' ? (
@@ -225,7 +231,7 @@ export function EmptyState({ title, body, primary, testId = 'empty-state', scene
   );
 }
 
-export function Modal({ open, onClose: close, children, title, className = '', focusKey = 'MODAL' }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; className?: string; focusKey?: string }) {
+export function Modal({ open, onClose: close, children, title, className = '', focusKey = 'MODAL', preferred }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; className?: string; focusKey?: string; /** the control the focus starts on (default: the first) */ preferred?: string }) {
   // a sheet rises in on its own (sheet-in); closing it (Back, the scrim, the X) fades it out over the page instead of cutting (nav/pageFade.ts)
   const onClose = () => fadeSwap(close);
   useBackHandler(() => {
@@ -250,7 +256,7 @@ export function Modal({ open, onClose: close, children, title, className = '', f
       if (!inside && box.current?.querySelector('[data-fk]')) {
         // a text field the sheet focused itself (password, name) keeps the caret; the D-pad ring goes to its buttons
         const typing = document.activeElement instanceof HTMLInputElement && box.current.contains(document.activeElement) ? document.activeElement : null;
-        setFocus(focusKey);
+        setFocus(preferred && doesFocusableExist(preferred) ? preferred : focusKey);
         if (typing) requestAnimationFrame(() => setTimeout(() => typing.isConnected && typing.focus({ preventScroll: true }), 30));
       }
     }, 60);
@@ -261,7 +267,7 @@ export function Modal({ open, onClose: close, children, title, className = '', f
         if (before && document.querySelector(`[data-fk="${before}"]`) && !document.querySelector('[data-focused="true"]')) setFocus(before);
       }, 30);
     };
-  }, [open, focusKey]);
+  }, [open, focusKey]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!open) return null;
   // rendered at the body: inside the page it sat in the page's stacking context, so the tab bar / back button (z 50+, outside it) painted over the sheet
   return createPortal(
@@ -282,6 +288,22 @@ export function Modal({ open, onClose: close, children, title, className = '', f
 
 /** a toast's action is a button a pointer can press; a remote has no pointer, so Menu runs the newest toast that has one (the toast says so on a TV).
  * It never takes the D-pad focus: a toast that grabbed focus would pull it off the page. */
+/** leaving the toast: back to the control the highlight came from (or the first one on screen when that is gone) */
+function leaveToast(): void {
+  const back = toastCameFrom();
+  if (back && doesFocusableExist(back)) setFocus(back);
+  else recoverFocus();
+}
+function ToastButton({ label, run, tv }: { label: string; run: () => void; tv: boolean }) {
+  // the toast went (its time was up, or it was pressed) with the highlight on it
+  useEffect(() => () => void (getCurrentFocusKey() === TOAST_KEY && setTimeout(leaveToast, 0)), []);
+  return (
+    <Focusable className="toast-act" focusKey={TOAST_KEY} onEnter={run} onArrow={() => (leaveToast(), false)} testId="toast-action">
+      {label}
+      {tv && <small> (↓ or Menu)</small>}
+    </Focusable>
+  );
+}
 export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: string; action?: { label: string; run: () => void } }[] }) {
   const withAction = [...toasts].reverse().find((t) => t.action);
   const run = withAction?.action?.run;
@@ -298,12 +320,12 @@ export function Toasts({ toasts }: { toasts: { id: number; text: string; kind?: 
   }, [run]);
   const tv = isTvLayout();
   return (
-    <div className="toasts" aria-live="polite">
+    <div className="toasts" aria-live="polite" data-nofocus="">
       {toasts.map((t) => (
         <div key={t.id} className={`toast glass glass-dark ${t.kind ?? ''}`}>
           {t.kind && <span className={`avail-mark mark-${t.kind}`} aria-hidden="true" />}
           {t.text}
-          {t.action && <button type="button" tabIndex={-1} className="toast-act" onClick={t.action.run} data-testid="toast-action">{t.action.label}{tv ? ' (Menu)' : ''}</button>}
+          {t.action && (t === withAction ? <ToastButton label={t.action.label} run={t.action.run} tv={tv} /> : <button type="button" className="toast-act" onClick={t.action.run}>{t.action.label}</button>)}
         </div>
       ))}
     </div>

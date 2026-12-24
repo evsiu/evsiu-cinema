@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, type NavigateOptions, type To } from 'react-router-dom';
 import { Icon } from '../components/Icon';
+import { OfflineGate } from './OfflineGate';
 import { isTvLayout } from '../app/layout';
 import { AdMemory } from '../../../shared/ad-breaks';
 import { playTargetKey } from './playTarget';
@@ -105,7 +106,7 @@ export function PlayDockHost(): ReactNode {
   return (
     <div ref={host} className={`play-host${mini ? ' mini' : ''}`} data-testid={mini ? 'mini-player' : undefined}>
       <Ctx.Provider value={route}>
-        <Suspense fallback={null}><PlayerPage key={playTargetKey(dock.pathname, dock.search)} /></Suspense>
+        <Suspense fallback={null}><OfflineGate key={playTargetKey(dock.pathname, dock.search)}><PlayerPage key={playTargetKey(dock.pathname, dock.search)} /></OfflineGate></Suspense>
       </Ctx.Provider>
       {mini && (
         <div className="pd-ui">

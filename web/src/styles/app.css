@@ -178,6 +178,20 @@ html.glass-lite .tabbar-wrap::before {
   height: calc(100% + 2rem);
   background: linear-gradient(rgba(var(--scrim), 0.5) 0%, rgba(var(--scrim), 0.38) 40%, rgba(var(--scrim), 0.18) 68%, rgba(var(--scrim), 0.05) 88%, rgba(var(--scrim), 0) 100%);
 }
+/* (lite: with no blur the page's words ran through the logo as they passed under it: the logo steps aside while the page is scrolled) */
+html.glass-lite .tabbar-wrap .brand { transition: opacity 220ms var(--ease); }
+html.glass-lite .tabbar-wrap.scrolled .brand { opacity: 0; }
+/* large text: the bar scrolls sideways instead of running off the screen */
+@media (min-width: 761px) {
+  .tabbar-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr); }
+  .tabbar-wrap .tabbar { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .tabbar-wrap .tabbar::-webkit-scrollbar { display: none; }
+  .tabbar-wrap .tab { flex: none; }
+  .tabbar-wrap .brand { min-width: 0; overflow: hidden; }
+}
+.skip-link { position: fixed; z-index: 200; top: 0.6rem; left: 0.6rem; padding: 0.7rem 1.2rem; border-radius: 999px; background: #fff; color: #0b0b0f; text-decoration: none; transform: translateY(-200%); }
+.skip-link:focus { transform: none; }
+#main:focus { outline: none; }
 .brand {
   display: flex;
   align-items: center;
@@ -1134,6 +1148,8 @@ html.kbd .pin-key.is-focused,
   animation: rise 240ms var(--ease) backwards;
 }
 html.layout-tv .toast { font-size: var(--tv-lab, 22px); }
+.toast-act small { font-size: 0.85em; opacity: 0.75; }
+html.kbd .toasts .toast-act.is-focused { background: #fff; color: #0b0d12; transform: scale(1.06); }
 .toast-act {
   margin-left: 0.4rem;
   padding: 0.3rem 1rem;
@@ -2431,6 +2447,11 @@ html.kbd .typeahead-item.is-focused,
 .mv-tile.selected::after {
   opacity: 1;
 }
+/* an empty place: a quiet plus (the ring of the focused picture is the same as the others') */
+.mv-plus { display: grid; place-content: center; justify-items: center; gap: 0.7rem; color: rgba(255, 255, 255, 0.75); cursor: pointer; }
+.mv-plus.is-focused::after { opacity: 1; }
+.mv-find { margin-bottom: 0.8rem; border-radius: 16px; }
+.mv-find input { width: 100%; box-sizing: border-box; padding: 0.8rem 1rem; border: 0; border-radius: inherit; background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; }
 .mv-video {
   width: 100%;
   height: 100%;
@@ -2696,3 +2717,15 @@ input[type='search']::-ms-clear { display: none; }
 .row-link:hover { color: var(--ink); text-decoration-color: currentColor; text-decoration-style: solid; }
 .row-link[data-focused='true'] { color: var(--ink); text-decoration-color: currentColor; text-decoration-style: solid; outline: 2px solid rgba(142, 193, 255, 0.6); outline-offset: 3px; }
 html.layout-tv .row-link[data-focused='true'] { outline-width: 3px; }
+
+/* "You're offline" (components/OfflineLine.tsx): a pill under the top bar */
+.offline-line { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 4.6rem); display: flex; align-items: center; gap: 0.9rem; width: max-content; padding: 0.35rem 0.4rem 0.35rem 1.1rem; border-radius: 99px; font-size: max(14px, 0.95rem); color: var(--ink); white-space: nowrap; }
+.offline-line-btn { min-height: 36px; padding: 0 1rem; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.18); color: inherit; font: inherit; cursor: pointer; }
+html.kbd .offline-line-btn.is-focused { background: #fff; color: #0b0d12; }
+html.layout-tv .offline-line { font-size: var(--tv-lab, 22px); top: 6.2rem; }
+@media (pointer: coarse) { html:not(.layout-tv) .offline-line-btn { min-height: 44px; } }
+/* Play with no network (player/OfflineGate.tsx) */
+.offline-gate { display: grid; place-content: center; justify-items: center; gap: 0.8rem; padding: 2rem var(--gutter); text-align: center; }
+.offline-gate h1 { font-weight: 300; font-size: clamp(1.6rem, 3.4vw, 3rem); }
+.offline-gate p { color: var(--ink2); font-size: max(15px, 1.1rem); }
+.offline-gate .state-actions { flex-wrap: wrap; justify-content: center; }

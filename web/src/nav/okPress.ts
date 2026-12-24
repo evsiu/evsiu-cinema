@@ -26,6 +26,11 @@ export function noteOkUp(now = performance.now()): void {
   okUpAt = now;
 }
 
+/** Tab moved to a control the engine does not know: its Enter is nobody's echo (tabKey.ts) */
+export function forgetOk(): void {
+  okAt = okUpAt = -1e9;
+}
+
 /** true when a key-made click (event.detail 0; a mouse / touch click counts 1 or more and always passes) is the web view's echo of
  * an OK press the app has already handled: drop it */
 export function pressGuard(now = performance.now(), trusted = true): boolean {

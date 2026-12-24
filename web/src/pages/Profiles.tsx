@@ -5,6 +5,7 @@ import { useApp, useData } from '../app/context';
 import { ProfileAvatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
+import { PartyEnded } from '../party/PartyEnded';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
 
@@ -133,11 +134,16 @@ export function ProfilesPage() {
           )}
         </FocusSection>
       )}
-      {data?.some((p) => p.isAdmin) && (
-        // one quiet way into profile settings; invites are made in Settings and opened from their link, so no code entry here
+      {data && (
+        // quiet ways in: profile settings, and a place to type an invite code (its link opens the same page)
         <FocusSection focusKey="PROFILES-foot" className="profiles-foot" row>
-          <Focusable className="btn btn-pill" onEnter={() => asAdmin('/profiles/manage')} testId="profiles-manage">
-            Manage profiles
+          {data.some((p) => p.isAdmin) && (
+            <Focusable className="btn btn-pill" onEnter={() => asAdmin('/profiles/manage')} testId="profiles-manage">
+              Manage profiles
+            </Focusable>
+          )}
+          <Focusable className="btn btn-pill" onEnter={() => nav('/invite')} testId="profiles-invite">
+            I have an invite
           </Focusable>
         </FocusSection>
       )}
@@ -190,6 +196,8 @@ export function PartyPage() {
       .catch((e: Error) => on && setErr(e));
     return () => void (on = false);
   }, [profile?.id, ticket]); // eslint-disable-line react-hooks/exhaustive-deps
+  const gone = err as (Error & { status?: number; play?: string }) | null;
+  if (gone?.status === 410) return <PartyEnded play={gone.play} />;
   return (
     <div className="profiles-page" data-testid="party-page">
       <h1 className="profiles-title">Watch party</h1>

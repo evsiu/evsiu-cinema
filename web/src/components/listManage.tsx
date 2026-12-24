@@ -2,8 +2,8 @@
 //   · "Manage" on the row header turns the row into a remove mode: OK on a card removes that title from the list (an x badge says so);
 //   · "Clear all" asks in an in-app panel (D-pad friendly, no browser confirm()) before it empties the list;
 //   · Hold-Select on a card also offers Remove (subtileRegistry);
-//   · a removal shows an Undo toast for 6 s (a pointer / touch button; a remote relies on the title returning when it is watched again).
-// Edison (10 Dec): a title taken off these rows also leaves the NAS (load / offload): the server waits 20 s so Undo can stop it, keeps it when
+//   · a removal shows an Undo toast for the 20 s the server waits (a button for a pointer; on a remote Down goes to it, nav/toastKey.ts).
+// Edison (10 Dec): a title taken off these rows also leaves the NAS (load / offload): the server waits so Undo can stop it, keeps it when
 // another profile is part-way through it, and Play loads it again. Watched marks and resume points are never touched (server/src/catalog/catalog.ts
 // scheduleOffload, server/src/pipeline/janitor.ts removeTitle). Look: no red outlines or red chips; a small glass × on each card (manage.css).
 import { useCallback, useRef, useState } from 'react';
@@ -12,12 +12,11 @@ import { Focusable, FocusSection } from '../nav/spatial';
 import { useApp } from '../app/context';
 import { Modal } from './ui';
 import type { Row, TitleSummary } from '../../../shared/types';
-import { markRemoved, unmarkRemoved } from '../data/removed';
+import { hasFile, markRemoved, removedLine, UNDO_MS, unmarkRemoved } from '../data/removed';
 
 export type ListKind = 'upnext' | 'recent' | 'ready';
 export const listKindOf = (row: Row): ListKind | null => (row.id === 'upnext' || row.id === 'continue' ? 'upnext' : row.id === 'recent' ? 'recent' : row.id === 'ready' ? 'ready' : null);
 const NAME: Record<ListKind, string> = { upnext: 'Continue Watching', recent: 'Recently played', ready: 'Ready to play' };
-const UNDO_MS = 6000;
 
 export interface ListManage {
   /** the source can remove from this list at all */
@@ -30,13 +29,14 @@ export interface ListManage {
 }
 
 export function useListManage(row: Row, onChanged?: () => void): ListManage {
-  const { source, toast, bump } = useApp();
+  const { source, toast, bump, profile } = useApp();
+  const kids = !!profile?.isKids;
   const kind = listKindOf(row);
   const [managing, setManaging] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
-  const live = useRef({ onChanged, row, source, toast, bump });
-  live.current = { onChanged, row, source, toast, bump };
+  const live = useRef({ onChanged, row, source, toast, bump, kids });
+  live.current = { onChanged, row, source, toast, bump, kids };
   const supported = !!kind && (kind === 'upnext' ? !!source.restoreUpNext : !!source.removeFromRecent && !!source.restoreRecent);
   // one list for removal: whichever of the three it is taken from, the server drops it from all three
   const done = useCallback(() => {
@@ -60,7 +60,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
           say(`Couldn’t remove ${t.title} from ${NAME[kind]} — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
-        say(`Removed ${t.title}`, 'info', {
+        say(await removedLine(src, live.current.kids, `Removed ${t.title}`, hasFile(t)), 'info', {
           label: 'Undo',
           ms: UNDO_MS,
           run: () => {
@@ -91,7 +91,7 @@ export function useListManage(row: Row, onChanged?: () => void): ListManage {
       }
       setConfirm(false);
       setManaging(false);
-      toast(`${NAME[kind]} cleared`, 'info', { label: 'Undo', ms: UNDO_MS, run: () => void undo().then(done, () => toast('Couldn’t undo', 'err')) });
+      toast(await removedLine(source, kids, `${NAME[kind]} cleared`, row.items.some((i) => hasFile(i.title))).then((l) => l.replace('The file leaves', 'The files leave')), 'info', { label: 'Undo', ms: UNDO_MS, run: () => void undo().then(done, () => toast('Couldn’t undo', 'err')) });
       done();
     } catch (e) {
       for (const i of row.items) unmarkRemoved(i.title);

@@ -1,3 +1,4 @@
+import { SlideRow } from './SlideRow';
 import React, { memo, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { titleColourArt, useArtHue } from '../fx/titleHue';
 import { soonLabel } from '../../../shared/facts';
@@ -19,7 +20,7 @@ import { Focusable, FocusSection, registerPlaceholder } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { openFor, shakeTile } from './subtileStore';
 import { applyRemembered, usePageState } from '../nav/restore';
-import { Art, AvailabilityMark, posterMarkShown, EmptyState, ProgressBar } from './ui';
+import { Art, AvailabilityMark, posterMarkShown, shownAvailability, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
@@ -87,6 +88,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const chip = serviceChip(t);
+  const avail = shownAvailability(t);
   const posterCta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const hold = useSubtiles('poster', { t, onRemove: onManageRemove ? () => onManageRemove(t) : undefined, removeLabel: 'Remove from Recently played' }, t.title);
   return (
@@ -118,9 +120,9 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
         {chip && <span className="poster-chip">{chip}</span>}
-        {posterMarkShown(t) && (
+        {posterMarkShown({ availability: avail, unreleased: t.unreleased }) && (
           <span className="poster-avail">
-            <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
+            <AvailabilityMark a={avail} compact unreleased={t.unreleased} />
           </span>
         )}
         <ComingBadge x={t} />
@@ -446,6 +448,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               </FocusSection>
             )}
           </div>
+          <SlideRow>
           <div ref={applyRemembered} className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
             {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}
             {row.items.slice(0, limit).map((it, i) => {
@@ -470,6 +473,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               </Focusable>
             )}
           </div>
+          </SlideRow>
         </FocusSection>
       )}
     </div>

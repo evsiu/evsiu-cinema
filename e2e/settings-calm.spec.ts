@@ -2,6 +2,7 @@
 // and the Fire TV app's Soundbar audio + Check for updates in a "This TV" group (only when the app advertises them).
 import { expect, test, type Page } from '@playwright/test';
 import './support/dpadCrawl'; // the __evsiuNav type
+import { pickSetting } from './support/settings';
 
 const CAPS = JSON.stringify({
   cls: 'generic',
@@ -58,10 +59,8 @@ test('Fire TV app: This TV shows Soundbar audio and Check for updates through th
   const sound = page.getByTestId('setting-sound');
   await expect(sound).toContainText('Auto');
   await expect(sound).toContainText('Dolby Digital 5.1 after stutters');
-  await sound.click();
-  await expect(sound).toContainText('Best');
-  await sound.click();
-  await expect(sound).toContainText('Dolby Digital 5.1');
+  await pickSetting(page, 'sound', 'Best');
+  await pickSetting(page, 'sound', 'Dolby Digital 5.1');
   expect(await page.evaluate(() => (window as unknown as { __tv: { set: string[] } }).__tv.set)).toEqual(['best', 'dd']);
   await expect(page.getByTestId('setting-update')).toContainText('Version 0.1.0-main.57');
   await page.getByTestId('setting-update').click();

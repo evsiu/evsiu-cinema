@@ -66,7 +66,7 @@ export function leavingSoonRow(titles: TitleSummary[], now: Date, days = 14): Ro
   const items = titles
     .filter((t) => t.leavingOn && t.leavingOn >= nowIso && t.leavingOn <= limit)
     .sort((a, b) => (a.leavingOn ?? '').localeCompare(b.leavingOn ?? ''))
-    .map((t) => item(t, { caption: `Leaving ${new Date(t.leavingOn!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` }));
+    .map((t) => item(t, { caption: `Leaves ${new Date(t.leavingOn!).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` }));
   return items.length ? { id: 'leaving', title: 'Leaving Soon', layout: 'poster', items } : null;
 }
 

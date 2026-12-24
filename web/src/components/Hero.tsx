@@ -20,7 +20,7 @@ import { playPath, titlePath } from './cards';
 import { Icon } from './Icon';
 import { PlayWheel } from './PlayCta';
 import { playCta } from '../../../shared/resume';
-import { Art, AvailabilityMark } from './ui';
+import { Art, AvailabilityMark, shownAvailability } from './ui';
 import { gateLabel, gateProps } from './UnreleasedNote';
 import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, TrailerPreview, usePreviewSound } from './Preview';
 import { VolumeControl } from './Volume';
@@ -87,6 +87,9 @@ function waitForAttention(fn: () => void): void {
 }
 if (typeof window !== 'undefined') window.addEventListener('keydown', () => (lastKeyAt = performance.now()), { capture: true, passive: true });
 
+
+/** reduced motion, from the system or from Settings > Motion: the banner doesn't move by itself */
+const stillPlease = () => document.documentElement.dataset.fx === 'off' || (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary[]; kicker?: string; focusKey?: string }) {
   const [i, setI] = useState(0);
@@ -207,7 +210,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const shownAt = useRef(0);
   useEffect(() => void (shownAt.current = performance.now()), [i]);
   useEffect(() => {
-    if (n < 2 || !settings.autoplayPreviews) return;
+    // (nor with reduced motion on: the dots, a swipe and Right still change it)
+    if (n < 2 || !settings.autoplayPreviews || stillPlease()) return;
     const t = setInterval(() => {
       const now = performance.now();
       if (now - shownAt.current < HERO_SLIDE_MS) return;
@@ -446,7 +450,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           <h1 className="hero-title">{t.title}</h1>
         )}
         <div className="hero-meta">
-          <AvailabilityMark a={t.availability} unreleased={t.unreleased} />
+          <AvailabilityMark a={shownAvailability(t)} unreleased={t.unreleased} />
           {meta && <span>{meta}</span>}
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}

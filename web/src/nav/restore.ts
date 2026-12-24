@@ -34,6 +34,8 @@ interface Rec {
   contentY?: number;
   /** this visit was asked to start fresh (a tab press, an old /live/<view> link): nothing remembered was put back */
   fresh?: boolean;
+  /** reached with history Back / Forward (not opened from a tab or a link) */
+  back?: boolean;
   /** which mount of the pages this visit belongs to (App keys the routes with it): a tab press makes a new one */
   visit: string;
 }
@@ -102,6 +104,18 @@ export function hasRemembered(el: HTMLElement | null): boolean {
   if (!el || !target.mem.size) return false;
   const v = target.mem.get(scrollerId(el, new Map()));
   return !!v && (v[0] > 0 || v[1] > 0);
+}
+
+/** true when the person came back to this page (Back from a programme, a film), false when they opened it anew */
+export const cameBack = (): boolean => !!target.back && !!target.snap;
+
+/** this visit does not want a scroller's remembered offset (the TV guide opens at now): forgotten before the restore gets to it */
+export function forgetScroller(id: string): void {
+  target.mem.delete(id);
+  if (!target.snap || !(id in target.snap.scrollers)) return;
+  const scrollers = { ...target.snap.scrollers };
+  delete scrollers[id];
+  target.snap = { ...target.snap, scrollers };
 }
 
 // ---------------------------------------------------------------------------------------------- capture
@@ -266,6 +280,7 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
   }
   // (a history entry that is visited again gets a new visit record: it restores from the store, not from the earlier visit's leftovers)
   const rec = newRec(locKey, path);
+  rec.back = navType === 'POP' && !fresh;
   {
     // (a tab press can land on the page still on screen: Live, then Movies before its switch committed, then Live again; it resets too)
     const samePage = !!cur.key && cur.path === path && navType !== 'POP' && !tabPress;
@@ -278,6 +293,7 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
       rec.pendingY = cur.pendingY;
       rec.visit = cur.visit;
       rec.fresh = cur.fresh;
+      rec.back = cur.back;
     } else if (!fresh) {
       const k = restoreKeyFor(navType, locKey, path, cur.key ? cur.path : null);
       const snap = k ? store.get(k) : undefined;

@@ -6,6 +6,7 @@
 import { expect, test, type Frame, type Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { pickSetting } from './support/settings';
 
 const SERVER = `http://127.0.0.1:${Number(process.env.E2E_WEBOS_PORT ?? 4329)}`;
 const LAUNCHER = pathToFileURL(join(process.cwd(), 'dist/webos/index.html')).href;
@@ -89,12 +90,9 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   // Soundbar audio (the Fire TV's crackle fix, for LG): Best → Dolby Digital 5.1, kept on the TV
   await f.evaluate(() => (location.href = '/settings/this-tv'));
   await expect(f.getByTestId('setting-sound')).toContainText('Best');
-  await f.getByTestId('setting-sound').click();
-  await expect(f.getByTestId('setting-sound')).toContainText('Dolby Digital 5.1');
+  await pickSetting(f, 'sound', 'Dolby Digital 5.1');
   expect(await f.evaluate(() => localStorage.getItem('evsiu.tvSound'))).toBe('dd');
-  await f.getByTestId('setting-sound').click();
-  await f.getByTestId('setting-sound').click();
-  await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  await pickSetting(f, 'sound', 'Best');
   // Settings > This TV > Server address: back to the launcher's server screen, filled in
   await f.evaluate(() => (location.href = '/settings/this-tv'));
   await expect(f.getByTestId('change-server')).toBeVisible();

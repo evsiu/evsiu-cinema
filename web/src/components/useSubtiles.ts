@@ -1,7 +1,9 @@
 // A tile opts into the Hold-Select layer with one line:
 //   const hold = useSubtiles('poster', { t });  ...  <Focusable extraProps={hold} .../>
 // It returns the data-* props the key / pointer side looks for (nav/holdKeys.ts) and registers the function that builds the list.
+import { addToMultiview } from '../app/multiview';
 import { toggleMyList } from '../data/myList';
+import { hasFile, removedLine } from '../data/removed';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
@@ -25,6 +27,7 @@ export function useSubtileEnv(): SubtileEnv {
       setMyList: (t, on) => toggleMyList(source, t, on),
       markWatched: (t, w, ep) => source.markWatched(t, w, ep),
       removeFromContinue: (id) => source.removeFromContinue(id),
+      removedLine: (t) => removedLine(source, !!profile?.isKids, `Removed ${t.title}`, hasFile(t)),
       restoreContinue: source.restoreUpNext ? (ids) => source.restoreUpNext!(ids) : undefined,
       setChannelFavorite: (id, on) => source.setChannelFavorite(id, on),
       record: (id, series) => source.record(id, series),
@@ -32,6 +35,7 @@ export function useSubtileEnv(): SubtileEnv {
       favoriteTeams: settings.favoriteTeams ?? [],
       setFavoriteTeams: (next) => setSettings({ ...settingsRef.current, favoriteTeams: next }),
       changed: bump,
+      addToMultiview: (id, name) => addToMultiview(id, name, source.caps().cls, toast, (path) => nav(path)),
     }),
     [nav, toast, profile?.isKids, settings.spoilerFree, settings.favoriteTeams, setSettings, source, bump],
   );

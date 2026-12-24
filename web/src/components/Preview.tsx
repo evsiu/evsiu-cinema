@@ -27,7 +27,7 @@ import { constrainedNetwork } from '../app/netinfo';
 import { pageVolumeControl, previewLevel, soundTogglePatch, TV_VOLUME_SCALE } from './previewGain';
 import { type Bars } from '../../../shared/letterbox';
 import { trailerWant } from '../../../shared/trailer-lang';
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { load } from '../data/store';
@@ -205,10 +205,19 @@ export function warmPreviewPlayer(): void {
 }
 
 /** A preview layer for a title (see PreviewPlayer.tsx TrailerPreview): nothing until the player chunk is in, which the dwell always outlasts. */
+const watchMini = (f: () => void) => {
+  const mo = new MutationObserver(f);
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mini-player'] });
+  return () => mo.disconnect();
+};
+const miniOpen = () => document.documentElement.hasAttribute('data-mini-player');
+
+/** one sound at a time: while a film plays in the corner every preview (Home, title pages, tiles) stays a still, silent picture */
 export function TrailerPreview(props: PreviewProps) {
+  const mini = useSyncExternalStore(watchMini, miniOpen);
   return (
     <Suspense fallback={null}>
-      <LazyTrailer {...props} />
+      <LazyTrailer {...props} active={props.active && !mini} />
     </Suspense>
   );
 }

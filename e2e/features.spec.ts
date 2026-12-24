@@ -1,6 +1,7 @@
 // Round 6: features from the traceability matrix (FEATURES.md) that had no end-to-end test yet, plus the round-6
 // quality features in the browser (8K on a 4K screen, the audio track the BFF/mock chose).
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -73,7 +74,7 @@ test('“Still watching?” after N autoplayed episodes', async ({ page }) => {
   await signIn(page);
   // one autoplayed episode is enough to ask: save the full settings once through the UI, then lower the threshold
   await page.goto('/settings/playback');
-  await page.getByTestId('setting-stillWatchingAfter').click();
+  await pickSetting(page, 'stillWatchingAfter', '2 episodes');
   await page.evaluate(() => {
     const k = Object.keys(localStorage).find((x) => x.startsWith('evsiu.cinema.state.'))!;
     const st = JSON.parse(localStorage.getItem(k)!);
