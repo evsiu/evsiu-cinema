@@ -11,19 +11,30 @@ let film: RealFilm | undefined;
 let made: boolean | undefined;
 test.afterAll(() => film?.close());
 
+interface Sent { play: boolean; maxBitrateMbps?: number; event?: string; playSessionId?: string }
+/** the rate asked for by each start, in order */
+const starts = (page: Page) => page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.play).map((x) => x.maxBitrateMbps ?? null));
+/** the plays the page ended (a report may be delivered twice on purpose: counted by the play it ends) */
+const ended = (page: Page) => page.evaluate(() => new Set((window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.event === 'stop').map((x) => x.playSessionId)).size);
 interface Net { /** the connection as the probe finds it (Mbps); null = it can't be measured */ mbps: number | null; fixed?: boolean; /** true = this piece of the film is not there yet */ hold?: (piece: number) => boolean }
 /** opens a 15 Mbps film the server sends as 8 Mbps; answers what the page asked of the server */
 async function open(page: Page, net: Net) {
-  const seen = { plays: [] as (number | undefined)[], probes: 0, aims: [] as number[], stopped: new Set<string>() };
+  const seen = { probes: 0, aims: [] as number[] };
+  // what the page sends is noted in the page: Playwright can't read a request's body in a browser as old as Samsung's
+  await page.addInitScript(() => {
+    const w = window as unknown as { __sent: Sent[] };
+    w.__sent = [];
+    const real = window.fetch;
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (init?.method === 'POST' && typeof init.body === 'string' && /\/api\/play(\/|back\/report)/.test(url)) w.__sent.push({ play: url.includes('/api/play/'), ...JSON.parse(init.body) });
+      return real.call(window, input, init);
+    };
+  });
   await page.goto(`${LIVE}/profiles`);
   const h264 = await page.evaluate(() => { const M = window.MediaSource ?? (window as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource; return !M || (M.isTypeSupported('video/mp4;codecs="avc1.42C01E"') && M.isTypeSupported('audio/mp4;codecs="mp4a.40.2"')); });
   if (!film || made !== h264) film = realFilm((made = h264));
-  await page.route('**/api/playback/report', (r) => {
-    // (a report may be delivered twice on purpose: counted by the play it ends)
-    const b = JSON.parse(r.request().postData() ?? '{}') as { event?: string; playSessionId?: string };
-    if (b.event === 'stop' && b.playSessionId) seen.stopped.add(b.playSessionId);
-    return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-  });
+  await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
   await page.route('**/api/stream/realfilm/**', async (r) => {
     const url = new URL(r.request().url());
     const path = url.pathname.replace('/api/stream/realfilm/', '');
@@ -46,15 +57,15 @@ async function open(page: Page, net: Net) {
     const plan = planStart({ rIngest: 200, rClient: link, sentMbps: 8, bins: [], binSec: 2, avgMbps: 15.4, durationSec: 6000 });
     return r.fulfill({ json: { state: 'warming', warmedBytes: 0, ingestMbps: 200, plan, etaSec: null, ready: plan.mode === 'now' } });
   });
+  let n = 0;
   await page.route('**/api/play/**', async (r) => {
     if (r.request().method() !== 'POST') return r.continue();
-    const post = r.request().postData() ?? '{"startSec":0}';
-    seen.plays.push((JSON.parse(post) as { maxBitrateMbps?: number }).maxBitrateMbps);
-    const res = await r.fetch({ postData: post });
+    n++;
+    const res = await r.fetch({ postData: r.request().postData() ?? '{"startSec":0}' });
     const j = (await res.json()) as Record<string, unknown>;
     return r.fulfill({ response: res, json: {
       ...j, url: '/api/stream/realfilm/master.m3u8', protocol: 'hls', startSec: 0, durationSec: 60, segments: [], chapters: [], next: undefined, trickplay: undefined, audioIndex: 2, audioChoice: undefined,
-      warm: { id: `w${seen.plays.length}`, local: false }, bitrateMbps: 15.4, convert: { mbps: 8, ...(net.fixed ? { fixed: true } : {}) },
+      warm: { id: `w${n}`, local: false }, bitrateMbps: 15.4, convert: { mbps: 8, ...(net.fixed ? { fixed: true } : {}) },
       audioTracks: VOICES.map(({ hz: _, ...v }) => v), subtitleTracks: [],
     } });
   });
@@ -71,32 +82,32 @@ const time = (page: Page) => page.evaluate(() => document.querySelector<HTMLVide
 const plays = (page: Page) => expect.poll(() => time(page), { timeout: 30_000 }).toBeGreaterThan(0.5);
 
 test('a connection that carries the converted film: it starts, once, with no question', async ({ page }) => {
-  const seen = await open(page, { mbps: 12 });
+  await open(page, { mbps: 12 });
   await plays(page);
   await expect(page.getByTestId('smart-start')).toHaveCount(0);
-  expect(seen.plays).toEqual([undefined]);
+  expect(await starts(page)).toEqual([null]);
 });
 
 test('a slower connection: it starts at a rate that fits, with no question', async ({ page }) => {
-  const seen = await open(page, { mbps: 5 });
+  await open(page, { mbps: 5 });
   await plays(page);
   await expect(page.getByTestId('smart-start')).toHaveCount(0);
-  expect(seen.plays).toEqual([undefined, 3.5]);
-  expect(seen.stopped.size).toBe(1); // the first conversion is ended, not left running
+  expect(await starts(page)).toEqual([null, 3.5]);
+  expect(await ended(page)).toBe(1); // the first conversion is ended, not left running
 });
 
 test('Original picked on a slow connection: it asks before it lowers anything', async ({ page }) => {
-  const seen = await open(page, { mbps: 5, fixed: true });
+  await open(page, { mbps: 5, fixed: true });
   await expect(page.getByTestId('smart-start')).toHaveAttribute('data-bottleneck', 'client', { timeout: 30_000 });
   await page.getByTestId('smart-full').click();
   await plays(page);
-  expect(seen.plays).toEqual([undefined]);
+  expect(await starts(page)).toEqual([null]);
 });
 
 test('a connection that can’t be measured: full quality, never lowered on a guess', async ({ page }) => {
-  const seen = await open(page, { mbps: null });
+  await open(page, { mbps: null });
   await plays(page);
-  expect(seen.plays).toEqual([undefined]);
+  expect(await starts(page)).toEqual([null]);
 });
 
 test('the bar held on a part nobody loaded: the server hears of it before the finger lifts, and the skip lands there', async ({ page }) => {
@@ -106,6 +117,16 @@ test('the bar held on a part nobody loaded: the server hears of it before the fi
   await page.evaluate(() => document.querySelector('.vp')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 200, clientY: 200 })));
   if (!(await page.locator('.vp.show').count())) await page.keyboard.press('ArrowDown');
   await expect(page.locator('.vp.show')).toHaveCount(1);
+  if (await page.locator('html.layout-tv').count()) {
+    // the remote: three quick presses to the right (10, 10 and 20 s) land as one skip
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+    await expect.poll(() => seen.aims.length).toBeGreaterThan(0);
+    const to = seen.aims[seen.aims.length - 1];
+    expect(to).toBeGreaterThan(18);
+    held = false;
+    await expect.poll(() => time(page), { timeout: 30_000 }).toBeGreaterThan(to + 1);
+    return;
+  }
   const box = (await page.getByTestId('scrubber').boundingBox())!;
   const y = box.y + box.height / 2;
   await page.mouse.move(box.x + box.width * 0.1, y);
