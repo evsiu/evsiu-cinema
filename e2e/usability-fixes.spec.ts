@@ -194,7 +194,7 @@ test.describe('player', () => {
 });
 
 test.describe('finding the way', () => {
-  test('every page names itself, and Tab reaches a link past the menu first', async ({ page }) => {
+  test('every page names itself, and the link before the menu jumps past it', async ({ page }) => {
     await signIn(page);
     await page.goto('/title/movie/m-meridian');
     await expect(page).toHaveTitle(/The Long Meridian/);
@@ -202,10 +202,23 @@ test.describe('finding the way', () => {
     await expect(page).toHaveTitle(/Settings/);
     await page.goto('/movies');
     await expect(page).toHaveTitle(/Movies/);
-    await page.keyboard.press('Tab');
-    await expect(page.locator('.skip-link')).toBeFocused();
+    // the page puts the focus on its first button by itself, a moment after it opens; from there back over the menu to the link before it
+    // (at the pace of fingers: the app's own focus follows a Tab about 20 ms later)
+    await expect(page.locator('[data-fk="HERO-movie-play"]')).toBeFocused();
+    const link = page.locator('.skip-link');
+    const on = () => link.evaluate((e) => e === document.activeElement);
+    for (let i = 0; i < 25 && !(await on()); i++) {
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(100);
+    }
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport();
     await page.keyboard.press('Enter');
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('main');
+    await expect(page.locator('#main')).toBeFocused();
+    await expect(page).toHaveURL(/\/movies/);
+    // the next Tab is in the page, not in the menu
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => !!document.activeElement?.closest('#main') && document.activeElement.id !== 'main')).toBe(true);
   });
 
   test('offline: the app says so until the network is back', async ({ page, context }) => {
