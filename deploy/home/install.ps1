@@ -129,9 +129,11 @@ while ($true) {
   $lan = if ($route) { (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress } else { 'localhost' }
   $inside = @("EVSIU_WINDOWS=$($env:COMPUTERNAME.ToLower())", "EVSIU_HOST_IP=$lan")
   foreach ($k in 'EVSIU_REF', 'EVSIU_GITHUB_TOKEN') { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $inside += "$k=$v" } }
+  # a private copy: the key goes along as a header (named here, filled in inside Linux, so it never shows in a command)
+  $auth = if ($env:EVSIU_GITHUB_TOKEN) { "-H 'Authorization: token '`$EVSIU_GITHUB_TOKEN" } else { '' }
   $flag = if ($yes) { ' --yes' } else { '' }
   $ErrorActionPreference = 'Continue'
-  & wsl.exe -d $name -u root --cd / --exec env @inside bash -c "curl -fsSL --retry 3 $base/install.sh -o /root/evsiu-install.sh && bash /root/evsiu-install.sh$flag"
+  & wsl.exe -d $name -u root --cd / --exec env @inside bash -c "curl -fsSL --retry 3 $auth $base/install.sh -o /root/evsiu-install.sh && bash /root/evsiu-install.sh$flag"
   if ($LASTEXITCODE -ne 0) { throw 'The install stopped (the lines above say why). Paste the same line again to go on: it keeps your answers.' }
   Say "On this PC, open  http://localhost:$port   On your other devices at home:  http://${lan}:$port"
   Write-Host "  Commands in the guide that start with 'sudo' go in its Linux: open it with   wsl -d $name -u root"
