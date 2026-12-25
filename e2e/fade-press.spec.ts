@@ -42,3 +42,25 @@ test('a press meant for the old page never opens what the new page has in that s
   await page.waitForTimeout(1500);
   await expect(page).toHaveURL(/\/movies$/);
 });
+
+// 25 Dec 2026: an arrow pressed within a few milliseconds of a page putting its focus down left two controls lit for good (an actor's first
+// poster stayed lit while the cursor walked on down the page). The two moves below come one after the other, before the page can draw the first.
+test('focus that moves on before the page has drawn it leaves only one control lit', async ({ page }) => {
+  await home(page);
+  await expect(page.getByTestId('hero-play')).toHaveAttribute('data-focused', 'true');
+  await page.evaluate(async () => {
+    const nav = (window as unknown as { __evsiuNav: { setFocus: (k: string) => void; getCurrentFocusKey: () => string } }).__evsiuNav;
+    const go = async (key: string) => {
+      nav.setFocus(key);
+      for (let i = 0; i < 50 && nav.getCurrentFocusKey() !== key; i++) await Promise.resolve(); // (microtasks only: no frame in between)
+      if (nav.getCurrentFocusKey() !== key) throw new Error(`the focus never reached ${key}`);
+    };
+    await go('HERO-info');
+    await go('HERO-play');
+  });
+  const lit = () => page.locator('[data-focused="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-fk')));
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  await expect.poll(lit).toEqual(['HERO-play']);
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await lit()).length).toBe(1);
+});

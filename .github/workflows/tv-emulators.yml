@@ -57,7 +57,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - name: ffmpeg (the live-fake stack muxes its test reel)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        run: scripts/ci-packages.sh ffmpeg
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -128,9 +128,9 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: scripts/ci-packages.sh --browser chromium
       - name: ffmpeg (the live-fake stack muxes its test reel)
-        run: sudo apt-get install -y -qq --no-install-recommends ffmpeg
+        run: scripts/ci-packages.sh ffmpeg
       - run: npm run build
       - name: Launcher package (ares-package) → dist/webos + .ipk
         run: npm ci --no-audit --no-fund --prefix clients/webos && node clients/webos/build-webos.mjs

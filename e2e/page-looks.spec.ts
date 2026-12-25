@@ -93,3 +93,19 @@ for (const s of SIZES.filter((x) => 'hasTouch' in x.ctx)) {
     });
   });
 }
+
+for (const s of SIZES) {
+  test.describe(`${s.name}, the widest TV code`, () => {
+    test.use(s.ctx);
+    test('stays inside the card', async ({ page }) => {
+      await enter(page, s.q);
+      await go(page, `/together/tv${s.q ? `?${s.q}` : ''}`);
+      const code = page.getByTestId('party-tv-code');
+      await expect(code).toHaveText(/^[A-Z]{6}$/);
+      await page.waitForTimeout(700);
+      // the letters are drawn at random: wide ones ran out of the card on a phone, seen only now and then (25 Dec 2026)
+      await code.evaluate((e) => { e.textContent = 'WWWWWW'; });
+      expect(await page.evaluate(faults)).toEqual([]);
+    });
+  });
+}
