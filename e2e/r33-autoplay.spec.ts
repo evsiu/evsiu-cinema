@@ -44,9 +44,10 @@ test('a seek anywhere on the bar plays, even from a manual pause', async ({ page
 });
 
 test('Preparing screen: no invented percentage before a source loads, real bytes while it loads', async ({ page }) => {
-  await page.goto('/profiles?mockSpeed=3');
+  // (real speed: the loading lasts 12 s then. At 3 it was 4 s, too short for a slow machine to open Details and read them)
+  await page.goto('/profiles?mockSpeed=1');
   await page.evaluate(() => localStorage.clear());
-  await page.goto('/profiles?mockSpeed=3');
+  await page.goto('/profiles?mockSpeed=1');
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home')).toBeVisible();
   await page.goto('/title/movie/m-ashfall');
