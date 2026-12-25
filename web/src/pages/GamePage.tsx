@@ -3,6 +3,7 @@
 // win-probability chart with scoring markers you can scrub, line score; final: recap, win probability, top performers as cutout
 // cards). Every panel exists only if the data does. Spoiler-free keeps its exact rules: with scores hidden no score, play, box score,
 // win probability, line score or performer line is rendered for a game that has started.
+import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { gameState } from '../../../shared/game-state';
@@ -47,6 +48,7 @@ import { fmtDate } from '../../../shared/date-format';
  */
 function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide; home: SportSide }) {
   const { source, toast } = useApp();
+  const nav = useNavigate();
   const [busy, setBusy] = useState(false);
   const [timer, setTimer] = useState<{ id: string; title: string } | null>(null);
   const [checked, setChecked] = useState(false);
@@ -81,7 +83,7 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
       if (!m) {
         addIntent({ gameId: g.id, words, start: g.start, label: `${away.short} @ ${home.short}` });
         setWait(true);
-        toast('Not in the guide yet — it will be recorded as soon as a channel lists it.', 'ok');
+        toast('Not in the guide yet — it will be recorded as soon as a channel lists it.', 'ok', { label: 'See the list', run: () => nav('/live/recordings') });
         return;
       }
       const t = await source.record(m.p.id);
@@ -109,8 +111,13 @@ export function GamePage() {
   // market data (lines, predictor, win probability) is opt-in: off by default, never for a kids profile, never while scores are hidden
   const market = { odds: oddsVisible({ oddsOn: settings.sportsOdds, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'odds'), prob: oddsVisible({ probOn: settings.sportsWinProb, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'prob') };
   const { data, error, reload } = useData(() => source.getGameDetail(lid, id, market), [lid, id, profile?.id, market.odds, market.prob], `game:${lid}:${id}:${market.odds ? 'o' : ''}${market.prob ? 'p' : ''}`);
+  usePageTitle(data?.game.name);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);
-  const hide = settings.spoilerFree && data?.game.state !== 'pre';
+  // "Show this game's score" is for this game and this visit only: the setting stays as it is, so every other game stays hidden
+  const gameKey = `${lid}/${id}`;
+  const [revealed, setRevealed] = useState('');
+  const reveal = revealed === gameKey;
+  const hide = settings.spoilerFree && !reveal && data?.game.state !== 'pre';
   type GTab = 'overview' | 'plays' | 'box' | 'shots';
   const [tabSel, setTab] = usePageStateOf<GTab>('tab', 'overview', true);
   const [more, setMore] = useState(false);
@@ -156,7 +163,7 @@ export function GamePage() {
           <Badge s={s} size={112} league={lid} />
           <b>{s.name}</b>
         </Focusable>
-        {s.record && <small>{s.record}</small>}
+        {s.record && !hide && <small>{s.record}</small>}
         {g.state !== 'pre' && <strong className="gm-score" style={win ? { boxShadow: `0 4px 0 -0px #${c}` } : undefined}>{hide ? '\u00b7' : <Roll value={s.score ?? ''} />}</strong>}
         <Focusable className="chip sm" onEnter={() => toggle(s)} testId={`follow-${s.teamId}`} selected={on}>
           <Icon name={on ? 'check' : 'plus'} size={14} /> {on ? 'Following' : 'Follow'}
@@ -235,8 +242,14 @@ export function GamePage() {
         </div>
         {hide && g.state !== 'pre' && (
           <p className="gm-note" data-testid="spoiler-note">
-            Scores, plays and the box score are hidden (spoiler-free).{' '}
-            <Focusable className="chip sm" onEnter={() => setSettings({ ...settings, spoilerFree: false })} testId="game-reveal"><Icon name="eye" size={14} /> Show</Focusable>
+            Scores are hidden.{' '}
+            <Focusable className="chip sm" focusKey="GP-reveal" onEnter={() => setRevealed(gameKey)} testId="game-reveal"><Icon name="eye" size={14} /> Show this game’s score</Focusable>
+          </p>
+        )}
+        {settings.spoilerFree && reveal && g.state !== 'pre' && (
+          <p className="gm-note" data-testid="revealed-note">
+            Shown for this game only.{' '}
+            <Focusable className="chip sm" focusKey="GP-reveal" onEnter={() => setRevealed('')} testId="game-hide"><Icon name="eyeOff" size={14} /> Hide again</Focusable>
           </p>
         )}
         {tab === 'overview' && (

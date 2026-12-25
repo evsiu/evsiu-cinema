@@ -49,6 +49,8 @@ const P: Record<string, string> = {
   restart: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6" />',
   back: '<path d="M15 5l-7 7 7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+  shrink: '<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>',
   fwd10: '<path d="M20 12a8 8 0 11-8-8h4M16 1v6h-6"/><path d="M8.6 10.4l1.5-.9v5.7M13 12.4a1.5 2.3 0 103 0a1.5 2.3 0 10-3 0z"/>',
   back10: '<path d="M4 12a8 8 0 108-8H8M8 1v6h6"/><path d="M8.6 10.4l1.5-.9v5.7M13 12.4a1.5 2.3 0 103 0a1.5 2.3 0 10-3 0z"/>',
   next: '<path d="M5 5l10 7-10 7zM18 5v14"/>',

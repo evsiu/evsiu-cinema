@@ -97,13 +97,13 @@ describe('web controls', () => {
   it('the availability mark says when it comes, not "Get"', () => {
     const on = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true, unreleased: u }));
     expect(on).toContain('Not released yet — Jan 1, 2099');
-    expect(on).not.toContain('Streams on demand');
+    expect(on).not.toContain('On demand');
     expect(on).toContain('data-unreleased="true"');
     const out = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true }));
-    expect(out).toContain('Streams on demand');
+    expect(out).toContain('On demand');
     expect(out).not.toContain('data-unreleased');
     // on the NAS wins over a stale field
-    expect(renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ready' }, long: true, unreleased: u }))).toContain('In your library');
+    expect(renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ready' }, long: true, unreleased: u }))).toContain('Ready');
   });
   it('note and badge render only while unreleased', () => {
     expect(renderToStaticMarkup(createElement(UnreleasedNote, { label: u.label }))).toContain('data-testid="unreleased-note"');

@@ -1,5 +1,6 @@
 // Round 16: the player's Quality picker (mock): switch at the current position, cap the bitrate, keep the choice.
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -77,9 +78,8 @@ test('with "Play in original language" off, Your language moves every title with
   await page.goto('/settings/language');
   await page.getByTestId('setting-originalLanguage').click(); // On → Off
   await expect(page.getByTestId('setting-originalLanguage')).toContainText('Off');
-  await expect(page.getByTestId('setting-defaultSubtitleLang')).toContainText('Off');
-  await page.getByTestId('setting-defaultAudioLang').click(); // English → Spanish
-  await expect(page.getByTestId('setting-defaultAudioLang')).toContainText('Spanish');
+  await expect(page.getByTestId('setting-subtitleMode')).toBeVisible();
+  await pickSetting(page, 'defaultAudioLang', 'Spanish'); // one visit, whatever the language was
   await page.goto('/title/movie/m-meridian');
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
@@ -134,15 +134,11 @@ test('Settings › Streaming quality has the whole ladder, and the line under it
   await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Auto plays the best this device handles');
   const seen: string[] = [];
   for (const label of ['Original', '4K', '1440p', '1080p', '720p', '480p', '360p', 'Auto']) {
-    await row.click();
-    await expect(row).toContainText(label);
+    await pickSetting(page, 'quality', label);
     seen.push(label);
   }
   expect(seen).toHaveLength(8);
   // a fixed step says about how much data an hour it uses
-  for (const label of ['Original', '4K', '1440p', '1080p', '720p']) {
-    await row.click();
-    await expect(row).toContainText(label);
-  }
+  await pickSetting(page, 'quality', '720p');
   await expect(page.locator('[data-sk="SETTINGS-Playback"]')).toContainText('Up to about 3.6 GB an hour');
 });

@@ -255,7 +255,9 @@ test('redesign: Scores ends with a standings footer; phone header clears the top
   await openLeague(page, 'nba', 'scores');
   await expect(page.getByTestId('scores-standings')).toBeVisible();
   expect(await page.getByTestId('scores-standings').getByTestId('mini-table').locator('.lg-mini-row').count()).toBeLessThanOrEqual(8); // the footer is capped at MiniTable's limit (8); it was 5 only while the mock NBA table had 5 rows a side (batch 4 pads it to 12 for the playoff picture)
-  // the back button sits below the app's top bar (no overlap with the logo)
+  // at the top of the page the back button sits below the app's top bar (no overlap with the logo). Playwright scrolls the page itself when the
+  // tab can't be tapped yet (the page-change animation covers it), and the page then stays there: a tap passes through the faded logo
+  await page.evaluate(() => window.scrollTo(0, 0));
   const back = await page.getByTestId('league-back').boundingBox();
   expect(back!.y).toBeGreaterThan(56);
   await ctx.close();

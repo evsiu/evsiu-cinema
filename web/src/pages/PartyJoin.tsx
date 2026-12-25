@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyInvite } from '../../../shared/party';
-import { linkCodeOf } from '../../../shared/partyLink';
+import { linkCodeOf, partyTicketOf } from '../../../shared/partyLink';
 import { openShortLink, partyHub, partyRelay } from '../party/session';
 import { useApp } from '../app/context';
 import { isTvClient } from '../art/loader';
-import { Focusable, FocusSection } from '../nav/spatial';
+import { Focusable, FocusSection, setFocus } from '../nav/spatial';
+import { PartyEnded } from '../party/PartyEnded';
 import { PartyScene, PartyTitleMark, usePartyArt } from '../party/PartyScene';
 import '../styles/party.css';
 
+const NOT_A_LINK = 'That isn’t a complete party link. Copy the whole link and paste it again.';
+
 /**
- * A party from another home (/together/join#evsiu-party-1.…): the code stays in the URL fragment, so no server ever sees
+ * A party link of either kind: one on this server (/party/<ticket>), or one from another home (/together/join#evsiu-party-1.…): the code stays in the URL fragment, so no server ever sees
  * it. Shows whose party and which title, checks the title is on this server, then joins and opens the player.
  */
 export default function PartyJoinPage() {
@@ -31,10 +34,29 @@ export default function PartyJoinPage() {
       if (!alive) return;
       setOpening(false);
       if (long) setCode(long);
-      else setErr('This party link has ended. Ask for a new one.');
+      else setEnded({});
     });
     return () => void (alive = false);
   }, [short]);
+  // the other kind of link: a party on this very server (/party/<ticket>). The server checks it as soon as it is pasted
+  const ticket = code && !short ? partyTicketOf(code) : null;
+  const [ended, setEnded] = useState<{ play?: string } | null>(null);
+  const [here, setHere] = useState<string | null>(null);
+  useEffect(() => {
+    setHere(null);
+    if (!ticket || !profile) return;
+    const wt = source.watchTogether();
+    if (!wt.openParty) return setErr('Watch parties aren’t available here.');
+    let alive = true;
+    setOpening(true);
+    wt.openParty(ticket)
+      .then(
+        ({ groupId, path }) => alive && setHere(`${path}${path.includes('?') ? '&' : '?'}party=${encodeURIComponent(groupId)}`),
+        (e: Error & { status?: number; play?: string }) => alive && (e.status === 410 ? setEnded({ play: e.play }) : setErr(e.message || 'That didn’t work. Try again.')),
+      )
+      .finally(() => alive && setOpening(false));
+    return () => void (alive = false);
+  }, [ticket, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const inv: PartyInvite | null = code && !short ? decodeInvite(code) : null;
   const art = usePartyArt(inv?.t);
   // handed over by a phone (TV pairing): join straight away
@@ -128,6 +150,14 @@ export default function PartyJoinPage() {
       setBusy(false);
     }
   };
+  const submit = () => {
+    if (here) {
+      sessionStorage.removeItem('party.pending');
+      return nav(here, { replace: true });
+    }
+    if (!opening) setErr(code ? NOT_A_LINK : 'Paste the party link you were sent.');
+  };
+  if (ended) return <PartyEnded play={ended.play} onRetype={() => (setEnded(null), setCode(''), sessionStorage.removeItem('party.pending'), setTimeout(() => setFocus('PARTY-code'), 0))} />;
   const what = inv ? (inv.t.kind === 'show' && inv.t.season !== undefined ? `${inv.t.name}, S${inv.t.season} E${inv.t.episode}` : inv.t.name) : '';
   return (
     <PartyScene art={art} className="party-join" testId="party-join">
@@ -140,10 +170,12 @@ export default function PartyJoinPage() {
           <PartyTitleMark t={inv.t} art={art} />
         </>
       ) : (
-        <form className="party-join-form" onSubmit={(e) => e.preventDefault()}>
+        <form className="party-join-form" onSubmit={(e) => (e.preventDefault(), submit())}>
           <p className="party-eyebrow">Join a watch party</p>
-          <p className="party-lead">{opening ? 'Opening the party link…' : short ? '' : code ? 'This party link has expired or isn’t complete. Ask for a new one.' : 'Paste the party link you were sent.'}</p>
-          <input value={code} onChange={(e) => (setErr(''), setCode(e.target.value.trim()))} aria-label="Party link" placeholder="https://party…/Ab3dE9xYz12Q" data-testid="party-join-code" />
+          <p className="party-lead">{opening ? 'Checking the party link…' : here ? 'The party is on. Join when you’re ready.' : short || err ? '' : code && !ticket ? NOT_A_LINK : 'Paste the party link you were sent.'}</p>
+          <Focusable as="div" focusKey="PARTY-code" onEnter={() => (document.querySelector('.party-join-form input') as HTMLElement | null)?.focus()} className="party-code-box" label="Party link" testId="party-join-box">
+            <input value={code} onChange={(e) => (setErr(''), setCode(e.target.value.trim()))} aria-label="Party link" placeholder="https://party…/Ab3dE9xYz12Q" data-testid="party-join-code" />
+          </Focusable>
         </form>
       )}
       {relayOff && (
@@ -169,6 +201,11 @@ export default function PartyJoinPage() {
       )}
       {err && <p className="party-error" data-testid="party-join-error">{err}</p>}
       <FocusSection focusKey="PARTY-join" className="party-actions" row>
+        {!inv && (
+          <Focusable className="btn btn-pill" focusKey="PARTY-join-submit" onEnter={submit} testId="party-join-submit">
+            {opening ? 'Checking…' : 'Join'}
+          </Focusable>
+        )}
         {inv && relayOff && profile?.isAdmin && api.setupSave && (
           <Focusable className="btn btn-pill" onEnter={() => void useTheirRelay()} testId="party-join-userelay">
             {switching ? 'Restarting…' : 'Use this relay'}

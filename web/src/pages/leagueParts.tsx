@@ -11,6 +11,8 @@ import { ChannelLogo, logoMetaOf } from '../components/ChannelLogo';
 import { SlideRow } from '../components/SlideRow';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { useApp } from '../app/context';
+import { safeNews } from '../../../shared/sports-spoilers';
 import { channelForBroadcast, type League, type LeaderBoard, type SportGame, type SportNewsItem, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { accent } from '../../../shared/sports-live';
@@ -162,9 +164,10 @@ export const LeaderBoardPanel = memo(function LeaderBoardPanel({ b, lid, prefix 
 
 /** headlines: a lead story with its picture, then the rest. `brief` is the overview version (lead + three), `full` the News tab */
 export function NewsBlock({ items, prefix, variant }: { items: SportNewsItem[]; prefix: string; variant: 'brief' | 'full' }) {
-  const list = items.slice(0, variant === 'brief' ? 4 : 13);
+  const { settings } = useApp();
+  const list = safeNews(items, settings.spoilerFree !== false).slice(0, variant === 'brief' ? 4 : 13);
   const [lead, ...rest] = list;
-  if (!lead) return null;
+  if (!lead) return variant === 'full' ? <p className="empty lg-empty">No headlines right now.</p> : null;
   const go = (n: SportNewsItem) => n.url && window.open(n.url, '_blank', 'noopener,noreferrer');
   const when = (n: SportNewsItem) => [n.byline, n.published && fmtDate(n.published, { month: 'short', day: 'numeric' })].filter(Boolean).join(' · ');
   return (

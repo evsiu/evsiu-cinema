@@ -692,6 +692,9 @@ html:not(.kbd) .poster-card .card-meta {
 .poster-avail .avail-word {
   display: none;
 }
+html.kbd .is-focused .poster-avail .avail-word {
+  display: inline; /* the tile the ring is on says it in words too */
+}
 .card-art.poster {
   height: var(--poster-h);
 }

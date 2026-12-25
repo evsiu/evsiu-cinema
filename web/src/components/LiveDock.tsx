@@ -83,12 +83,12 @@ export function DockCounts({ lead }: { lead?: string } = {}) {
   // live = channels airing sport now (shared isAiringSport), the same number as the Watch tab badge and the rail
   const n = (s: Seg) => (loaded ? String(s === 'live' ? liveSportCount(items) : items[s].length) : '-');
   return (
-    <p className="b3-counts" data-testid="band-counts" aria-label={`${lead ? `${lead}: ` : ''}${n('live')} live, ${n('rec')} recorded, ${n('soon')} coming up`}>
+    <p className="b3-counts" data-testid="band-counts" aria-label={`${lead ? `${lead}: ` : ''}${n('live')} channels live, ${n('rec')} recorded, ${n('soon')} coming up`}>
       {lead && <span className="b3-ct b3-ct-lead">{lead}</span>}
       {(['live', 'rec', 'soon'] as const).map((s) => (
         <span key={s} className={`b3-ct b3-ct-${s}`} data-testid={`band-count-${s}`}>
           {s === 'live' ? <i className="b3-dk-dot live" /> : s === 'rec' ? <i className="b3-dk-dot rec" /> : <Icon name="clock" size={16} />}
-          <b>{n(s)}</b> {LABEL[s].toLowerCase()}
+          <b>{n(s)}</b> {s === 'live' ? (n(s) === '1' ? 'channel live' : 'channels live') : LABEL[s].toLowerCase()}
         </span>
       ))}
     </p>

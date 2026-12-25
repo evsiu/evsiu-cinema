@@ -113,16 +113,14 @@ test.describe('OK held down', () => {
       }
     });
     await page.waitForTimeout(400);
-    const v1 = await val();
-    expect(v1).not.toBe(v0); // the first keydown pressed it
-    // exactly one step: pressing once more per remaining option returns to the start only after (options - 1) more presses
-    const opts = await page.evaluate(() => 0);
-    void opts;
+    // the first keydown opened the list of choices; the repeats must not pick one from it
+    await expect(page.getByTestId('pick-theme')).toBeVisible();
+    expect(await val()).toBe(v0);
+    // a fresh press does
+    await sendKey(page, KEYS.down);
     await sendKey(page, KEYS.select);
-    await page.waitForTimeout(300);
-    const v2 = await val();
-    expect(v2).not.toBe(v1);
-    expect(v2).not.toBe(v0); // had the repeats counted, five presses would already have cycled through (or back to) v0
+    await expect(page.getByTestId('pick-theme')).toHaveCount(0);
+    expect(await val()).not.toBe(v0);
   });
 });
 

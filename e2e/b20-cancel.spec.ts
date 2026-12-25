@@ -46,10 +46,12 @@ for (const c of CASES) {
 
 test('Preparing shows the source detail the server reports, and only that', async ({ page }) => {
   await signIn(page);
-  await page.goto('/play/m-ashfall?mockSpeed=3');
+  await page.goto('/play/m-ashfall?mockSpeed=1');
   await expect(page.getByTestId('prepare')).toBeVisible({ timeout: 15_000 });
-  // the Preparing screen shows the server's own message (the mock's search step names its indexers)
-  await expect(page.getByTestId('prepare-msg')).toContainText('6 active indexers', { timeout: 20_000 });
+  // plain words for everyone; the server's own message (the mock's search step names its indexers) is behind the admin's Details
+  await expect(page.getByTestId('prepare')).not.toContainText(/Resolving|Grabbing|Importing|indexer/);
+  await page.getByTestId('prepare-details').click();
+  await expect(page.getByTestId('prepare-source')).toContainText('6 active indexers', { timeout: 20_000 });
   await expect(page.getByTestId('prepare-pct')).toBeVisible({ timeout: 30_000 });
   // Usenet has no seeders or peers: nothing invented
   await expect(page.getByTestId('prepare')).not.toContainText(/seeder|peer/i);

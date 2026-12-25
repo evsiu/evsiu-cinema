@@ -104,6 +104,12 @@ export function transcodeAudioTarget(c: MediaCaps): { codec: 'eac3' | 'ac3' | 'a
   return { codec: 'aac', channels: (c.cls === 'chromium' || c.cls === 'generic') && (c.audio.maxChannels > 2 || c.hdr.baseLayer) ? 6 : 2 };
 }
 
+/** what an LG plays out of an MKV: there the TV's own player opens the file, so it is LG's list for it, not what the web engine decodes in a media source */
+export const tvFile = (c: MediaCaps): { video: string[]; audio: string[] } => ({
+  video: ['h264', ...(c.video.hevc ? ['hevc'] : [])],
+  audio: ['aac', 'mp3', ...(c.audio.ac3 ? ['ac3'] : []), ...(c.audio.eac3 ? ['eac3'] : [])],
+});
+
 export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; name?: string; burnInSubtitles?: boolean } = {}): DeviceProfileOut {
   // Only an explicit choice ("Play now at lower quality") lowers the bitrate. The TV's 100 Mbps port is NOT a
   // MaxStreamingBitrate: Jellyfin would answer a 65 Mbps remux with a full video transcode. Smart start handles it.
@@ -112,7 +118,7 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
   const ac = directAudioCodecs(c);
   const target = transcodeAudioTarget(c);
   const ranges = allowedRanges(c).join('|');
-  const direct: DirectPlayProfile[] = c.containers.map((container) => ({ Container: container, Type: 'Video' as const, VideoCodec: container === 'webm' ? join(['vp8', c.video.vp9 && 'vp9', c.video.av1 && 'av1']) : vc, AudioCodec: container === 'webm' ? 'vorbis,opus' : ac }));
+  const direct: DirectPlayProfile[] = c.containers.map((container) => (c.tvEngine && container === 'mkv' ? { Container: container, Type: 'Video' as const, VideoCodec: tvFile(c).video.join(','), AudioCodec: tvFile(c).audio.join(',') } : { Container: container, Type: 'Video' as const, VideoCodec: container === 'webm' ? join(['vp8', c.video.vp9 && 'vp9', c.video.av1 && 'av1']) : vc, AudioCodec: container === 'webm' ? 'vorbis,opus' : ac }));
   // Transcode/remux target: HLS. fMP4 segments (Apple, Chrome via hls.js) or TS (Tizen AVPlay). The audio list comes
   // first-choice-first, so TrueHD/DTS → E-AC-3 5.1 on Tizen/Apple and → AAC on Chrome, with the video stream copied.
   // (AV1 and VP9 go last: copied when the file has them, never what a conversion is made in. MPEG-TS can't carry either.)

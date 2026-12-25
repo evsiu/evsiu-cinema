@@ -52,3 +52,5 @@ body .sx2.lm .lg-back { min-height: 44px; }
 body .sx2 .gm-wm.l { left: 0; } body .sx2 .gm-wm.r { right: 0; }
 body .sx2 .lm-title { min-width: 0; padding-right: 1rem; box-sizing: border-box; }
 body .sx2 .lm-title h1 { overflow-wrap: anywhere; }
+/* phones: the longest word of a league's name ("Association") fits beside its logo, so none is cut in the middle */
+@media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: min(4rem, 9.5vw); } }

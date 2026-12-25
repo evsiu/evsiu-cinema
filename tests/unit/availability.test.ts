@@ -18,7 +18,7 @@ describe('Seerr status → availability', () => {
   it('PROCESSING(3) → Preparing with download progress + eta', () => {
     const a = availabilityFromSeerr({ status: MediaStatus.PROCESSING, downloadStatus: [{ size: 1000, sizeLeft: 250, timeLeft: '00:02:30' }] });
     expect(a).toMatchObject({ state: 'preparing', progress: 0.75, etaSec: 150 });
-    expect(availabilityLabel(a)).toBe('Preparing · 75%');
+    expect(availabilityLabel(a)).toBe('Getting ready');
   });
   it('PARTIALLY_AVAILABLE(4): show → partial, movie → preparing', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.PARTIALLY_AVAILABLE }, false, 'show').state).toBe('partial');
@@ -30,13 +30,17 @@ describe('Seerr status → availability', () => {
   it('matched in Jellyfin → Ready (Jellyfin is the source of truth)', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.PROCESSING }, true)).toEqual({ state: 'ready' });
     expect(availabilityFromSeerr(undefined, true)).toEqual({ state: 'ready' });
-    expect(availabilityLabel({ state: 'ready' }, true)).toBe('In your library');
+    expect(availabilityLabel({ state: 'ready' })).toBe('Ready');
   });
   it('BLOCKLISTED(6) → Unavailable', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.BLOCKLISTED })).toMatchObject({ state: 'unavailable', note: 'Blocklisted' });
   });
   it('failed request → On demand with note', () => {
     expect(availabilityFromSeerr({ status: MediaStatus.UNKNOWN, requests: [{ status: RequestStatus.FAILED }] })).toMatchObject({ state: 'ondemand', note: 'Last attempt failed' });
+  });
+  it('one set of words: nothing else ever answers "can I watch this now?"', () => {
+    const all = (['ready', 'partial', 'ondemand', 'preparing', 'requested', 'unavailable'] as const).map((state) => availabilityLabel({ state, progress: 0.4, etaSec: 60 }));
+    expect(all).toEqual(['Ready', 'Partly ready', 'On demand', 'Getting ready', 'Requested', 'Unavailable']);
   });
   it('isPlayable only for ready/partial', () => {
     expect(isPlayable({ state: 'ready' })).toBe(true);
