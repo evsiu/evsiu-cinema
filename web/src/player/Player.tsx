@@ -4124,7 +4124,7 @@ let panelFromStrip = false;
 function PanelFocus({ fallback }: { fallback?: string }) {
   useInitialFocus(panelFromStrip ? null : 'PANEL-first', []);
   useEffect(() => {
-    if (!fallback) return;
+    if (!fallback || panelFromStrip) return; // opened by resting on a strip tab: the ring stays on the tab
     // panels whose first item arrives asynchronously (devices, cast) — re-try once content is in
     const id = setTimeout(() => (doesFocusableExist('PANEL-first') ? setFocus('PANEL-first') : undefined), 250);
     return () => clearTimeout(id);

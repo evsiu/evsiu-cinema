@@ -42,3 +42,24 @@ export async function arrivingRows(o: { lead: Row[]; own: Promise<Row[]>[]; seri
   closed = true;
   return [...shown, ...(series ?? [])];
 }
+
+/** a collection's answer, as the server gives it: `partial` = still being built, what is there so far */
+export type CollectionAnswer = { row: Row | null; partial?: boolean };
+/** a list with fewer titles than this makes no row */
+export const MIN_ROW = 4;
+
+/**
+ * One collection's row for a tile page. "No row" is only believed from a finished read: one that failed, or that the server was still
+ * building (25 Dec 2026: just after midnight and a restart, all five Christmas lists hit the server's 12 s limit and the Christmas page
+ * said it had not enough titles, on Christmas Day), is asked again a few times. `unfinished` = it never got a real answer.
+ */
+export async function readRow(read: () => Promise<CollectionAnswer>, o: { tries?: number; waitMs?: number } = {}): Promise<{ rows: Row[]; unfinished: boolean }> {
+  const tries = o.tries ?? 4;
+  for (let n = 1; ; n++) {
+    const r = await read().catch(() => null);
+    if (r?.row && r.row.items.length >= MIN_ROW) return { rows: [r.row], unfinished: false };
+    if (r && !r.partial) return { rows: [], unfinished: false };
+    if (n >= tries) return { rows: [], unfinished: true };
+    await wait(o.waitMs ?? 1_500);
+  }
+}

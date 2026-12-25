@@ -1,7 +1,8 @@
 // A tile's page never waits for its slowest list (24 Dec 2026: Crunchyroll stayed grey for 25 s while its film series were worked out)
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Row } from '../../shared/types';
-import { arrivingRows } from '../../web/src/pages/tileRows';
+import { LiveCatalog } from '../../server/src/catalog/catalog';
+import { arrivingRows, readRow, type CollectionAnswer } from '../../web/src/pages/tileRows';
 
 const row = (id: string): Row => ({ id, title: id, layout: 'poster', items: [] });
 const after = (ms: number, ...ids: string[]) => new Promise<Row[]>((r) => setTimeout(() => r(ids.map(row)), ms));
@@ -34,5 +35,41 @@ describe('a tile page’s rows', () => {
     const r = await run([after(60)], after(600, 's'));
     expect(r).toMatchObject({ rows: '', shows: [] });
     expect(r.ms).toBeLessThan(130);
+  });
+});
+
+// 25 Dec 2026, 00:57: the Christmas page waited 12 s and said "Not enough titles", because its lists were still being built
+describe('one list of a tile’s page', () => {
+  const full: CollectionAnswer = { row: { ...row('xmas'), items: Array.from({ length: 5 }, () => ({ title: {} })) as Row['items'] } };
+  const asked = async (answers: (CollectionAnswer | Error)[]) => {
+    let n = 0;
+    const r = await readRow(async () => {
+      const a = answers[Math.min(n++, answers.length - 1)]!;
+      if (a instanceof Error) throw a;
+      return a;
+    }, { waitMs: 1, tries: 3 });
+    return { rows: ids(r.rows), unfinished: r.unfinished, n };
+  };
+  it('still being built, or failed: asked again until it is there', async () => {
+    expect(await asked([{ row: null, partial: true }, new Error('503'), full])).toEqual({ rows: 'xmas', unfinished: false, n: 3 });
+  });
+  it('a finished answer with too few titles is believed at once', async () => {
+    expect(await asked([{ row: row('short'), partial: false }])).toEqual({ rows: '', unfinished: false, n: 1 });
+  });
+  it('never a real answer: says so, instead of "not enough titles"', async () => {
+    expect(await asked([{ row: null, partial: true }])).toEqual({ rows: '', unfinished: true, n: 3 });
+  });
+});
+
+describe('the season pages are built ahead of the first visit', () => {
+  afterEach(() => vi.useRealTimers());
+  it('on Christmas Day, every Christmas list at the length the page asks for, grown-ups and kids', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-25T07:57:00Z') });
+    const read: string[] = [];
+    const svc = { row: async (id: string, o: { limit: number; kids?: boolean }) => void read.push(`${id} ${o.limit}${o.kids ? ' kids' : ''}`) };
+    await LiveCatalog.prototype.warmSeasonal.call({ collections: svc } as unknown as LiveCatalog, ['PG']);
+    expect(read).toEqual(expect.arrayContaining(['christmas', 'christmas-all', 'christmas-family', 'christmas-romance'].map((id) => `${id} 100`)));
+    expect(read).toContain('christmas-family 100 kids');
+    expect(read.findIndex((x) => x.includes(' 100'))).toBeGreaterThan(read.findLastIndex((x) => x.includes(' 20')));
   });
 });
