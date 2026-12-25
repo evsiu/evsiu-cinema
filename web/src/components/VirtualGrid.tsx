@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { TitleSummary } from '../../../shared/types';
 import { PosterCard } from './cards';
 import { EmptyState } from './ui';
@@ -124,7 +125,13 @@ export function VirtualGrid({ items, focusPrefix = 'GRID', empty, storeKey, rest
     };
     const sc = scroller();
     (sc ?? window).addEventListener('scroll', onScroll, { passive: true });
-    return () => ((sc ?? window).removeEventListener('scroll', onScroll), cancelAnimationFrame(raf));
+    // An arrow press before that update has run would choose among the rows of the old place (a jump to the top, then Down: a card 21 rows
+    // away, taken off the page a moment later, and the press was lost). The rows are drawn first; the move is worked out after this.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.startsWith('Arrow') && lastScroll.current && Math.abs((sc ? sc.scrollTop : window.scrollY) - lastScroll.current.top) > mRef.current.rowH) flushSync(update);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => ((sc ?? window).removeEventListener('scroll', onScroll), window.removeEventListener('keydown', onKey, true), cancelAnimationFrame(raf));
   }, [update]);
   useLayoutEffect(update, [update, m, items.length]);
 

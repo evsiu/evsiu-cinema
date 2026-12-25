@@ -63,6 +63,9 @@ test('player: Menu opens the tab strip (Info · InSight · Episodes · Subtitles
   await expect(page.getByTestId('info-panel')).toBeVisible();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('cast-panel')).toBeVisible(); // InSight
+  // resting on the tab keeps the ring on it: the cast panel's late focus used to pull it onto the first actor after 250 ms, and Right was lost
+  await page.waitForTimeout(600);
+  await expect(page.getByTestId('strip-insight')).toHaveAttribute('data-focused', 'true');
   await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('episodes-panel')).toBeVisible();
   await page.keyboard.press('ArrowRight');
