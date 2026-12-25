@@ -117,7 +117,6 @@ jobs:
 
   windows:
     name: Windows
-    if: github.event_name != 'schedule'
     runs-on: windows-2025
     timeout-minutes: 100
     env:
@@ -133,9 +132,18 @@ jobs:
           exit 0
       - name: Paste the PowerShell line
         run: |
-          $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
-          $env:EVSIU_REF = $env:SHA; $env:EVSIU_YES = '1'
-          irm "$env:EVSIU_INSTALL_BASE/install.ps1" | iex
+          $env:EVSIU_YES = '1'
+          if ('${{ github.event_name }}' -in 'schedule', 'workflow_dispatch') {
+            # exactly what the README says, so the newest release: what a friend gets today
+            $line = (Select-String -Path README.md -Pattern '^irm .*install\.ps1 \| iex$' | Select-Object -First 1).Line
+            if (-not $line) { throw 'No Windows line in README.md' }
+          } else {
+            $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
+            $env:EVSIU_REF = $env:SHA
+            $line = "irm $env:EVSIU_INSTALL_BASE/install.ps1 | iex"
+          }
+          $line
+          Invoke-Expression $line
           exit $LASTEXITCODE
       - name: Is it usable, from this PC and from its home address?
         run: |
