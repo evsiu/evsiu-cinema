@@ -21,7 +21,7 @@
 #
 # Private repository (you were invited): your read-only GitHub key goes in GITHUB_TOKEN, e.g.
 #   curl -fsSL -H "Authorization: token $KEY" https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo EVSIU_GITHUB_TOKEN="$KEY" bash
-# (it asks for it otherwise). See SELF-HOSTING.md, "Invited to a private copy".
+# (it asks for it otherwise). See SELF-HOSTING.md, "GitHub key for a private copy".
 set -euo pipefail
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
@@ -277,6 +277,17 @@ envset() { # replace or append KEY=value without printing it
   rm -f "$tmp"
 }
 dc() { docker compose --env-file "$ENVF" "$@"; }
+# every service's image. The places they come from refuse a busy moment ("toomanyrequests") and lines drop: ask again before
+# giving up (what's already here isn't downloaded twice). An older compose can't leave out what's built here, so it can't tell.
+download() {
+  local wait
+  if ! dc pull --help 2>/dev/null | grep -e --ignore-buildable >/dev/null; then dc pull -q --ignore-pull-failures 2>/dev/null || true; return 0; fi
+  for wait in 5 15 30 60 0; do
+    dc pull -q --ignore-buildable 2>/dev/null && return 0
+    [ "$wait" = 0 ] || { echo "  A download was cut short: trying again in $wait seconds…"; sleep "$wait"; }
+  done
+  return 1
+}
 
 # ---------------------------------------------------------------- away from home (Tailscale, optional)
 # Tailscale on this computer (not in a container: it covers the whole server and survives app updates), signed in to the
@@ -698,7 +709,8 @@ if [ -z "$cur_img" ] || [ "$ver" != "$(envget EVSIU_VERSION)" ] || { [ "$cur_img
   fi
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
-dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
+pulled=true
+download || { pulled=false; warn "Not everything could be downloaded yet"; }
 # AltMount reads its config once: restart it (before `up` waits on its health) when seed just fixed an existing one
 if [ "${AM_CONF_CHANGED:-0}" = 1 ] && [ -n "$(docker ps -q --filter name=^altmount$)" ]; then docker restart altmount >/dev/null; fi
 if ! dc up -d --remove-orphans; then
@@ -706,6 +718,7 @@ if ! dc up -d --remove-orphans; then
   failed=$(docker ps -a --filter "label=com.docker.compose.project=evsiu" --format '{{.Names}} {{.Status}}' 2>/dev/null \
     | awk '/unhealthy|Restarting|Exited|Created/ {print $1}' | paste -sd' ' -)
   echo
+  [ -n "$failed" ] || $pulled || die "Some downloads didn't finish (the lines above say which). Check the internet connection, wait a few minutes, then run this again: it keeps your answers and what it already downloaded."
   warn "Some services didn't start${failed:+: $failed}"
   for f in $failed; do echo "    See why: sudo docker logs --tail 50 $f"; done
   [ -n "$failed" ] || echo "    See why: sudo docker ps -a   then   sudo docker logs --tail 50 <name>"
