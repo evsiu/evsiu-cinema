@@ -9,7 +9,8 @@ import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../share
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { inYourOrder } from '../../../shared/track-order';
-import { effectivePrefs, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
+import { SubtitleColumn } from './SubtitleColumn';
+import { effectivePrefs, subtitleMode, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
 import { audioWarmUrls } from '../../../shared/audio-warm';
@@ -48,7 +49,7 @@ import { resolveEpisodeAhead, resolveItemAhead } from '../data/resolve';
 import { currentLinkMbps, liveHlsConfig, progressiveOffForEncrypted } from './liveStart';
 import { linkSampler } from '../data/link';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
-import { longPartyLink, partyHub, shortPartyLink, usePartyShareLink } from '../party/session';
+import { longPartyLink, partyHub, partyRelay, shortPartyLink, usePartyShareLink } from '../party/session';
 import { isTvClient } from '../art/loader';
 import { usePartyView } from '../party/usePartyView';
 import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
@@ -70,7 +71,11 @@ import { behindLabel, liveResumeTarget, liveSpan as liveSpanOf, liveTolerance, m
 import { QualityGovernor, levelLabel } from './qualityGovernor';
 import { fetchEpisodeId, nextPrewarmDue } from '../../../shared/prewarm';
 import { PlayerVenue } from './PlayerVenue';
-import { hoverNone, pictureClick, toggleFullscreen } from './pictureClick';
+import { hoverNone, pictureClick, canFullscreen, isFullscreen, toggleFullscreen } from './pictureClick';
+import { KEY_LIST, letterAct, type LetterAct } from './letterKeys';
+import { mainSubtitles } from '../../../shared/subtitle-list';
+import { isPhone, isTvLayout } from '../app/layout';
+import '../styles/player-mid.css';
 import '../styles/player-freeze.css';
 import '../styles/player-browser.css';
 import '../styles/party.css';
@@ -826,12 +831,16 @@ const qualityOptions = (maxWidth: number, current?: StreamingQuality): Streaming
   // a step saved elsewhere (a 4K TV's choice, seen on a 1080p laptop) still shows as the one that is on
   return ['auto', 'original', ...QUALITY_STEPS.filter((q) => steps.includes(q) || q === current)];
 };
+/** live: inside what is kept, never past the live edge */
+const liveSkip = (v: HTMLVideoElement, sec: number) => {
+  if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0), Math.min(v.seekable.end(v.seekable.length - 1) - 1, v.currentTime + sec));
+};
 type Panel = 'quality' | 'tracks' | 'subs' | 'audio' | 'episodes' | 'speed' | 'info' | 'audiofx' | 'sleep' | 'cast' | 'chapters' | 'send' | 'together';
 
 /** Apple's player tab strip (swipe / press Down): each tab opens its panel below the strip */
 const STRIP: { id: string; label: string; panel: Panel }[] = [
   { id: 'info', label: 'Info', panel: 'info' },
-  { id: 'insight', label: 'InSight', panel: 'cast' },
+  { id: 'insight', label: 'Actors', panel: 'cast' },
   { id: 'episodes', label: 'Episodes', panel: 'episodes' },
   { id: 'subs', label: 'Subtitles', panel: 'subs' },
   { id: 'audio', label: 'Audio', panel: 'audio' },
@@ -989,6 +998,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   /** the last episode (or the last aired one) ended: a card says so and offers something else, instead of the player just closing */
   const [finale, setFinale] = useState(false);
   const isEpisode = !session.live && !session.preview && /^S\d+ · E\d+/.test(session.subtitle ?? '');
+  const isFilm = !session.live && !session.preview && title?.kind === 'movie' && !dockCtx?.qs.get('extra');
+  /** leave with nothing kept in the corner: the title is over, or the person said so */
+  const leaveForGood = () => (dockCtx?.report(false), onExit());
   const [suggest, setSuggest] = useState<TitleSummary | null>(null);
   useEffect(() => {
     if (!finale || !title) return;
@@ -1136,8 +1148,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // a reload of this page rejoins the party it started (the attach effect above) instead of starting another
     const saved = partyHub.saved();
     if (partyHub.current.status !== 'off' || (saved && saved.t.id === session.titleId)) return;
-    setPartyInviteFirst(true);
-    void startHomeParty(true);
+    void partyRelay().then((relay) => {
+      if (relay) return (setPartyInviteFirst(true), void startHomeParty(true));
+      // no parties across homes on this server: the party button starts the kind it does have, and shows its invite before the film
+      pauseNow();
+      setPanel('together');
+      void joinGroup(null).then((g) => g && void shareParty(g));
+    });
   }, [hostParty, session.playSessionId]); // eslint-disable-line react-hooks/exhaustive-deps
   const startHomeParty = async (quiet = false) => {
     try {
@@ -1160,6 +1177,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
   };
   const [wdts, setWdts] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
+  /** the subtitles C turns back on */
+  const lastSub = useRef(-1);
+  const [full, setFull] = useState(isFullscreen);
+  useEffect(() => {
+    const read = () => setFull(isFullscreen());
+    document.addEventListener('fullscreenchange', read);
+    document.addEventListener('webkitfullscreenchange', read);
+    return () => (document.removeEventListener('fullscreenchange', read), document.removeEventListener('webkitfullscreenchange', read));
+  }, []);
   const [burnAsk, setBurnAsk] = useState<number | null>(null);
   // ---- volume (web / desktop slider; phones and TVs keep the hardware / remote volume and only get Mute) ----
   // this device's last level (localStorage) first, else the profile setting
@@ -1974,20 +2001,20 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [report, session]);
 
+  const menuOpen = useRef(false);
+  menuOpen.current = !!panel || more || strip;
   const showControls = useCallback(() => {
     setControls(true);
     setPauseQuiet(false);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => {
       if (!video.current || video.current.paused) return;
-      // a menu the pointer is resting on stays; otherwise the bar, its overflow menu, the quality / audio / … panel and the strip go together
-      // (:hover only where there is a real pointer — on a touch screen it sticks after a tap and kept the panel open for ever)
+      // an open menu never leaves by itself, with any input (somebody is reading it): Back, a choice or a press outside it closes it. The bar alone goes,
+      // unless a pointer rests on its buttons (:hover only where there is a real pointer; on a touch screen it sticks after a tap)
+      if (menuOpen.current) return showControlsRef.current();
       const canHover = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover)').matches;
-      if (document.querySelector(canHover ? '.vp-panel:hover, .vp-strip:hover, .vp-buttons:hover, .modal' : '.modal')) return showControlsRef.current();
+      if (document.querySelector(canHover ? '.vp-buttons:hover, .modal' : '.modal')) return showControlsRef.current();
       setControls(false);
-      setMore(false);
-      setPanel(null);
-      setStrip(false);
     }, 4000);
   }, []);
   const showControlsRef = useRef<() => void>(() => undefined);
@@ -2045,15 +2072,24 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ONE capture-phase listener owns every remote key the player cares about (playerKeys.ts documents the state machine). It runs before the
   // app-wide D-pad engine and stops the key there when the player acts on it, so one press is never handled twice. Every key (also a held
   // one) resets the auto-hide timer.
-  const keyApi = useRef<{ stepScrub: (dir: 'left' | 'right') => void; openStrip: () => void; skipBy: (sec: number, held?: boolean) => void }>({ stepScrub: () => undefined, openStrip: () => undefined, skipBy: () => undefined });
+  const keyApi = useRef<{ stepScrub: (dir: 'left' | 'right') => void; openStrip: () => void; skipBy: (sec: number, held?: boolean) => void; letter: (a: LetterAct) => void }>({ stepScrub: () => undefined, openStrip: () => undefined, skipBy: () => undefined, letter: () => undefined });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (miniRef.current) return;   // docked in the corner: the keyboard belongs to the page being browsed
       if (adBreakRef.current) return; // an ad is up: the keys wait (Back still leaves)
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (isTypingKey(e)) return; // the party chat's box: a space is a space, not play / pause
+      // a question is open (Still watching?, resume): it is drawn at the body, outside the player, and every key is for it
+      if (document.querySelector('.modal-scrim')) return;
       const root = rootEl.current;
       const shown = !!root?.classList.contains('show');
+      const letter = letterAct(e, !!session.live);
+      if (letter) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        showControls();
+        return keyApi.current.letter(letter);
+      }
       const kind = classifyKey(e);
       const env = readKeyEnv(root, kind, { shown, live: !!session.live, held: e.repeat });
       // every key resets the auto-hide timer, except Back: it must not bring the bar back just before the back handler decides what to do
@@ -2070,10 +2106,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (act.openStrip) keyApi.current.openStrip();
       else if (act.focusPrimary) setFocus('SCRUBBER');
       if (act.step) keyApi.current.stepScrub(act.step);
-      if (act.skip && session.live) {
-        // live: inside what is kept, never past the live edge
-        if (v.seekable.length) v.currentTime = Math.max(v.seekable.start(0), Math.min(v.seekable.end(v.seekable.length - 1) - 1, v.currentTime + act.skip));
-      } else if (act.skip) keyApi.current.skipBy(act.skip, e.repeat);
+      if (act.skip && session.live) liveSkip(v, act.skip);
+      else if (act.skip) keyApi.current.skipBy(act.skip, e.repeat);
       if (act.toggle === 'play') playNow();
       else if (act.toggle === 'pause') pauseNow();
       else if (act.toggle) togglePlay();
@@ -2088,6 +2122,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   // Back: menus first (More row, a panel, the tab strip), then a visible bar, then the player
   useBackHandler(() => {
+    if (finale) return leaveForGood();
     if (strip) {
       setStrip(false);
       setPanel(null);
@@ -2345,11 +2380,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!auto) toast(nextNotOut, 'info');
       return false;
     }
-    const act = endOfPlay({ hasNext: true, nextBlocked: false, auto, autoplayNext: settings.autoplayNext, streak: autoplayStreak, stillAfter: settings.stillWatchingAfter, episodic: true, sleepEpisode: false });
+    const act = endOfPlay({ hasNext: true, nextBlocked: false, auto, autoplayNext: settings.autoplayNext, streak: autoplayStreak, stillAfter: settings.stillWatchingAfter, sleepEpisode: false });
     if (act === 'leave') return false;
     if (act === 'still-watching') {
       autoplayStreak++;
       pauseNow();
+      dismissedNext.current = true; // the card must not come back up under the question and take the ring
       setCountdown(null);
       setStillWatching(true);
       return true;
@@ -2653,16 +2689,40 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     closeTimer.current = setTimeout(() => setPanel((p) => (p === 'tracks' ? null : p)), 1400);
   };
   useEffect(() => () => clearTimeout(closeTimer.current), []);
+  /** subtitles turned on by hand: asked once on this device whether they should always be on (Settings, and Subtitle options here, have the same choice) */
+  const offerAlways = (lang: string) => {
+    if (session.live || subtitleMode(settingsRef.current) === 'always') return;
+    try {
+      if (localStorage.getItem('evsiu.subs-offer')) return;
+      localStorage.setItem('evsiu.subs-offer', '1');
+    } catch {
+      return;
+    }
+    toast('Subtitles are on for this title', 'ok', {
+      label: 'Always on?',
+      ms: 10_000,
+      run: () => {
+        const s = settingsRef.current;
+        setSettings({ ...s, subtitleMode: 'always', defaultSubtitleLang: lang === yourLanguage(s) ? 'off' : lang });
+      },
+    });
+  };
   const pickSub = (index: number) => {
     closeSoon();
+    if (index !== -1) lastSub.current = index;
+    else if (sub !== -1) lastSub.current = sub;
     setSub(index);
     const t = session.subtitleTracks.find((x) => x.index === index);
+    if (sub === -1 && t) offerAlways(lang2(t.language));
     rememberLang({ subtitleLang: index === -1 || !t ? 'off' : lang2(t.language) });
     clearTimeout(wdtsTimer.current); // "What did they say?" must not put its earlier track back over this pick
     setWdts(false);
     // the ones painted into the picture only go away with a new stream
     if (sitting.burnFor(session.itemId) !== null) void swapSession({ audioIndex: audio, burn: null }, (e) => toast(`Couldn’t turn off those subtitles — ${e.message || 'try again'}`, 'err'));
   };
+  const subtitleColumn = (first: boolean) => (
+    <SubtitleColumn rows={subRows} sub={sub} live={!!session.live} first={first} settings={settings} setSettings={setSettings} onPick={(t) => (t?.format === 'burn-in' ? setBurnAsk(t.index) : pickSub(t ? t.index : -1))} />
+  );
   /** Make-before-break: the last picture stays on screen (a still of the current frame) until the new stream is playing, so
    *  an audio or quality switch never flashes black. Tainted/blank frames just skip the still. */
   const [freeze, setFreeze] = useState<Still | null>(initialStill ?? null);
@@ -2922,11 +2982,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }
   };
 
-  const shareParty = async () => {
+  const shareParty = async (g = group) => {
     const wt = source.watchTogether();
-    if (!group || !wt.partyLink) return;
+    if (!g || !wt.partyLink) return;
     try {
-      const url = await wt.partyLink(group.id, playPath);
+      const url = await wt.partyLink(g.id, playPath);
       setPartyUrl(url);
       try {
         if (!navigator.clipboard) throw new Error('no clipboard');
@@ -2946,6 +3006,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!g) await wt.setQueue(session.itemId, video.current?.currentTime ?? 0);
       setGroup(joined);
       toast(g ? `Joined ${joined.name}` : 'Watch party started — others can join from their player');
+      return joined;
     } catch (e) {
       toast(`Couldn’t ${g ? 'join the watch party' : 'start a watch party'} — ${(e as Error).message || 'try again'}`, 'err');
     }
@@ -2994,6 +3055,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   keyApi.current.stepScrub = stepScrub;
   /** the fast-forward / rewind keys, the corner player's and the lock screen's ±10 s: like every other seek (it plays on from there and the
    *  watch party hears it); quick presses add up and land as one jump (sitting.ts SkipJoiner) */
+  const skipAny = (sec: number) => (session.live ? video.current && liveSkip(video.current, sec) : skipBy(sec));
   const skipBy = (sec: number, held = false) => {
     const v = video.current;
     if (!v) return;
@@ -3014,6 +3076,19 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     }, SKIP_JOIN_MS);
   };
   keyApi.current.skipBy = skipBy;
+  keyApi.current.letter = (a) => {
+    if (a.do === 'skip') return skipAny(a.sec);
+    if (a.do === 'jump') return void (span > 0 && seekTo(a.at * span));
+    if (a.do === 'play') return togglePlay();
+    if (a.do === 'mute') return changeVolume({ v: vol.muted && vol.v === 0 ? 50 : vol.v, muted: !vol.muted });
+    if (a.do === 'full') return toggleFullscreen();
+    if (a.do === 'help') return setKeysOpen(true);
+    if (sub !== -1) return pickSub(-1);
+    // the last one shown, else the first plain choice (your language first: shared/track-order.ts)
+    const t = subRows.find((x) => x.index === lastSub.current) ?? mainSubtitles(subRows).main.find((x) => x.format !== 'burn-in');
+    if (t) pickSub(t.index);
+    else toast('No subtitles to turn on here', 'info');
+  };
   keyApi.current.openStrip = () => {
     setStrip(true);
     setTimeout(() => setFocus('STRIP-info'), 30);
@@ -3166,14 +3241,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (session.next && settings.autoplayNext && playNext(true)) return;
       // autoplay off: the card stays up with Play now (nothing starts by itself, and the player does not vanish under the person)
       if (session.next && !settings.autoplayNext && !session.preview) { dismissedNext.current = false; setCountdown(-1); return; }
-      if (!session.next && isEpisode && !session.preview) return setFinale(true);
-      onExit();
+      // (in the corner there is no room for a card: it just closes)
+      if (!session.next && (isEpisode || isFilm) && !miniRef.current) return setFinale(true);
+      leaveForGood();
     },
   };
 
   if (dockCtx) dockCtx.ctl.current = { toggle: () => togglePlay(), seekBy: (d: number) => skipBy(d), pip: () => void togglePip() };   // the corner player's button goes through the same path as the real one
   return (
-    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}${peeking ? ' peeking' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
+    <div ref={rootEl} data-boundary="" className={`vp${controls || (!playing && !pauseQuiet) || panel || strip ? ' show' : ''}${strip ? ' strip-open' : ''}${session.live ? ' is-live' : ''}${partySide ? ' vp-partied' : ''}${finale ? ' vp-ended' : ''}${peeking ? ' peeking' : ''}`} style={partySide ? ({ '--party-w': `${partyW}px` } as CSSProperties) : undefined} onPointerDown={(e) => { lastPointer.current = e.pointerType; }} onClick={(e) => { const onUi = (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom'); if (onUi) return showControls(); const how = miniRef.current ? 'controls' : pictureClick({ pointer: lastPointer.current, detail: e.detail, hoverNone: hoverNone(), menuOpen: !!(panel || strip) }); closeMenus(); if (how === 'toggle') { togglePlay(); showControls(); return; } if (how === 'close-menus') return showControls(); /* a tap on the picture itself (touch), like any phone player: the controls go away while it plays, and come back on the next tap */ if (controls && playing) { clearTimeout(hideTimer.current); setControls(false); } else showControls(); }} onDoubleClick={(e) => { if (miniRef.current || pictureClick({ pointer: lastPointer.current, detail: 1, hoverNone: hoverNone(), menuOpen: false }) !== 'toggle' || (e.target as HTMLElement).closest('button, a, input, .vp-panel, .vp-strip, .vp-buttons, .vp-more, .modal, .vp-skip-wrap, .vp-next, .vp-bottom')) return; toggleFullscreen(); }} data-testid="video-player">
       {useAvPlay ? (
         // Samsung AVPlay renders on the TV's video plane under the page; this element marks where (hole-punched)
         <object ref={avObject} type="application/avplayer" className="vp-video vp-avplay" data-testid="avplayer" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
@@ -3254,6 +3330,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </div>
       </div>
 
+      {/* phones: Play with 10 seconds back and forward either side, in the middle of the picture (styles/player-mid.css shows it there only) */}
+      {!isTvLayout() && !isTvClient() && !panel && !strip && !resumePrompt && countdown === null && !finale && !adBreak && shown && (
+        <div className="vp-mid" onClick={(e) => e.stopPropagation()}>
+          <button type="button" tabIndex={-1} aria-label="Back 10 seconds" data-testid="vp-back10" onClick={() => (skipAny(-10), showControls())}><Icon name="back10" size={30} /></button>
+          <button type="button" tabIndex={-1} className="vp-mid-play" aria-label={playing ? 'Pause' : 'Play'} data-testid="vp-mid-play" onClick={() => (togglePlay(), showControls())}><Icon name={playing ? 'pause' : 'play'} size={36} /></button>
+          <button type="button" tabIndex={-1} aria-label="Forward 10 seconds" data-testid="vp-fwd10" onClick={() => (skipAny(10), showControls())}><Icon name="fwd10" size={30} /></button>
+        </div>
+      )}
+      <Modal open={keysOpen} onClose={() => setKeysOpen(false)} title="Keys" focusKey="VP-KEYS">
+        <dl className="vp-keys" data-testid="vp-keys">
+          {KEY_LIST.map(([k, what]) => (
+            <div key={k}><dt>{k}</dt><dd>{what}</dd></div>
+          ))}
+        </dl>
+      </Modal>
+
       {strip && (
         <FocusSection focusKey="STRIP" className="vp-strip glass glass-dark" row testId="player-strip">
           {STRIP.filter((x) => x.id !== 'episodes' || !!title?.seasons?.length).map((x) => (
@@ -3329,7 +3421,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       {finale && (
         <FocusSection focusKey="FINALE" className="vp-next vp-finale" testId="finale-card">
           <div className="vp-next-meta">
-            <span className="kicker">You’re all caught up</span>
+            <span className="kicker">{isFilm ? 'The end' : 'You’re all caught up'}</span>
             <span className="vp-next-title">{title?.title ?? session.title}</span>
             {suggest && <span className="muted small" data-testid="finale-suggest-label">More like this: {suggest.title}</span>}
             <div className="vp-next-actions">
@@ -3338,7 +3430,18 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                   Watch {suggest.title}
                 </Focusable>
               )}
-              <Focusable className={suggest ? 'btn' : 'btn btn-primary'} focusKey="FINALE-done" onEnter={() => onExit()} testId="finale-done">
+              {isFilm && (
+                <Focusable
+                  className="btn"
+                  focusKey="FINALE-again"
+                  // a new play from the start, not a seek: the finished session (and its transcode) is gone on the server
+                  onEnter={() => nav(`/play/${encodeURIComponent(title!.id)}?restart=1&again=${Date.now()}`, { replace: true })}
+                  testId="finale-again"
+                >
+                  Watch again
+                </Focusable>
+              )}
+              <Focusable className={suggest ? 'btn' : 'btn btn-primary'} focusKey="FINALE-done" onEnter={leaveForGood} testId="finale-done">
                 Done
               </Focusable>
             </div>
@@ -3517,6 +3620,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <Focusable className={`vp-btn${more ? ' on' : ''}`} label="More" onEnter={() => (more && setPanel(null), setMore(!more))} testId="vp-more">
             <Icon name="list" size={24} />
           </Focusable>
+          {canFullscreen() && !isTvClient() && !isTvLayout() && !isPhone() && (
+            <Focusable className="vp-btn" label={full ? 'Leave full screen' : 'Full screen'} title={full ? 'Leave full screen (F)' : 'Full screen (F)'} onEnter={toggleFullscreen} testId="vp-full">
+              <Icon name={full ? 'shrink' : 'expand'} size={22} />
+            </Focusable>
+          )}
         </FocusSection>
         {more && (
           <FocusSection focusKey="VP-MORE" className="vp-buttons vp-more-row" row testId="vp-more-row">
@@ -3536,7 +3644,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               <Icon name="list" size={24} />
             </Focusable>
           )}
-          <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Cast">
+          <Focusable className="vp-btn" label="Who’s on screen" onEnter={() => openPanel('cast')} testId="vp-cast" title="Actors">
             <Icon name="people" size={24} />
           </Focusable>
           <Focusable className={`vp-btn${prefs.quality !== 'auto' ? ' on' : ''}`} label={`Quality: ${qualityLabel(prefs.quality)}`} onEnter={() => openPanel('quality')} testId="vp-quality" title="Quality">
@@ -3566,12 +3674,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </Focusable>
           )}
           {!session.ephemeral && (
-            <Focusable className="vp-btn" label="Send to another device" onEnter={() => openPanel('send')} testId="vp-send" title="Send">
+            <Focusable className="vp-btn" label="Play on TV or another device" onEnter={() => openPanel('send')} testId="vp-send" title="Play on TV">
               <Icon name="remote" size={24} />
             </Focusable>
           )}
           {partyOk && (
-            <Focusable className={`vp-btn${group ? ' on' : ''}`} label="Watch together" onEnter={() => openPanel('together')} testId="vp-together" title="Together">
+            <Focusable className={`vp-btn${group ? ' on' : ''}`} label="Watch party" onEnter={() => openPanel('together')} testId="vp-together" title="Watch party">
               <Icon name="share" size={22} />
             </Focusable>
           )}
@@ -3609,19 +3717,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
               {!fxAvail.ok && <p className="vp-note">{fxAvail.reason}</p>}
             </div>
           ) : (
-            <div className="vp-panel-col">
-              <h3>Subtitles</h3>
-              <Focusable focusKey="PANEL-first" className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1}>
-                Off
-              </Focusable>
-              {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
-              {subRows.map((st) => (
-                <Focusable key={st.index} className={`vp-opt${sub === st.index ? ' on' : ''}`} onEnter={() => (st.format === 'burn-in' ? setBurnAsk(st.index) : pickSub(st.index))} selected={sub === st.index}>
-                  {st.label}
-                  {st.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
-                </Focusable>
-              ))}
-            </div>
+            subtitleColumn(true)
           )}
           <PanelFocus />
         </FocusSection>
@@ -3654,25 +3750,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             ))}
             {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
           </div>
-          <div className="vp-panel-col">
-            <h3>Subtitles</h3>
-            <Focusable className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => pickSub(-1)} selected={sub === -1} testId="sub-off">
-              Off
-            </Focusable>
-            {subRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
-            {subRows.map((s) => (
-              <Focusable
-                key={s.index}
-                className={`vp-opt${sub === s.index ? ' on' : ''}`}
-                onEnter={() => (s.format === 'burn-in' ? setBurnAsk(s.index) : pickSub(s.index))}
-                selected={sub === s.index}
-                testId={`sub-${s.language}${s.format && s.format !== 'vtt' ? `-${s.format}` : ''}`}
-              >
-                {s.label}
-                {s.format === 'burn-in' && <small className="vp-opt-note warn">burns into the picture</small>}
-              </Focusable>
-            ))}
-          </div>
+          {subtitleColumn(false)}
           <PanelFocus />
         </FocusSection>
       )}
@@ -3782,7 +3860,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       {panel === 'send' && (
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="send-panel">
           <div className="vp-panel-col">
-            <h3>Send to</h3>
+            <h3>Play on</h3>
             {!devices && <p className="vp-note">Looking for devices…</p>}
             {devices?.filter((d) => !d.isSelf && d.supportsRemoteControl).map((d, i) => (
               <Focusable key={d.id} focusKey={i === 0 ? 'PANEL-first' : undefined} className="vp-opt" onEnter={() => handoff(d)} testId={`send-${d.id}`}>
@@ -3799,7 +3877,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       {panel === 'together' && (
         <FocusSection focusKey="PANEL" className="vp-panel glass glass-dark narrow" boundary={!strip} testId="together-panel">
           <div className="vp-panel-col">
-            <h3>Watch together</h3>
+            <h3>Watch party</h3>
             {group ? (
               <>
                 <p className="vp-note" data-testid="together-group">
@@ -3915,9 +3993,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </FocusSection>
       )}
 
-      <Modal open={burnAsk !== null} onClose={() => setBurnAsk(null)} title="Burn these subtitles in?" focusKey="BURN">
+      <Modal open={burnAsk !== null} onClose={() => setBurnAsk(null)} title="Show these subtitles?" focusKey="BURN">
         <div className="explainer" data-testid="burn-in-confirm">
-          <p>This is an image subtitle format the player can’t draw itself. Showing it means the server re-encodes the whole video with the subtitles painted in: more server load, lower picture quality, and HDR may be tone-mapped to SDR.</p>
+          <p>These subtitles are pictures this player can’t draw itself. The server can paint them into the video, but the picture gets a little softer and HDR may turn off.</p>
           <div className="menu-list">
             <Focusable
               className="btn btn-primary btn-wide"
@@ -3929,7 +4007,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 await swapSession({ audioIndex: audio, burn: idx }, (e) => toast(`Couldn’t switch to burned-in subtitles — ${e.message || 'try again'}`, 'err'));
               }}
             >
-              Burn in and re-encode
+              Show them
             </Focusable>
             <Focusable className="btn btn-wide" onEnter={() => setBurnAsk(null)} testId="burn-in-no">
               Keep playing without them
@@ -3955,7 +4033,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         open={stillWatching}
         onClose={() => {
           setStillWatching(false);
-          onExit();
+          leaveForGood();
         }}
         title="Still watching?"
         focusKey="STILL"
@@ -3972,13 +4050,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           >
             Continue watching
           </Focusable>
-          <Focusable className="btn btn-wide" onEnter={() => onExit()}>
+          <Focusable className="btn btn-wide" onEnter={() => (setStillWatching(false), leaveForGood())} testId="still-done">
             I’m done for now
           </Focusable>
         </div>
         <ResumeFocus open={stillWatching} k="STILL-yes" />
       </Modal>
-      <PlayerFocus hidden={!!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
+      <PlayerFocus hidden={stillWatching || finale || !!resumePrompt || !!panel || countdown !== null || holdPaused} live={!!session.live} />
       {/* the chat minimized: a bubble with the unread count stays up even while the bar is hidden */}
       {partyOn && !party.remote && !mini && <PartyNotes />}
       {partyOn && !party.remote && !isTvClient() && !mini && partyPanelHidden && <PartyBubble onOpen={() => (setPartyPanelHidden(false), setPartyInviteFirst(false), setPartyFocus((n) => n + 1))} />}
@@ -3996,11 +4074,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   );
 }
 
+/** a menu of the player is open: somebody is in it, so Skip intro and the Up Next card leave the ring there (the Android player does the same) */
+const inMenu = () => !!document.querySelector('.vp-strip, .vp-panel, .vp-more-row');
 function SkipButton({ segment, onSkip }: { segment: MediaSegment; onSkip: () => void }) {
   const label = segment.type === 'Intro' ? 'Skip Intro' : segment.type === 'Outro' ? 'Skip Credits' : segment.type === 'Recap' ? 'Skip Recap' : 'Skip Preview';
   useEffect(() => {
     // Apple-TV style: the skip button takes focus when it appears, but never out from under a key that was just pressed (nav/okPress.ts)
-    const cancel = takeFocusWhenQuiet(() => setFocus('SKIP-btn'));
+    const cancel = takeFocusWhenQuiet(() => void (inMenu() || setFocus('SKIP-btn')));
     return () => {
       cancel();
       // when the segment ends (or was skipped) hand focus back to the scrubber instead of losing it
@@ -4032,7 +4112,7 @@ function FinaleFocus() {
 }
 function NextFocus() {
   // the Up Next card appears by itself: it takes the ring only when no key was just pressed (an OK meant for Pause must not start the next episode)
-  useEffect(() => takeFocusWhenQuiet(() => doesFocusableExist('NEXT-play') && setFocus('NEXT-play'), 0), []);
+  useEffect(() => takeFocusWhenQuiet(() => void (!inMenu() && doesFocusableExist('NEXT-play') && setFocus('NEXT-play')), 0), []);
   return null;
 }
 function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string }) {

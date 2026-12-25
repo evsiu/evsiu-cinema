@@ -1,0 +1,14 @@
+/* A list to choose one value from (components/PickRow.tsx): settings and the Browse filters */
+.pick-sheet { min-width: min(24rem, calc(100vw - 2 * var(--gutter))); }
+.pick-list { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.pick-opt { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex: none; width: 100%; min-height: 3rem; padding: 0.55rem 1rem; border: 0; border-radius: 0.9rem; background: none; color: var(--ink); font: inherit; font-size: max(15px, 1.05rem); text-align: left; cursor: pointer; }
+.pick-opt.on { font-weight: 500; }
+.pick-label small { display: block; margin-top: 0.1rem; color: var(--ink2); font-size: max(13px, 0.8em); font-weight: 400; }
+html.kbd .pick-opt.is-focused { background: rgba(255, 255, 255, 0.16); }
+@media (hover: hover) { html:not(.kbd) .pick-opt:hover { background: rgba(255, 255, 255, 0.1); } }
+html.layout-tv .pick-sheet { min-width: 38rem; }
+html.layout-tv .pick-list { max-height: 68vh; }
+html.layout-tv .pick-opt { font-size: max(var(--tv-lab, 22px), 1.4rem); }
+html.layout-tv .pick-label small { font-size: var(--tv-lab, 22px); }
+:root[data-theme='day'] .pick-opt.is-focused { background: rgba(0, 0, 0, 0.08); }
+@media (max-width: 760px) { .pick-opt { min-height: 48px; } }

@@ -61,8 +61,10 @@ async function starChannels(page: Page, n = 4) {
     await s.click();
     await expect(page.locator('.channel-tile .ch-star.on')).toHaveCount(i + 1);
   }
-  // Live opens again where it was left: leave it at the top, where the strip is (a tile that is off screen plays nothing)
+  // Live opens again where it was left, and nothing streams while the strip is off the screen: leave it at the top (Playwright scrolls further
+  // down by itself when a star can't be tapped yet)
   await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
 }
 const strip = (page: Page) => page.getByTestId('live-preview-strip');
 const vids = (page: Page, root = '[data-testid=live-preview-strip]') => page.locator(`${root} video.lps-video`);

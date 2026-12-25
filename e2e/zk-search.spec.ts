@@ -24,16 +24,16 @@ test('search "christmas": every match is counted (96, not 12) and every page of 
   if (await more.count()) await more.click({ timeout: 10_000 }).catch(() => undefined);
   await expect(total(page)).not.toContainText('showing', { timeout: 15_000 });
   await expect(more).toHaveCount(0);
-  await expect(page.getByTestId('result-library')).toContainText(/\d+ in your library/);
+  await expect(page.getByTestId('result-library')).toContainText(/\d+ ready/);
 });
 
-test('search splits "In your library" from "Available to load", with counts and filters', async ({ page }) => {
+test('search splits "Ready" from "On demand", with counts and filters', async ({ page }) => {
   await signIn(page);
   await page.goto('/search?q=christmas&synthSearch=60');
   await expect(page.getByTestId('split-library')).toBeVisible();
   await expect(page.getByTestId('split-available')).toBeVisible();
-  await expect(page.getByTestId('result-library')).toContainText(/\d+ in your library/);
-  await expect(page.getByTestId('result-available')).toContainText(/\d+ available to load/);
+  await expect(page.getByTestId('result-library')).toContainText(/\d+ ready/);
+  await expect(page.getByTestId('result-available')).toContainText(/\d+ on demand/);
   // only the library
   await page.getByTestId('sf-where-nas').click();
   await expect(page.getByTestId('split-available')).toHaveCount(0);

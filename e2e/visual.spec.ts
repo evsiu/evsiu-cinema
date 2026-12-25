@@ -4,6 +4,7 @@
 // are stable; CSS animations are disabled for the shot; video frames are masked (the player hides its frame instead, so its chrome stays in the shot).
 //   Update after an intended change:  npx playwright test e2e/visual.spec.ts --update-snapshots
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 
 const FROZEN = new Date('2026-10-13T20:10:00-07:00');
 const NEUTRAL_DATE = '2026-07-15';
@@ -143,7 +144,7 @@ test.describe('day theme (web layout)', () => {
   test('home and title', async ({ page }) => {
     await signIn(page, 'web');
     await page.goto('/settings/appearance');
-    for (let i = 0; i < 4 && !(await page.getByTestId('setting-theme').textContent())?.includes('Day'); i++) await page.getByTestId('setting-theme').click();
+    await pickSetting(page, 'theme', 'Day');
     await page.goto('/');
     await expect(page.getByTestId('home')).toBeVisible();
     await settle(page, 1000);

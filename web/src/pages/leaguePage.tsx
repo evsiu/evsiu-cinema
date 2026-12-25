@@ -2,6 +2,7 @@
 // Overview leads with the featured game and today's games beside a standings panel, then Watch, Leaders and Headlines;
 // Scores, Standings, Leaders and News give each its own room. Data: ESPN through the BFF (getScoreboard / getStandings /
 // getSportsLeaders / getSportsNews); nothing is stored. Design notes: docs/sports-hub-league-design.md.
+import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -135,6 +136,7 @@ function LeagueBody({ league }: { league: League }) {
   const date = ymd(addDays(v2 ? 0 : offset));
   const today = ymd(addDays(0));
   const sb = useData(() => source.getScoreboard(league.id, date), [league.id, date, profile?.id], `sb:${league.id}:${date}`);
+  usePageTitle(league.name);
   const todayBoard = useData(() => (date === today ? Promise.resolve(undefined) : source.getScoreboard(league.id, today)), [league.id, date, today, profile?.id], date === today ? undefined : `sb:${league.id}:${today}`);
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
   // the DVR list is only for the Watch rail, which only the overview shows

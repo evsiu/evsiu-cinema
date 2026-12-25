@@ -2,6 +2,7 @@
 // and the Fire TV app's Soundbar audio + Check for updates in a "This TV" group (only when the app advertises them).
 import { expect, test, type Page } from '@playwright/test';
 import './support/dpadCrawl'; // the __evsiuNav type
+import { pickSetting } from './support/settings';
 
 const CAPS = JSON.stringify({
   cls: 'generic',
@@ -58,10 +59,8 @@ test('Fire TV app: This TV shows Soundbar audio and Check for updates through th
   const sound = page.getByTestId('setting-sound');
   await expect(sound).toContainText('Auto');
   await expect(sound).toContainText('Dolby Digital 5.1 after stutters');
-  await sound.click();
-  await expect(sound).toContainText('Best');
-  await sound.click();
-  await expect(sound).toContainText('Dolby Digital 5.1');
+  await pickSetting(page, 'sound', 'Best');
+  await pickSetting(page, 'sound', 'Dolby Digital 5.1');
   expect(await page.evaluate(() => (window as unknown as { __tv: { set: string[] } }).__tv.set)).toEqual(['best', 'dd']);
   await expect(page.getByTestId('setting-update')).toContainText('Version 0.18.8');
   await page.getByTestId('setting-update').click();
@@ -218,6 +217,7 @@ test('TV remote: Right enters the open category, Left from its rows returns to i
 // 22 Dec 2026 (Edison, Zidoo): only the first group of a page could be reached; Down into the second one was swallowed because the side list sat level with it
 for (const ids of [['notifications', 'playback', 'appearance', 'family'], ['install', 'stats', 'server', 'about']]) {
   test(`TV remote: every control of ${ids.join(', ')} is reached with the arrows alone, and Up leads back to the top bar`, async ({ page }) => {
+    test.setTimeout(180_000); // hundreds of presses: 72 to 78 s of the usual 90 on Firefox in CI, so a slower machine ran out of time
     await signIn(page);
     const key = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-fk') ?? '');
     const press = async (k: string) => {

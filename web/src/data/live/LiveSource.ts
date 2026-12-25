@@ -60,7 +60,7 @@ const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
 const MEMO_MAX = 12;
 
 class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  constructor(public status: number, message: string, public code?: string, public play?: string) {
     super(message);
   }
 }
@@ -245,16 +245,18 @@ export class LiveSource implements CinemaSource {
       const text = await res.text().catch(() => '');
       let msg = text || res.statusText;
       let code: string | undefined;
+      let play: string | undefined;
       try {
-        const j = JSON.parse(text) as { error?: string; code?: string };
+        const j = JSON.parse(text) as { error?: string; code?: string; play?: string };
         msg = j.error ?? msg;
         code = j.code;
+        play = j.play;
       } catch {
         /* plain text */
       }
       // never show a proxy's HTML error page (openresty "502 Bad Gateway") as the message
       if (/^\s*</.test(msg)) msg = res.status === 502 || res.status === 503 || res.status === 504 ? 'The server is restarting or busy. Try again in a moment.' : `The server answered ${res.status}.`;
-      throw new HttpError(res.status, msg, code);
+      throw new HttpError(res.status, msg, code, play);
     }
     if (res.status === 204) return undefined as T;
     const text = await res.text();
@@ -843,6 +845,10 @@ export class LiveSource implements CinemaSource {
   async clearUpNext(): Promise<{ titleIds: string[] }> {
     const r = await this.call<{ titleIds?: string[] }>(API.continueClear, { method: 'POST', body: '{}' });
     return { titleIds: r?.titleIds ?? [] };
+  }
+  private offloads?: Promise<boolean>;
+  removalDeletesFile(): Promise<boolean> {
+    return (this.offloads ??= this.call<{ rowOffload?: boolean }>(API.config).then((c) => !!c?.rowOffload, () => ((this.offloads = undefined), false)));
   }
   async restoreUpNext(titleIds: string[]): Promise<void> {
     await this.call(API.continueRestore, { method: 'POST', body: JSON.stringify({ titleIds }) });

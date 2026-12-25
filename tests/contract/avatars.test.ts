@@ -48,6 +48,16 @@ afterAll(async () => {
 });
 
 describe('self-service profile picture', () => {
+  it('a profile that never chose a picture keeps the one everyone knows when it is renamed', async () => {
+    const was = await me(kids);
+    const r = await patchMe(kids, { name: 'Zebra Club' });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ name: 'Zebra Club', avatar: was.avatar });
+    expect((await me(kids)).avatar).toBe(was.avatar);
+    await patchMe(kids, { name: was.name });
+    expect(await me(kids)).toMatchObject({ name: was.name, avatar: was.avatar });
+  });
+
   it('any profile changes its own avatar: the Jellyfin user image is the composed tile, uploaded once', async () => {
     const n = fakes.calls.length;
     const r = await patchMe(kids, { avatar: 'd-fun-emoji-biscuit' });

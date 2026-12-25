@@ -11,6 +11,8 @@ import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
 import { auditOk, installOkAudit, notePressed } from './okAudit';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
+import { TOAST_KEY, toastTakesDown } from './toastKey';
+import { installTabKey } from './tabKey';
 import { noteControl } from './swapMark';
 import './perfProbe';
 
@@ -20,6 +22,9 @@ let inited = false;
 export function initSpatialNav(): void {
   if (inited) return;
   inited = true;
+  const html = document.documentElement;
+  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
+  installTabKey(isTV, (key) => setFocus(key)); // first: its Enter rule comes before every other key handler
   // DOM focus (for screen readers / TV accessibility services) is moved by Focusable right after the frame that shows
   // the new focus ring, not inside the key handler: element.focus() there forced a synchronous React flush + style
   // recalc before the frame (≈ 7 ms of the 4×-throttled key→paint p95).
@@ -75,8 +80,6 @@ export function initSpatialNav(): void {
     e.stopImmediatePropagation();
   }, true);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
-  const html = document.documentElement;
-  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
   if (isTV) html.classList.add('kbd', 'tv');
   window.addEventListener('keydown', (e) => {
     if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'Tab') html.classList.add('kbd');
@@ -281,6 +284,7 @@ function release(token: number): void {
 }
 /** the focused control's own arrow handler; true = it dealt with the key */
 function ownArrow(cur: string, dir: Dir): boolean {
+  if (dir === 'down' && toastTakesDown(cur)) return engineSetFocus(TOAST_KEY), true;
   const el = elementOf(cur);
   arrowCtx = el ? { el, dir } : null;
   try {

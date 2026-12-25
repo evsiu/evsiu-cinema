@@ -128,8 +128,11 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   );
   const toast = useCallback((text: string, kind?: Toast['kind'], action?: Toast['action']) => {
     const id = ++tid.current;
-    setToasts((t) => [...t, { id, text, kind, action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? (action.ms ?? 15000) : kind === 'err' ? 6500 : 3200);
+    const drop = () => setToasts((t) => t.filter((x) => x.id !== id));
+    // its button was pressed: the toast has done its job
+    // (at most two that wait for a press: taking five titles off a row must not stack five of them)
+    setToasts((t) => [...(action ? t.filter((x, _i, a) => !x.action || x === a.filter((y) => y.action).pop()) : t), { id, text, kind, ...(action ? { action: { ...action, run: () => (drop(), action.run()) } } : {}) }]);
+    setTimeout(drop, action ? (action.ms ?? 15000) : kind === 'err' ? 6500 : 3200);
   }, []);
   const bump = useCallback(() => {
     invalidateTitles();

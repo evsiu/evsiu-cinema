@@ -1,6 +1,7 @@
 // Download controls (mock project): a Download button on movie pages, per-episode icons and a Download menu on show pages, and no
 // "whole season / get season" wording on Home, rails or tiles. Pictures: SHOTS=<dir>.
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 import { loadFresh, reload } from './support/reload';
 
 const SHOTS = process.env.SHOTS;
@@ -136,7 +137,7 @@ test('Settings › Downloads sets the expiry the Download panel shows', async ({
   await page.goto('/settings/downloads');
   const row = page.getByTestId('setting-downloadKeepDays');
   await expect(row).toBeVisible();
-  await row.click();
+  await pickSetting(page, 'downloadKeepDays', '30 days');
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-download').click();
   await expect(page.getByTestId('dl-expiry')).toContainText(/Expires 30 days after you save it/);

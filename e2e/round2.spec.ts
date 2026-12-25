@@ -1,6 +1,7 @@
 // Round 2: one version per title, smart start, pre-warming, typeahead and the Apple TV parity features (MockSource, Chromium).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { pickSetting } from './support/settings';
 
 const SHOTS = 'test-results/screens';
 mkdirSync(SHOTS, { recursive: true });
@@ -122,8 +123,7 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await signIn(page, 30);
   await page.goto('/settings/demo');
   // Simulated connection: Typical → Evening (22 Mbps Usenet ingest)
-  await page.getByTestId('setting-mockLine').click();
-  await expect(page.getByTestId('setting-mockLine')).toContainText('22 Mbps');
+  await pickSetting(page, 'mockLine', 'Evening slow (22 Mbps)');
   // regression: the 18 Mbps 4K WEB-DL on a 22 Mbps line used to be pushed to a transcode (1.6× invented peak)
   await page.goto('/play/m-meridian?restart=1');
   await waitPlaying(page);
@@ -151,8 +151,7 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
 
   // Away from home (8 Mbps to this device): the film can't fit this device's buffer → choice, never an automatic transcode
   await page.goto('/settings/demo');
-  for (let i = 0; i < 2; i++) await page.getByTestId('setting-mockLine').click();
-  await expect(page.getByTestId('setting-mockLine')).toContainText('8 Mbps');
+  await pickSetting(page, 'mockLine', 'Away from home (8 Mbps)');
   await page.goto('/play/m-meridian?restart=1');
   await expect(page.getByTestId('smart-start')).toHaveAttribute('data-mode', 'choice');
   await expect(page.getByTestId('smart-start')).toHaveAttribute('data-bottleneck', 'client');
@@ -167,6 +166,7 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
   await page.goto('/play/m-meridian?restart=1');
   await waitPlaying(page);
   await page.getByTestId('vp-tracks').click();
+  await page.getByTestId('sub-others').click(); // the picture and styled versions are behind it: the list itself has one row a language
   await page.getByTestId('sub-en-pgs').click();
   const canvas = page.locator('[data-testid="pgs-canvas"]');
   await expect(canvas).toHaveCount(1);
@@ -188,6 +188,8 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
       if (await page.getByTestId(id).isVisible()) return;
       await page.mouse.move(400 + Math.random() * 200, 300 + Math.random() * 200);
       await page.getByTestId('vp-tracks').click({ timeout: 2000 });
+      await expect(page.getByTestId('sub-off')).toBeVisible({ timeout: 1500 });
+      if (!(await page.getByTestId(id).count())) await page.getByTestId('sub-others').click({ timeout: 1500 });
       await expect(page.getByTestId(id)).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 20_000 });
     await page.getByTestId(id).click();
@@ -198,7 +200,7 @@ test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats
   await expect.poll(() => page.locator('canvas.libassjs-canvas').count(), { timeout: 15_000 }).toBeGreaterThan(0);
   // an image (DVD) track asks before burning in, and says what it costs
   await pick('sub-fr-burn-in');
-  await expect(page.getByTestId('burn-in-confirm')).toContainText('re-encodes the whole video');
+  await expect(page.getByTestId('burn-in-confirm')).toContainText('paint them into the video');
   await page.getByTestId('burn-in-yes').click();
   await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { burnedInSubtitles?: boolean; qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line)).toMatch(/subtitles burned in$/);
 });
@@ -323,13 +325,13 @@ test('phone as remote + handoff, Watch Together across two tabs, glass lite togg
   await expect.poll(() => remoteLog(page)).toContainEqual(expect.stringMatching(/^dev-s95:handoff:m-meridian@\d+$/));
 
   await page.goto('/settings/appearance');
-  await page.getByTestId('setting-glass').click(); // auto → full
-  await page.getByTestId('setting-glass').click(); // full → lite
+  await pickSetting(page, 'glass', 'Lite');
   await expect(page.locator('html')).toHaveClass(/glass-lite/);
 
   await page.goto('/title/movie/m-temple');
   await page.getByTestId('title-actions-more').click();
-  await page.getByTestId('title-watched').click();
+  await page.getByTestId('title-watched').click(); // closes the menu, and a note offers Undo
+  await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-watched')).toHaveAttribute('aria-label', 'Mark as unwatched');
 });
 

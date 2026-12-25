@@ -205,6 +205,8 @@ export interface ConfigResponse {
   partyLink?: string;
   /** GIF search in the party chat is set up (KLIPY_API_KEY) */
   partyGifs?: boolean;
+  /** taking a title off Continue Watching / Recently played / Ready to play also takes its file off the server */
+  rowOffload?: boolean;
 }
 
 export interface LoginRequest {

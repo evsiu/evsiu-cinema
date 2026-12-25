@@ -11,6 +11,7 @@ import { LeadBar } from '../components/LeadBar';
 import { ParChip, SetBars } from '../components/sportMini';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection } from '../nav/spatial';
+import { fieldOrder } from '../../../shared/sports-spoilers';
 import { channelForBroadcast, rankingKind, teamKey, type League, type SportGame, type SportSide, type StandingRow, type Standings } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { accent, countdownLabel } from '../../../shared/sports-live';
@@ -95,12 +96,12 @@ const stateLabel = (g: SportGame, hide: boolean) => (g.state === 'in' ? (hide ? 
 
 function SideRow({ s, hide, state, followed }: { s: SportSide; hide: boolean; state: SportGame['state']; followed: boolean }) {
   return (
-    <div className={`sg-side${s.winner ? ' win' : state === 'post' && s.winner === false ? ' lose' : ''}`}>
+    <div className={`sg-side${hide ? '' : s.winner ? ' win' : state === 'post' && s.winner === false ? ' lose' : ''}`}>
       <Badge s={s} size={48} />
       <span className="sg-name">
         <b>{s.name}</b>
         {followed && <Icon name="check" size={13} className="sg-follow" />}
-        {s.record && <small className="sg-rec">{s.record}</small>}
+        {s.record && !(hide && state !== 'pre') && <small className="sg-rec">{s.record}</small>}
       </span>
       {state !== 'pre' && (s.sets?.length ? <span className="sg-score sets">{hide ? '·' : s.sets.join(' ')}</span> : <span className="sg-score">{hide ? '·' : <Roll value={s.score ?? ''} />}</span>)}
     </div>
@@ -160,9 +161,9 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
         <>
           <div className="sg-title">{g.name}</div>
           <ol className="sg-field">
-            {g.field.slice(0, 5).map((f) => (
+            {fieldOrder(g.field, hide && g.state !== 'pre').slice(0, 5).map((f) => (
               <li key={f.pos + f.name}>
-                <b>{f.pos}</b>
+                <b>{hide && g.state !== 'pre' ? '·' : f.pos}</b>
                 <Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={24} />
                 <span>{f.name}</span>
                 <em>{hide && g.state !== 'pre' ? '·' : f.value ?? ''}</em>
@@ -209,7 +210,7 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
                 <div key={s.name} className="sg-big">
                   <Badge s={s} size={72} />
                   <b>{s.name}</b>
-                  {s.record && <small>{s.record}</small>}
+                  {s.record && !(hide && g.state !== 'pre') && <small>{s.record}</small>}
                   {g.state !== 'pre' && <strong>{hide ? '·' : s.sets?.length ? s.sets.join(' ') : s.score}</strong>}
                   {s.teamId && league.kind === 'match' && (
                     <Focusable className="chip" onEnter={() => toggle(s)} testId={`follow-${s.teamId}`} selected={favs.has(teamKey(league.id, s.teamId) ?? '-')}>
@@ -223,9 +224,9 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
           {g.headline && !hide && <p className="sg-story">{g.headline}</p>}
           {g.field && (
             <ol className="sg-field full">
-              {g.field.map((f) => (
+              {fieldOrder(g.field, hide && g.state !== 'pre').map((f) => (
                 <li key={f.pos + f.name}>
-                  <b>{f.pos}</b>
+                  <b>{hide && g.state !== 'pre' ? '·' : f.pos}</b>
                   <Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={22} />
                   <span>{f.name}</span>
                   <em>{hide && g.state !== 'pre' ? '·' : league.sport === 'golf' ? <ParChip value={f.value} /> : f.value ?? ''}</em>
