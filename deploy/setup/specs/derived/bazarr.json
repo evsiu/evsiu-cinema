@@ -45,7 +45,7 @@
                 "minProperties": 1,
                 "additionalProperties": false,
                 "patternProperties": {
-                  "^settings-(general|radarr|sonarr|opensubtitlescom|podnapisi|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$": {
+                  "^settings-(general|radarr|sonarr|opensubtitlescom|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$": {
                     "anyOf": [
                       {
                         "type": "string"

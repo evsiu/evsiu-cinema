@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { clampPlan, estimate, planEnv, planFromEnv, pinsFromEnv, recommend, type Machine } from '../../shared/storage-plan';
-import { queueStorage, storageView } from '../../server/src/setup/storage';
+import { measureLine, queueStorage, storageView } from '../../server/src/setup/storage';
 
 const edison: Machine = { freeGb: 675, ramGb: 72, lineMbps: 350, connections: 100, pins: true };
 
@@ -102,6 +102,16 @@ describe('server: Settings › Setup › Storage and speed', () => {
     expect(v.machine).toMatchObject({ ramGb: 32, lineMbps: 400, connections: 20, pins: false });
     expect(v.machine.freeGb).toBeGreaterThan(0);
     expect(v.estimates.recommended.diskGb).toBe(v.recommended.openingsGb + v.recommended.recentGb + v.recommended.streamGb);
+  });
+  it('measures the line in pieces the speed test allows; a refusal is "not measured", never a speed of 0', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'storage-'));
+    const site = (limit: number) => (async (u: string | URL | Request, o?: RequestInit) => {
+      o?.signal?.throwIfAborted();
+      await new Promise((r) => setTimeout(r, 20));
+      return Number(new URL(String(u)).searchParams.get('bytes')) > limit ? new Response('no', { status: 403 }) : new Response(new Uint8Array(1_000_000));
+    }) as typeof fetch;
+    expect(await measureLine(deps(), site(100_000_000), 300)).toBeGreaterThan(20);
+    expect(await measureLine(deps(), site(0), 300)).toBeUndefined();
   });
   it('Save hands the plan to the updater (kept inside the limits) and shows it as waiting', () => {
     dir = mkdtempSync(join(tmpdir(), 'storage-'));

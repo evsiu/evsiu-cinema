@@ -458,6 +458,8 @@ services:
     environment:
       EVSIU_ENV: /work/home/.env
       EVSIU_APPDATA: /appdata
+      # Jellyfin converts video with the graphics this computer has (Intel, AMD, or the processor)
+      HWACCEL: ${HWACCEL:-auto}
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
     volumes:

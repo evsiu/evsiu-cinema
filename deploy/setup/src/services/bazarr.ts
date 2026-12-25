@@ -34,7 +34,10 @@ export const bazarrService: Service = {
     const r = hostPort(radarr.url);
     const so = hostPort(sonarr.url);
     const osUser = get(ctx.env, 'OPENSUBTITLES_USER');
-    const providers = osUser ? ['opensubtitlescom', 'podnapisi'] : ['podnapisi'];
+    // No account needed: Gestdown for shows, YIFY for films. (Podnapisi left Bazarr in 1.6; a name it doesn't know finds nothing.)
+    const providers = [...(osUser ? ['opensubtitlescom'] : []), 'gestdown', 'yifysubtitles'];
+    // Bazarr itself rewrites "/" as "" once it has talked to Radarr/Sonarr: both mean "no path".
+    const root = (section: string) => (s[section]?.base_url === '' ? '' : '/');
     const want = {
       general: {
         use_radarr: true,
@@ -45,8 +48,8 @@ export const bazarrService: Service = {
         movie_default_profile: 1,
         enabled_providers: providers,
       },
-      radarr: { ip: r.host, port: r.port, base_url: '/', ssl: false, apikey: envOrThrow(ctx, radarr.apiKeyEnv) },
-      sonarr: { ip: so.host, port: so.port, base_url: '/', ssl: false, apikey: envOrThrow(ctx, sonarr.apiKeyEnv) },
+      radarr: { ip: r.host, port: r.port, base_url: root('radarr'), ssl: false, apikey: envOrThrow(ctx, radarr.apiKeyEnv) },
+      sonarr: { ip: so.host, port: so.port, base_url: root('sonarr'), ssl: false, apikey: envOrThrow(ctx, sonarr.apiKeyEnv) },
       ...(osUser ? { opensubtitlescom: { username: osUser, password: envOrThrow(ctx, 'OPENSUBTITLES_PASSWORD') } } : {}),
     };
     const diffs = subsetDiff(s, want, { forceSecrets: ctx.forceSecrets, unorderedArrays: true });
@@ -80,7 +83,7 @@ export const bazarrService: Service = {
         await c.post('/api/system/settings', { form });
       }));
     }
-    if (!osUser) note(ctx, 'bazarr', 'manual', 'subtitle providers: only Podnapisi is on; set OPENSUBTITLES_USER/PASSWORD in .env for OpenSubtitles.com (free account). The "embedded subtitles" provider stays off: it reads whole files through Usenet.');
+    if (!osUser) note(ctx, 'bazarr', 'manual', 'subtitle providers: Gestdown (shows) and YIFY (films) are on; set OPENSUBTITLES_USER/PASSWORD in .env for OpenSubtitles.com (free account). The "embedded subtitles" provider stays off: it reads whole files through Usenet.');
     return changes;
   },
 };

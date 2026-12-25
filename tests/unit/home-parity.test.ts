@@ -34,6 +34,11 @@ describe('home install: the faster-start ffmpeg wrapper', () => {
     expect(compose).toMatch(/- \.\.\/truenas\/jellyfin-ffmpeg:\/evsiu-ffmpeg:ro/);
     accessSync(resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffmpeg'), constants.X_OK);
   });
+  it('ffprobe sits beside it: Jellyfin looks for it there, and without it knows no film\'s length or tracks and converts nothing', () => {
+    const f = resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffprobe');
+    accessSync(f, constants.X_OK);
+    expect(readFileSync(f, 'utf8')).toMatch(/^exec \/usr\/lib\/jellyfin-ffmpeg\/ffprobe "\$@"$/m);
+  });
 });
 
 describe("home install: evsiu's AltMount build", () => {
