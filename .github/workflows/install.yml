@@ -49,6 +49,7 @@ jobs:
           hash -r; ! command -v docker
       - name: Paste the line, answer the questions, no accounts yet
         run: |
+          set -o pipefail
           tests/install-e2e/answer.py --timeout 3000 'Set them up now=>n' -- \
             bash -c "cat deploy/home/install.sh | sudo EVSIU_REF=$SHA bash" | tee /tmp/install.txt
           grep -q 'Services connected' /tmp/install.txt
@@ -108,6 +109,7 @@ jobs:
         run: |
           line=$(grep -m1 -E '^curl .*install\.sh \| sudo bash$' README.md); echo "$line"
           [ "${{ github.event_name }}" != pull_request ] || line='cat deploy/home/install.sh | sudo bash'
+          set -o pipefail
           tests/install-e2e/answer.py --timeout 3000 'Set them up now=>n' -- bash -c "$line"
       # what the released app itself can do is the daily run's business: a pull request can't change a release already out
       - if: github.event_name != 'pull_request'
