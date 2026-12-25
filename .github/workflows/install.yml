@@ -107,6 +107,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { ref: '${{ env.SHA }}' }
+      - name: Room on the disk
+        run: |
+          foreach ($d in 'C:\Android', 'C:\ghcup', 'C:\Miniconda', 'C:\Julia', 'C:\Program Files\MongoDB') { if (Test-Path $d) { cmd /c rd /s /q "$d" } }
+          Get-PSDrive C
+          exit 0
       - name: Paste the PowerShell line
         run: |
           $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
