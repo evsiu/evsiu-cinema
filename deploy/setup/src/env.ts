@@ -29,6 +29,7 @@ export function parseEnv(text: string): Map<string, string> {
       const quote = value[0];
       value = value.slice(1, -1);
       if (quote === '"') value = value.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+      else value = value.replace(/\\'/g, "'");
     } else if (value.startsWith('#')) {
       value = ''; // "KEY=   # comment": empty here — but docker compose reads "# comment" as the value (seed warns)
     } else {
@@ -76,8 +77,9 @@ export class MissingEnvError extends Error {
   }
 }
 
+// single quotes: docker compose reads the same file and fills in $NAME inside double quotes (deploy/home/install.sh writes the same form)
 function quoteIfNeeded(v: string): string {
-  return /[\s#"'$`\\]/.test(v) ? `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : v;
+  return /[\s#"'$`]/.test(v) ? `'${v.replace(/'/g, "\\'")}'` : v;
 }
 
 /** Set KEY=value in memory and (when the env has a file) persist it atomically with mode 600. */

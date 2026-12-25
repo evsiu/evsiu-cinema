@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# evsiu Media: one-command install on any Linux computer or NAS with Docker (Ubuntu, Debian, TrueNAS SCALE, Unraid…).
+# evsiu Media: one-command install on a Linux computer or NAS (Ubuntu, Debian, Fedora, TrueNAS SCALE, Unraid…). Docker and
+# git are installed too when they're missing. In the server's own terminal:
 #
 #   curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
+#
+# On Windows, in PowerShell (install.ps1 makes a small Linux system for it, then runs this script there):
+#
+#   irm https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.ps1 | iex
 #
 # or, from a checkout:   sudo ./deploy/home/install.sh
 #
@@ -29,7 +34,7 @@ for a in "$@"; do
     --rollback) ACTION=rollback ;;
     --uninstall) ACTION=uninstall ;;
     --tailscale) ACTION=tailscale ;;
-    -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option $a (try --help)" >&2; exit 2 ;;
   esac
 done
@@ -37,23 +42,38 @@ done
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
-die() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+die() { trap - EXIT; printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+# anything that stops the script without its own message still says what to do next
+trap 'c=$?; [ $c = 0 ] || printf "\n\033[31mThe installer stopped early (the lines above say why). Running the same command again picks up where it stopped.\033[0m\n" >&2' EXIT
+# someone to ask: /dev/tty exists even when nobody is there (a script, a cron job), so try to open it
+tty_ok() { (: < /dev/tty) 2>/dev/null; }
+is_wsl() { grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null; }
+is_nas() { command -v midclt >/dev/null || [ -e /etc/unraid-version ] || [ -e /etc/synoinfo.conf ] || [ -e /etc/config/qpkg.conf ]; }
+trim() { local v=$1; v=${v//$'\r'/}; v=${v#"${v%%[![:space:]]*}"}; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
 ask() { # ask VAR "Question" default [secret]
   local var=$1 q=$2 def=${3:-} secret=${4:-} cur
   cur=$(envget "$var")
   [ -n "$cur" ] && def=$cur
-  if [ "$YES" = 1 ] || [ ! -r /dev/tty ]; then envset "$var" "$def"; return; fi
+  if [ "$YES" = 1 ] || ! tty_ok; then envset "$var" "$def"; return; fi
   local shown=$def
   [ -n "$secret" ] && [ -n "$def" ] && shown="keep current"
   local ans
   if [ -n "$secret" ]; then read -r -s -p "  $q${shown:+ [$shown]}: " ans < /dev/tty; echo; else read -r -p "  $q${shown:+ [$shown]}: " ans < /dev/tty; fi
+  ans=$(trim "$ans")   # a pasted value often brings a space along
   envset "$var" "${ans:-$def}"
 }
 
+case $(uname -s) in
+  Linux) ;;
+  Darwin) die "This is a Mac, and the server part needs Linux. Run this on a Linux computer or NAS (or a Windows PC, see SELF-HOSTING.md). This Mac can watch from it in any browser." ;;
+  *) die "This is Windows. Close this window, open PowerShell and paste this instead:
+  irm https://raw.githubusercontent.com/$REPO/integration/deploy/home/install.ps1 | iex" ;;
+esac
 [ "$(id -u)" = 0 ] || die "Run it with sudo (it creates folders and a mount)."
 
 # GitHub key for a private repository: used for the release check, git and the image registry, never printed
 GH_TOKEN=${EVSIU_GITHUB_TOKEN:-}
+export GIT_TERMINAL_PROMPT=0   # a private repository: our own question below, never git's "Username for github.com"
 gh_api() { curl -fsSL ${GH_TOKEN:+-H "Authorization: token $GH_TOKEN"} -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO${1:+/$1}"; }
 gh_git() { # git with the key as an HTTP header (nothing written to .git/config)
   if [ -n "$GH_TOKEN" ]; then git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')" "$@"
@@ -64,23 +84,130 @@ key_steps() {
   echo "    2. github.com › Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic)."
   echo "    3. Tick 'repo' and 'read:packages', choose 'No expiration', Generate, and copy the key."
 }
+# GitHub's API answers 60 questions an hour per home without a key: when it doesn't, ask git before calling the copy private
+repo_visible() { gh_api "" >/dev/null 2>&1 || gh_git ls-remote -q "https://github.com/$REPO.git" HEAD >/dev/null 2>&1; }
+latest_tag() {
+  local t
+  t=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
+  [ -n "$t" ] || t=$(gh_git ls-remote --tags --refs "https://github.com/$REPO.git" 'v*' 2>/dev/null | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+  printf '%s' "$t"
+}
 need_key() { # ask for the GitHub key: required while the repository is private, asked for anyway while it is public
-  if gh_api "" >/dev/null 2>&1; then
+  if repo_visible; then
     # public today, private later: a key now means updates keep working after that, and the signed app downloads
     # ready-made instead of being built here. Enter skips.
-    [ "${YES:-0}" = 1 ] || [ "${1:-}" = first ] || [ ! -r /dev/tty ] && return 0
+    [ "${YES:-0}" = 1 ] || [ "${1:-}" = first ] || ! tty_ok && return 0
     echo "  Your GitHub key (this copy goes private soon: without a key, updates stop then). To make one:"
     key_steps
     read -r -s -p "  GitHub key (Enter to skip for now): " GH_TOKEN < /dev/tty; echo
     [ -z "$GH_TOKEN" ] && { warn "No GitHub key: updates are built on this computer, and stop once the copy is private (Settings › Setup will say so)"; return 0; }
-    gh_api "" >/dev/null 2>&1 || die "GitHub refused that key. Make a new one (steps above) and run this again."
+    repo_visible || die "GitHub refused that key. Make a new one (steps above) and run this again."
     return 0
   fi
-  [ -r /dev/tty ] || die "This copy is private: run it again with EVSIU_GITHUB_TOKEN set to your GitHub key (see SELF-HOSTING.md)."
+  tty_ok || die "This copy is private: run it again with EVSIU_GITHUB_TOKEN set to your GitHub key (see SELF-HOSTING.md)."
   echo "  This copy of evsiu Media is private, so it needs your GitHub key (read-only; it isn't shown). To make one:"
   key_steps
   read -r -s -p "  GitHub key: " GH_TOKEN < /dev/tty; echo
-  gh_api "" >/dev/null 2>&1 || die "That key can't see $REPO. Check you accepted the invite and the key has the 'repo' and 'read:packages' boxes ticked."
+  repo_visible || die "That key can't see $REPO. Check you accepted the invite and the key has the 'repo' and 'read:packages' boxes ticked."
+}
+
+# ---------------------------------------------------------------- what has to be on the computer first
+# Docker (with compose and buildx) and git. On an ordinary Linux computer the installer adds what's missing after one question;
+# on a NAS they come from its own app screen. Every command reads /dev/null: this script itself may be arriving on stdin.
+docker_up() {
+  docker info >/dev/null 2>&1 && return 0
+  if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then systemctl enable --now docker >/dev/null 2>&1 || true
+  else service docker start >/dev/null 2>&1 </dev/null || true; fi
+  for _ in 1 2 3 4 5 6 7 8 9 10; do docker info >/dev/null 2>&1 && return 0; sleep 1; done
+  return 1
+}
+missing_tools() {
+  local m=""
+  command -v curl >/dev/null || m="$m curl"
+  command -v git >/dev/null || m="$m git"
+  if ! command -v docker >/dev/null; then m="$m docker"
+  else
+    docker compose version >/dev/null 2>&1 || m="$m docker-compose"
+    docker buildx version >/dev/null 2>&1 || m="$m docker-buildx"
+  fi
+  printf '%s' "${m# }"
+}
+pkg() { # pkg NAME...: install with this computer's package manager
+  if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$@"
+  else dnf install -y -q "$@"; fi >>"$PKG_LOG" 2>&1 </dev/null
+}
+get_tools() {
+  local m ans pm=""
+  m=$(missing_tools)
+  if [ -n "$m" ]; then
+    if ! is_nas; then for pm in apt-get dnf ""; do [ -z "$pm" ] || command -v "$pm" >/dev/null && break; done; fi
+    [ -n "$pm" ] || die "Missing on this computer: $m.
+  On a NAS, add Docker (with Compose) and git from its app screen; elsewhere see https://docs.docker.com/engine/install/. Then run this again."
+    echo "  Missing on this computer: $m"
+    if [ "$YES" = 0 ]; then
+      tty_ok || die "Run this again with --yes to install what's missing ($m), or install it yourself first."
+      read -r -p "  Install now? [Y/n]: " ans < /dev/tty
+      case $ans in [nN]*) die "Install $m, then run this again." ;; esac
+    fi
+    # a computer that just started is often still updating itself: wait for that (up to 5 min) instead of failing on its lock
+    if [ "$pm" = apt-get ]; then APT_CONFIG=$(mktemp); export APT_CONFIG; echo 'DPkg::Lock::Timeout "300";' > "$APT_CONFIG"; chmod 644 "$APT_CONFIG"; fi
+    PKG_LOG=$(mktemp /tmp/evsiu-install.XXXXXX)
+    echo "  Installing (1–3 min)…"
+    [ "$pm" != apt-get ] || apt-get update -qq >>"$PKG_LOG" 2>&1 </dev/null || true
+    case " $m " in *" curl "*) pkg curl ca-certificates || true ;; esac
+    case " $m " in *" git "*) pkg git || true ;; esac
+    case " $m " in *" docker "*)
+      # Docker's own installer: the current version with compose and buildx, on Ubuntu, Debian, Fedora and their relatives.
+      # A distribution it doesn't know: the distribution's own packages.
+      { curl -fsSL https://get.docker.com -o "$PKG_LOG.sh" && sh "$PKG_LOG.sh" >>"$PKG_LOG" 2>&1 </dev/null; } \
+        || pkg docker.io docker-compose-v2 docker-buildx || pkg docker.io docker-compose docker-buildx || true
+      rm -f "$PKG_LOG.sh" ;;
+    esac
+    # Docker is here without its add-ons: from Docker's own packages, or the distribution's (Ubuntu's names, then Debian's)
+    case " $m " in *" docker-compose "*) pkg docker-compose-plugin || pkg docker-compose-v2 || pkg docker-compose || true ;; esac
+    case " $m " in *" docker-buildx "*) pkg docker-buildx-plugin || pkg docker-buildx || true ;; esac
+    hash -r
+    m=$(missing_tools)
+    [ -z "$m" ] || { tail -5 "$PKG_LOG" >&2; die "Couldn't install: $m (the whole log: $PKG_LOG). Install it yourself (https://docs.docker.com/engine/install/), then run this again."; }
+    rm -f "$PKG_LOG"
+    ok "Installed what was missing"
+  fi
+  docker_up || die "Docker is installed but isn't running. Start it (sudo systemctl start docker, or the Apps screen on a NAS), then run this again."
+  # two kinds of Docker that can't work: neither sees this computer's real folders, so the films' stream folder never appears
+  case $(docker info --format '{{.DockerRootDir}}' 2>/dev/null) in
+    /var/snap/*) die "This computer's Docker came from the Snap store, and that kind can't reach the folders this needs.
+  Remove it (this removes its containers too): sudo snap remove docker
+  Then run this again: it installs the normal Docker for you." ;;
+  esac
+  case $(docker info --format '{{.OperatingSystem}}' 2>/dev/null) in
+    "Docker Desktop") die "This is Docker Desktop, which can't stream from a mounted folder. This needs Docker Engine:
+  on Windows, paste the PowerShell line from SELF-HOSTING.md (it sets up its own); on Linux, uninstall Docker Desktop and run this again." ;;
+  esac
+}
+
+# a folder this can live on: a Linux disk. Windows, USB-stick and network-share formats can't hold the owners and links it needs
+fs_ok() { # fs_ok DIR
+  local d=$1
+  while [ ! -d "$d" ]; do d=$(dirname "$d"); done
+  case $(stat -f -c %T "$d" 2>/dev/null) in v9fs|9p|ntfs*|fuseblk|exfat|msdos|vfat|cifs|smb*|tmpfs|ramfs|squashfs) return 1 ;; esac
+}
+free_gb() { # free space in GB; inside Windows the Linux disk claims 1 TB, so what C: really has left is the limit
+  local f c
+  f=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}')
+  if is_wsl && [ -d /mnt/c ]; then c=$(df -Pk /mnt/c 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}'); [ -n "$c" ] && [ "$c" -lt "${f:-0}" ] && f=$c; fi
+  printf '%s' "$f"
+}
+# the disk pool with the most room, on a NAS or a computer with a data disk under /mnt
+best_pool() {
+  local p f best="" most=99
+  ! is_wsl || return 0
+  if [ -e /etc/unraid-version ]; then for p in /mnt/cache /mnt/user; do [ ! -d "$p" ] || { printf '%s' "$p"; return 0; }; done; fi
+  for p in /mnt/*/; do
+    p=${p%/}
+    mountpoint -q "$p" 2>/dev/null && [ "$p" != /mnt/remote ] && fs_ok "$p" || continue
+    f=$(free_gb "$p"); [ "${f:-0}" -gt "$most" ] && { most=$f; best=$p; }
+  done
+  printf '%s' "$best"
 }
 
 # ---------------------------------------------------------------- 0. get the bundle (when piped from curl)
@@ -89,31 +216,63 @@ need_key() { # ask for the GitHub key: required while the repository is private,
 HERE=/nonexistent
 [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ] && HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$HERE/compose.yml" ]; then
-  DIR=${EVSIU_DIR:-/opt/evsiu}
-  command -v git >/dev/null || die "Install git first (apt install git), then run this again."
-  [ -n "$GH_TOKEN" ] || need_key first
-  TAG=$(gh_api releases/latest 2>/dev/null | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1 || true)
-  [ -n "$TAG" ] || [ -z "$GH_TOKEN" ] || gh_api "" >/dev/null 2>&1 || die "GitHub refused that key: make a new one (repo + read:packages) and run this again."
-  [ -n "$TAG" ] || printf "  ! Couldn't read the newest release from GitHub: using the newest files instead\n"
-  say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
-  if [ -d "$DIR/.git" ]; then
-    gh_git -C "$DIR" fetch -q --tags origin
-  else
-    gh_git -c advice.detachedHead=false clone -q ${TAG:+--branch "$TAG"} --depth 1 "https://github.com/$REPO.git" "$DIR"
+  if is_wsl && [ -z "${EVSIU_WINDOWS:-}" ]; then
+    warn "This is Linux inside Windows. The PowerShell line in SELF-HOSTING.md is the better way: it also lets your TVs"
+    echo "    reach this computer and starts everything again after a restart. This one does neither."
   fi
-  [ -n "$TAG" ] && git -C "$DIR" -c advice.detachedHead=false checkout -q "$TAG"
-  EVSIU_GITHUB_TOKEN=$GH_TOKEN exec bash "$DIR/deploy/home/install.sh" "$@"
+  DIR=${EVSIU_DIR:-/opt/evsiu}
+  # a NAS replaces its system folders on every update (TrueNAS) or restart (Unraid): keep the files on a pool there
+  if [ -z "${EVSIU_DIR:-}" ] && [ ! -d "$DIR/.git" ] && is_nas; then pool=$(best_pool); [ -z "$pool" ] || DIR=$pool/evsiu-app; fi
+  say "Checking what this computer has"
+  get_tools
+  curl -s -o /dev/null -m 15 https://github.com || die "This computer can't reach the internet (GitHub didn't answer). Check its network, then run this again."
+  [ -n "$GH_TOKEN" ] || need_key first
+  TAG=${EVSIU_REF:-$(latest_tag)}   # EVSIU_REF: a branch, tag or commit instead of the newest release (testing)
+  [ -n "$TAG" ] || [ -z "$GH_TOKEN" ] || repo_visible || die "GitHub refused that key: make a new one (repo + read:packages) and run this again."
+  [ -n "$TAG" ] || warn "Couldn't read the newest release from GitHub: using the newest files instead"
+  say "Getting evsiu Media ${TAG:-(newest)} into $DIR"
+  fresh=""
+  if [ ! -d "$DIR/.git" ]; then   # also over what an earlier try or an uninstall left there (your data folder can be inside)
+    fresh=-f
+    mkdir -p "$DIR"
+    git -c init.defaultBranch=main init -q "$DIR"
+    git -C "$DIR" remote add origin "https://github.com/$REPO.git"
+  fi
+  case $TAG in v[0-9]*) ref="+refs/tags/$TAG:refs/tags/$TAG" ;; *) ref=${TAG:-HEAD} ;; esac
+  gh_git -C "$DIR" fetch -q --depth 1 --no-tags origin "$ref" || die "Couldn't download the files from GitHub. Check the internet connection, then run this again."
+  git -C "$DIR" -c advice.detachedHead=false checkout -q $fresh FETCH_HEAD \
+    || die "Files in $DIR were changed by hand, so they can't be updated (listed above). Undo the changes with: sudo git -C $DIR checkout . 
+  Then run this again."
+  if is_wsl && ! grep -q '^is_wsl()' "$DIR/deploy/home/install.sh"; then
+    die "The newest release (${TAG:-?}) can't run on Windows yet: the next one can. Try this again in a few days, or use a Linux computer or NAS."
+  fi
+  export EVSIU_GITHUB_TOKEN=$GH_TOKEN
+  # releases 0.18.4 to 0.18.8 stop every first install at the storage plan ("plan: unbound variable": a local that was never
+  # given a value). An empty `plan` handed down, and locals that start from it, is all their own script needs to go on.
+  if grep -q '^  local free ram line conns pins cur plan k n val$' "$DIR/deploy/home/install.sh"; then
+    exec env BASHOPTS=localvar_inherit plan= bash "$DIR/deploy/home/install.sh" "$@"
+  fi
+  exec bash "$DIR/deploy/home/install.sh" "$@"
 fi
 cd "$HERE"
 BUNDLE=$(cd ../.. && pwd)
 ENVF=$HERE/.env
 
-envget() { [ -f "$ENVF" ] && grep -E "^$1=" "$ENVF" | tail -1 | cut -d= -f2- || true; }
+# .env is read by docker compose too, where a plain $ # or quote means something: a value holding one (many passwords do) is
+# kept in single quotes, the one form compose, the setup tool and this script all read back as typed
+envq() { case $1 in *[\$\#\'\"\`]*|*[[:space:]]*) printf "'%s'" "${1//\'/\\\'}" ;; *) printf '%s' "$1" ;; esac; }
+envget() {
+  local v
+  [ -f "$ENVF" ] || return 0
+  v=$(grep -E "^$1=" "$ENVF" | tail -1 | cut -d= -f2- || true)
+  case $v in \'?*\') v=${v#\'}; v=${v%\'}; v=${v//\\\'/\'} ;; esac
+  printf '%s' "$v"
+}
 envset() { # replace or append KEY=value without printing it
   local k=$1 v=$2 tmp
   tmp=$(mktemp)
   grep -vE "^$k=" "$ENVF" > "$tmp" || true
-  printf '%s=%s\n' "$k" "$v" >> "$tmp"
+  printf '%s=%s\n' "$k" "$(envq "$v")" >> "$tmp"
   cat "$tmp" > "$ENVF"
   rm -f "$tmp"
 }
@@ -127,7 +286,10 @@ dc() { docker compose --env-file "$ENVF" "$@"; }
 away_from_home() { # away_from_home [force]
   local want=${AWAY_FROM_HOME:-$(envget AWAY_FROM_HOME)} port dns ip url st
   if [ "${1:-}" = force ]; then want=yes
-  elif [ -z "$want" ] && [ "$YES" = 0 ] && [ -r /dev/tty ]; then
+  elif is_wsl; then
+    [ "$YES" = 1 ] || { echo; echo "  Away from home (optional): install Tailscale on this Windows PC and on your phone (tailscale.com/download, same account)."; }
+    return 0
+  elif [ -z "$want" ] && [ "$YES" = 0 ] && tty_ok; then
     printf '\n  \033[1m%s\033[0m\n' "Away from home (optional): watch on your phone over 5G, a laptop, a hotel TV"
     echo "    Uses Tailscale (free): a private network of your own devices. Nothing is opened to the internet."
     read -r -p "  Set it up now? [y/N]: " ans < /dev/tty
@@ -181,7 +343,7 @@ case $ACTION in
 esac
 
 
-# ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Sportarr, Prowlarr, AltMount, the app). A port already used by
+# ports the stack publishes (Jellyfin, Seerr, Radarr ×2, Sonarr ×2, Sportarr, Bazarr, Prowlarr, AltMount, the app). A port already used by
 # something else on this computer would stop that service starting, so say which one now, not as a container error later.
 check_ports() {
   command -v ss >/dev/null || return 0
@@ -189,7 +351,7 @@ check_ports() {
   app_port=$(envget APP_PORT); app_port=${app_port:-8095}
   local ours
   ours=$(docker ps --filter "label=com.docker.compose.project=evsiu" --format '{{.Ports}}' 2>/dev/null | tr ',' '\n' || true)
-  for p in "$app_port" 8096 5055 7878 7879 8989 8990 1867 9696 3000; do
+  for p in "$app_port" 8096 5055 7878 7879 8989 8990 1867 6767 9696 3000; do
     ss -Hltn "sport = :$p" 2>/dev/null | grep -q . || continue
     # ours from an earlier run (compose.yml `name: evsiu`): fine
     # (read from the containers' own port lists: the `publish=` filter finds nothing on some Docker versions, e.g. 29)
@@ -202,12 +364,23 @@ check_ports() {
   Often another Jellyfin, Radarr, Sonarr or Prowlarr. Stop it (or uninstall it), then run this again."
 }
 
+# a container of someone else's with one of our names stops `up` too, even when it is switched off
+check_names() {
+  local n p theirs=""
+  for n in $(sed -n 's/^ *container_name: *//p' compose.yml); do
+    p=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$n" 2>/dev/null) || continue
+    [ "$p" = evsiu ] || theirs="$theirs $n"
+  done
+  [ -z "$theirs" ] || die "This computer already has containers with these names:$theirs
+  This install brings its own. Remove them if you don't need them (sudo docker rm -f$theirs; their settings folders stay), then run this again."
+}
+
 # the answers, checked where that is quick and certain; a problem is said in plain words with what to do
 check_answers() {
   local free host port user pass tok code
   # disk
   mkdir -p "$DATA" 2>/dev/null || die "Can't create $DATA: pick another folder."
-  free=$(df -Pk "$DATA" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}')
+  free=$(free_gb "$DATA")
   if [ -n "$free" ]; then
     [ "$free" -ge 20 ] || die "Only ${free} GB free in $DATA. It needs at least 20 GB (100 GB is comfortable). Pick a bigger folder."
     [ "$free" -ge 80 ] || warn "${free} GB free in $DATA. It works, but 100 GB or more is comfortable."
@@ -245,7 +418,7 @@ check_answers() {
 # after start: anything not healthy is named, with the one command that shows why
 report_health() {
   local bad="" s st
-  for s in evsiu-cinema jellyfin seerr radarr sonarr prowlarr altmount; do
+  for s in evsiu-cinema jellyfin seerr radarr radarr-4k sonarr sonarr-4k sportarr bazarr prowlarr altmount rclone; do
     st=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$s" 2>/dev/null || echo missing)
     case $st in healthy|running) ;; *) bad="$bad $s($st)" ;; esac
   done
@@ -272,10 +445,10 @@ line_mbps() { # four downloads side by side for ~6 s from Cloudflare's speed tes
   [ "$tot" -gt 1000000 ] && echo $((tot * 8 / 6 / 1000000)) || echo 0
 }
 storage_plan() {
-  local free ram line conns pins cur plan k n val
+  local free ram line conns pins cur plan="" k n val
   say "Playback storage"
   # disk the caches may use: free now, plus what an earlier plan's caches may already hold
-  free=$(df -Pk "$DATA" | awk 'NR==2 {printf "%d", $4/1048576}')
+  free=$(free_gb "$DATA")
   cur=0; for k in STORAGE_OPENINGS_GB STORAGE_RECENT_GB VFS_CACHE_MAX_GB; do n=$(envget $k); cur=$((cur + ${n:-0})); done
   ram=$(awk '/MemTotal/{printf "%.1f", $2/1048576}' /proc/meminfo)
   line=$(envget LINE_MBPS)
@@ -312,17 +485,18 @@ storage_plan() {
 
 # ---------------------------------------------------------------- 1. this computer
 say "1/6 Checking this computer"
-command -v docker >/dev/null || die "Docker isn't installed. Install it (https://docs.docker.com/engine/install/, or the Apps screen on a NAS) and run this again."
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is missing (the 'docker compose' command)."
-docker info >/dev/null 2>&1 || die "Docker isn't running."
+get_tools
+compose_v=$(docker compose version --short 2>/dev/null | sed 's/^v//; s/[^0-9.].*//')
+[ "$(printf '%s\n' 2.20 "${compose_v:-0}" | sort -V | head -1)" = 2.20 ] || die "Docker Compose $compose_v is too old (2.20 or newer is needed). Update Docker (https://docs.docker.com/engine/install/), then run this again."
+[ -e /dev/fuse ] || modprobe fuse 2>/dev/null || true
 [ -e /dev/fuse ] || die "/dev/fuse is missing (needed to stream). On a VM or LXC, enable FUSE for it."
 [ "$(uname -m)" = x86_64 ] || echo "  Note: $(uname -m) — the app image is built for x86-64; it will be built here instead."
 mem=$(awk '/MemTotal/{printf "%d", $2/1048576}' /proc/meminfo)
 [ "$mem" -ge 7 ] || echo "  Note: ${mem} GB of memory; 8 GB or more is recommended."
 df_root=$(df -Pk / | awk 'NR==2 {printf "%d", $4/1048576}')
 [ "${df_root:-99}" -ge 10 ] || warn "Only ${df_root} GB free for Docker's own files (/). The first start downloads about 5 GB."
-command -v curl >/dev/null || die "curl is missing (apt install curl), then run this again."
 curl -s -o /dev/null -m 10 https://api.github.com || die "This computer can't reach the internet (GitHub didn't answer). Check its network, then run this again."
+check_names
 check_ports
 ok "Docker $(docker version --format '{{.Server.Version}}'), ${mem} GB memory"
 
@@ -345,10 +519,20 @@ if [ -n "$GH_TOKEN" ]; then
 fi
 
 defdata=/opt/evsiu/data
-for pool in /mnt/*/; do [ -d "${pool}" ] && [ -w "${pool}" ] && [ "$pool" != /mnt/remote/ ] && { defdata=${pool%/}/evsiu; break; }; done
-ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
+pool=$(best_pool); [ -z "$pool" ] || defdata=$pool/evsiu
+while :; do
+  ask EVSIU_DATA "Folder for everything (needs ~100 GB free)" "$defdata"
+  d=$(envget EVSIU_DATA); why=""
+  case $d in /*) ;; *) why="Type the whole path, starting with / (for example $defdata)." ;; esac
+  case $d in *[!A-Za-z0-9._/-]*) why="Use a folder name with only letters, numbers, dots and dashes (no spaces)." ;; esac
+  [ -n "$why" ] || fs_ok "$d" || why="$d is on a Windows, USB-stick or network-share disk, which can't hold what this needs. Pick a folder on a Linux disk."
+  [ -n "$why" ] || break
+  envset EVSIU_DATA ""
+  { [ "$YES" = 0 ] && tty_ok; } || die "$why"
+  warn "$why"
+done
 
-interactive=0; [ "$YES" = 0 ] && [ -r /dev/tty ] && interactive=1
+interactive=0; [ "$YES" = 0 ] && tty_ok && interactive=1
 # the how-to lines show only when someone is there to answer (not with --yes)
 step() { [ "$interactive" = 1 ] && printf '\n  \033[1m%s\033[0m\n' "$*"; return 0; }
 tip() { [ "$interactive" = 1 ] && printf '    %s\n' "$@"; return 0; }
@@ -378,7 +562,9 @@ case $(envget USENET_PROVIDER | tr 'A-Z' 'a-z') in
   *) host_def=""
     tip "Look in the provider's welcome email for: server address, SSL port, user name, password, connections." ;;
 esac
-ask USENET_HOST "Server address" "$host_def"; ask USENET_PORT "SSL port (usually 563)" 563
+ask USENET_HOST "Server address" "$host_def"
+h=$(envget USENET_HOST); h=${h#*://}; h=${h%%/*}; case $h in *:*) envset USENET_PORT "${h##*:}"; h=${h%%:*} ;; esac; envset USENET_HOST "$h"   # "https://news.example.com:563" is fine too
+ask USENET_PORT "SSL port (usually 563)" 563
 ask USENET_USER "User name" ""; ask USENET_PASS "Password (not shown as you type)" "" secret
 ask USENET_CONNECTIONS "Connections to use (20 is plenty; no more than your plan allows)" 20
 
@@ -426,6 +612,8 @@ PUID=$(envget PUID); PGID=$(envget PGID)
 lan="" wide=""
 while read -r net dev; do
   case $dev in docker*|br-*|veth*|lxdbr*|lxcbr*|virbr*|vmnet*|tailscale*|wg*|tun*|tap*|zt*|cni*|flannel*|podman*) continue ;; esac
+  # inside Windows everyone at home arrives through Windows itself (its firewall lets in only the home network)
+  if is_wsl && [ "$dev" = eth0 ]; then lan="${lan:+$lan,}$net"; continue; fi
   case $net in 172.1[6-9].*|172.2[0-9].*|172.3[01].*|169.254.*) continue ;; esac
   o2=$(printf '%s' "$net" | cut -d. -f2); bits=${net##*/}; [ "$bits" = "$net" ] && bits=32
   if [ "${net%%.*}" = 100 ] && [ "$o2" -ge 64 ] && [ "$o2" -le 127 ]; then wide="$wide $net"; continue; fi
@@ -438,10 +626,11 @@ EOF
 # worked out again on every run (a moved computer gets its new network); LAN_TRUST adds the owner's own extra networks
 extra=$(envget LAN_TRUST)
 envset LAN_CIDRS "${lan:-192.168.0.0/16,10.0.0.0/8}${extra:+,$extra}"
-envset ALLOWED_HOSTS "$(hostname),$(hostname).local"
+envset ALLOWED_HOSTS "$(uname -n),$(uname -n).local${EVSIU_WINDOWS:+,$EVSIU_WINDOWS}"
 envset EVSIU_BUNDLE "$BUNDLE"
 files=compose.yml
-if [ -e /dev/dri/renderD128 ]; then files=compose.yml:gpu.yml; envset RENDER_GID "$(stat -c %g /dev/dri/renderD128)"; fi
+# (Windows shows a graphics device too, but not one Jellyfin can use)
+if [ -e /dev/dri/renderD128 ] && ! is_wsl; then files=compose.yml:gpu.yml; envset RENDER_GID "$(stat -c %g /dev/dri/renderD128)"; fi
 envset COMPOSE_FILE "$files"
 ok "Answers saved in deploy/home/.env (private, not part of git)"
 
@@ -484,20 +673,22 @@ chmod 600 "$ENVF"
 say "5/6 Starting (the first time downloads about 5 GB)"
 # the app: the signed image of this release, else built right here from the checkout
 ver=$(git -C "$BUNDLE" describe --tags --exact-match 2>/dev/null || true)
-img=""
-if [ -n "$ver" ] && [ -z "$(envget EVSIU_IMAGE)" ]; then
-  if docker pull -q "ghcr.io/$REPO:${ver#v}" >/dev/null 2>&1; then
+cur_img=$(envget EVSIU_IMAGE)
+if [ -z "$cur_img" ] || [ "$ver" != "$(envget EVSIU_VERSION)" ] || { [ "$cur_img" = evsiu-cinema:local ] && ! docker image inspect evsiu-cinema:local >/dev/null 2>&1; }; then
+  img=""
+  if [ -n "$ver" ] && docker pull -q "ghcr.io/$REPO:${ver#v}" >/dev/null 2>&1; then
     ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "ghcr.io/$REPO:${ver#v}")
     if GITHUB_TOKEN=$GH_TOKEN EVSIU_BUNDLE=$BUNDLE sh ./updater.sh verify "$ref" >/dev/null 2>&1; then img=$ref; ok "App $ver (signature checked)"; fi
   fi
-fi
-if [ -z "$(envget EVSIU_IMAGE)" ]; then
   if [ -n "$img" ]; then envset EVSIU_IMAGE "$img"
-  else envset EVSIU_IMAGE evsiu-cinema:local; echo "  Building the app here (3–6 min)…"; dc build -q app; ok "App built from this checkout"; fi
-elif [ "$(envget EVSIU_IMAGE)" = evsiu-cinema:local ] && { [ "$ver" != "$(envget EVSIU_VERSION)" ] || ! docker image inspect evsiu-cinema:local >/dev/null 2>&1; }; then
-  # a re-run on a newer release (or a lost image): rebuild, keeping the old image to roll back to
-  docker image inspect evsiu-cinema:local >/dev/null 2>&1 && docker tag evsiu-cinema:local evsiu-cinema:prev
-  echo "  Building the app here${ver:+ ($ver)} (3–6 min)…"; dc build -q app; ok "App built from this checkout"
+  else
+    # a re-run on a newer release: the old image is kept to roll back to
+    docker image inspect evsiu-cinema:local >/dev/null 2>&1 && docker tag evsiu-cinema:local evsiu-cinema:prev
+    envset EVSIU_IMAGE evsiu-cinema:local
+    echo "  Building the app here${ver:+ ($ver)} (3–10 min)…"
+    dc build -q app || { envset EVSIU_IMAGE "$cur_img"; die "The app couldn't be built here (the lines above say why; often a full disk or a dropped download). Run this again to retry."; }
+    ok "App built on this computer"
+  fi
 fi
 [ -n "$ver" ] && envset EVSIU_VERSION "$ver"
 dc pull -q --ignore-buildable 2>/dev/null || dc pull -q --ignore-pull-failures 2>/dev/null || true
@@ -529,7 +720,7 @@ printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|has no Usenet index
 # a wrong indexer key is the one answer only Prowlarr can check (it tests the key as it saves): say why and ask again
 for _ in 1 2; do
   case $apply_out in *"indexer "*"refused the API key"*) ;; *) break ;; esac
-  [ "$YES" = 0 ] && [ -r /dev/tty ] || break
+  [ "$YES" = 0 ] && tty_ok || break
   warn "Your indexer didn't accept the API key. Copy it again from the indexer's account page (it needs a paid membership)."
   ask USENET_INDEXER_API_KEY "$(envget USENET_INDEXER_NAME) API key" "" secret
   if [ -n "$(envget USENET_INDEXER2_NAME)" ]; then ask USENET_INDEXER2_API_KEY "$(envget USENET_INDEXER2_NAME) API key" "" secret; fi
@@ -560,7 +751,9 @@ report_health
 
 away_from_home
 
-ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+# the address other devices use: the one this computer reaches the internet from (Windows passes its own in)
+ip=${EVSIU_HOST_IP:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)}
+[ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 port=$(envget APP_PORT)
 cat <<EOF
 

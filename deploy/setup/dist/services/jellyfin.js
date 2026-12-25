@@ -1,12 +1,35 @@
 // Jellyfin 12.x, the newest release (requests validated against the OpenAPI document that ships with @jellyfin/sdk 1.0.1;
 // that file is labelled 12.2.0, and the API the CLI uses is the same in later 12.x releases).
+import { readFileSync } from 'node:fs';
 import { change, note, envOrThrow } from '../framework.js';
 import { subsetDiff, deepEqual } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
 const AUTH_BASE = 'MediaBrowser Client="evsiu-setup", Device="evsiu-setup", DeviceId="evsiu-setup-cli", Version="1.0.0"';
-export function encodingOptions() {
+/**
+ * What this computer's graphics can do for Jellyfin. HWACCEL=auto (the home stack): Intel → Quick Sync, AMD → VAAPI, and
+ * anything else, or none handed to Jellyfin (gpu.yml not in COMPOSE_FILE), → the processor. With Quick Sync set on a computer
+ * without it, every conversion fails: nothing a browser or phone can't play as it is would start. Anywhere else: Quick Sync,
+ * what Edison's own server has.
+ */
+export function hwAccel(composeFiles, mode = process.env.HWACCEL, vendorFile = '/sys/class/drm/renderD128/device/vendor') {
+    if (mode === 'qsv' || mode === 'vaapi' || mode === 'none')
+        return mode;
+    if (mode !== 'auto')
+        return 'qsv';
+    if (!composeFiles.includes('gpu.yml'))
+        return 'none';
+    let vendor = '';
+    try {
+        vendor = readFileSync(vendorFile, 'utf8').trim();
+    }
+    catch {
+        /* no graphics card the kernel names */
+    }
+    return vendor === '0x8086' ? 'qsv' : vendor === '0x1002' ? 'vaapi' : 'none';
+}
+export function encodingOptions(accel = 'qsv') {
     return {
-        HardwareAccelerationType: 'qsv',
+        HardwareAccelerationType: accel,
         QsvDevice: '/dev/dri/renderD128',
         VaapiDevice: '/dev/dri/renderD128',
         HardwareDecodingCodecs: ['h264', 'hevc', 'mpeg2video', 'vc1', 'vp8', 'vp9', 'av1'],
@@ -15,12 +38,12 @@ export function encodingOptions() {
         EnableDecodingColorDepth10HevcRext: true,
         EnableDecodingColorDepth12HevcRext: false,
         PreferSystemNativeHwDecoder: true, // Jellyfin docs (Intel): required for Dolby Vision tone mapping
-        EnableHardwareEncoding: true,
-        EnableIntelLowPowerH264HwEncoder: true,
-        EnableIntelLowPowerHevcHwEncoder: true,
-        AllowHevcEncoding: true,
+        EnableHardwareEncoding: accel !== 'none',
+        EnableIntelLowPowerH264HwEncoder: accel === 'qsv',
+        EnableIntelLowPowerHevcHwEncoder: accel === 'qsv',
+        AllowHevcEncoding: accel !== 'none',
         AllowAv1Encoding: false,
-        EnableVppTonemapping: true,
+        EnableVppTonemapping: accel === 'qsv',
         EnableTonemapping: true,
         TonemappingAlgorithm: 'bt2390',
         TonemappingMode: 'auto',
@@ -183,9 +206,9 @@ export const jellyfinService = {
                 const merged = { ...sc, ...wantSc, TrickplayOptions: { ...(sc.TrickplayOptions ?? {}), ...wantSc.TrickplayOptions } };
                 await c.post('/System/Configuration', { json: merged });
             }));
-        // transcoding (QSV, low-power encoders, VPP tone mapping, tmpfs /transcode)
+        // transcoding (the graphics this computer has: QSV, low-power encoders, VPP tone mapping, tmpfs /transcode)
         const enc = (await c.get('/System/Configuration/encoding')).body;
-        const wantEnc = encodingOptions();
+        const wantEnc = encodingOptions(hwAccel(get(ctx.env, 'COMPOSE_FILE')));
         const encDiff = subsetDiff(enc, wantEnc, { unorderedArrays: true });
         if (encDiff.length)
             changes.push(change('jellyfin', 'transcoding (encoding options)', 'update', encDiff, async () => {
