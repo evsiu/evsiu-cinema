@@ -1114,6 +1114,9 @@ export class MockSource implements CinemaSource {
     this.persist();
     return { titleIds: ids };
   }
+  async removalDeletesFile(): Promise<boolean> {
+    return true;
+  }
   async restoreUpNext(titleIds: string[]): Promise<void> {
     await this.lat(40, 100);
     this.st.hiddenUp = (this.st.hiddenUp ?? []).filter((x) => !titleIds.includes(x));
@@ -1534,7 +1537,7 @@ export class MockSource implements CinemaSource {
     const titles = [...this.catalog.values()].filter(this.allowed);
     return [
       ...syntheticLibrary(mockLibrarySize()),
-      ...titles.map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'} · ${t.year}`, weight: t.popularity, ready: t.availability.state === 'ready' })),
+      ...titles.map((t) => ({ id: t.id, label: t.title, kind: t.kind, sub: `${t.kind === 'movie' ? 'Movie' : 'Series'}${t.year ? ` · ${t.year}` : ''}`, weight: t.popularity, ready: t.availability.state === 'ready' })),
       ...this.people.map((p) => ({ id: p.id, label: p.name, kind: 'person' as const, sub: personKicker(p), weight: 300 })),
     ];
   }
@@ -1542,9 +1545,11 @@ export class MockSource implements CinemaSource {
   async markWatched(title: TitleSummary, watched: boolean, episodeId?: string): Promise<void> {
     await this.lat(40, 100);
     const key = episodeId ?? title.id;
-    this.st.played = this.st.played.filter((x) => x !== key);
+    // a whole show: every episode, as Jellyfin does it
+    const keys = [key, ...(episodeId ? [] : (this.catalog.get(title.id)?.seasons ?? []).flatMap((s) => s.episodes.map((e) => e.id)))];
+    this.st.played = this.st.played.filter((x) => !keys.includes(x));
     if (watched) {
-      this.st.played.push(key);
+      this.st.played.push(...keys);
       for (const [k, r] of Object.entries(this.st.resume)) if (k === key || (!episodeId && r.titleId === title.id)) delete this.st.resume[k];
     }
     this.persist();

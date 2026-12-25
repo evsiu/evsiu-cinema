@@ -419,13 +419,12 @@ export function janitorPlan(rows: LedgerRow[], movies: JanitorMovieInput[], seri
   return { due: scheduled.filter((i) => i.at <= o.now), scheduled, onNas, skipped };
 }
 
-/** "in 18 h", "in 3 days", "Oct 25", "at the next clean-up" — for "Leaves the NAS …" */
+/** "tonight", "tomorrow", "Dec 30": the day something leaves. The clean-up runs on its own clock, so an hour would promise too much */
 export function leavesPhrase(at: number | null, now: number): string {
   if (at === null) return 'not while someone needs it';
-  const d = at - now;
-  if (d <= 0) return 'at the next clean-up';
-  if (d < 1.5 * HOUR) return `in ${Math.max(1, Math.round(d / 60_000))} min`;
-  if (d < 36 * HOUR) return `in ${Math.round(d / HOUR)} h`;
-  if (d < 10 * DAY) return `in ${Math.round(d / DAY)} days`;
+  const night = new Date(now);
+  night.setHours(30, 0, 0, 0); // 6 in the morning still belongs to this night
+  if (at < night.getTime()) return 'tonight';
+  if (at < night.getTime() + DAY) return 'tomorrow';
   return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

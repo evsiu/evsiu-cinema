@@ -245,15 +245,6 @@ export function PartyPairPage() {
           <input value={link} onChange={(e) => setLink(e.target.value)} aria-label="Party link" placeholder="Paste the party link" data-testid="party-pair-link" />
         </form>
       )}
-      {tvs.length > 0 && (
-        <div className="party-actions party-pair-tvs">
-          {tvs.map((t) => (
-            <button key={t.code} type="button" className="btn btn-pill" onClick={() => void send(t.code)} data-testid="party-pair-tv">
-              {t.name}
-            </button>
-          ))}
-        </div>
-      )}
       <form
         className="party-join-form"
         onSubmit={(e) => {
@@ -261,12 +252,25 @@ export function PartyPairPage() {
           void send(code);
         }}
       >
-        <p className="party-note">{tvs.length ? 'Or enter the code the TV shows' : 'Enter the code the TV shows (Join a party on the TV)'}</p>
+        <p className="party-note">Enter the code the TV shows (Join a party on the TV)</p>
         <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
-        <button type="submit" className="btn btn-pill" disabled={code.length !== 6} data-testid="party-pair-send">
+        <button type="submit" className="btn btn-pill" disabled={code.length !== 6 || (!!shortCode && opened?.link !== link)} data-testid="party-pair-send">
           Send to TV
         </button>
       </form>
+      {/* under the form: the list arrives a moment later, and above it it pushed "Send to TV" away and put a TV's own button under the finger */}
+      {tvs.length > 0 && (
+        <>
+          <p className="party-note">Or pick the TV</p>
+          <div className="party-actions party-pair-tvs">
+            {tvs.map((t) => (
+              <button key={t.code} type="button" className="btn btn-pill" onClick={() => void send(t.code)} data-testid="party-pair-tv">
+                {t.name}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {err && (
         <p className="party-error" data-testid="party-pair-error">
           {err}

@@ -55,9 +55,11 @@ test('Preparing screen: no invented percentage before a source loads, real bytes
   await expect(prep).toBeVisible();
   await expect(prep).toHaveAttribute('data-measured', '0');
   await expect(page.getByTestId('prepare-pct')).toHaveCount(0);
-  await expect(page.getByTestId('prepare-eta')).toHaveText('Finding a source') // no time estimates in the app;
+  await expect(page.getByTestId('prepare-stage')).toHaveText(/Asking your server|Finding a copy/); // plain words, no time estimates in the app
   await expect(prep).toHaveAttribute('data-measured', '1', { timeout: 30_000 });
   await expect(page.getByTestId('prepare-pct')).toContainText('%');
+  await expect(prep).not.toContainText(/GB/); // sizes are the admin's, behind Details
+  await page.getByTestId('prepare-details').click();
   await expect(prep).toContainText(/GB/);
   await expect(page.getByTestId('prepare-elapsed')).toContainText(/\d:\d\d elapsed/);
 });

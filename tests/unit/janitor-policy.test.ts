@@ -260,10 +260,13 @@ describe('episodes and series', () => {
 
 describe('leavesPhrase', () => {
   it('reads naturally', () => {
-    expect(leavesPhrase(NOW + 18 * H, NOW)).toBe('in 18 h');
-    expect(leavesPhrase(NOW + 3 * D, NOW)).toBe('in 3 days');
+    const noon = new Date(NOW).setHours(12, 0, 0, 0);
+    expect(leavesPhrase(noon + 3 * H, noon)).toBe('tonight');
+    expect(leavesPhrase(noon + 16 * H, noon)).toBe('tonight'); // 4 in the morning
+    expect(leavesPhrase(noon + 26 * H, noon)).toBe('tomorrow');
+    expect(leavesPhrase(noon + 3 * D, noon)).toMatch(/^[A-Z][a-z]+ \d+$/);
     expect(leavesPhrase(NOW + 20 * D, NOW)).toMatch(/^Nov \d+$/);
-    expect(leavesPhrase(NOW - H, NOW)).toBe('at the next clean-up');
+    expect(leavesPhrase(NOW - H, NOW)).toBe('tonight');
     expect(leavesPhrase(null, NOW)).toBe('not while someone needs it');
   });
 });

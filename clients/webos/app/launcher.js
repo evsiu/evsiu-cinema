@@ -23,11 +23,33 @@
     try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) { /* asked again next time */ }
   }
 
-  /** "192.168.1.20:8473" → "http://192.168.1.20:8473"; trailing slashes off */
+  /** the ports the installers give the app (deploy/home/compose.yml, deploy/compose.yml), then the address as it was typed */
+  var PORTS = [':8095', ':8473', ''];
+
+  /** "192.168.1.20:8095" → "http://192.168.1.20:8095"; trailing slashes off */
   function normalize(v) {
     v = (v || '').replace(/^\s+|\s+$/g, '').replace(/\/+$/, '');
     if (v && !/^https?:\/\//i.test(v)) v = 'http://' + v;
     return v;
+  }
+
+  /** an address typed without its port ("192.168.1.20") is looked for on the app's own ports first; a saved one worked as it is */
+  function find(b, saved, done) {
+    var bare = /^http:\/\/([^\/:\[\]]+|\[[^\]\/]+\])$/i.test(b);
+    if (!bare || saved) return check(b, function (ok, why) { done(ok, why, b); });
+    var said = '';
+    (function next(i) {
+      var at = b + PORTS[i];
+      check(at, function (ok, why) {
+        if (ok) return done(true, '', at);
+        if (why !== none(at)) said = said || why;   // something answered there: that says more than "no answer"
+        if (i + 1 < PORTS.length) return next(i + 1);
+        done(false, said || none(b), b);
+      });
+    })(0);
+  }
+  function none(b) {
+    return 'No evsiu Media server answered at ' + b + '. Check that the address is the one the installer printed, with its port, and that the TV is on the same network as the server.';
   }
 
   function check(b, done) {
@@ -49,7 +71,7 @@
       if (cfg.via === 'tunnel' || cfg.streaming === false) return end(false, 'This address goes through the Cloudflare tunnel, so video can’t stream. Use the home-network address.');
       end(true);
     };
-    x.onerror = x.ontimeout = function () { end(false, 'No evsiu Media server answered at ' + b + '.'); };
+    x.onerror = x.ontimeout = function () { end(false, none(b)); };
     x.send();
   }
 
@@ -108,10 +130,10 @@
     msg.textContent = '';
     screen.hidden = true;
     setBusy(true);
-    check(b, function (ok, why) {
+    find(b, b === saved(), function (ok, why, at) {
       if (!ok) return showSetup(b, why, fromSaved);
-      save(b);
-      open(b);
+      save(at);
+      open(at);
     });
   }
 

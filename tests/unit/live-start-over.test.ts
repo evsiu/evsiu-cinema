@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { behindLabel, liveSpan, liveTolerance, mergeProgrammes, positionOfTime, programmeAt, startOverTarget, timeOfPosition, type ClockedPiece } from '../../web/src/player/liveTimeshift';
+import { behindLabel, liveSpan, liveTolerance, mergeProgrammes, positionOfTime, programmeAt, programmeOnScreen, startOverTarget, timeOfPosition, type ClockedPiece } from '../../web/src/player/liveTimeshift';
 
 // ESPN as measured from Edison's PC on 15 Dec 2026 05:02Z: 10 s pieces, the first at media time 0.03, its clock 04:59:52Z;
 // seekable 0..210.2, hls.js liveSyncPosition 155.6 (five pieces behind the newest).
@@ -62,6 +62,13 @@ describe('live Start from beginning / Watch live (web/src/player/liveTimeshift.t
     expect(programmeAt(progs, Date.parse('2026-12-15T05:29:25Z'))).toEqual({ now: sc, next: nx });
     expect(programmeAt(progs, Date.parse('2026-12-15T05:30:05Z'))).toEqual({ now: nx, next: later });
     expect(programmeAt([], Date.now())).toEqual({});
+    // tuned at 05:30:06, picture 20 s behind, the show before not listed: the one that is on, not an empty bar
+    const tuned = (t: string, list = [nx, later]) => programmeOnScreen(list, Date.parse(t), nx);
+    expect(tuned('2026-12-15T05:29:46Z')).toEqual({ now: nx, next: later });
+    expect(tuned('2026-12-15T05:29:46Z', progs)).toEqual({ now: sc, next: nx });
+    // rewound well into the show before, or a real gap in the guide: nothing is made up
+    expect(tuned('2026-12-15T05:20:00Z')).toEqual({ next: nx });
+    expect(programmeOnScreen([nx, later], Date.parse('2026-12-15T05:29:46Z'), undefined)).toEqual({ next: nx });
     // Start from beginning for the new show, kept from 05:14:26: its start is inside the window
     const ws = Date.parse('2026-12-15T05:14:26Z');
     const kept: ClockedPiece[] = Array.from({ length: 120 }, (_, i) => ({ start: 0.03 + i * 10, duration: 10, programDateTime: ws + i * 10_000 }));

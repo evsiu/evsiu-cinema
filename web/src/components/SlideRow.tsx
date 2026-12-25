@@ -2,6 +2,7 @@
 // the row keeps its own touch swipe, trackpad and sideways mouse-wheel scrolling (plain overflow-x), and this adds ‹ › buttons that page it
 // by most of a screen and disable themselves at either end. The buttons are out of the D-pad order (focus scrolling already moves the row).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import '../styles/slide-row.css';
 
 const SCROLLER = '.tl-rail, .row-track, .sx-ticker';
 

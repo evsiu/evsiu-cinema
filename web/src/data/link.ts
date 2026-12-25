@@ -8,7 +8,12 @@ const FRESH_MS = 10 * 60_000;
 const PROBE_READ_MS = 1000;
 /** less than this says nothing about a link */
 const PROBE_MIN_BYTES = 32 * 1024;
+/** ...and this much is enough to choose the picture for a play away from home */
+const LINE_MIN_BYTES = 256 * 1024;
 const PASSIVE_MIN_BYTES = 512 * 1024;
+/** how long a measured line counts: a slow one is not measured again before every film */
+const LINE_FAST_MS = 30 * 60_000;
+const LINE_SLOW_MS = 2 * 60 * 60_000;
 
 class LinkSampler {
   private est = new ThroughputEstimator(0.3, PASSIVE_MIN_BYTES, 80);
@@ -54,6 +59,13 @@ class LinkSampler {
     return Date.now() - this.at < FRESH_MS ? this.est.mbps : null;
   }
 
+  private line: { mbps: number; at: number } | null = null;
+  /** The line as a real transfer measured it, never a guess from artwork (files out of the cache look like a very fast line). */
+  get lineMbps(): number | null {
+    if (!this.line) return null;
+    return Date.now() - this.line.at < (this.line.mbps < 40 ? LINE_SLOW_MS : LINE_FAST_MS) ? this.line.mbps : null;
+  }
+
   /**
    * Small active probe: ≤ 1 s of reading / ≤ 4 MB. The server stops SENDING after a second, but what the network had queued by then kept
    * coming for 2-5 s on a phone away from home, with the film waiting (23 Dec), so the reading stops after a second too.
@@ -87,8 +99,10 @@ class LinkSampler {
     }
     if (bytes < PROBE_MIN_BYTES) return null;
     // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
-    this.est.seed((bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6);
+    const mbps = (bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6;
+    this.est.seed(mbps);
     this.at = Date.now();
+    if (bytes >= LINE_MIN_BYTES) this.line = { mbps, at: this.at };
     return this.est.mbps;
   }
 }

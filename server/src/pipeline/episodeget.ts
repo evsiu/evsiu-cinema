@@ -184,7 +184,7 @@ export class EpisodeGetter {
    */
   async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
-    if (!e) throw Object.assign(new Error('Sonarr is not configured (SONARR_URL / SONARR_API_KEY)'), { status: 503 });
+    if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
     let added = false;
     if (!s?.id) {

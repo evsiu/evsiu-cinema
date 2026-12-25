@@ -20,3 +20,9 @@ html.layout-tv .btn-capsule .pw { width: 3.3rem; height: 3.3rem; margin: -.7rem 
 /* the "you're all caught up" card at the end of the last episode: the Up Next card without the picture */
 .vp-finale { aspect-ratio: auto; height: auto; min-height: 9rem; background: rgba(12, 14, 20, .92); }
 .vp-finale .vp-next-meta { position: static; padding: 1rem 1.1rem 1.1rem; }
+.vp-finale .vp-next-actions { flex-wrap: wrap; gap: .5rem; }
+.vp-ended .vp-bottom { display: none; } /* it is over: the card is the only thing to press */
+@media (max-width: 760px) {
+  html:not(.layout-tv) .vp-finale { left: 14px; right: 14px; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: auto; max-width: none; }
+  html:not(.layout-tv) .vp-finale .vp-next-actions .btn { flex: 1 1 100%; justify-content: center; }
+}

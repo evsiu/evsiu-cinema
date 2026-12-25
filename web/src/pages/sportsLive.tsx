@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'react';
 import { useApp, useData } from '../app/context';
 import { loadPage, peekPage, registerPagePrep } from '../data/pages';
 import type { CinemaSource } from '../../../shared/types';
+import { safeNews } from '../../../shared/sports-spoilers';
 import { leagueById, type League, type SportNewsItem } from '../../../shared/sports';
 import type { AroundGame } from '../../../shared/sports-live';
 import { ymd } from './sportsHub';
@@ -74,7 +75,7 @@ export function SkeletonRows({ n = 6, tall = false }: { n?: number; tall?: boole
 
 /** top stories from the two leagues you follow most; fetched only when the block scrolls near the screen (two requests, once) */
 export function HubHeadlines({ leagues, onSettled }: { leagues: League[]; /** the headlines are in (or there are none): what sits below them can be placed */ onSettled?: () => void }) {
-  const { source, profile } = useApp();
+  const { source, profile, settings } = useApp();
   const box = useRef<HTMLDivElement>(null);
   const near = useNearScreen(box);
   const ids = leagues.slice(0, 2).map((l) => l.id);
@@ -83,22 +84,23 @@ export function HubHeadlines({ leagues, onSettled }: { leagues: League[]; /** th
       if (!near) return [];
       const lists = await Promise.all(ids.map((id) => source.getSportsNews(id).catch(() => [] as SportNewsItem[])));
       const out: SportNewsItem[] = [];
-      for (let k = 0; k < 3; k++) for (const l of lists) if (l[k]) out.push(l[k]!);
+      for (let k = 0; k < 8; k++) for (const l of lists) if (l[k]) out.push(l[k]!);
       return out;
     },
     [near, ids.join(','), profile?.id],
     near ? `hubnews:${ids.join(',')}` : undefined,
   );
+  const news = safeNews(d.data ?? [], settings.spoilerFree !== false);
   const settled = near && !d.loading && d.data !== undefined;
   useEffect(() => {
     if (settled) onSettled?.();
   }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <section className="s4-hubnews" ref={box}>
-      {d.data && d.data.length > 0 && (
+      {news.length > 0 && (
         <>
           <h2 className="sx-h">Headlines</h2>
-          <NewsBlock items={d.data} prefix="HUBN" variant="brief" />
+          <NewsBlock items={news} prefix="HUBN" variant="brief" />
         </>
       )}
     </section>

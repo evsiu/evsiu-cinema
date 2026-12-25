@@ -277,7 +277,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript|application\/(vnd\.apple\.|x-)mpegurl|audio\/(x-)?mpegurl)/i });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
+    const away = viaT || networkOf(clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies), cfg.lanCidrs) !== 'lan';
+    return { ...(away ? { away: true as const } : {}), mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}), ...(catalog?.offloads ? { rowOffload: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -690,7 +691,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // security review 2026-10: an unexpected 5xx (upstream library error, TypeError, …) is logged, not echoed: its
     // message can carry upstream URLs or internals. Our own HttpErrors keep their (user-facing) message.
     const message = err instanceof HttpError || status < 500 ? err.message : 'Something went wrong on the server. Try again in a moment.';
-    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
+    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}), ...(err instanceof HttpError && err.extra ? err.extra : {}) });
   });
 
   app.get(API.profiles, async (req) => {
@@ -1232,9 +1233,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);
-    if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.');
+    if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.', undefined, 'party_ended');
     // the party may have ended since the link was made (everyone left: Jellyfin drops the group)
-    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.');
+    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.', undefined, 'party_ended', { play: t.p });
     let set = partyGroups.get(s.id);
     if (!set) partyGroups.set(s.id, (set = new Set()));
     set.add(t.g);

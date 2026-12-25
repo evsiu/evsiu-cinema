@@ -1291,7 +1291,10 @@ export interface Settings {
   subtitleSize: 'small' | 'medium' | 'large';
   subtitleStyle: 'plain' | 'shadow' | 'box';
   theme: 'night' | 'day' | 'system';
-  /** per profile: 'off' or a language code (en, es …) */
+  /** when subtitles show by themselves: only when the audio isn't in your language, on every title, or never. Missing (saved before 24 Dec 2026):
+   *  worked out from originalLanguage + defaultSubtitleLang (shared/title-prefs.ts subtitleMode) */
+  subtitleMode?: 'needed' | 'always' | 'off';
+  /** per profile: the language of subtitles that are always on; 'off' = your language */
   defaultSubtitleLang: string;
   /** per profile: a language code (English by default) or 'orig' = the file's own audio */
   defaultAudioLang: string;
@@ -1509,6 +1512,8 @@ export interface CinemaSource {
   removeFromRecent?(titleId: string): Promise<void>;
   clearUpNext?(): Promise<{ titleIds: string[] }>;
   restoreUpNext?(titleIds: string[]): Promise<void>;
+  /** does a removal from these rows also take the file off the server? (never for a Kids profile) */
+  removalDeletesFile?(): Promise<boolean>;
   restoreRecent?(o: { titleIds?: string[]; clearedAt?: number }): Promise<void>;
   /** zk-manage: admin "Manage storage" */
   manageList?(): Promise<ManageView>;
@@ -1564,6 +1569,8 @@ export interface CinemaSource {
   caps(): MediaCaps;
   /** client link estimate in Mbps (passive sampling of real traffic; a small probe only if `probe` and nothing is known) */
   clientLinkMbps(opts?: { probe?: boolean; force?: boolean }): Promise<number | null>;
+  /** away from home only: measure this device's line ahead of a play (≤ 1 s, ≤ 4 MB), unless it is known */
+  measureLine?(): Promise<void>;
   /** server-side pre-buffer status for a play session (bytes warmed into the NAS cache, ingest rate, plan) */
   warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo>;
   /** background Play-now request for an On-demand title (deduped + rate-limited) */

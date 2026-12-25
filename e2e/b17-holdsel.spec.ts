@@ -1,6 +1,7 @@
 // Batch 17: Hold-Select on sports tiles, Live channel tiles and the guide cell, profile tiles; the hold speed saved with the profile;
 // the liquid indicator on the Live and Sports tabs (capable devices only).
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 
 async function signIn(page: Page, q = '&layout=tv') {
   await page.goto(`/profiles?mockSpeed=6${q}`);
@@ -122,15 +123,15 @@ test.describe('profile tiles', () => {
 });
 
 test.describe('hold speed is a profile setting', () => {
-  test('the Settings row cycles Quick / Normal / Slow, saves it in the profile settings and the detector follows it', async ({ page }) => {
+  test('the Settings row lists Quick, Normal and Slow, saves the choice in the profile settings and the detector follows it', async ({ page }) => {
     await signIn(page, '&layout=web');
     await page.goto('/settings/remote?mockSpeed=6&layout=web');
     const row = page.getByTestId('setting-hold');
     await expect(row).toBeVisible();
     await expect(row.locator('[data-hold-ms]')).toHaveAttribute('data-hold-ms', '450');
-    await row.click();
+    await pickSetting(page, 'hold', 'Slow');
     await expect(row.locator('[data-hold-ms]')).toHaveAttribute('data-hold-ms', '600');
-    await row.click();
+    await pickSetting(page, 'hold', 'Quick');
     await expect(row.locator('[data-hold-ms]')).toHaveAttribute('data-hold-ms', '350');
     // it lives in the profile's settings object, not only in the device's own key
     await expect.poll(() => page.evaluate(() => Object.values(localStorage).some((v) => v.includes('"holdMs":350')))).toBe(true);

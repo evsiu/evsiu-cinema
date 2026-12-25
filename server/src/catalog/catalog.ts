@@ -113,6 +113,7 @@ import { guideDiskCopy } from '../live/guidedisk';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
+import { awayLimit } from '../../../shared/quality/away';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
@@ -265,6 +266,8 @@ export interface PlayOptions {
   original?: boolean;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
+  /** the line to this server as the device measured it with a real transfer (never a guess): shared/quality/away.ts */
+  lineMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
   /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
@@ -1801,7 +1804,7 @@ export class LiveCatalog {
     // My List ✓ for a title on the watchlist (Jellyfin's favourite flag only knows titles on the NAS): read alongside the detail
     const wlKeysP = withTimeout(this.watchlistKeys(s).catch(() => null), 2000, null);
     if (pid.src === 'tmdb') {
-      if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+      if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
       // the Seerr detail and the library index together (they were one after the other)
       const detailP: Promise<SeerrMovieDetails | SeerrTvDetails> = pid.kind === 'movie' ? this.cs!.movie(pid.tmdbId, s.seerrUserId) : this.cs!.tv(pid.tmdbId, s.seerrUserId);
       void detailP.catch(() => undefined);
@@ -2183,7 +2186,7 @@ export class LiveCatalog {
     const pid = parsePersonId(id);
     if (!pid) throw new HttpError(400, 'Bad person id');
     if (pid.src === 'tmdb') {
-      if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+      if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
       const [p, credits, idx] = await Promise.all([this.cs!.person(pid.tmdbId, s.seerrUserId), this.personCredits(pid.tmdbId, s.seerrUserId), this.tmdbIndex()]);
       const lengths = await this.shortSeriesLengths(credits.cast);
       const life = { birthday: p.birthday, deathday: p.deathday };
@@ -2751,7 +2754,7 @@ export class LiveCatalog {
         }
         return 'jellyfin';
       }
-      if (pid.src !== 'tmdb' || !this.seerr) throw new HttpError(503, 'Seerr is not configured');
+      if (pid.src !== 'tmdb' || !this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
       const actor = await this.seerrActor(s);
       if (on) {
         // the title goes with it: Seerr shows (and hands back) only what the add carried
@@ -2821,6 +2824,7 @@ export class LiveCatalog {
    */
   async reapWarmed(s: Session, titleId: string): Promise<{ episodes: number; movie: boolean; kept: number }> {
     const out = { episodes: 0, movie: false, kept: 0 };
+    if (s.profile.isKids) return out; // a child tidies their own row; no file leaves the server for it
     if (flagOffSwitch('UPNEXT_REMOVE_DELETES_WARM')) return out;
     const m = /^tmdb:(movie|show):(\d+)$/.exec(await this.dismissKeyOf(titleId));
     if (!m) return out;
@@ -2875,13 +2879,17 @@ export class LiveCatalog {
 
   /**
    * Edison (10 Dec): taking a title off Continue Watching / Recently played / Ready to play also takes it off the NAS (load / offload: Play
-   * loads it again). Wired to Janitor.removeTitle by app.ts. It waits OFFLOAD_GRACE_SEC (20 s) so the Undo on the toast (6 s) can stop it, and
+   * loads it again). Wired to Janitor.removeTitle by app.ts. It waits OFFLOAD_GRACE_SEC (22 s) so the Undo on the toast (20 s) can stop it; a Kids profile never deletes a file, and
    * the janitor keeps the title when another profile is part-way through it or watching it now. ROW_REMOVE_OFFLOAD=off: rows only hide.
    */
   offloader?: (kind: 'movie' | 'tv', tmdbId: number, actor: { id: string; name: string }, forProfile: string) => Promise<{ title: string; removed: number; freedBytes: number; errors: string[]; kept?: string }>;
   private offloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** a removal from these rows takes the file off the server too (the web app says so in its message) */
+  get offloads(): boolean {
+    return !!this.offloader && !flagOffSwitch('ROW_REMOVE_OFFLOAD');
+  }
   scheduleOffload(s: Session, dismissKey: string): void {
-    if (!this.offloader || flagOffSwitch('ROW_REMOVE_OFFLOAD')) return;
+    if (!this.offloads || s.profile.isKids) return;
     const m = /^tmdb:(movie|show):(\d+)$/.exec(dismissKey);
     if (!m) return;
     const k = `${s.userId}|${dismissKey}`;
@@ -2904,7 +2912,7 @@ export class LiveCatalog {
       this.offloadQueued.add(k);
       // one title after another: "Clear all" ends every wait at the same moment, and the arrs are asked several things per title
       this.offloadChain = this.offloadChain.then(run);
-    }, Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 20)) * 1000);
+    }, Math.max(0, Number(process.env.OFFLOAD_GRACE_SEC ?? 22)) * 1000);
     t.unref?.();
     this.offloadTimers.set(k, t);
   }
@@ -2986,7 +2994,7 @@ export class LiveCatalog {
     // episode this profile will watch next (the progress ledger decides: resume, or the one after the last finished, else S1E1 / the
     // season's first); the player prepares the episode after it while this one plays. The status poll without an episode follows it.
     if (pid.kind === 'tv') {
-      if (!this.episodes.enabled) throw new HttpError(503, 'Getting a show needs Sonarr (SONARR_URL / SONARR_API_KEY).');
+      if (!this.episodes.enabled) throw this.notSetUp('shows', 'Sonarr', 'SONARR_URL and SONARR_API_KEY');
       const start = await this.showStartEpisode(s, pid.tmdbId, seasons);
       this.endCancelSweep(`ep:${pid.tmdbId}:${parseTmdbEpisode(start)?.season}:${parseTmdbEpisode(start)?.episode}`);
       this.endCancelSweep(`series:${pid.tmdbId}`);
@@ -2997,7 +3005,7 @@ export class LiveCatalog {
     }
     this.endCancelSweep(`movie:${pid.tmdbId}`);
     this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
-    if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+    if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
     const actor = await this.seerrActor(s);
     // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
@@ -4047,7 +4055,8 @@ export class LiveCatalog {
     s.lastCaps = caps;
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
     // (Streaming quality = Original lifts it: never lowered unless the person picks it)
-    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    // (the default is lifted for a device whose measured line to this server is faster than a home upload: shared/quality/away.ts)
+    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? awayLimit(this.cfg.profileDefaults.remoteMbps, o.lineMbps) : undefined;
     const remoteCap = o.original ? undefined : remoteLimit;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
@@ -4065,10 +4074,10 @@ export class LiveCatalog {
       // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
       if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
       if (o.download) return false;
-      if (isLive || audioIndex === undefined || nativePlayer) return false;
+      if (isLive || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
-      const def = auds.find((x) => x.IsDefault) ?? auds[0];
-      return !!def && def.Index !== audioIndex;
+      if (audioIndex === undefined) return !!auds.length && playedOf(auds, caps) === undefined;
+      return !!auds.length && playedOf(auds, caps) !== audioIndex;
     })();
     const cacheOff = isLive || process.env.PBINFO_CACHE === 'off';
     const hlsHit = cacheOff ? undefined : this.pbHlsCache.get(pbKey);
@@ -4141,8 +4150,7 @@ export class LiveCatalog {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
-        const def = auds.find((x) => x.IsDefault) ?? auds[0];
-        if (def && def.Index !== audioIndex) info = await askInfo(startSec, true);
+        if (auds.length && playedOf(auds, caps) !== audioIndex) info = await askInfo(startSec, true);
       }
     }
     const src = info.MediaSources?.[0];
@@ -4831,6 +4839,12 @@ export class LiveCatalog {
     return p.request(titleId, reason, pid.kind === 'tv' ? { season: target, episodeId } : { season: target });
   }
 
+  /** a service this needs has no address or key: said plainly to whoever pressed the button; the setting names go to the log (and Settings > Setup lists them) */
+  private notSetUp(what: 'shows' | 'titles', service: string, settings: string): HttpError {
+    console.warn(`${service} is not set up (${settings}): this server can't get ${what} (Settings > Setup)`);
+    return new HttpError(503, `This server can’t get ${what} yet. Ask the person who runs it.`, undefined, 'not_set_up');
+  }
+
   // ---------- watched, collections, typeahead index ----------
   async markWatched(s: Session, titleId: string, watched: boolean, episodeId?: string): Promise<void> {
     const pid = parseTitleId(titleId);
@@ -4872,7 +4886,7 @@ export class LiveCatalog {
    * real availability (on the NAS / findable / coming soon). Seerr's collection read carries mediaInfo for each part.
    */
   private async tmdbCollection(s: Session, id: string, tmdbId: number) {
-    if (!this.seerr) throw new HttpError(503, 'Seerr is not configured');
+    if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     const c = await this.cs!.collection(tmdbId, s.seerrUserId).catch(() => { throw new HttpError(404, 'Unknown collection'); });
     const [idx, truth] = await Promise.all([this.tmdbIndex(), this.truth.index().catch(() => null)]);
     // release order; undated (announced) parts last
@@ -5304,7 +5318,7 @@ export class LiveCatalog {
     const ep = parseTmdbEpisode(episodeId);
     const pid = parseTitleId(titleId);
     if (!ep || !pid || pid.src !== 'tmdb' || pid.kind !== 'tv' || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'Not an episode of this show');
-    if (!this.episodes.enabled) throw new HttpError(503, 'Getting a single episode needs Sonarr (SONARR_URL / SONARR_API_KEY).');
+    if (!this.episodes.enabled) throw this.notSetUp('shows', 'Sonarr', 'SONARR_URL and SONARR_API_KEY');
     // security review 2026-10: Sonarr is driven with the server's key here (Seerr's quotas don't apply), so the BFF
     // enforces them: kids only within their ceiling,
     // and EPISODE_GET_DAILY episodes per profile per day (default 20; the admin is not limited)
@@ -6024,6 +6038,13 @@ function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
 
 function groupFrom(g: { GroupId?: string; GroupName?: string; State?: string; Participants?: string[] }): WatchGroup {
   return { id: g.GroupId ?? '', name: g.GroupName ?? 'Watch together', participants: g.Participants ?? [], state: (g.State as WatchGroup['state']) ?? 'Idle' };
+}
+
+/** The sound track a player takes from a file played as it is: the one marked default, else the first. Which of the two an
+ *  LG's own player takes is not documented, so there only a file whose first track is also its default counts (undefined: not direct). */
+export function playedOf(auds: { Index?: number; IsDefault?: boolean }[], caps: Pick<MediaCaps, 'tvEngine'>): number | undefined {
+  const def = auds.find((x) => x.IsDefault) ?? auds[0];
+  return caps.tvEngine && def !== auds[0] ? undefined : def?.Index;
 }
 
 /** a stable key for a device's capabilities (PlaybackInfo cache) */

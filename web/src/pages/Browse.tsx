@@ -19,6 +19,8 @@ import { browseScoped, scopeOf } from './browseScope';
 import '../styles/sports.css';
 
 const primaryKeys = ['where', 'sort'];
+/** the filters whose list says how many titles each choice leaves (a handful of choices each) */
+const COUNTED = ['decade', 'minScore', 'maxRuntime', 'where'];
 type Opt = { v: string; label: string };
 export const FILTERS: { key: keyof BrowseFilters; label: string; opts: Opt[] }[] = [
   { key: 'kind', label: 'Type', opts: [{ v: 'all', label: 'All' }, { v: 'movie', label: 'Movies' }, { v: 'show', label: 'Shows' }] },
@@ -27,7 +29,7 @@ export const FILTERS: { key: keyof BrowseFilters; label: string; opts: Opt[] }[]
   { key: 'minScore', label: 'Rating', opts: [{ v: '', label: 'Any' }, { v: '6', label: '6+' }, { v: '7', label: '7+' }, { v: '8', label: '8+' }] },
   { key: 'maxRuntime', label: 'Runtime', opts: [{ v: '', label: 'Any' }, { v: '90', label: 'Under 90 min' }, { v: '120', label: 'Under 2 h' }] },
   { key: 'language', label: 'Language', opts: [{ v: '', label: 'English' }, ...[['any', 'Any language'], ['ko', 'Korean'], ['ja', 'Japanese'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'], ['it', 'Italian'], ['pt', 'Portuguese'], ['hi', 'Hindi'], ['zh', 'Chinese'], ['tr', 'Turkish'], ['sv', 'Swedish'], ['da', 'Danish'], ['ru', 'Russian'], ['ar', 'Arabic'], ['th', 'Thai'], ['nl', 'Dutch'], ['pl', 'Polish']].map(([v, label]) => ({ v: v!, label: label! }))] },
-  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'In your library' }, { v: 'ondemand', label: 'On demand' }] },
+  { key: 'where', label: 'Where', opts: [{ v: 'all', label: 'Everywhere' }, { v: 'nas', label: 'Ready' }, { v: 'ondemand', label: 'On demand' }] },
   { key: 'sort', label: 'Sort', opts: [{ v: 'popular', label: 'Popular' }, { v: 'newest', label: 'Newest' }, { v: 'oldest', label: 'Oldest' }, { v: 'score', label: 'Top rated' }, { v: 'az', label: 'A–Z' }, { v: 'added', label: 'Recently added' }] },
 ];
 
@@ -134,17 +136,18 @@ export function BrowsePage() {
     io.observe(el);
     return () => io.disconnect();
   }, [list, loadMore, moreError]);
-  const [pick, setPick] = useState(params.get('pick') === 'language');
+  /** the filter whose list is open */
+  const [pick, setPick] = useState<string | null>(params.get('pick') === 'language' ? 'language' : null);
   useInitialFocus(pick ? null : `FILTER-kind-${params.get('kind') ?? 'all'}`, []);
-  // the language list: a drop-down list under the Language chip that scrolls (Enter on the chip opens it; Back, a tap outside
-  // or a pick closes it). It used to be a row of every language as its own button (Edison, 15 Dec 2026: "shouldn't it be a scroll down list")
+  // every filter's list: a drop-down under its chip that scrolls (Enter on the chip opens it; Back, a tap outside or a pick closes it).
+  // The other filters used to step to their next value on every press, under the same down arrow. The language one used to be a row of every language as its own button (Edison, 15 Dec 2026: "shouldn't it be a scroll down list")
   useBackHandler(() => {
     if (!pick) return false;
-    setPick(false);
-    setFocus('FILTER-language');
-  }, pick);
+    setPick(null);
+    setFocus(`FILTER-${pick}`);
+  }, !!pick);
   useEffect(() => {
-    if (pick) setTimeout(() => setFocus(`LANG-${params.get('language') ?? ''}`), 0);
+    if (pick) setTimeout(() => setFocus(`LANG-${params.get(pick) ?? defOf(pick).opts[0]!.v}`), 0);
   }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
   const langAnchor = useRef<HTMLDivElement>(null);
   const [langAt, setLangAt] = useState<{ left: number; top: number } | null>(null);
@@ -153,14 +156,14 @@ export function BrowsePage() {
     if (!pick) return setLangAt(null);
     const place = () => {
       const a = langAnchor.current?.getBoundingClientRect();
-      const c = document.querySelector('[data-testid="filter-language"]')?.getBoundingClientRect();
+      const c = document.querySelector(`[data-testid="filter-${pick}"]`)?.getBoundingClientRect();
       if (!a || !c) return;
       const w = (langAnchor.current?.querySelector('.lang-menu') as HTMLElement | null)?.offsetWidth ?? 0;
       const left = Math.max(0, Math.min(c.left - a.left, a.width - w));
       setLangAt({ left, top: c.bottom - a.top + 6 });
     };
     // on a phone the chip can sit past the edge of its sideways-scrolling row: bring it in first so the list hangs from it
-    (document.querySelector('[data-testid="filter-language"]') as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    (document.querySelector(`[data-testid="filter-${pick}"]`) as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     place();
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
@@ -169,8 +172,8 @@ export function BrowsePage() {
     if (!pick) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Element;
-      if (langAnchor.current?.contains(t) || t.closest?.('[data-testid="filter-language"]')) return;
-      setPick(false);
+      if (langAnchor.current?.contains(t) || t.closest?.(`[data-testid="filter-${pick}"]`)) return;
+      setPick(null);
     };
     document.addEventListener('pointerdown', away);
     return () => document.removeEventListener('pointerdown', away);
@@ -179,25 +182,37 @@ export function BrowsePage() {
   const SORT = FILTERS.find((x) => x.key === 'sort')!;
   const sortDef = scope ? { ...SORT, opts: [...SORT.opts.filter((o) => o.v === scope.order), ...SORT.opts.filter((o) => o.v !== scope.order)] } : SORT;
   const defOf = (k: string) => (k === 'language' ? lang : k === 'sort' ? sortDef : FILTERS.find((x) => x.key === k)!);
-  const chooseLanguage = (v: string) => {
+  const choose = (k: string, v: string) => {
     const p = new URLSearchParams(params);
     p.delete('pick');
-    if (v === lang.opts[0].v) p.delete('language');
-    else p.set('language', v);
+    if (v === defOf(k).opts[0]!.v) p.delete(k);
+    else p.set(k, v);
     setParams(p, { replace: true });
-    setPick(false);
-    setTimeout(() => setFocus('FILTER-language'), 0);
+    setPick(null);
+    setTimeout(() => setFocus(`FILTER-${k}`), 0);
   };
   const current = (k: string) => params.get(k) ?? defOf(k).opts[0].v;
-  const cycle = (k: string, dir = 1) => {
-    const def = defOf(k);
-    const i = def.opts.findIndex((o) => o.v === current(k));
-    const next = def.opts[(i + dir + def.opts.length) % def.opts.length];
-    const p = new URLSearchParams(params);
-    if (next.v === def.opts[0].v) p.delete(k);
-    else p.set(k, next.v);
-    setParams(p, { replace: true });
-  };
+  // how many titles each choice would leave, beside it: asked when a short list opens (a genre or language list would be 20 questions to the server)
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setCounts({});
+    if (!pick || scope || !COUNTED.includes(pick)) return;
+    let live = true;
+    for (const o of defOf(pick).opts) {
+      const p = new URLSearchParams(params);
+      p.delete('pick');
+      if (o.v) p.set(pick, o.v);
+      else p.delete(pick);
+      void source.browse({ ...parseFilters(p), page: 1 }).then(
+        (r) => {
+          const n = Math.max(r.total ?? 0, r.items.length);
+          if (live) setCounts((c) => ({ ...c, [o.v]: `${n.toLocaleString('en-US')}${r.hasMore && n <= r.items.length ? '+' : ''}` }));
+        },
+        () => undefined,
+      );
+    }
+    return () => void (live = false);
+  }, [pick]); // eslint-disable-line react-hooks/exhaustive-deps
   // a service's list is paged by the server, which can't limit "In your library" to one service: no Where chip there
   const shownFilter = (x: (typeof FILTERS)[number]) => !(scope?.service && x.key === 'where');
   const active = FILTERS.filter((x) => params.get(x.key) && shownFilter(x)).length;
@@ -212,7 +227,7 @@ export function BrowsePage() {
     const val = x.opts.find((o) => o.v === current(x.key)) ?? x.opts[0];
     const on = !!params.get(x.key);
     return (
-      <Focusable key={x.key} focusKey={`FILTER-${x.key}`} className={`chip filter-chip${on ? ' active' : ''}`} onEnter={() => (x.key === 'language' ? setPick((v) => !v) : cycle(x.key))} label={`${x.label}: ${val.label}. Press to change`} testId={`filter-${x.key}`}>
+      <Focusable key={x.key} focusKey={`FILTER-${x.key}`} className={`chip filter-chip${on ? ' active' : ''}`} onEnter={() => setPick((v) => (v === x.key ? null : x.key))} label={`${x.label}: ${val.label}. Press to change`} testId={`filter-${x.key}`}>
         <span className="muted">{x.label}</span> {val.label}
         <Icon name="chevronDown" size={14} />
       </Focusable>
@@ -265,13 +280,16 @@ export function BrowsePage() {
       )}
       <div className="lang-anchor" ref={langAnchor}>
         {pick && (
-          <FocusSection focusKey="LANGS" className="season-menu glass lang-menu" testId="language-picker" boundary style={langAt ? { left: langAt.left, top: langAt.top } : { visibility: 'hidden' }}>
-            {lang.opts.map((o) => {
-              const on = current('language') === o.v;
+          <FocusSection focusKey="LANGS" className="season-menu glass lang-menu" testId={pick === 'language' ? 'language-picker' : `picker-${pick}`} boundary style={langAt ? { left: langAt.left, top: langAt.top } : { visibility: 'hidden' }}>
+            {defOf(pick).opts.map((o) => {
+              const on = current(pick) === o.v;
               return (
-                <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`season-opt${on ? ' on' : ''}`} selected={on} onEnter={() => chooseLanguage(o.v)} label={`Language: ${o.label}`} testId={`lang-${o.v || (scope ? 'all' : 'en')}`}>
+                <Focusable key={o.v} focusKey={`LANG-${o.v}`} className={`season-opt${on ? ' on' : ''}`} selected={on} onEnter={() => choose(pick, o.v)} label={`${defOf(pick).label}: ${o.label}`} testId={pick === 'language' ? `lang-${o.v || (scope ? 'all' : 'en')}` : `opt-${pick}-${o.v || 'any'}`}>
                   <span>{o.label}</span>
-                  {on ? <Icon name="check" size={16} /> : null}
+                  <span className="opt-end">
+                    {counts[o.v] && <small>{counts[o.v]}</small>}
+                    {on ? <Icon name="check" size={16} /> : null}
+                  </span>
                 </Focusable>
               );
             })}

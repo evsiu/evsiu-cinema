@@ -157,6 +157,7 @@ export const isWebOsUa = (ua: string | undefined): boolean => /\b(Web0S|webOS)\b
  * - 4K follows the decoder: LG's MediaCapabilities often answers `smooth: false` for 4K (its web engine reports a 1920-px screen),
  *   so a supported 4K HEVC/AV1/VP9 decode is enough (a Full HD LG set says unsupported and stays at 1080p);
  * - HDR10 / HLG on any UHD model that decodes HEVC Main 10 (the TV switches into HDR itself from the stream's metadata);
+ * - a film's file (MKV) plays as it is in the TV's own player (LG AV format spec; Jellyfin's own LG app relies on it). Repackaged, a 4K film has to fit the web engine's 50 MB, about ten seconds of it;
  * - Dolby Vision is not available to web apps: DV 8.x plays its HDR10 base layer, DV 5 (no base layer) must be converted.
  * DTS / TrueHD are never passed by webOS web apps.
  */
@@ -176,6 +177,7 @@ export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: b
     audio: { ...c.audio, ac3, eac3, eac3Atmos: eac3, maxChannels: 6, truehd: false, dts: false, dtsHd: false },
     // Dolby goes to the soundbar untouched: no Web Audio effects on it (audioEffectsAvailable)
     passthrough: ac3 || eac3,
+    containers: [...c.containers, 'mkv'],
   };
 }
 
@@ -224,12 +226,19 @@ export function shieldCaps(o: { uhd8k?: boolean } = {}): MediaCaps {
 }
 
 /** How many simultaneous video decodes Multiview may use. */
-export function multiviewMax(cls: ClientClass): number {
-  return cls === 'tizen' ? 2 : 4;
+export function multiviewMax(c: Pick<MediaCaps, 'cls' | 'tvEngine'>): number {
+  return c.cls === 'tizen' || c.tvEngine ? 2 : 4;
 }
+/**
+ * How many of those Multiview starts with: a TV begins with one moving picture, the others as stills. Samsung goes on to two when two are
+ * seen to play side by side; an LG plays one media element at a time (its developer guide), a second one only takes the first one's decoder.
+ */
+export const multiviewStart = (c: Pick<MediaCaps, 'cls' | 'tvEngine'>): number => (c.cls === 'tizen' || c.tvEngine ? 1 : 4);
 
 /** Audio effects (Enhance Dialogue, Reduce Loud Sounds) need decoded PCM in the page; passthrough bypasses Web Audio. */
 export function audioEffectsAvailable(caps: MediaCaps, audioCodec: string | undefined, decision: 'direct' | 'remux' | 'audio-transcode' | 'transcode'): { ok: boolean; reason?: string } {
+  // (Web Audio can't take a video's sound on an LG: createMediaElementSource is not supported there, and the film would go silent)
+  if (caps.tvEngine) return { ok: false, reason: 'This TV plays the sound itself, so the app can’t adjust dialogue or loudness. The TV’s own sound modes (Clear Voice, Night) still work.' };
   const c = (audioCodec ?? '').toLowerCase();
   const bitstreamed = caps.passthrough && ['eac3', 'ac3', 'truehd', 'dts'].includes(c) && decision !== 'transcode';
   if (bitstreamed) return { ok: false, reason: `The ${c === 'eac3' ? 'E-AC-3' : c.toUpperCase()} track goes to your soundbar untouched (passthrough), so the app can't adjust dialogue or loudness. Your soundbar's own dialogue/night modes still work.` };
