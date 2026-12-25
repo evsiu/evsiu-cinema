@@ -436,13 +436,20 @@ report_health() {
 # The same maths as Settings > Setup > Storage and speed (shared/storage-plan.ts), where it can be changed later.
 plan_js() { docker run --rm -v "$BUNDLE:/b:ro" "node:$(envget NODE_TAG)" node --no-warnings /b/deploy/home/plan.mjs "$@"; }
 line_mbps() { # four downloads side by side for ~6 s from Cloudflare's speed test (nothing about this computer is sent)
-  local f i tot=0
+  local f i tot
   f=$(mktemp -d)
-  for i in 1 2 3 4; do curl -s -o /dev/null -m 6 -w '%{size_download}' 'https://speed.cloudflare.com/__down?bytes=200000000' > "$f/$i" 2>/dev/null & done
+  # 25 MB pieces, one after another: the test site refuses a single 200 MB one, which read as a speed of 0
+  for i in 1 2 3 4; do
+    ( end=$(($(date +%s) + 6))
+      while left=$((end - $(date +%s))); [ "$left" -gt 0 ]; do
+        n=$(curl -s -o /dev/null -m "$left" -w '%{http_code} %{size_download}' 'https://speed.cloudflare.com/__down?bytes=25000000' || true)
+        case $n in "200 "*) echo "${n#200 }" ;; *) break ;; esac
+      done > "$f/$i" ) &
+  done
   wait
-  for i in 1 2 3 4; do tot=$((tot + $(cat "$f/$i" 2>/dev/null || echo 0))); done
+  tot=$(cat "$f"/* | awk '{t += $1} END {printf "%d", t / 1000}')
   rm -rf "$f"
-  [ "$tot" -gt 1000000 ] && echo $((tot * 8 / 6 / 1000000)) || echo 0
+  [ "$tot" -gt 1000 ] && echo $((tot * 8 / 6 / 1000)) || echo 0
 }
 storage_plan() {
   local free ram line conns pins cur plan="" k n val
@@ -462,7 +469,7 @@ storage_plan() {
     plan=$(plan_js set "$M" "$plan" 0 0 2>/dev/null) || plan=""
   fi
   [ -n "$plan" ] || plan=$(plan_js recommend "$M")
-  echo "  For this computer: ${free} GB free in $DATA, ${ram} GB memory, ${line:-?} Mbit/s, ${conns} Usenet connections"
+  echo "  For this computer: ${free} GB free in $DATA, ${ram} GB memory, $([ "${line:-0}" -gt 0 ] && echo "$line Mbit/s" || echo "internet speed not measured"), ${conns} Usenet connections"
   echo
   plan_js show "$M" "$plan"
   while [ "$interactive" = 1 ]; do

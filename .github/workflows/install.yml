@@ -76,6 +76,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { ref: '${{ env.SHA }}' }
+      - name: The speed test the installer uses still answers
+        run: |
+          for b in 200000000 100000000 25000000; do curl -s -o /dev/null -m 20 -w "$b: %{http_code} %{size_download}\n" "https://speed.cloudflare.com/__down?bytes=$b" || true; done
+          curl -fsS -o /dev/null -m 60 'https://speed.cloudflare.com/__down?bytes=25000000'
       - run: |
           docker run --rm --privileged -v "$PWD/deploy/home/install.sh:/install.sh:ro" -v /var/lib/docker -e EVSIU_REF=$SHA ${{ matrix.image }} \
             bash -c 'command -v ip >/dev/null; cat /install.sh | bash -s -- --yes 2>&1 | sed "/2\/6/q"' | tee out.txt
