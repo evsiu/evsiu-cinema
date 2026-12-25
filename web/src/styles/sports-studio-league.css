@@ -59,6 +59,8 @@ body .sx2.lm-compact .lm-tools { flex: none; flex-wrap: nowrap; }
 body .sx2 .s4-nav { background: none; border: 0; box-shadow: none; }
 body .sx2 .s4-nav::before { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--tab-h) * -1); bottom: -1.4rem; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 0.2s; background: linear-gradient(180deg, #05070b 82%, rgba(5, 7, 11, 0)); } /* headings scrolled under the tabs read through them */
 body .sx2 .s4-nav.stuck::before { opacity: 0.94; }
+/* phones: the tabs scroll away with the page there (sports4.css), so there is nothing to back; it hung below the page and let the page slide 19 px inside itself */
+@media (max-width: 760px) { html:not(.layout-tv) body .sx2 .s4-nav::before { content: none; } }
 body .sx2 .s4-days .sg-day { display: inline-flex; flex-direction: row; gap: 0.45rem; min-width: 0; padding: 0.55rem 1.1rem; border-radius: 999px; min-height: 44px; align-items: center; background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04)); border: 1px solid rgba(255, 255, 255, 0.14); }
 body .sx2 .s4-days .sg-day small { font-size: max(14px, 1.15rem); opacity: 1; letter-spacing: 0; }
 body .sx2 .s4-days .sg-day b { font-size: max(14px, 1.15rem); font-family: var(--font-ui) !important; font-weight: 500 !important; line-height: 1; }

@@ -2,7 +2,7 @@ import { toggleMyList, useListed } from '../data/myList';
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
 import { ArtWash } from '../components/ArtWash';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { handOver, holdReveal, isHeld } from '../art/reveal';
 import { getTitleCached, invalidateTitle, invalidateTitles } from '../data/prefetch';
 import { titlePollActive, titlePollDelayMs } from '../../../shared/prepare-budget';
@@ -25,8 +25,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, playCta } from '../../../shared/resume';
 import { ctaLabel, PlayWheel, useCta } from '../components/PlayCta';
-import type { Credit, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Episode, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
+import { usePageTitle } from '../app/pageTitle';
+import { isTvLayout } from '../app/layout';
+import { UNDO_MS } from '../data/removed';
+import { useSubtiles } from '../components/useSubtiles';
+import type { SubtileCtxMap } from '../components/subtileRegistry';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
 /** the same play page, opening with a watch party across homes (Player: wp=1) */
@@ -48,7 +53,8 @@ import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import { artRaw, shownArt } from '../components/art';
-import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, Badge, ErrorNote, ProgressBar, Seal, shownAvailability, Spinner } from '../components/ui';
+import { preparingHere } from '../data/store';
 import { Focusable, FocusSection, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
 import { prefetchPreview, previewPosition, previewsAllowed, TITLE_DELAY_MS, TrailerPreview, useFocusDwell, usePreviewSound } from '../components/Preview';
@@ -70,11 +76,28 @@ export function langBadge(names?: string[]): string {
   return codes.slice(0, 3).join(' · ');
 }
 
+type Marks = Record<string, boolean>;
+/** the details with those episodes' marks changed */
+function marked(t: TitleDetail, marks: Marks): TitleDetail {
+  if (!t.seasons || !Object.keys(marks).length) return t;
+  return { ...t, seasons: t.seasons.map((s) => ({ ...s, episodes: s.episodes.map((e) => (e.id in marks ? { ...e, user: { ...e.user, played: marks[e.id], progress: undefined, positionSec: undefined } } : e)) })) };
+}
+const aired = (e: Episode) => !isUnreleased(e) && (!!e.unreleased || isOut(e.airDate));
+
 export function TitlePage() {
   const { type, id } = useParams();
   const kind = (type === 'show' ? 'show' : 'movie') as TitleKind;
   const { source } = useApp();
   const { data, error, reload } = useData(() => getTitleCached(source, kind, id!), [kind, id], pageKeys.title(kind, id!));
+  usePageTitle(data?.title);
+  // episodes marked watched / unwatched on this page a moment ago: shown at once, until the server's own answer is in
+  const [marks, setMarks] = useState<Marks>({});
+  useEffect(() => setMarks({}), [data]);
+  const markLocal = useCallback((m: Marks | null) => {
+    if (m) return setMarks((cur) => ({ ...cur, ...m }));
+    invalidateTitle(kind, id!);
+    reload();
+  }, [kind, id, reload]);
   // "More like this" for a title that can be got (not on the NAS) is TMDB's related lists, 0.3-1.8 s cold (live, 13 Dec 2026): asked
   // beside the details instead of after them. Not when the card says it is in the library: those details switch to the Jellyfin id and
   // its own, fast, similar list (library cards carry jf- ids, so a tmdb- link with no card is almost always one that can be got).
@@ -88,7 +111,8 @@ export function TitlePage() {
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
-  const state = data?.availability.state;
+  // (asked for on this device a moment ago: polled too, the details in hand may be from before Play)
+  const state = data && shownAvailability(data).state;
   useEffect(() => {
     if (!titlePollActive(state)) return;
     let attempt = 0;
@@ -120,7 +144,7 @@ export function TitlePage() {
   if (!data) return peek.current.t ? <TitlePeek t={peek.current.t} /> : <Spinner />;
   // a peek nobody saw (TV: held for the full page) is not something to replace quietly: the full page comes in as a new page
   if (peek.current.t && peek.current.unseen === undefined) peek.current.unseen = typeof document !== 'undefined' && isHeld(document.querySelector('.page.title-peek'));
-  return <TitleView t={data} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
+  return <TitleView t={marked(data, marks)} onMark={markLocal} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
 }
 
 /** the backdrop the peek showed for a title (its raw art URL): the full page keeps that picture underneath until its own has loaded — no blank flash between the two */
@@ -130,7 +154,7 @@ const peekedBackdrop = new Map<string, string>();
 function TitlePeek({ t }: { t: TitleSummary }) {
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
-  const playable = isPlayable(t.availability);
+  const onWay = !isPlayable(t.availability) && shownAvailability(t).state === 'preparing';
   const rawBd = artRaw(t.backdrop);
   if (rawBd) { peekedBackdrop.set(t.id, rawBd); if (peekedBackdrop.size > 40) peekedBackdrop.delete(peekedBackdrop.keys().next().value as string); }
   // On a TV the peek waits (unseen, within the page hold budget) for the full page: shown, it came in as a step of its own (backdrop and
@@ -161,7 +185,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
           <h1 className="title-name">{t.title}</h1>
         )}
         <div className="title-meta">
-          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
+          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
           {metaBits.map((m) => (
             <span key={m} className="tm-bit">
               {m}
@@ -175,9 +199,8 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         <div className="title-actions peek-actions" aria-hidden="true">
           <span className={`btn btn-capsule btn-play-wide${isUnreleased(t) ? ' is-unavailable' : ''}`}>
             <span className="play-main">
-              <Icon name="play" size={22} /> Play
+              {onWay ? <><i className="onway-ring" /> Getting ready</> : <><Icon name="play" size={22} /> Play</>}
             </span>
-            {!playable && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </span>
           {[0, 1, 2, 3, 4, 5, 6].map((i) => (
             <span key={i} className="btn btn-circle" />
@@ -192,7 +215,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
   );
 }
 
-function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
+function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolean; /** these marks changed; null = the server has them, read the page again */ onMark: (m: Marks | null) => void }) {
   // hints of colour: the title's hue lights the glow behind it, and the glass rims (fx/titleHue)
   const hue = useArtHue(titleColourArt(t));
   const nav = useNavigate();
@@ -215,6 +238,8 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
+  /** what Play would start is being fetched: the button says so and opens the waiting screen again */
+  const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(t).state === 'preparing' || preparingHere(t.id));
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
@@ -264,7 +289,40 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const [pvPlaying, setPvPlaying] = useState(false);
   const pvSound = usePreviewSound(t.id);
   const playFocusTimer = useRef<ReturnType<typeof setTimeout>>();
-  const [watched, setWatched] = useState(!!t.user?.played);
+  const [filmWatched, setFilmWatched] = useState(!!t.user?.played);
+  const allEps = t.seasons?.flatMap((s) => s.episodes).filter(aired) ?? [];
+  const watched = allEps.length ? allEps.every((e) => e.user?.played) : filmWatched;
+  /** mark some episodes (one, a season, the show): only the ones that change, so Undo puts back exactly what was there */
+  const markEpisodes = async (eps: Episode[], on: boolean, what: string, undo = false) => {
+    const change = eps.filter((e) => aired(e) && !!e.user?.played !== on);
+    if (!change.length) return toast(`${what} is already marked`, 'info');
+    onMark(Object.fromEntries(change.map((e) => [e.id, on])));
+    try {
+      // a few at a time: a long show is hundreds of episodes
+      const queue = [...change];
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
+        for (let e = queue.shift(); e; e = queue.shift()) await source.markWatched(t, on, e.id);
+      }));
+    } catch (e) {
+      onMark(null);
+      return failed('mark it')(e);
+    }
+    invalidateTitles();
+    onMark(null);
+    const back = change.map((e) => ({ ...e, user: { ...e.user, played: on } }));
+    toast(undo ? `${what} is back as it was` : `${what} marked as ${on ? 'watched' : 'unwatched'}`, 'ok', undo ? undefined : { label: 'Undo', ms: UNDO_MS, run: () => void markEpisodes(back, !on, what, true) });
+  };
+  const markFilm = async (on: boolean, undo = false) => {
+    try {
+      await source.markWatched(t, on);
+    } catch (e) {
+      return failed('mark it')(e);
+    }
+    setFilmWatched(on);
+    invalidateTitles();
+    onMark(null);
+    toast(`${t.title} marked as ${on ? 'watched' : 'unwatched'}`, 'ok', undo ? undefined : { label: 'Undo', ms: UNDO_MS, run: () => void markFilm(!on, true) });
+  };
 
   // round 10 (flow audit): a failed write says so instead of an unhandled rejection with nothing on screen
   const failed = (what: string) => (e: unknown) => toast(`Couldn’t ${what} — ${(e as Error).message || 'try again'}`, 'err');
@@ -354,8 +412,14 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
   const directors = t.crew.filter((c) => c.department === 'Directing');
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
+  const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const coming = comingLine(t.kind, t.facts);
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
+  const seasonNow = t.seasons?.find((x) => x.number === seasonShown);
+  const seasonEps = seasonNow?.episodes.filter(aired) ?? [];
+  const seasonWatched = seasonEps.length > 0 && seasonEps.every((e) => e.user?.played);
+  const markLabel = `Mark ${t.kind === 'show' ? 'the whole show ' : ''}as ${watched ? 'unwatched' : 'watched'}`;
   return (
     <DlProvider t={t} enabled={canDownload} season={seasonShown}>
     <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
@@ -375,7 +439,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           <h1 className="title-name">{t.title}</h1>
         )}
         <div className="title-meta">
-          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
+          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
           {metaBits.map((m) => (
             <span key={m} className="tm-bit">
               {m}
@@ -394,14 +458,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           {langBadge(t.facts?.spokenLanguages) && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langBadge(t.facts?.spokenLanguages)}</span>}
         </div>
         {/* availability on its own line under the facts, never run on after the badges */}
-        {(t.nasLeaves || t.leavingOn) && (
+        {leaves && (
           <div className="leaving-line">
-            {t.nasLeaves && (
-              <span className="leaving" data-testid="title-nas-leaves" title={t.nasLeaves.why}>
-                {t.nasLeaves.episode ? `${t.nasLeaves.episode} leaves` : 'Leaves'} {leavesPhrase(Date.parse(t.nasLeaves.at), Date.now())}
-              </span>
-            )}
-            {t.leavingOn && <span className="leaving">Leaving {new Date(t.leavingOn).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}
+            <span className="leaving" data-testid="title-nas-leaves" title={leaves.why}>
+              {leaves.episode ? `${leaves.episode} leaves` : 'Leaves'} {leavesPhrase(Date.parse(leaves.at), Date.now())}
+            </span>
           </div>
         )}
         {coming && (
@@ -434,16 +495,15 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             }}
           >
             <span className="play-main">
-              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
+              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
-              {resumable && cta.left && !gate.label ? (
+              {resumable && cta.left && !gate.label && !onWay ? (
                 <span className="play-progress" data-testid="play-left">
                   {' · '}
                   <span className="play-left">{cta.left}</span>
                 </span>
               ) : null}
             </span>
-            {!(resumable && cta.left) && !playable && !gate.label && t.availability.state === 'preparing' && <span className="btn-sub">Getting ready</span>}
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
           {resumable && !gate.label && (
@@ -470,11 +530,16 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
           {canDownload && t.kind === 'movie' && <DlMovieButton gate={gate} />}
           {!gate.label && (
             // a watch party on this title, on this device (a show: the episode Play would start). A TV opens its lobby (QR for phones) first
-            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => nav(isTvClient() ? partyLobby(t, nextEp?.id) : withParty(playPath(t, nextEp?.id)))} testId="title-party" title="Watch party">
+            <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => {
+              const here = withParty(playPath(t, nextEp?.id));
+              if (!isTvClient()) return nav(here);
+              // (the lobby is for parties across homes: without a relay the player starts this server's own kind)
+              void import('../party/session').then((m) => m.partyRelay()).then((r) => nav(r ? partyLobby(t, nextEp?.id) : here));
+            }} testId="title-party" title="Watch party">
               <Icon name="people" size={22} />
             </Focusable>
           )}
-          {notifier && (notifying || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
+          {notifier && (notifying || onWay || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
             <Focusable
               className={`btn btn-circle${notifying ? ' on' : ''}`}
               label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}
@@ -513,29 +578,20 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
               <span>{listed ? 'Remove from My List' : 'Add to My List'}</span>
               <Icon name={listed ? 'check' : 'plus'} size={20} />
             </Focusable>
-            {notifier && (notifying || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
+            {notifier && (notifying || onWay || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
               <Focusable className={`tmenu-row${notifying ? ' on' : ''}`} label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'} selected={notifying} onEnter={toggleNotify} testId="menu-notify">
                 <span>{notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}</span>
                 <Icon name="bell" size={20} />
               </Focusable>
             )}
-            <Focusable
-              className={`tmenu-row${watched ? ' on' : ''}`}
-              label={watched ? 'Mark as unwatched' : 'Mark as watched'}
-              selected={watched}
-              testId="title-watched"
-              onEnter={async () => {
-                try {
-                  await source.markWatched(t, !watched);
-                } catch (e) {
-                  return failed('mark it')(e);
-                }
-                setWatched(!watched);
-                invalidateTitles();
-                toast(watched ? 'Marked as unwatched' : 'Marked as watched', 'ok');
-              }}
-            >
-              <span>{watched ? 'Mark as unwatched' : 'Mark as watched'}</span>
+            {seasonNow && t.seasons!.length > 1 && (
+              <Focusable className={`tmenu-row${seasonWatched ? ' on' : ''}`} label={`Mark ${seasonNow.name} as ${seasonWatched ? 'unwatched' : 'watched'}`} selected={seasonWatched} testId="title-watched-season" onEnter={() => (setActionsOpen(false), void markEpisodes(seasonNow.episodes, !seasonWatched, seasonNow.name))}>
+                <span>{`Mark ${seasonNow.name} as ${seasonWatched ? 'unwatched' : 'watched'}`}</span>
+                <Icon name="eye" size={20} />
+              </Focusable>
+            )}
+            <Focusable className={`tmenu-row${watched ? ' on' : ''}`} label={markLabel} selected={watched} testId="title-watched" onEnter={() => (setActionsOpen(false), void (allEps.length ? markEpisodes(allEps, !watched, 'The whole show') : markFilm(!watched)))}>
+              <span>{markLabel}</span>
               <Icon name="eye" size={20} />
             </Focusable>
             <Focusable className="tmenu-row" onEnter={() => (setActionsOpen(false), share())} testId="title-share" label="Share">
@@ -569,6 +625,11 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
             </Focusable>
           </FocusSection>
         </Modal>
+        {onWay && !gate.label && (
+          <p className="title-onway" role="status" data-testid="title-onway">
+            {notifying ? 'You can keep browsing. We’ll tell you when it’s ready.' : 'Finding a copy. You can keep browsing; it keeps going.'}
+          </p>
+        )}
         <FocusSection focusKey="TITLE-desc" className="title-desc" row>
           <p className="title-overview">{t.overview}</p>
           <Focusable className="btn-text" onEnter={() => setSheet(true)} testId="title-more" label="More about this title">
@@ -594,7 +655,7 @@ function TitleView({ t, enter = true }: { t: TitleDetail; enter?: boolean }) {
       <div className="title-sections">
         {t.kind === 'show' && t.seasons && t.seasons.length > 0 && (
           <TitleSection title="Episodes" id="episodes">
-            <Episodes t={t} season={seasonShown} setSeason={setSeason} />
+            <Episodes t={t} season={seasonShown} setSeason={setSeason} mark={markEpisodes} />
           </TitleSection>
         )}
         {t.collectionId && t.collection && (
@@ -697,10 +758,15 @@ function TitleSection({ title, id, children }: { title: string; id: string; chil
   );
 }
 
-function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; setSeason: (n: number) => void }) {
+/** an episode's tile with its own hold-OK menu (Play, Mark as watched), a component so each tile has one */
+function EpHold({ ctx, name, children }: { ctx: SubtileCtxMap['episode']; name: string; children: (hold: Record<string, string>) => React.ReactElement }) {
+  return children(useSubtiles('episode', ctx, name));
+}
+
+function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: number; setSeason: (n: number) => void; mark: (eps: Episode[], on: boolean, what: string) => Promise<void> }) {
   const hue = useArtHue(titleColourArt(t)); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
-  const { toast } = useApp();
+  const { toast, profile } = useApp();
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
   const seasonCount = t.seasons!.length;
   const seasonSeen = useRef(season);
@@ -724,7 +790,8 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
           const ecta = playCta({ progress: e.user?.progress, played: e.user?.played, runtimeSec: (e.runtimeMin ?? 0) * 60 });
           return (
             <div key={e.id} className="ep-cell">
-            <Focusable as="div" focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
+            <EpHold name={`${t.title}, ${e.title}`} ctx={{ t, ep: e, mark: (on) => mark([e], on, `Episode ${e.number}`) }}>{(hold) => (
+            <Focusable as="div" extraProps={hold} focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
               <div className="card-art land">
                 <Art image={e.still} />
                 <div className="land-scrim" />
@@ -747,7 +814,16 @@ function Episodes({ t, season, setSeason }: { t: TitleDetail; season: number; se
                 )}
               </div>
             </Focusable>
-            <DlEpisodeButton e={e} gated={notOut} />
+            )}</EpHold>
+            <span className="ep-tools">
+              <DlEpisodeButton e={e} gated={notOut} />
+              {/* a mouse or a finger: the mark in sight (a remote holds OK on the tile) */}
+              {out && !profile?.isKids && !isTvLayout() && (
+                <Focusable className={`btn btn-circle dl-ep ep-seen${e.user?.played ? ' on' : ''}`} onEnter={() => void mark([e], !e.user?.played, `Episode ${e.number}`)} selected={!!e.user?.played} testId={`ep-watched-${e.season}-${e.number}`} label={`Mark episode ${e.number} as ${e.user?.played ? 'unwatched' : 'watched'}`} title={`Mark as ${e.user?.played ? 'unwatched' : 'watched'}`}>
+                  <Icon name="eye" size={20} />
+                </Focusable>
+              )}
+            </span>
             </div>
           );
         })}
@@ -849,7 +925,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
           <p>{isUnreleased(t) ? `${t.unreleased!.label}. It can’t be downloaded or played until it’s out.` : 'Not in your library yet. Pressing Play requests it and streams as soon as it lands.'}</p>
         )}
         <p>
-          <AvailabilityMark a={t.availability} long unreleased={t.unreleased} />
+          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
         </p>
       </Focusable>
     </FocusSection>

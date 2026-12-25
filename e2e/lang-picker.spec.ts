@@ -29,7 +29,14 @@ test('language picker: regions, Find by any name, and a panel that never jumps',
   await page.getByTestId('lang-picker-find-input').fill('tag');
   await expect(page.getByTestId('lang-pick-tl')).toBeVisible();
   const box2 = await picker.evaluate((el) => ({ h: (el as HTMLElement).offsetHeight, top: (el as HTMLElement).offsetTop }));
-  for (const b of [box1, box2]) {
+  // Find opened on the region that fills the panel (the one it starts with): the field must not make it taller either
+  await page.getByTestId('lang-picker-find').click();
+  await page.getByTestId('lang-region-ew').click();
+  await page.waitForTimeout(150);
+  await page.getByTestId('lang-picker-find').click();
+  await expect(page.getByTestId('lang-picker-find-input')).toBeVisible();
+  const box3 = await picker.evaluate((el) => ({ h: (el as HTMLElement).offsetHeight, top: (el as HTMLElement).offsetTop }));
+  for (const b of [box1, box2, box3]) {
     expect(b.top).toBe(box0.top);
     expect(b.h).toBe(box0.h);
   }

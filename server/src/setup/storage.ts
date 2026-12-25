@@ -128,13 +128,16 @@ export async function measureLine(d: StorageDeps, f: typeof fetch = fetch, ms = 
   const one = async (): Promise<number> => {
     let n = 0;
     try {
-      const r = await f('https://speed.cloudflare.com/__down?bytes=200000000', { signal: stop });
-      const body = r.body?.getReader();
-      if (!body) return 0;
-      for (;;) {
-        const { done, value } = await body.read();
-        if (done) break;
-        n += value.byteLength;
+      // 25 MB pieces, one after another: the test site refuses a single 200 MB one
+      while (!stop.aborted) {
+        const r = await f('https://speed.cloudflare.com/__down?bytes=25000000', { signal: stop });
+        const body = r.ok ? r.body?.getReader() : undefined;
+        if (!body) break;
+        for (;;) {
+          const { done, value } = await body.read();
+          if (done) break;
+          n += value.byteLength;
+        }
       }
     } catch {
       /* the timeout ends it: what arrived counts */

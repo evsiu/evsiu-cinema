@@ -2,6 +2,7 @@
 // library (add a video, preview it as it plays, rename, remove). Mock source: the demo ad is a 12 s VP9 WebM.
 import { expect, test, type Page } from '@playwright/test';
 import { focusedId, press } from './support/dpad';
+import { pickSetting } from './support/settings';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -184,8 +185,7 @@ test('films: Ads per break = 2 plays two ads back to back, each skippable, then 
   test.setTimeout(90_000);
   await signIn(page);
   await adsOn(page);
-  await page.getByTestId('setting-adsPerBreak').click();
-  await expect(page.getByTestId('setting-adsPerBreak')).toContainText('2');
+  await pickSetting(page, 'adsPerBreak', '2');
   await page.waitForTimeout(800);
   await page.goto('/play/m-lemon?restart=1');
   await expect(page.getByTestId('ad-break')).toBeVisible({ timeout: 20_000 });

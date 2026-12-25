@@ -1,7 +1,7 @@
 // The Hold-Select options of a sports game tile. Registered by the Sports pages that show game tiles, so the league table
 // (shared/sports) loads with them instead of with the first screen.
 import { leagueById, teamKey, type SportGame } from '../../../shared/sports';
-import { registerSubtiles, type SubtileItem } from './subtileRegistry';
+import { multiviewItem, registerSubtiles, type SubtileItem } from './subtileRegistry';
 
 const sidesOf = (g: SportGame) => (g.sides ?? []).filter((x) => x.teamId);
 const gameLabel = (g: SportGame) => (g.sides ? `${g.sides[0].short || g.sides[0].name} v ${g.sides[1].short || g.sides[1].name}` : g.name);
@@ -12,6 +12,7 @@ registerSubtiles('sportGame', ({ league, g, carrier }, env) => {
   const path = g.sides && lg?.kind === 'match' ? `/sports/game/${encodeURIComponent(league)}/${encodeURIComponent(g.id)}` : g.field || g.bouts ? `/sports/event/${encodeURIComponent(league)}/${encodeURIComponent(g.id)}` : `/sports/league/${encodeURIComponent(league)}`;
   if (carrier && g.state !== 'post') {
     out.push({ id: 'watch', label: g.state === 'in' ? 'Watch live' : 'Watch', hint: carrier.name, icon: 'play', run: () => env.go(`/play/${encodeURIComponent(carrier.id)}?channel=1`) });
+    if (g.state === 'in') out.push(...multiviewItem(carrier.id, gameLabel(g), env));
   }
   out.push({ id: 'open', label: g.field || g.bouts ? 'Open event' : 'Open game', hint: gameLabel(g), icon: 'info', run: () => env.go(path) });
   // follow / unfollow each side (team sports with a stable team id; never an athlete field)

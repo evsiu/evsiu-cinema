@@ -46,6 +46,7 @@ viewer something that works instead.
 | CI "TV layout on Gecko + Chromium 83" (`e2e-engines/`) | a page that breaks, is empty or loses its spacing on the Zidoo's engine or an old web view |
 | `npm run lint:compat` | a web feature that Samsung's Chromium 85 or Gecko lacks |
 | `e2e/tizen.spec.ts`, `e2e/webos.spec.ts` | the Samsung and LG apps not starting, or not running the server's version |
+| `e2e/play.webos.spec.ts` | a film, a channel, Live tiles or Multiview failing where the TV counts no frames, has small buffers and plays one video (LG) |
 | CI "TV emulators" | the Android apps, the Zidoo's included, not installing, starting or opening |
 | CI "Browsers" (`e2e/*.xbrowser.spec.ts`) | the player, every page and the everyday actions failing on Safari (Mac, iPhone, iPad), Firefox, Chrome, Edge, an Android phone or Samsung's browser; a start, a skip, a page or a button getting slow there, at home or over a phone's connection (`e2e/speed.xbrowser.spec.ts`) |
 | `scripts/apk-gate.ts` (android.yml) | an APK that an installed app would refuse: other key, older version, wrong processor or Android level |

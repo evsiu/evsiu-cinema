@@ -1,0 +1,3 @@
+#!/bin/sh
+# Jellyfin looks for vainfo beside the ffmpeg it is given (JELLYFIN_FFMPEG).
+exec /usr/lib/jellyfin-ffmpeg/vainfo "$@"

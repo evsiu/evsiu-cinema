@@ -50,7 +50,7 @@ const FAIL_LAB = labs(FAIL_PALETTE);
 
 // ---- stages ---------------------------------------------------------------------------------------------------------------------------------
 
-export const STAGES = ['Resolving', 'Searching sources', 'Grabbing', 'Importing', 'Ready'] as const;
+export const STAGES = ['Asking your server', 'Finding a copy', 'Getting it', 'Adding it to the library', 'Ready'] as const;
 /** progress at which each stage begins (the last is Ready). The swarm turns progress into a stage float with this, so structure and caption agree. */
 export const STAGE_AT = [0, 0.1, 0.3, 0.65, 1];
 export function stageOf(p: number): number {

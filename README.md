@@ -22,13 +22,26 @@ The repository is named `evsiu-cinema`; the product is **evsiu Media**.
 
 ## Set it up
 
-Host your own copy on any computer with Docker. One command installs everything (Jellyfin, Radarr, Sonarr, Prowlarr,
+Host your own copy on a computer that stays on. One command installs everything (Jellyfin, Radarr, Sonarr, Prowlarr,
 Seerr, Bazarr, Sportarr, AltMount and the app), asks for each account as it goes (and says where to find every value),
-connects it all, and keeps it updated from signed releases. When it says "Everything is set up", it is:
+connects it all, and keeps it updated from signed releases. When it says "Everything is set up", it is.
+
+Paste the line for **the computer that will be the server** (not the TV, phone or laptop you watch on):
+
+**Linux computer or NAS**, in its terminal or over SSH:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
 ```
+
+**Windows 10 or 11 PC**, in PowerShell ([what it does](SELF-HOSTING.md#on-a-windows-pc)):
+
+```powershell
+irm https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.ps1 | iex
+```
+
+The Linux line doesn't work in PowerShell ("A parameter cannot be found that matches parameter name 'fsSL'"): use the
+Windows one there. A Mac can watch, but can't be the server.
 
 1. **Before:** make three accounts, step by step in [SELF-HOSTING.md](SELF-HOSTING.md#1-what-you-need):
    - a **Usenet provider** ([Newshosting](SELF-HOSTING.md#2-a-usenet-provider-paid-monthly)): you'll need its user name and password,

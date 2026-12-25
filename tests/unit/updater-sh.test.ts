@@ -8,6 +8,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { parseEnv } from '../../deploy/setup/src/env.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -169,7 +170,8 @@ describe('updater.sh: Usenet provider changed on Settings › Setup', () => {
     await run('provider');
     expect(existsSync(join(box.status, 'provider.env'))).toBe(false);
     expect(envVal('USENET_HOST')).toBe('news.new.example');
-    expect(envVal('USENET_PASS')).toBe(pass);
+    // kept so that docker compose, the setup tool and the installer all read it back as typed
+    expect(parseEnv(envFile()).get('USENET_PASS')).toBe(pass);
     expect(envVal('USENET_CONNECTIONS')).toBe('30');
     expect(envVal('USENET_REPLACED_HOST')).toBe(''); // done: the next apply leaves the old provider alone
     expect(envVal('GITHUB_TOKEN')).not.toBe('nope'); // only the provider lines are taken

@@ -1066,8 +1066,8 @@ export function ManageProfilesPage() {
 // ---------- invite onboarding (no profile needed) ----------
 /**
  * An invite link (/invite/<code>) opens straight on one screen: name + picture, then "Start watching" makes the profile
- * and signs in (it used to be name → Next → picture → Create → "Hello" → Start watching). /invite without a code is
- * only a fallback for typing a code by hand; nothing in the app links to it any more.
+ * and signs in (it used to be name → Next → picture → Create → "Hello" → Start watching). /invite without a code is for typing
+ * one by hand ("I have an invite" on Who's watching).
  */
 export function InvitePage() {
   const { code: param } = useParams();
@@ -1096,7 +1096,8 @@ export function InvitePage() {
   useEffect(() => {
     if (param) void check(param);
   }, [param, check]);
-  useInitialFocus(step === "profile" ? (isTvLayout() ? "INV-K-A" : null) : "INV-check", [step]);
+  useInitialFocus(step === "profile" ? (isTvLayout() ? "INV-K-A" : null) : "INV-code-field", [step]);
+  const codeFull = code.replace(/[^A-Z0-9]/gi, "").length >= 12;
   const start = async () => {
     setBusy(true);
     setErr("");
@@ -1129,29 +1130,35 @@ export function InvitePage() {
         </div>
         {step === "code" && (
           <>
-            <h1 className="invite-title">{info && !info.valid ? "This invite can’t be used" : "You’re invited"}</h1>
+            <h1 className="invite-title">{info && !info.valid ? "That code didn’t work" : "You’re invited"}</h1>
             <p className="muted center" data-testid="invite-reason">
-              {info && !info.valid ? info.reason : "Enter the code from your invite."}
+              {info && !info.valid ? `${info.reason} ${/used|expired|withdrawn/i.test(info.reason ?? "") ? "You can type another code here." : "Check each letter and number, then try again."}` : "Enter the code from your invite."}
             </p>
-            <input
-              className="code-input wide mono"
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="XXXX-XXXX-XXXX"
-              aria-label="Invite code"
-              data-testid="invite-code"
-              autoComplete="off"
-              spellCheck={false}
-            />
+            <FieldRow focusKey="INV-code-field" className="invite-code-row">
+              <input
+                className="code-input wide mono"
+                value={code}
+                onChange={(e) => (setInfo(null), setErr(""), setCode(e.target.value.toUpperCase()))}
+                onKeyDown={(e) => e.key === "Enter" && codeFull && void check(code)}
+                placeholder="XXXX-XXXX-XXXX"
+                aria-label="Invite code"
+                data-testid="invite-code"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </FieldRow>
             <FocusSection focusKey="INV-CODE" className="modal-actions" row>
               <Focusable
                 focusKey="INV-check"
                 className="btn btn-pill btn-primary"
                 onEnter={() => check(code)}
-                disabled={code.replace(/[^A-Z0-9]/gi, "").length < 12}
+                disabled={!codeFull}
                 testId="invite-check"
               >
                 Continue
+              </Focusable>
+              <Focusable className="btn btn-pill" focusKey="INV-back" onEnter={() => nav("/profiles", { replace: true })} testId="invite-back">
+                Back
               </Focusable>
             </FocusSection>
           </>

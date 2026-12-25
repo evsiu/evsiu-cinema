@@ -46,6 +46,11 @@ export function prepareStartedAt(key: string, now: number = Date.now(), ttl: num
   save('prepareStarts', live);
   return started;
 }
+/** is this title (any episode of it) being got ready from this device? The server's own word comes with its next answer */
+export function preparingHere(id: string, now: number = Date.now()): boolean {
+  const all = load<PrepareStarts>('prepareStarts', {});
+  return Object.keys(all).some((k) => k.startsWith(`${id}:`) && now - all[k]! < PREPARE_START_TTL_MS);
+}
 /** forget a title's start time (it is ready, or the request failed) */
 export function clearPrepareStart(key: string): void {
   const all = load<PrepareStarts>('prepareStarts', {});

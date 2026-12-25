@@ -3,6 +3,7 @@
 // constructor tables with movement arrows, the latest race (gap, fastest lap, places gained) and its starting grid, and the calendar.
 // Data: source.getF1Season (Jolpica through the BFF). Results are spoilers: with "Hide scores" on, the schedule, countdown and circuit
 // still show but every standing and result waits behind one question. Pure helpers: shared/f1-ui.ts. Design notes: docs/sports-f1-olympics-design.md.
+import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { useMemo, useState } from 'react';
@@ -241,6 +242,7 @@ export function F1Page() {
   const nav = useNavigate();
   const now = useNow();
   const { data, error, reload } = useData(() => source.getF1Season(), [profile?.id], 'f1:season');
+  usePageTitle('Formula 1');
   const [sel, setSel] = useState<string | null>(null);
   const [reveal, setReveal] = useState(false);
   const [pick, setPick] = useState<number | null>(null);
