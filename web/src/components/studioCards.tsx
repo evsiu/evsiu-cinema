@@ -3,6 +3,7 @@
 // The faceless silhouette cutout is gone (people art lives in components/sportsArt.tsx): the card is the team-colour wash, the abbreviation watermark and the score.
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
+import { airsOn } from '../../../shared/networks';
 import { leagueById, type SportGame, type SportSide } from '../../../shared/sports';
 import { leagueMark, type AroundGame } from '../../../shared/sports-live';
 import { heroColors } from './athlete';
@@ -43,7 +44,7 @@ export function BoardInner({ g, league, hide, mine }: { g: SportGame; league: st
       </div>
       <div className="st-ft">
         {!hide && g.state !== 'pre' && <span className="st-mom" role="img" aria-label="Share of the points so far"><i style={{ width: `${Math.round(share * 100)}%` }} /></span>}
-        <span className="st-pbp">{hide ? (g.broadcast ?? g.venue ?? '') : (g.headline ?? g.venue ?? g.broadcast ?? '')}</span>
+        <span className="st-pbp">{[airsOn(g) && `On ${airsOn(g)}`, hide ? g.venue : g.headline ?? g.venue].filter(Boolean).join(' · ')}</span>
       </div>
     </>
   );

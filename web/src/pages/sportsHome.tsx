@@ -16,6 +16,7 @@ import { LeagueLogo } from '../components/sportsArt';
 import { StudioLiveCard } from '../components/studioCards';
 import { HubHeadlines, SkeletonRows, useNow } from './sportsLive';
 import '../styles/sports-b3.css';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 
 const gameHref = (a: AroundGame) => `/sports/game/${encodeURIComponent(a.league)}/${encodeURIComponent(a.game.id)}`;
@@ -46,6 +47,7 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
       </div>
       <Row s={g.sides[0]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[0].score) < lead} />
       <Row s={g.sides[1]} g={g} hide={hide} dim={lead >= 0 && Number(g.sides[1].score) < lead} />
+      {airsOn(g) && <small className="b3-on">{airsOn(g)}</small>}
     </Focusable>
   );
 }
@@ -63,10 +65,10 @@ function MineTile({ a, i, favs, hide }: { a: AroundGame; i: number; favs: Set<st
     <Focusable as="div" focusKey={`HM-${i}`} extraProps={hold} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
       <span className="pe-mine-logo"><Badge s={me} size={52} league={a.league} /></span>
       <b className="b3-tn">{me.short || me.name}</b>
-      <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}</span>
+      <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}{g.state === 'in' && airsOn(g) ? ` · ${airsOn(g)}` : ''}</span>
       <span className={`b3-ts${g.state === 'in' ? ' live' : ''}`}>
         {g.state === 'in' && <i className="b3-livedot" />}
-        {g.state === 'pre' ? `Today ${clock(g.start)}` : hide ? <StateText g={g} hide /> : <><StateText g={g} hide={false} /> · {me.score}–{opp.score}</>}
+        {g.state === 'pre' ? `Today ${clock(g.start)}${airsOn(g) ? ` · ${airsOn(g)}` : ''}` : hide ? <StateText g={g} hide /> : <><StateText g={g} hide={false} /> · {me.score}–{opp.score}</>}
       </span>
     </Focusable>
   );
@@ -80,7 +82,7 @@ function TonightRow({ a, i }: { a: AroundGame; i: number }) {
     <Focusable as="div" focusKey={`HT-${i}`} extraProps={hold} className="b3-trow" onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
       <b className="b3-tt">{clock(a.game.start)}</b>
       <span className="b3-tm">{a.game.sides![0].short || a.game.sides![0].name} v {a.game.sides![1].short || a.game.sides![1].name}</span>
-      <small>{leagueById(a.league)?.short ?? a.league}{a.game.broadcast ? ` · ${a.game.broadcast}` : ''}</small>
+      <small>{leagueById(a.league)?.short ?? a.league}{airsOn(a.game) ? ` · ${airsOn(a.game)}` : ''}</small>
     </Focusable>
   );
 }
