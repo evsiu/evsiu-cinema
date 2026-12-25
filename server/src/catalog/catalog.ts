@@ -14,6 +14,7 @@ import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { baseLang, resolveWant, trailerWant, type TrailerLangSettings } from '../../../shared/trailer-lang';
 import { trackVariant } from '../../../shared/langdetect';
 import { SwrCache, TTL } from '../../../shared/swr';
+import { limiter } from '../../../shared/catalog/plan';
 import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
 import { resumeStart, ticksToSec } from '../../../shared/resume';
@@ -417,6 +418,8 @@ function openingDay(d: CollectionDef, at: Date, date: Date | undefined): Date | 
 /** a trailer pick for a wanted language (shared/trailer-lang.ts) */
 type TrailerLang = { want: string; original?: string };
 const langKey = (kind: 'movie' | 'tv', id: number, l: TrailerLang): string => `${kind}:${id}|${l.want}|${l.original ?? ''}`;
+
+const TILE_SERIES_TTL_MS = 12 * 3600_000;
 
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
@@ -1477,13 +1480,13 @@ export class LiveCatalog {
   }
 
   /** one collection's row for this profile (kids: certifications checked like every catalog row); null = hidden */
-  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; anySeason?: boolean; budgetMs?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
+  async collectionRow(s: Session, id: string, o: { kind?: 'movie' | 'tv'; date?: Date; limit?: number; anySeason?: boolean; budgetMs?: number; concurrency?: number } = {}): Promise<{ row: Row | null; partial: boolean }> {
     const svc = this.collections;
     if (!svc) return { row: null, partial: false };
     // a collection's own page (and the seasonal list built from them) waits for the real answer on a cold cache (right after a restart a
     // Home-sized budget answered "0 titles" and the Christmas page and seasonal list came back empty); Home lanes keep the short budget
     const deadline = Date.now() + Math.max(this.speed.homeBudgetMs, o.budgetMs ?? 0);
-    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, anySeason: o.anySeason, ...b }).then((x) => (x ? [x] : [])), deadline);
+    const r = await this.mergedRows(s, (b) => svc.row(id, { kids: s.profile.isKids, kidsMaxCert: s.profile.maxCert, kind: o.kind, date: o.date, limit: o.limit, anySeason: o.anySeason, ...b, ...(o.concurrency ? { concurrency: o.concurrency } : {}) }).then((x) => (x ? [x] : [])), deadline);
     const row = r.rows[0] ? this.localizeTrailers(s, { hero: [], rows: [r.rows[0]] }).rows[0] : undefined;
     return { row: row ? { ...row, seeAll: `/collections/${id}` } : null, partial: r.partial };
   }
@@ -1500,6 +1503,9 @@ export class LiveCatalog {
 
   /** a film's TMDB collection (film series), remembered for a week: a tile's series rows read hundreds of films and the answer rarely changes */
   private filmSeries = new Map<number, { at: number; col: number | null }>();
+  /** the tiles' film series: a cache of their own, so the full page cache can't push them out before their 12 h are over */
+  private readonly tileCache = new SwrCache(undefined, 500);
+  private readonly tileLim = limiter(2);
   private async seriesOf(tmdbId: number): Promise<number | null> {
     const hit = this.filmSeries.get(tmdbId);
     if (hit && Date.now() - hit.at < 7 * 86_400_000) return hit.col;
@@ -1514,22 +1520,32 @@ export class LiveCatalog {
    * to (The Avengers, Iron Man, Toy Story …), each a row of every released part in release order, from TMDB's own records, so a new
    * film joins its row the day TMDB lists it and nothing is typed by hand. Only a series with at least two of the tile's films makes a
    * row; the biggest first. The tile's films are read from the same collections as its page (their 400 most popular), once per 12 h.
+   *
+   * This is thousands of TMDB reads for all the tiles, and an extra on the page, so it never runs wide: two tiles at a time in all
+   * (whoever asks: a person going from tile to tile, the warm-up, 48 answers that expire together), one of them the warm-up at most, few
+   * reads each. 25 Dec 2026: with no such limit, the server got no new picture for 8 minutes after a restart. `gentle` = the warm-up: it
+   * waits for a new answer instead of taking the expired one, so its tiles really go one after the other, and it leaves gaps.
    */
-  async tileSeries(s: Session, tileId: string): Promise<{ rows: Row[] }> {
+  async tileSeries(s: Session, tileId: string, o: { gentle?: boolean } = {}): Promise<{ rows: Row[] }> {
     const brand = BRANDS.find((b) => b.id === tileId);
     if (!brand || !brand.collections?.length || !this.sharedTmdb || !this.seerr || (s.profile.isKids && !brand.kids)) return { rows: [] };
     const key = `tile-series:${tileId}:${s.profile.isKids ? `k${s.profile.maxCert ?? ''}` : 'a'}`;
     let whole = true;
-    const answer = await this.cache.get(key, 12 * 3600_000, async () => {
-      const reads = await Promise.all(brand.collections!.map((id) => this.collectionRow(s, id, { limit: 400, budgetMs: 20_000 }).catch(() => null)));
+    const answer = await this.tileCache.get(key, TILE_SERIES_TTL_MS, () => this.tileLim(async () => {
+      const reads: ({ row: Row | null; partial: boolean } | null)[] = [];
+      for (const id of brand.collections!) reads.push(await this.collectionRow(s, id, { limit: 400, budgetMs: 60_000, concurrency: o.gentle ? 2 : 4 }).catch(() => null));
       whole = reads.every((r) => r && !r.partial);
       const films = new Map<number, TitleSummary>();
       for (const r of reads) for (const it of r?.row?.items ?? []) if (it.title.kind === 'movie' && it.title.tmdbId) films.set(it.title.tmdbId, it.title);
       const pick = [...films.values()].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0)).slice(0, 400);
       const count = new Map<number, number>();
-      for (let i = 0; i < pick.length; i += 8) {
-        const cols = await Promise.all(pick.slice(i, i + 8).map((t) => this.seriesOf(t.tmdbId!).catch(() => null)));
+      const wide = o.gentle ? 2 : 4;
+      for (let i = 0; i < pick.length; i += wide) {
+        const some = pick.slice(i, i + wide);
+        const known = some.every((t) => this.filmSeries.has(t.tmdbId!));
+        const cols = await Promise.all(some.map((t) => this.seriesOf(t.tmdbId!).catch(() => null)));
         for (const c of cols) if (c) count.set(c, (count.get(c) ?? 0) + 1);
+        if (o.gentle && !known) await new Promise((r) => setTimeout(r, 50));
       }
       const ids = [...count.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([c]) => c);
       const rows: Row[] = [];
@@ -1557,9 +1573,9 @@ export class LiveCatalog {
         rows.push({ id: `series-${c}`, title: col.name.replace(/\s+collection$/i, ''), layout: 'poster', items: items.map((title) => ({ title })), seeAll: `/collection/col-${c}` });
       }
       return { rows };
-    });
+    }), o.gentle ? TILE_SERIES_TTL_MS : Infinity);
     // worked out from lists that were still being built: right for now, but not the answer for the next 12 hours
-    if (!whole) this.cache.invalidateWhere((k) => k === key);
+    if (!whole) this.tileCache.invalidateWhere((k) => k === key);
     return answer;
   }
 
@@ -1599,15 +1615,19 @@ export class LiveCatalog {
     return this.keeper;
   }
 
-  /** build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes are then a cache hit */
+  /**
+   * build today's in-season collection rows (adults and each kids ceiling) ahead of the first visit: the season tiles and lanes (20 titles),
+   * then the season pages behind those tiles (100, what web Brand.tsx asks for: a row is kept per day and length, so the short one didn't
+   * help, and the first Christmas page after midnight on 25 Dec 2026 ran out of time and came up empty)
+   */
   async warmSeasonal(ceilings: string[] = []): Promise<number> {
     const svc = this.collections;
     if (!svc) return 0;
     const now = new Date();
-    const jobs = [
-      ...seasonShelfCollections(now).map((d) => () => svc.row(d.id, { limit: 20, date: openingDay(d, now, undefined) })),
-      ...ceilings.flatMap((c) => seasonShelfCollections(now, { kids: true }).map((d) => () => svc.row(d.id, { kids: true, kidsMaxCert: c, limit: 20, date: openingDay(d, now, undefined) }))),
-    ];
+    const jobs = [20, 100].flatMap((limit) => [
+      ...seasonShelfCollections(now).map((d) => () => svc.row(d.id, { limit, date: openingDay(d, now, undefined) })),
+      ...ceilings.flatMap((c) => seasonShelfCollections(now, { kids: true }).map((d) => () => svc.row(d.id, { kids: true, kidsMaxCert: c, limit, date: openingDay(d, now, undefined) }))),
+    ]);
     let n = 0;
     for (let i = 0; i < jobs.length; i += 3) n += (await Promise.all(jobs.slice(i, i + 3).map((j) => j().then((r) => (r ? 1 : 0), () => 0)))).reduce<number>((a, b) => a + b, 0);
     return n;
@@ -5707,14 +5727,19 @@ export class LiveCatalog {
    * those out reads hundreds of films, and the first person to open Crunchyroll after a restart waited 25 s for it (24 Dec 2026).
    */
   brandsWarmedAt: number | null = null;
-  async warmBrands(): Promise<void> {
+  /** one run at a time: the half-hour tick must not start a second one beside a long first (25 Dec 2026) */
+  warmBrands(): Promise<void> {
+    return (this.warmingBrands ??= this.readBrands().finally(() => (this.warmingBrands = null)));
+  }
+  private warmingBrands: Promise<void> | null = null;
+  private async readBrands(): Promise<void> {
     const svc = this.collections;
     if (!svc) return;
     const ids = [...new Set(BRANDS.flatMap((b) => b.collections))];
     for (let i = 0; i < ids.length; i += 2) await Promise.all(ids.slice(i, i + 2).map((id) => svc.row(id, { limit: 100 }).catch(() => null)));
     if (this.cfg.jellyfinApiKey) {
       const s: Session = { id: 'warm-tiles', token: this.cfg.jellyfinApiKey, userId: '', username: '', profile: { id: '', name: '', isKids: false } as Session['profile'] };
-      for (const b of [...BRANDS].sort((x, y) => Number(!!y.major) - Number(!!x.major))) await this.tileSeries(s, b.id).catch(() => null);
+      for (const b of [...BRANDS].sort((x, y) => Number(!!y.major) - Number(!!x.major))) await this.tileSeries(s, b.id, { gentle: true }).catch(() => null);
     }
     this.brandsWarmedAt = Date.now();
   }
@@ -5758,7 +5783,7 @@ export class LiveCatalog {
   }
 
   /** the shared catalog caches (discover lists, trending, Netflix title matches, people) as of now, for a restart */
-  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:', 'tile-series:'];
+  private static PERSIST = ['cat:', 'seerr:discover', 'seerr:trending', 'seerr:recommendations', 'seerr:person', 'seerr:combinedCredits', 'seerr:upcomingMovies', 'seerr:collection', 'picks:'];
   private get persistFile(): string {
     return join(this.cfg.cacheDir, 'catalog-cache.json');
   }
@@ -5770,14 +5795,14 @@ export class LiveCatalog {
   private persistedSig = '';
   async persistCaches(): Promise<number> {
     try { this.collections?.persistRows(this.rowStore); } catch { /* best effort */ }
-    const entries = this.cache.entries(LiveCatalog.PERSIST);
+    const entries = [...this.cache.entries(LiveCatalog.PERSIST), ...this.tileCache.entries(['tile-series:'])];
     if (!entries.length) return 0;
     const nf = this.merged?.netflixSnapshot() ?? null;
-    const sig = createHash('sha1').update(entries.map((e) => `${e.key}\u0000${e.at}`).join('\u0001')).update(`|${nf?.refreshAt ?? ''}|${nf ? 1 : 0}`).digest('hex');
+    const sig = createHash('sha1').update(entries.map((e) => `${e.key}\u0000${e.at}`).join('\u0001')).update(`|${nf?.refreshAt ?? ''}|${nf ? 1 : 0}|${this.filmSeries.size}`).digest('hex');
     if (sig === this.persistedSig) return 0;
     await mkdir(this.cfg.cacheDir, { recursive: true });
     const tmp = `${this.persistFile}.${process.pid}.tmp`;
-    await writeFile(tmp, JSON.stringify({ v: 1, at: Date.now(), entries, netflix: nf }));
+    await writeFile(tmp, JSON.stringify({ v: 1, at: Date.now(), entries, netflix: nf, films: [...this.filmSeries].map(([id, f]) => [id, f.col, f.at]) }));
     await rename(tmp, this.persistFile);
     this.persistedSig = sig;
     return entries.length;
@@ -5788,11 +5813,14 @@ export class LiveCatalog {
     try { this.collections?.restoreRows(this.rowStore); } catch { /* best effort */ }
     const raw = await readFile(this.persistFile, 'utf8').catch(() => null);
     if (!raw) return 0;
-    const j = JSON.parse(raw) as { v: number; entries: { key: string; value: unknown; at: number }[]; netflix?: unknown };
+    const j = JSON.parse(raw) as { v: number; entries: { key: string; value: unknown; at: number }[]; netflix?: unknown; films?: [number, number | null, number][] };
     if (j.v !== 1) return 0;
     const maxAge = 7 * 86_400_000;
     let n = 0;
-    for (const e of j.entries) if (Date.now() - e.at < maxAge && LiveCatalog.PERSIST.some((p) => e.key.startsWith(p))) {
+    for (const [id, col, at] of j.films ?? []) if (!this.filmSeries.has(id)) this.filmSeries.set(id, { col, at });
+    for (const e of j.entries) if (e.key.startsWith('tile-series:')) {
+      if (Date.now() - e.at < maxAge) this.tileCache.seed(e.key, e.value, e.at), n++;
+    } else if (Date.now() - e.at < maxAge && LiveCatalog.PERSIST.some((p) => e.key.startsWith(p))) {
       this.cache.seed(e.key, e.value, e.at);
       n++;
     }
