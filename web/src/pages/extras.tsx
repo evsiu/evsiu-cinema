@@ -1,7 +1,7 @@
 // Apple TV parity pages (code-split): Multiview, phone-as-remote, Collections.
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { multiviewMax } from '../../../shared/quality/caps';
+import { multiviewMax, multiviewStart } from '../../../shared/quality/caps';
 import type { ImageRef, PlaybackSession, RemoteCommand, RemoteDevice } from '../../../shared/types';
 import { load, save } from '../data/store';
 import { useApp, useData } from '../app/context';
@@ -40,7 +40,7 @@ export function MultiviewPage() {
   const nav = useNavigate();
   const [qs] = useSearchParams();
   const cls = source.caps().cls;
-  const max = multiviewMax(cls);
+  const max = multiviewMax(source.caps());
   const ids = [...new Set((qs.get('ids') ?? '').split(',').filter(Boolean))].slice(0, max);
   // one entry per picture on screen: its session, or why it can't play (shown on that tile — never a silent blank). Kept by id, so adding or
   // swapping one picture leaves the others playing
@@ -98,7 +98,7 @@ export function MultiviewPage() {
     if (c > 0) setMute(false);
     try { localStorage.setItem('mv.volume', String(c)); } catch { /* private mode */ }
   };
-  const [decoders, setDecoders] = useState<number>(() => (cls === 'tizen' ? Number(load<number>('mv.decoders', 1)) || 1 : max));
+  const [decoders, setDecoders] = useState<number>(() => (cls === 'tizen' ? Number(load<number>('mv.decoders', 1)) || 1 : multiviewStart(source.caps())));
   const [tick, setTick] = useState(0);
   const [retry, setRetry] = useState(0);
   const started = tiles.some((t) => t.s || t.error);

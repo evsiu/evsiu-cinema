@@ -133,7 +133,7 @@ export function LivePage() {
   // takes the focus then, so the remote never starts on a control that is not there
   const none = channels.length === 0;
   useInitialFocus(data ? (tab === 'guide' && !none ? 'GUIDE' : tab === 'channels' && !none ? 'CHT-0' : `LIVE-TAB-${tab}`) : null, [!!data, tab]);
-  const max = multiviewMax(source.caps().cls);
+  const max = multiviewMax(source.caps());
   const mvIds = (data ?? []).filter((c) => c.favorite && !c.dead).slice(0, max);
   const chosen = mvPicks();
   const mvList = chosen.length ? chosen : (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);

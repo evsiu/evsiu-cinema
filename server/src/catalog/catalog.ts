@@ -113,6 +113,7 @@ import { guideDiskCopy } from '../live/guidedisk';
 import type { PlaybackInfoResponse, UserDto } from '../upstream/jellyfin';
 import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, TranscodePrestarter } from '../playback/play-latency';
 import type { MediaCaps } from '../../../shared/quality/caps';
+import { awayLimit } from '../../../shared/quality/away';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, movieKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
@@ -265,6 +266,8 @@ export interface PlayOptions {
   original?: boolean;
   /** client link estimate (passive sampling / small probe) */
   rClientMbps?: number;
+  /** the line to this server as the device measured it with a real transfer (never a guess): shared/quality/away.ts */
+  lineMbps?: number;
   /** the last session failed to decode (or the device has no HEVC): live channels must not be an HEVC-only source */
   avc?: boolean;
   /** the client's player hit a damaged spot in the direct-played file: Jellyfin remuxes it to HLS (ffmpeg reads past what the
@@ -4052,7 +4055,8 @@ export class LiveCatalog {
     s.lastCaps = caps;
     // remote clients (Tailscale / tunnel) get the profile's remote bitrate cap (the home upload is 18 Mbps in total)
     // (Streaming quality = Original lifts it: never lowered unless the person picks it)
-    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? this.cfg.profileDefaults.remoteMbps : undefined;
+    // (the default is lifted for a device whose measured line to this server is faster than a home upload: shared/quality/away.ts)
+    const remoteLimit = s.remote ? this.state.meta(s.userId)?.remoteMbps ?? awayLimit(this.cfg.profileDefaults.remoteMbps, o.lineMbps) : undefined;
     const remoteCap = o.original ? undefined : remoteLimit;
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
@@ -4070,10 +4074,10 @@ export class LiveCatalog {
       // phone's memory, nor carried on from where it stopped. The TV app's saver can (wholeFile), and picks the sound track when it plays
       if ((o.noDirect || (o.download && !o.wholeFile) || compAsk) && !isLive) return true;
       if (o.download) return false;
-      if (isLive || audioIndex === undefined || nativePlayer) return false;
+      if (isLive || nativePlayer) return false;
       const auds = (chosenSource?.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
-      const def = auds.find((x) => x.IsDefault) ?? auds[0];
-      return !!def && def.Index !== audioIndex;
+      if (audioIndex === undefined) return !!auds.length && playedOf(auds, caps) === undefined;
+      return !!auds.length && playedOf(auds, caps) !== audioIndex;
     })();
     const cacheOff = isLive || process.env.PBINFO_CACHE === 'off';
     const hlsHit = cacheOff ? undefined : this.pbHlsCache.get(pbKey);
@@ -4146,8 +4150,7 @@ export class LiveCatalog {
       const m0 = info.MediaSources?.[0];
       if (m0 && (m0.SupportsDirectPlay || (m0.SupportsDirectStream && !m0.TranscodingUrl))) {
         const auds = (m0.MediaStreams ?? item.MediaStreams ?? []).filter((x) => x.Type === 'Audio');
-        const def = auds.find((x) => x.IsDefault) ?? auds[0];
-        if (def && def.Index !== audioIndex) info = await askInfo(startSec, true);
+        if (auds.length && playedOf(auds, caps) !== audioIndex) info = await askInfo(startSec, true);
       }
     }
     const src = info.MediaSources?.[0];
@@ -6031,6 +6034,13 @@ function cachedSeerr(seerr: SeerrClient, cache: SwrCache): SeerrClient {
 
 function groupFrom(g: { GroupId?: string; GroupName?: string; State?: string; Participants?: string[] }): WatchGroup {
   return { id: g.GroupId ?? '', name: g.GroupName ?? 'Watch together', participants: g.Participants ?? [], state: (g.State as WatchGroup['state']) ?? 'Idle' };
+}
+
+/** The sound track a player takes from a file played as it is: the one marked default, else the first. Which of the two an
+ *  LG's own player takes is not documented, so there only a file whose first track is also its default counts (undefined: not direct). */
+export function playedOf(auds: { Index?: number; IsDefault?: boolean }[], caps: Pick<MediaCaps, 'tvEngine'>): number | undefined {
+  const def = auds.find((x) => x.IsDefault) ?? auds[0];
+  return caps.tvEngine && def !== auds[0] ? undefined : def?.Index;
 }
 
 /** a stable key for a device's capabilities (PlaybackInfo cache) */

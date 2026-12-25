@@ -34,7 +34,7 @@ export function useSubtileEnv(): SubtileEnv {
       favoriteTeams: settings.favoriteTeams ?? [],
       setFavoriteTeams: (next) => setSettings({ ...settingsRef.current, favoriteTeams: next }),
       changed: bump,
-      addToMultiview: (id, name) => void import('../app/multiview').then((m) => m.addToMultiview(id, name, source.caps().cls, toast, (path) => nav(path)), () => toast('Couldn’t add it. Try again', 'err')), // (loaded when picked)
+      addToMultiview: (id, name) => void import('../app/multiview').then((m) => m.addToMultiview(id, name, source.caps(), toast, (path) => nav(path)), () => toast('Couldn’t add it. Try again', 'err')), // (loaded when picked)
     }),
     [nav, toast, profile?.isKids, settings.spoilerFree, settings.favoriteTeams, setSettings, source, bump],
   );

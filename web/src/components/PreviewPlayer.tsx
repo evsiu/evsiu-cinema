@@ -5,6 +5,7 @@ import { detectBars, fillTransform } from '../../../shared/letterbox';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CinemaSource, TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { tvEngine } from '../player/engineFacts';
 import { attachStream, needsHlsJs } from '../player/hls';
 import { noteVp9Failed, vp9DecodeFailed, vp9Reason, type PreviewSurface } from './previewQuality';
 import { sendClientLog } from '../app/crumbs';
@@ -30,8 +31,8 @@ const YT_POLL_MS = 250;
 /** preview sound is ramped in / out over 400 ms (to Settings → Preview volume, default 60) */
 const SOUND_RAMP_MS = 400;
 const tvLike = () => /Tizen|Web0S|webOS/i.test(navigator.userAgent) || document.documentElement.classList.contains('layout-tv');
-/** an engine whose <video> frames can't be drawn onto a canvas (Android web views: the frame lives in a GPU-only image) */
-const noFrameRead = (): boolean => nativeTv() || (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent));
+/** an engine whose <video> frames can't be drawn onto a canvas (Android web views: the frame lives in a GPU-only image; an LG TV draws it itself) */
+const noFrameRead = (): boolean => nativeTv() || tvEngine() || (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent));
 let previewReports = 0;
 /** the clip's picture end (s), asked again past the status cache: the server measures it once a clip is complete */
 async function freshEnd(source: CinemaSource, t: TitleSummary, surface: PreviewSurface): Promise<number | undefined> {

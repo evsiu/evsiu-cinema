@@ -32,6 +32,7 @@ import type {
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
+import { countedAway } from '../../app/boot';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
 import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
@@ -938,19 +939,28 @@ export class LiveSource implements CinemaSource {
     const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
     const held = pending(localStorage, Date.now(), this.profileKey()).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
-    return Promise.all([capsP, held]).then(([base]) => {
+    const line = opts.extra === 'trailer' || opts.preview || eff.quality === 'original' ? Promise.resolve(null) : this.awayLine();
+    return Promise.all([capsP, line, held]).then(([base, lineMbps]) => {
       const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
       const askedAt = performance.now();
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, ...(lineMbps ? { lineMbps: Math.round(lineMbps) } : {}), caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
         notePlay(s, askedAt);
         return s;
       });
     });
+  }
+
+  /** Counted as away from home, a play is limited to a small bitrate: the line is measured once (≤ 1 s, ≤ 4 MB) so that a TV on
+   *  another network of the same house is not (shared/quality/away.ts). At home nothing is measured. */
+  private async awayLine(): Promise<number | null> {
+    if (!countedAway() || !this.session) return null;
+    if (linkSampler.lineMbps === null) await Promise.race([this.clientLinkMbps({ probe: true, force: true }), new Promise<void>((r) => setTimeout(r, 1500))]).catch(() => undefined);
+    return linkSampler.lineMbps;
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */

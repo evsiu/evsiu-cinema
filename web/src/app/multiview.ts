@@ -1,5 +1,5 @@
 // What this visit chose for Multiview ("Add to Multiview" on a held channel or game). Kept for the tab only: a set of live games is about today.
-import { multiviewMax, type ClientClass } from '../../../shared/quality/caps';
+import { multiviewMax, type MediaCaps } from '../../../shared/quality/caps';
 
 const KEY = 'evsiu.mv.picks';
 
@@ -21,8 +21,8 @@ export function saveMvPicks(ids: string[]): void {
 export const mvPath = (ids: string[]) => `/multiview?ids=${ids.map(encodeURIComponent).join(',')}`;
 
 /** put a channel (or a recording) into Multiview; says what happened and offers to open it */
-export function addToMultiview(id: string, name: string, cls: ClientClass, toast: (text: string, kind?: 'ok' | 'info' | 'err', action?: { label: string; run: () => void; ms?: number }) => void, go: (path: string) => void): void {
-  const max = multiviewMax(cls);
+export function addToMultiview(id: string, name: string, caps: Pick<MediaCaps, 'cls' | 'tvEngine'>, toast: (text: string, kind?: 'ok' | 'info' | 'err', action?: { label: string; run: () => void; ms?: number }) => void, go: (path: string) => void): void {
+  const max = multiviewMax(caps);
   const cur = mvPicks();
   const open = { label: 'Open Multiview', run: () => go(mvPath(mvPicks())) };
   if (cur.includes(id)) return toast(`${name} is already in Multiview`, 'info', open);

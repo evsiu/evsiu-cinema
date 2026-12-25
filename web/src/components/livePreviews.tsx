@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { multiviewMax } from '../../../shared/quality/caps';
 import type { PlaybackSession } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { tvEngine } from '../player/engineFacts';
 import { attachStream } from '../player/hls';
 import { FIRST_FRAME_BUDGET_MS, pickPreviewLevel } from './livePreviewPlan';
 import { noteAutoplayBlocked, useDocVisible, usePreviewGrant, usePreviewPolicy } from './previewBudget';
@@ -22,7 +23,7 @@ const STALL_FAIL_MS = 15_000;
 export function usePreviewBudget(): number {
   const { source } = useApp();
   const p = usePreviewPolicy();
-  return Math.min(p.max, multiviewMax(source.caps().cls));
+  return Math.min(p.max, multiviewMax(source.caps()));
 }
 
 /**
@@ -34,7 +35,7 @@ export function useLivePreviews(owner: string, wanted: string[], onScreen: boole
   const { source } = useApp();
   const policy = usePreviewPolicy();
   const visible = useDocVisible();
-  const budget = Math.min(policy.max, multiviewMax(source.caps().cls));
+  const budget = Math.min(policy.max, multiviewMax(source.caps()));
   const run = onScreen && visible && policy.mode === 'stream' && budget > 0;
   const cand = run ? wanted.filter((id) => !failures.failed.has(id)) : [];
   const { granted, bump } = usePreviewGrant(owner, cand, budget);
@@ -97,6 +98,8 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
     v.disablePictureInPicture = true;
     (v as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
     type RvfcVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    /** the engine's word that a frame was painted; a TV that draws the picture itself has the call and never answers it (engineFacts.ts) */
+    const framesCall = () => (tvEngine() ? undefined : (v as RvfcVideo).requestVideoFrameCallback);
     /** the picture is on (cleared by a stall): while it is off, every presented frame is a chance to turn it on */
     let on = false;
     const shown = (): boolean => {
@@ -115,7 +118,7 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
     // 'playing' may never come (a stream that starts and never stalls), so the watch goes on frame by frame until the picture is shown.
     const arm = () => {
       if (armed || dead) return;
-      const r = (v as RvfcVideo).requestVideoFrameCallback;
+      const r = framesCall();
       if (r) {
         armed = true;
         r.call(v, () => {
@@ -128,10 +131,10 @@ export function PreviewVideo({ session, onFail, onFrame, sound }: { session: Pla
       clearTimeout(stallTimer);
       clearTimeout(deadTimer);
       arm();
-      if (!(v as RvfcVideo).requestVideoFrameCallback && v.currentTime > 0) shown();
+      if (!framesCall() && v.currentTime > 0) shown();
     };
     const onTime = () => {
-      if (!(v as RvfcVideo).requestVideoFrameCallback) {
+      if (!framesCall()) {
         if (v.currentTime > 0.05) shown();
       } else if (!on) arm();
     };

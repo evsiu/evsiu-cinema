@@ -140,6 +140,8 @@ test('TV keyboard languages: pinyin picks a character, Hangul builds syllables, 
   await signIn(page);
   await page.goto('/search?layout=tv');
   await expect(page.getByTestId('kb-lang')).toHaveText('EN');
+  // the page puts the ring on "a" as it opens: moved before that, it went back to "a" and OK typed the letter
+  await expect(page.getByTestId('kb-a')).toHaveAttribute('data-focused', 'true');
   const tap = async (k: string) => {
     await page.evaluate((key) => (window as unknown as { __evsiuNav: { setFocus: (k: string) => void } }).__evsiuNav.setFocus(key), `KEY-${k}`);
     await page.waitForTimeout(60);

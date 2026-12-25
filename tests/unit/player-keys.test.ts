@@ -39,6 +39,8 @@ describe('classifyKey', () => {
     expect(classifyKey(ev('Unidentified', 412), true)).toBe('rew');
     expect(classifyKey(ev('Unidentified', 417), true)).toBe('ff');
     expect(classifyKey(ev('Unidentified', 461), true)).toBe('back');
+    expect(classifyKey(ev('Unidentified', 33), true)).toBe('chup');
+    expect(classifyKey(ev('Unidentified', 34), true)).toBe('chdown');
     // the arrows stay arrows on the TV
     expect(classifyKey(ev('ArrowUp', 38), true)).toBe('up');
   });

@@ -95,6 +95,14 @@ export function initSpatialNav(): void {
     moved += Math.abs(e.movementX) + Math.abs(e.movementY);
     if (moved > 24) html.classList.remove('kbd');
   }, true);
+  // a TV's pointer (LG's Magic Remote, an air mouse) moves the ring: hover styles are off on a TV, so pointing at a tile showed nothing until it
+  // was clicked. What it points at becomes the ring's control, without a scroll (the row would run away under the pointer), and an arrow
+  // pressed next starts from there. A page scrolling under a pointer that rests moves nothing.
+  if (isTV) window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !(e.movementX || e.movementY)) return;
+    const at = (e.target as Element | null)?.closest?.('[data-fk]');
+    if (at && !at.closest('[data-nofocus]')) syncRingToPointer(at.getAttribute('data-fk') ?? undefined);
+  }, { capture: true, passive: true });
   // round 10 (TV audit): typing in a text field — OK / Enter submits its form, ←/→ move the caret — never reach the
   // D-pad engine (it listens on window). Before, OK in the password sheet re-pressed the profile tile behind it and
   // cleared the field, so a password profile couldn't sign in with a remote. ↑/↓ still leave the field.
