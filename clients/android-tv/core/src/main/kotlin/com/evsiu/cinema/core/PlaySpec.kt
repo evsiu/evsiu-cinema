@@ -18,6 +18,8 @@ data class TrackSpec(
     val dup: Boolean = false,
     /** text subtitles in windows around the playhead (core/CueWindows.kt), absolute; null = only the whole track */
     val cues: String? = null,
+    /** tracks of the same language and dialect share it (core/SubtitleMenu.kt); null = an older web build */
+    val group: String? = null,
 )
 
 data class SegmentSpec(val type: String, val startSec: Double, val endSec: Double)
@@ -43,6 +45,8 @@ data class PlayPrefs(
     val subtitleStyle: String? = null,
     /** the profile's audio language ("en") or "orig" = the file's own audio */
     val audioLang: String? = null,
+    /** needed | always | off: when subtitles show by themselves. Sent by a web build that also saves the subtitle choices made here; null = it does not */
+    val subtitleMode: String? = null,
 )
 
 data class LiveProgramSpec(val title: String, val startMs: Long, val endMs: Long, val id: String? = null, val timerId: String? = null)
@@ -151,6 +155,8 @@ data class PlaySpec(
     val offlineId: String? = null,
     /** a test or measurement play: nothing it does is a place to come back to (SpotKeeper keeps none) */
     val untracked: Boolean = false,
+    /** the end of this title shows a card instead of closing; null = close (an older web build, trailers) */
+    val endCard: EndCardSpec? = null,
 ) {
     val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
@@ -173,6 +179,7 @@ data class PlaySpec(
                     dup = m.bool("dup") ?: false,
                     // (a picture track's windows are .sup files, for the web player)
                     cues = if (m.str("format") == "pgs") null else CueWindows.absolute(m.str("cues"), url),
+                    group = m.str("group"),
                 )
             }
             val qp = o["qualityPath"].obj()
@@ -224,12 +231,14 @@ data class PlaySpec(
                 party = o.bool("party") ?: false,
                 offlineId = o.str("offline")?.takeIf { OfflineCopy.SAFE_ID.matches(it) },
                 untracked = o.bool("untracked") ?: false,
+                endCard = o["endCard"].obj()?.let { EndCardSpec(it.bool("film") ?: false) },
                 prefs = if (pp == null) PlayPrefs() else PlayPrefs(
                     flow = pp.bool("flow") ?: false,
                     autoplayNext = pp.bool("autoplayNext") ?: true,
                     stillWatching = pp.bool("stillWatching") ?: false,
                     subtitleSize = pp.str("subtitleSize"),
                     subtitleStyle = pp.str("subtitleStyle"),
+                    subtitleMode = pp.str("subtitleMode"),
                     audioLang = pp.str("audioLang"),
                 ),
             )
@@ -249,6 +258,12 @@ object PlayerEvents {
 
     /** another audio track of the same file was picked (`audioIndex`) */
     const val AUDIO = "audio"
+
+    /** subtitles were picked (`subtitleIndex`, -1 = off): remembered for this title */
+    const val SUBTITLE = "subtitle"
+
+    /** a subtitle setting was changed in the player (`key`, `value`): saved in the profile */
+    const val SETTING = "setting"
 
     /** live: the viewer zapped; `channelId` says where. The activity stays open (tuning) until the web app hands over the new session, or `closePlayer()` */
     const val ZAP = "zap"
