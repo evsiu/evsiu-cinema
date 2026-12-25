@@ -217,6 +217,7 @@ test('TV remote: Right enters the open category, Left from its rows returns to i
 // 22 Dec 2026 (Edison, Zidoo): only the first group of a page could be reached; Down into the second one was swallowed because the side list sat level with it
 for (const ids of [['notifications', 'playback', 'appearance', 'family'], ['install', 'stats', 'server', 'about']]) {
   test(`TV remote: every control of ${ids.join(', ')} is reached with the arrows alone, and Up leads back to the top bar`, async ({ page }) => {
+    test.setTimeout(180_000); // hundreds of presses: 72 to 78 s of the usual 90 on Firefox in CI, so a slower machine ran out of time
     await signIn(page);
     const key = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-fk') ?? '');
     const press = async (k: string) => {
