@@ -73,6 +73,8 @@ jobs:
       fail-fast: false
       matrix:
         image: ['debian:12', 'debian:13', 'ubuntu:26.04', 'fedora:latest']
+        # Fedora's Docker starts through systemd only, as on a real computer
+        include: [{ image: 'fedora:latest', systemd: true }]
     steps:
       - uses: actions/checkout@v6
         with: { ref: '${{ env.SHA }}' }
@@ -80,7 +82,15 @@ jobs:
         run: |
           for b in 200000000 100000000 25000000; do curl -s -o /dev/null -m 20 -w "$b: %{http_code} %{size_download}\n" "https://speed.cloudflare.com/__down?bytes=$b" || true; done
           curl -fsS -o /dev/null -m 60 'https://speed.cloudflare.com/__down?bytes=25000000'
-      - run: |
+      - if: matrix.systemd
+        run: |
+          printf 'FROM ${{ matrix.image }}\nRUN dnf -y -q install systemd\nCMD ["/sbin/init"]\n' | docker build -q -t box -
+          docker run -d --name box --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp -v "$PWD/deploy/home/install.sh:/install.sh:ro" -v /var/lib/docker -e EVSIU_REF=$SHA box
+          sleep 5
+          docker exec box bash -c 'cat /install.sh | bash -s -- --yes 2>&1 | sed "/2\/6/q"' | tee out.txt
+          grep -q '2/6' out.txt || { docker exec box journalctl -u docker --no-pager | tail -20; exit 1; }
+      - if: ${{ !matrix.systemd }}
+        run: |
           docker run --rm --privileged -v "$PWD/deploy/home/install.sh:/install.sh:ro" -v /var/lib/docker -e EVSIU_REF=$SHA ${{ matrix.image }} \
             bash -c 'command -v ip >/dev/null; cat /install.sh | bash -s -- --yes 2>&1 | sed "/2\/6/q"' | tee out.txt
           grep -q '2/6' out.txt

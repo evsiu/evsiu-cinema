@@ -38,6 +38,12 @@ done
 if [ -z "$id" ]; then no "a film put in the library never shows up in Jellyfin"
 else
   ok "a film put in the library shows up"
+  # Jellyfin only knows how long a film is once it has read the file, and refuses to convert it before that
+  for _ in $(seq 1 30); do
+    curl -fsS -X POST "$jf/Items/$id/PlaybackInfo" -H "Authorization: MediaBrowser Token=\"$key\"" -H 'Content-Type: application/json' -d '{}' 2>/dev/null | grep -q '"RunTimeTicks":[1-9]' && break
+    curl -fsS -X POST "$jf/Items/$id/Refresh?metadataRefreshMode=FullRefresh&imageRefreshMode=None" -H "Authorization: MediaBrowser Token=\"$key\"" || true
+    sleep 3
+  done
   q="DeviceId=check&MediaSourceId=$id&VideoCodec=h264&AudioCodec=aac&VideoBitrate=2000000&AudioBitrate=192000&MaxAudioChannels=2&SegmentContainer=ts&PlaySessionId=check$RANDOM&ApiKey=$key"
   seg=$(curl -fsS "$jf/Videos/$id/main.m3u8?$q" | grep -m1 '^hls1')
   t=$(date +%s)
@@ -45,6 +51,7 @@ else
   else
     no "Jellyfin can't convert video on this computer"
     f=$(ls -t "$data"/config/jellyfin/log/FFmpeg* 2>/dev/null | head -1); [ -z "$f" ] || { grep -o '"\?/.*ffmpeg.*' "$f" | head -1 | cut -c1-900; tail -8 "$f"; }
+    grep -h '\[ERR\]' "$data"/config/jellyfin/log/log_*.log 2>/dev/null | tail -3 | cut -c1-600
   fi
 fi
 rm -rf "$film"

@@ -180,6 +180,8 @@ export function bazarrFake(spec: SpecValidator, apiKey: string) {
         (state.settings[section] ??= {})[key] = v;
       }
     }
+    // The real one (1.6.2, sonarr/info.py) rewrites "/" as "" as soon as it calls Radarr/Sonarr.
+    for (const a of ['radarr', 'sonarr']) if (state.settings[a]!.apikey && state.settings[a]!.base_url === '/') state.settings[a]!.base_url = '';
     return { status: 204 };
   });
   s.on('GET', '/api/system/languages/profiles', () => ({ json: state.profiles }));
