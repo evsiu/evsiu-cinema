@@ -235,7 +235,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   // "..." menu > More languages: what copies of this title carry (a film by name + year; a show by its name)
   const langLookup = useMemo(() => (t.kind === 'movie' ? { query: `${t.title} ${t.year ?? ''}`.trim(), kind: 'movie' as const, ...(t.year ? { year: t.year } : {}) } : { query: t.title, kind: 'tv' as const }), [t.kind, t.title, t.year]);
   // resolve-ahead: opening a title that is not on the NAS finds and verifies its release now (nothing is fetched); Play then grabs it at once
-  // away from home the line decides the picture: measured here, once this page's pictures are in, so Play does not wait for it
+  // the line decides the picture (always away from home, at home when the film is converted): measured here, once this page's pictures are in, so Play does not wait for it
   useEffect(() => whenPicturesIn(() => void source.measureLine?.()), [source, t.id]);
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does

@@ -66,11 +66,27 @@ describe('the line is measured ahead of a play', () => {
     vi.mocked(Date.now).mockRestore();
     expect(probes).toBe(2);
   });
-  it('at home nothing is measured', async () => {
+  it('at home: measured once for the player, a play sends no limit-lifting line and never waits for one', async () => {
+    away = false;
+    const s = await source();
+    expect(await s.clientLinkMbps({ measured: true })).toBeNull();
+    await s.measureLine();
+    await s.measureLine();
+    expect(probes).toBe(1);
+    expect(await s.clientLinkMbps({ measured: true })).toBeGreaterThan(100);
+    await s.startPlayback('m1').catch(() => undefined);
+    expect(probes).toBe(1);
+    expect(bodies[0].lineMbps).toBeUndefined();
+  });
+  it('a line measured a while ago is no ground for lowering a picture: it may be another network', async () => {
     away = false;
     const s = await source();
     await s.measureLine();
-    expect(probes).toBe(0);
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 3 * 60_000);
+    const old = await s.clientLinkMbps({ measured: true });
+    vi.mocked(Date.now).mockRestore();
+    expect(old).toBeNull();
   });
 });
 

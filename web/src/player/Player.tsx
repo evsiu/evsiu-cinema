@@ -98,6 +98,8 @@ const w = window as unknown as Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** the NAS head start cached nothing new for this long: start anyway (the player buffers on its own) */
+/** a converted film above this (Mbps) starts only once the line is measured: ≤ 1 s, and nothing when the title page did it */
+const PROBE_CONVERT_MBPS = 8;
 const STALL_START_MS = 12_000;
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
@@ -404,7 +406,8 @@ export default function PlayerPage() {
         const fast = fastLoad();
         // hls.js (Chrome/Edge only) loads while /api/play runs, not after it
         if (fast) preloadHls();
-        const rClient = await source.clientLinkMbps().catch(() => null);
+        const line = await source.clientLinkMbps({ measured: true }).catch(() => null);
+        const rClient = line ?? (await source.clientLinkMbps().catch(() => null));
         const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
@@ -412,9 +415,15 @@ export default function PlayerPage() {
         setSession(s);
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
-        if (rc === null && (s.convert?.mbps ?? s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+        // (a converted film waits for it: started on a line that can't carry it, its first picture takes many times that long)
+        let verified = line !== null;
+        // what the page's own traffic suggests is not enough: pictures out of the cache look like a very fast line
+        if (line === null && !s.convert?.fixed && (s.convert?.mbps ?? 0) > PROBE_CONVERT_MBPS) {
+          const v = await Promise.race([source.clientLinkMbps({ probe: true, force: true }).catch(() => null), sleep(1500).then(() => null)]);
+          if (v !== null) rc = v;
+          verified = v !== null;
+        } else if (rc === null && !s.convert && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         const t0 = Date.now();
-        let verified = false;
         for (;;) {
           if (!alive.current) return;
           const st = await source.warmStatus(s.warm.id, rc ?? undefined);

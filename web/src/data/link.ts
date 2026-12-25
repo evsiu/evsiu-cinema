@@ -15,6 +15,9 @@ const PASSIVE_MIN_BYTES = 512 * 1024;
 const LINE_FAST_MS = 30 * 60_000;
 const LINE_SLOW_MS = 2 * 60 * 60_000;
 
+/** a line measured this recently is not measured again before a play */
+const LINE_JUST_MS = 2 * 60_000;
+
 class LinkSampler {
   private est = new ThroughputEstimator(0.3, PASSIVE_MIN_BYTES, 80);
   private at = 0;
@@ -64,6 +67,15 @@ class LinkSampler {
   get lineMbps(): number | null {
     if (!this.line) return null;
     return Date.now() - this.line.at < (this.line.mbps < 40 ? LINE_SLOW_MS : LINE_FAST_MS) ? this.line.mbps : null;
+  }
+
+  /** The line as measured moments ago: recent enough to lower a picture on (an old one may be another network). */
+  get justMeasured(): number | null {
+    return this.line && Date.now() - this.line.at < LINE_JUST_MS ? this.line.mbps : null;
+  }
+  /** a play from a title page opened now needs no measurement of its own */
+  get lineIsRecent(): boolean {
+    return !!this.line && Date.now() - this.line.at < FRESH_MS;
   }
 
   /**

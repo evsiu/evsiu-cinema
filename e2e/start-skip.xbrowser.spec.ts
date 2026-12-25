@@ -16,7 +16,7 @@ interface Sent { play: boolean; maxBitrateMbps?: number; event?: string; playSes
 const starts = (page: Page) => page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.play).map((x) => x.maxBitrateMbps ?? null));
 /** the plays the page ended (a report may be delivered twice on purpose: counted by the play it ends) */
 const ended = (page: Page) => page.evaluate(() => new Set((window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.event === 'stop').map((x) => x.playSessionId)).size);
-interface Net { /** the connection as the probe finds it (Mbps); null = it can't be measured */ mbps: number | null; fixed?: boolean; /** true = this piece of the film is not there yet */ hold?: (piece: number) => boolean }
+interface Net { /** the connection as the probe finds it (Mbps); null = it can't be measured */ mbps: number | null; /** what the page's own traffic suggests before that */ guess?: number; /** the rate of the converted film */ sent?: number; fixed?: boolean; /** true = this piece of the film is not there yet */ hold?: (piece: number) => boolean }
 /** opens a 15 Mbps film the server sends as 8 Mbps; answers what the page asked of the server */
 async function open(page: Page, net: Net) {
   const seen = { probes: 0, aims: [] as number[] };
@@ -53,8 +53,8 @@ async function open(page: Page, net: Net) {
   });
   await page.route('**/api/warm/**', (r) => {
     // before the probe the page only has a guess from the pictures it loaded: a slow one, as on the phone
-    const link = seen.probes && net.mbps !== null ? net.mbps : 5;
-    const plan = planStart({ rIngest: 200, rClient: link, sentMbps: 8, bins: [], binSec: 2, avgMbps: 15.4, durationSec: 6000 });
+    const link = seen.probes && net.mbps !== null ? net.mbps : net.guess ?? 5;
+    const plan = planStart({ rIngest: 200, rClient: link, sentMbps: net.sent ?? 8, bins: [], binSec: 2, avgMbps: 15.4, durationSec: 6000 });
     return r.fulfill({ json: { state: 'warming', warmedBytes: 0, ingestMbps: 200, plan, etaSec: null, ready: plan.mode === 'now' } });
   });
   let n = 0;
@@ -65,7 +65,7 @@ async function open(page: Page, net: Net) {
     const j = (await res.json()) as Record<string, unknown>;
     return r.fulfill({ response: res, json: {
       ...j, url: '/api/stream/realfilm/master.m3u8', protocol: 'hls', startSec: 0, durationSec: 60, segments: [], chapters: [], next: undefined, trickplay: undefined, audioIndex: 2, audioChoice: undefined,
-      warm: { id: `w${n}`, local: false }, bitrateMbps: 15.4, convert: { mbps: 8, ...(net.fixed ? { fixed: true } : {}) },
+      warm: { id: `w${n}`, local: false }, bitrateMbps: 15.4, convert: { mbps: net.sent ?? 8, ...(net.fixed ? { fixed: true } : {}) },
       audioTracks: VOICES.map(({ hz: _, ...v }) => v), subtitleTracks: [],
     } });
   });
@@ -94,6 +94,19 @@ test('a slower connection: it starts at a rate that fits, with no question', asy
   await expect(page.getByTestId('smart-start')).toHaveCount(0);
   expect(await starts(page)).toEqual([null, 3.5]);
   expect(await ended(page)).toBe(1); // the first conversion is ended, not left running
+});
+
+test('pictures out of the cache made a slow connection look fast: a big conversion starts at a rate that fits', async ({ page }) => {
+  await open(page, { mbps: 12, guess: 500, sent: 25.7 });
+  await plays(page);
+  await expect(page.getByTestId('smart-start')).toHaveCount(0);
+  expect(await starts(page)).toEqual([null, 8.4]);
+});
+
+test('a big conversion on a fast connection starts once, untouched', async ({ page }) => {
+  await open(page, { mbps: 90, sent: 25.7 });
+  await plays(page);
+  expect(await starts(page)).toEqual([null]);
 });
 
 test('Original picked on a slow connection: it asks before it lowers anything', async ({ page }) => {
