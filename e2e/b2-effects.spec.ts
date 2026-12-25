@@ -2,6 +2,7 @@
 // card, and that the brand stamp is untouched by all of it.
 import { expect, test, type Page } from '@playwright/test';
 import { pretendDesktop } from './support/desktop';
+import { pickSetting } from './support/settings';
 
 async function signIn(page: Page, qs = '') {
   // the sandbox has 2 cores and software WebGL, which Auto reads as a low-end device; these tests are about the rules, so pretend to be a desktop
@@ -16,7 +17,7 @@ const fx = (page: Page) => page.evaluate(() => document.documentElement.dataset.
 const running = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect && (a.effect as KeyframeEffect).getTiming().iterations === Infinity).length);
 const yesterday = () => new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 
-test('Settings → Effects cycles Automatic → Full → Lite → Off and sets html[data-fx]', async ({ page }) => {
+test('Settings → Effects lists Automatic, Full, Lite and Off and sets html[data-fx]', async ({ page }) => {
   await signIn(page);
   await page.goto('/settings/appearance');
   const row = page.getByTestId('setting-fx');
@@ -24,14 +25,13 @@ test('Settings → Effects cycles Automatic → Full → Lite → Off and sets h
   await expect(row).toContainText('Automatic');
   expect(await fx(page)).toBe('full'); // desktop, no reduced motion
   for (const [want, label] of [['full', 'Full'], ['lite', 'Lite'], ['off', 'Off']] as const) {
-    await row.click();
+    await pickSetting(page, 'fx', label);
     await expect.poll(() => fx(page)).toBe(want);
-    await expect(row).toContainText(label);
   }
   // remembered on this device
   await page.reload();
   await expect.poll(() => fx(page)).toBe('off');
-  await row.click(); // back to Automatic
+  await pickSetting(page, 'fx', 'Automatic');
   await expect.poll(() => fx(page)).toBe('full');
 });
 

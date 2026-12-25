@@ -1,0 +1,18 @@
+/* slide buttons (SlideRow): sit on the row's vertical middle, show on hover / pointer devices, hidden on touch and TV (swipe and focus already move the row) */
+.slide-row { position: relative; }
+.slide-btn { position: absolute; top: 40%; z-index: 6; width: 2.7rem; height: 2.7rem; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.22); background: rgba(14, 16, 22, 0.82); backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0.88; transition: opacity 0.18s, transform 0.18s var(--ease-out); padding: 0 0 0.2rem; }
+.slide-btn.l { left: 0.6rem; }
+.slide-btn.r { right: 0.6rem; }
+.slide-row:hover .slide-btn:not(:disabled), .slide-btn:focus-visible:not(:disabled) { opacity: 1; }
+.slide-btn:hover:not(:disabled) { transform: scale(1.08); background: rgba(40, 44, 56, 0.95); }
+.slide-btn:disabled { opacity: 0; pointer-events: none; }
+@media (hover: none) { .slide-btn { display: none; } }
+html.layout-tv .slide-btn { display: none; }
+/* a row that slides never wraps: every sport group on the Leagues page is one row */
+.slide-row { min-width: 0; max-width: 100%; }
+/* Home's rows: the arrows sit in the page's margin, over the edge of the pictures */
+.row > .slide-row > .slide-btn { top: 50%; margin-top: -1.35rem; }
+/* (a window as narrow as a phone has no margin to hold them: they lay over a picture there) */
+@media (max-width: 760px) { .row > .slide-row > .slide-btn { display: none; } }
+/* the pictures' lift room reaches up over the row's title: the title stays on top, so a click on it lands on it */
+.row > .row-head { position: relative; z-index: 1; }

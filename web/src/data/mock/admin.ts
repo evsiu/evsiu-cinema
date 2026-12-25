@@ -126,6 +126,7 @@ export class MockAdmin {
       const name = patch.name.trim();
       if (!NAME_RE.test(name)) throw new CodedError('Names are 1–32 letters, numbers, spaces or . \' _ -');
       if (this.profiles.some((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new CodedError(`There is already a profile called ${name}`, undefined, 409);
+      p.avatar = resolveAvatarId(p.avatar, p.name); // (kept from now on: a new name keeps the face)
       p.name = name;
     }
     if (patch.pin !== undefined) {

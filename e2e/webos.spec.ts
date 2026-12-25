@@ -6,6 +6,7 @@
 import { expect, test, type Frame, type Page } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
+import { pickSetting } from './support/settings';
 
 const SERVER = `http://127.0.0.1:${Number(process.env.E2E_WEBOS_PORT ?? 4329)}`;
 const LAUNCHER = pathToFileURL(join(process.cwd(), 'dist/webos/index.html')).href;
@@ -89,12 +90,9 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   // Soundbar audio (the Fire TV's crackle fix, for LG): Best → Dolby Digital 5.1, kept on the TV
   await f.evaluate(() => (location.href = '/settings/this-tv'));
   await expect(f.getByTestId('setting-sound')).toContainText('Best');
-  await f.getByTestId('setting-sound').click();
-  await expect(f.getByTestId('setting-sound')).toContainText('Dolby Digital 5.1');
+  await pickSetting(f, 'sound', 'Dolby Digital 5.1');
   expect(await f.evaluate(() => localStorage.getItem('evsiu.tvSound'))).toBe('dd');
-  await f.getByTestId('setting-sound').click();
-  await f.getByTestId('setting-sound').click();
-  await expect(f.getByTestId('setting-sound')).toContainText('Best');
+  await pickSetting(f, 'sound', 'Best');
   // Settings > This TV > Server address: back to the launcher's server screen, filled in
   await f.evaluate(() => (location.href = '/settings/this-tv'));
   await expect(f.getByTestId('change-server')).toBeVisible();
@@ -125,6 +123,55 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await appFrame(page);
   await expect(page.locator('#screen')).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('an address typed without its port is found on the app’s own one', async ({ page }) => {
+  const asked: string[] = [];
+  await page.route('http://tv-test.invalid**/**', (r) => {
+    const u = new URL(r.request().url());
+    asked.push(u.host + u.pathname);
+    if (u.port !== '8095') return r.fulfill({ status: 404, body: 'a router page' });
+    if (u.pathname === '/api/config') return r.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: { mode: 'live', via: 'lan', streaming: true } });
+    return r.fulfill({ contentType: 'text/html', body: '<title>app</title>' });
+  });
+  await page.goto(LAUNCHER);
+  await page.fill('#url', 'tv-test.invalid');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#app')).toHaveAttribute('src', /^http:\/\/tv-test\.invalid:8095\//);
+  expect(await page.evaluate(() => localStorage.getItem('evsiu.server'))).toBe('http://tv-test.invalid:8095');
+  // saved with its port: the next start asks that address alone
+  asked.length = 0;
+  await page.reload();
+  await expect(page.locator('#app')).toHaveAttribute('src', /:8095\//);
+  expect(asked.filter((x) => x.endsWith('/api/config'))).toEqual(['tv-test.invalid:8095/api/config']);
+});
+
+test('the TV keeps who is watching and its settings when the app is closed and opened again', async ({ playwright, userAgent }, info) => {
+  const dir = info.outputPath('tv');
+  const start = async () => {
+    const ctx = await playwright.chromium.launchPersistentContext(dir, { ...info.project.use.launchOptions, userAgent, viewport: { width: 1920, height: 1080 }, serviceWorkers: 'block' });
+    const page = ctx.pages()[0] ?? (await ctx.newPage());
+    await page.goto(LAUNCHER);
+    return { ctx, page };
+  };
+  const one = await start();
+  await one.page.fill('#url', SERVER);
+  await one.page.keyboard.press('Enter');
+  const f = await appFrame(one.page);
+  await f.getByTestId('profile-edison').click();
+  if (await f.getByTestId('pin-password').count()) {
+    await f.getByTestId('pin-password').fill('1234');
+    await f.getByTestId('pin-password-go').click();
+  }
+  await expect.poll(() => new URL(f.url()).pathname).toBe('/');
+  await f.evaluate(() => localStorage.setItem('evsiu.tvSound', 'dd'));
+  await one.page.waitForTimeout(1500);
+  await one.ctx.close();
+  const two = await start();
+  const g = await appFrame(two.page);
+  await expect.poll(() => g.evaluate(() => localStorage.getItem('evsiu.tvSound'))).toBe('dd');
+  expect(await g.evaluate(() => Object.keys(localStorage).some((k) => /live\.(session|profile)/.test(k)))).toBe(true);
+  await two.ctx.close();
 });
 
 test('the app shell may be framed only by a file:// page', async ({ request }) => {

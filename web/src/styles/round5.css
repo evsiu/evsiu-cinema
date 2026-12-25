@@ -249,6 +249,14 @@ html.kbd .gk-key.is-focused {
 .invite-card.wide {
   width: min(78rem, 100%);
 }
+/* the code field: the highlight follows the field's own round shape, not a box around its row */
+.invite-code-row.is-focused {
+  outline: none;
+  box-shadow: none;
+}
+html.kbd .invite-code-row.is-focused .code-input {
+  box-shadow: 0 0 0 3px var(--lk-ring);
+}
 .invite-step .name-field {
   width: min(28rem, 100%);
 }

@@ -2,8 +2,10 @@
 // Tizen hints. Produces ProbeResults → capsFromProbe (pure, unit-tested in tests/unit/quality.test.ts).
 import { capsFromProbe, classifyClient, isWebOsUa, speakersMatter, webOsCaps, withSpeakers, type MediaCaps, type ProbeResults } from '../../../shared/quality/caps';
 import { nativeCaps, nativeReady } from '../native/bridge';
+import { tvEngine } from '../player/engineFacts';
 import { preferHlsJs } from '../player/hls';
 import { hdrDirect, uhdCapable } from './display';
+import { fileDirectOff, withoutFiles } from './fileDirect';
 import { applyTvSound } from './tvSound';
 
 let detected: MediaCaps | null = null;
@@ -182,7 +184,8 @@ async function probeBrowser(): Promise<MediaCaps> {
  */
 // v2 (7 Dec 2026): v1 flags were set by a bug (hls.js/light dropped the converted audio rendition, so every device that needed
 // converted sound played silence and was wrongly marked); a new key forgets them
-const AUDIO_OFF_KEY = 'evsiu.platformAudioOff.v2';
+// v3 on a TV's own engine (24 Dec 2026): v2 was set there by a counter that never counts (player/engineFacts.ts), so its Dolby came back as AAC
+const AUDIO_OFF_KEY = tvEngine() ? 'evsiu.platformAudioOff.v3' : 'evsiu.platformAudioOff.v2';
 export function platformAudioOff(): boolean {
   try {
     return localStorage.getItem(AUDIO_OFF_KEY) === '1';
@@ -208,7 +211,9 @@ export function currentCaps(): MediaCaps {
   // an AAC transcode (Fire TV, 7 Dec 2026: "Audio converted (E-AC-3 Atmos → AAC 5.1)" after one silent web fallback).
   const nc = nativeCaps();
   if (nc) return nc;
-  const c = detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  const seen = detected ?? capsFromProbe('generic', { h264: true, aac: true });
+  // an LG that refused a film's file gets it repackaged (quality/fileDirect.ts)
+  const c = seen.tvEngine && fileDirectOff() ? withoutFiles(seen) : seen;
   // LG / Samsung: the Soundbar audio choice in Settings > This TV (quality/tvSound.ts)
   return applyTvSound(memAudioOff || platformAudioOff() ? withoutPlatformAudio(c) : c);
 }

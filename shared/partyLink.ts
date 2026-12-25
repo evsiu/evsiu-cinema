@@ -101,3 +101,14 @@ export function sha256(msg: Uint8Array): Uint8Array {
   for (let i = 0; i < 8; i++) ov.setUint32(i * 4, H[i]);
   return out;
 }
+
+/** the ticket a same-home party link carries (https://home/party/<ticket>; server/src/security/guest.ts); null when it isn't one */
+export function partyTicketOf(text: string): string | null {
+  const m = /^(?:https?:\/\/[^/\s]+(?:\/[^/\s]+)*?)?\/party\/([^/?#\s]{8,4000})\/?$/.exec(text.trim());
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}

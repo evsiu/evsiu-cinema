@@ -16,6 +16,7 @@ import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type Spor
 import type { LiveChannel } from '../../../shared/types';
 import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
 import { cardSegments } from '../../../shared/sports-game-ui';
+import { fieldOrder } from '../../../shared/sports-spoilers';
 import { Badge, StateText, addDays, ymd } from './sportsHub';
 import '../styles/sports.css';
 import '../styles/league.css';
@@ -44,7 +45,7 @@ function Corner({ s, red, hide, done }: { s: SportSide; red: boolean; hide: bool
       <small>{red ? 'Red corner' : 'Blue corner'}</small>
       {s.headshot ? <Cutout s={s} h={300} /> : <Badge s={s} size={96} />}
       <b>{s.name}</b>
-      {s.record && <span>{s.record}</span>}
+      {s.record && !(hide && done) && <span>{s.record}</span>}
     </div>
   );
 }
@@ -133,8 +134,8 @@ export function EventPage() {
             <h2 className="lg-h">{golf ? 'Leaderboard' : 'Classification'} <small>{g.field.length} {golf ? 'players' : 'entries'}</small></h2>
             <FocusSection focusKey="EV-field" className="ev-table sx-g2">
               <div className="ev-tr ev-th"><span>Pos</span><span>{golf ? 'Player' : 'Driver'}</span><span>{golf ? 'To par' : started ? 'Gap' : ''}</span></div>
-              {g.field.map((f, i) => (
-                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className={`ev-tr${f.athleteId ? ' ev-open' : ''}`} testId={`event-row-${i}`} label={`${f.pos}. ${f.name}${f.athleteId ? ', open player page' : ''}`} onEnter={() => (f.athleteId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(f.athleteId)}`) : undefined)}>
+              {fieldOrder(g.field, hide && started).map((f, i) => (
+                <Focusable key={f.pos + f.name} as="div" focusKey={`EV-f${i}`} className={`ev-tr${f.athleteId ? ' ev-open' : ''}`} testId={`event-row-${i}`} label={`${hide && started ? '' : `${f.pos}. `}${f.name}${f.athleteId ? ', open player page' : ''}`} onEnter={() => (f.athleteId ? nav(`/sports/player/${encodeURIComponent(league.id)}/${encodeURIComponent(f.athleteId)}`) : undefined)}>
                   <b>{hide && started ? '·' : f.pos}</b>
                   <span className="ev-who"><Badge s={{ name: f.name, short: f.name, flag: f.flag }} size={34} />{f.name}</span>
                   <em>{hide && started ? '·' : golf ? <ParChip value={f.value} /> : f.value ?? ''}</em>
@@ -152,7 +153,7 @@ export function EventPage() {
                   label={`${b.sides![0].name} versus ${b.sides![1].name}`}>
                   <small className="ev-bw">{b.name}{mma && boutById.get(b.id)?.rounds ? ` · ${boutById.get(b.id)!.rounds} rounds` : ''}</small>
                   {[b.sides![0], b.sides![1]].map((s, k) => (
-                    <span key={k} className={`ev-bs${!hide && b.state === 'post' && s.winner ? ' w' : ''}`}><Badge s={s} size={34} /><b>{s.name}</b>{s.record && <small>{s.record}</small>}</span>
+                    <span key={k} className={`ev-bs${!hide && b.state === 'post' && s.winner ? ' w' : ''}`}><Badge s={s} size={34} /><b>{s.name}</b>{s.record && !(hide && b.state === 'post') && <small>{s.record}</small>}</span>
                   ))}
                   <em className={b.state === 'in' ? 'live' : ''} data-testid={mma ? `event-bout-state-${b.id}` : undefined}>{b.state === 'in' ? (mma ? boutById.get(b.id)?.live ?? 'Live' : 'Live') : b.state === 'post' ? (hide ? 'Final' : tennis ? 'Final' : (mma && resultLine(boutById.get(b.id))) || b.detail) : b.detail}</em>
                   {tennis && !hide && b.state !== 'pre' && b.sides && <SetBars away={b.sides[0]} home={b.sides[1]} />}

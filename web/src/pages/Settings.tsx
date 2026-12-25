@@ -1,6 +1,8 @@
 // Settings (code-split: not needed for first paint).
 import { onTestMode, testModeUntil, toggleTestMode } from '../app/testMode';
 import { perfLine as launchPerfLine } from '../app/perfmetrics';
+import { subtitleMode } from '../../../shared/title-prefs';
+import { PickRow } from '../components/PickRow';
 import { LANGUAGES, SUB_LANGUAGES } from '../../../shared/lang-options';
 import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { ATTRIBUTION } from '../../../shared/catalog/services';
@@ -13,6 +15,7 @@ import { formatClock } from '../../../shared/resume';
 import { describeAge } from '../../../shared/resume-guard';
 import { lastReport, pending } from '../data/progress-queue';
 import { useApp } from '../app/context';
+import { isTvLayout } from '../app/layout';
 import { applyGlassMode } from '../app/glass';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
 import { HOLD_SPEEDS } from '../nav/hold';
@@ -26,7 +29,7 @@ import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
-import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useInitialFocus } from '../nav/spatial';
+import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
 import { dirOfKey } from '../nav/keys';
 import { useRewriteAddress } from '../nav/rewrite';
 import { scrollTo as glideTo } from '../nav/scrollAnim';
@@ -72,7 +75,8 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   // the original-language rule (shared/title-prefs.ts): any title's page can still change audio / subtitles for that title
   { key: 'originalLanguage', label: 'Play in original language', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'extraAudioLang', label: 'Extra audio language', opts: [{ v: 'off', label: 'Off' }, ...LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
-  { key: 'defaultSubtitleLang', label: 'Subtitles', opts: [{ v: 'off', label: 'Off' }, ...SUB_LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
+  { key: 'subtitleMode', label: 'Subtitles', opts: [{ v: 'needed', label: 'Only when I need them' }, { v: 'always', label: 'Always' }, { v: 'off', label: 'Off' }] },
+  { key: 'defaultSubtitleLang', label: 'Subtitle language', opts: [{ v: 'off', label: 'Your language' }, ...SUB_LANGUAGES.map((l) => ({ v: l.code, label: l.label }))] },
   { key: 'subtitleSize', label: 'Subtitle size', opts: [{ v: 'small', label: 'Small' }, { v: 'medium', label: 'Medium' }, { v: 'large', label: 'Large' }] },
   { key: 'subtitleStyle', label: 'Subtitle style', opts: [{ v: 'plain', label: 'Plain' }, { v: 'shadow', label: 'Shadow' }, { v: 'box', label: 'Boxed' }] },
   { key: 'prepareNext', label: 'Prepare the next episode', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
@@ -86,7 +90,7 @@ const SETTING_OPTS: { key: keyof Settings; label: string; opts: { v: Settings[ke
   { key: 'adsPerBreak', label: 'Ads per break', opts: [1, 2, 3].map((v) => ({ v, label: String(v) })) },
   { key: 'seasonalDecor', label: 'Seasonal decorations', opts: [{ v: true, label: 'On' }, { v: false, label: 'Off' }] },
   { key: 'glass', label: 'Glass effects', opts: [{ v: 'auto', label: 'Automatic' }, { v: 'full', label: 'Full' }, { v: 'lite', label: 'Lite' }] },
-  { key: 'sportsV2', label: 'Use Sports v2', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
+  { key: 'sportsV2', label: 'Simple Sports page', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'spoilerFree', label: 'Scores', opts: [{ v: true, label: 'Hidden' }, { v: false, label: 'Shown' }] },
   { key: 'sportsOdds', label: 'Betting odds', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
   { key: 'sportsWinProb', label: 'Win probability', opts: [{ v: false, label: 'Off' }, { v: true, label: 'On' }] },
@@ -109,7 +113,7 @@ const HINTS: Record<string, string> = {
   previewVolumeMode: 'On this device only',
   prepareNext: 'Loads one episode ahead',
   prewarm: 'So those titles start at once',
-  originalLanguage: 'Subtitles in your language when it isn’t',
+  originalLanguage: 'The language each one was made in',
   extraAudioLang: 'Ready on new titles before you press play',
   ads: 'Plays the videos in Your ads',
   adsOverLive: 'Only on channels that mark their breaks',
@@ -123,7 +127,7 @@ const HINTS: Record<string, string> = {
 };
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
-  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'defaultSubtitleLang', 'extraAudioLang', 'subtitleSize', 'subtitleStyle'] },
+  { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'subtitleMode', 'defaultSubtitleLang', 'extraAudioLang', 'subtitleSize', 'subtitleStyle'] },
   { title: 'Previews', keys: ['autoplayPreviews', 'previewSound', 'previewVolumeMode', 'previewVolume'] },
   { title: 'Appearance', keys: ['theme', 'glass', 'seasonalDecor'] },
   { title: 'Downloads', keys: ['downloadKeepDays', 'downloadAfterPlayHours'] },
@@ -140,8 +144,8 @@ function groupedOpts(mock: boolean, kids: boolean, st: Settings) {
     ...(st.previewSound === false ? ['previewVolumeMode', 'previewVolume'] : []),
     ...(st.previewVolumeMode !== 'custom' ? ['previewVolume'] : []),
     ...(!st.ads ? ['adsOverLive', 'adsPre', 'adsEvery', 'adsPerBreak'] : []),
-    // the rule decides subtitles while it is on
-    ...(st.originalLanguage !== false ? ['defaultSubtitleLang'] : []),
+    // which language they are in matters only when they are always on (otherwise: yours)
+    ...(subtitleMode(st) !== 'always' ? ['defaultSubtitleLang'] : []),
   ]);
   const groups = GROUPS.map((g) => ({ title: g.title, items: g.keys.filter((k) => !hidden.has(k)).map((k) => all.find((o) => o.key === k)).filter((o): o is (typeof all)[number] => !!o) }));
   const rest = all.filter((o) => !used.has(o.key));
@@ -265,6 +269,8 @@ function TestModeRow() {
   );
 }
 
+const webHint = (v: SoundChoice) => (v === 'best' ? 'Atmos and DD+ when the soundbar takes them' : SOUND_HINT[v]);
+
 function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | null; heading?: boolean }) {
   const [sound, setSound] = useState(nativeSound);
   // LG / Samsung (the TV's own engine): the manual choice, kept on this TV (quality/tvSound.ts)
@@ -277,46 +283,30 @@ function ThisTvSection({ update, heading = true }: { update: AppUpdateStatus | n
       <FocusSection focusKey="SETTINGS-this-tv" className="settings-list">
         {update && <UpdateRow st={update} focusKey="SET-update" testId="setting-update" />}
         {sound && (
-          <Focusable
-            focusKey="SET-sound"
-            className="setting"
-            testId="setting-sound"
-            label={`Soundbar audio: ${SOUND_LABEL[sound.choice]}`}
-            onEnter={() => {
-              const next = SOUND_CHOICES[(SOUND_CHOICES.indexOf(sound.choice) + 1) % SOUND_CHOICES.length]!;
+          <PickRow
+            id="sound"
+            label="Soundbar audio"
+            hint={sound.choice === 'auto' && sound.fallback ? 'Using Dolby Digital 5.1 after stutters' : SOUND_HINT[sound.choice]}
+            options={SOUND_CHOICES.map((v) => ({ v, label: SOUND_LABEL[v], hint: SOUND_HINT[v] }))}
+            value={sound.choice}
+            onPick={(next) => {
               setNativeSound(next);
               setSound({ choice: next, fallback: false }); // never read back: the Zidoo's app would answer with the choice before this one, so it could not be changed there
             }}
-          >
-            <span className="setting-label">
-              Soundbar audio
-              <small>{sound.choice === 'auto' && sound.fallback ? 'Using Dolby Digital 5.1 after stutters' : SOUND_HINT[sound.choice]}</small>
-            </span>
-            <span className="setting-val">
-              {SOUND_LABEL[sound.choice]} <Icon name="chevronRight" size={16} />
-            </span>
-          </Focusable>
+          />
         )}
         {webSound && (
-          <Focusable
-            focusKey="SET-sound"
-            className="setting"
-            testId="setting-sound"
-            label={`Soundbar audio: ${SOUND_LABEL[webSound]}`}
-            onEnter={() => {
-              const next = TV_SOUND_CHOICES[(TV_SOUND_CHOICES.indexOf(webSound) + 1) % TV_SOUND_CHOICES.length]!;
+          <PickRow
+            id="sound"
+            label="Soundbar audio"
+            hint={webHint(webSound)}
+            options={TV_SOUND_CHOICES.map((v) => ({ v, label: SOUND_LABEL[v], hint: webHint(v) }))}
+            value={webSound}
+            onPick={(next) => {
               setTvSound(next);
               setWebSound(next);
             }}
-          >
-            <span className="setting-label">
-              Soundbar audio
-              <small>{webSound === 'best' ? 'Atmos and DD+ when the soundbar takes them' : SOUND_HINT[webSound]}</small>
-            </span>
-            <span className="setting-val">
-              {SOUND_LABEL[webSound]} <Icon name="chevronRight" size={16} />
-            </span>
-          </Focusable>
+          />
         )}
         {address && (
           <Focusable
@@ -382,25 +372,18 @@ function EffectsSetting() {
   const [pref, setPref] = useState<FxPref>(loadFxPref);
   const [tier, setTier] = useState(currentFx);
   return (
-    <Focusable
-      focusKey="SET-fx"
-      className="setting"
-      onEnter={() => {
-        const next = FX_PREFS[(FX_PREFS.indexOf(pref) + 1) % FX_PREFS.length]!;
+    <PickRow
+      id="fx"
+      label="Motion"
+      hint="This device only"
+      options={FX_PREFS.map((v) => ({ v, label: FX_LABEL[v] }))}
+      value={pref}
+      onPick={(next) => {
         setPref(next);
         setTier(setFxPref(next));
       }}
-      testId="setting-fx"
-      label={`Motion: ${FX_LABEL[pref]}`}
-    >
-      <span className="setting-label">
-        Motion
-        <small>This device only</small>
-      </span>
-      <span className="setting-val" data-fx-pref={pref} data-fx-tier={tier}>
-        {FX_LABEL[pref]} <Icon name="chevronRight" size={16} />
-      </span>
-    </Focusable>
+      valueProps={{ 'data-fx-pref': pref, 'data-fx-tier': tier }}
+    />
   );
 }
 
@@ -410,25 +393,18 @@ function HoldSpeedSetting() {
   const ms = normalizeHoldMs(settings.holdMs);
   const word = (v: number) => (v === 350 ? 'Quick' : v === 600 ? 'Slow' : 'Normal');
   return (
-    <Focusable
-      focusKey="SET-hold"
-      className="setting"
-      onEnter={() => {
-        const next = HOLD_SPEEDS[(HOLD_SPEEDS.indexOf(ms as never) + 1) % HOLD_SPEEDS.length]!;
+    <PickRow
+      id="hold"
+      label="Hold speed"
+      hint="Hold OK on a tile for its options"
+      options={HOLD_SPEEDS.map((v) => ({ v: v as number, label: word(v) }))}
+      value={ms}
+      onPick={(next) => {
         setHoldMs(next); // this device at once; the profile's copy goes to the server with the other settings
         setSettings({ ...settings, holdMs: next });
       }}
-      testId="setting-hold"
-      label={`Hold speed: ${word(ms)}`}
-    >
-      <span className="setting-label">
-        Hold speed
-        <small>Hold OK on a tile for its options</small>
-      </span>
-      <span className="setting-val" data-hold-ms={ms}>
-        {word(ms)} <Icon name="chevronRight" size={16} />
-      </span>
-    </Focusable>
+      valueProps={{ 'data-hold-ms': ms }}
+    />
   );
 }
 
@@ -476,6 +452,10 @@ function ResumeDiag({ source }: { source: CinemaSource }) {
   return <p data-testid="resume-diag">Resume: {line}</p>;
 }
 
+/** a choice whose line says what that choice does (the row shows the current one's, the list each one's) */
+const SUB_HINT: Record<string, string> = { needed: 'In your language, when the audio isn’t', always: 'On every title that has them' };
+const optHint = (key: string, v: unknown): string | undefined => (key === 'quality' ? qualityHint(String(v)) : key === 'subtitleMode' ? SUB_HINT[String(v)] : undefined);
+
 /** one titled group of setting rows (heading off when the group is the whole page under its own title) */
 function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof SETTING_OPTS }; heading?: boolean }) {
   const { settings, setSettings } = useApp();
@@ -485,33 +465,25 @@ function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof
       <FocusSection focusKey={`SETTINGS-${g.title}`} className="settings-list">
         {g.items.map((s) => {
           // (an older profile may hold 2 or 3 "ads before playback": that is one ad now, shown as On)
-          const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : s.key === 'liveSaveQuality' ? (settings.liveSaveQuality ?? 'best') : settings[s.key];
-          const i = s.opts.findIndex((o) => o.v === stored);
-          const cur = s.opts[Math.max(0, i)];
+          const stored = s.key === 'adsPre' ? Math.min(1, Math.max(0, Number(settings.adsPre) || 0)) : s.key === 'adsPerBreak' ? adsPerBreak(settings) : s.key === 'liveSaveQuality' ? (settings.liveSaveQuality ?? 'best') : s.key === 'subtitleMode' ? subtitleMode(settings) : settings[s.key];
+          const cur = s.opts.find((o) => o.v === stored) ?? s.opts[0]!;
           // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
           const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
-          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : s.key === 'quality' ? qualityHint(String(cur.v)) : HINTS[s.key];
+          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : optHint(s.key, cur.v) ?? HINTS[s.key];
           return (
             <Fragment key={s.key}>
-              <Focusable
-                focusKey={`SET-${s.key}`}
-                className="setting"
-                onEnter={() => {
-                  const v = s.opts[(i + 1) % s.opts.length].v;
-                  setSettings({ ...settings, [s.key]: v });
+              <PickRow
+                id={s.key}
+                label={s.label}
+                hint={hint}
+                options={s.opts.map((o) => ({ ...o, hint: optHint(s.key, o.v) }))}
+                value={cur.v}
+                onPick={(v) => {
+                  // (turning the original-language rule on or off must not change the Subtitles row under it)
+                  setSettings({ ...settings, ...(s.key === 'originalLanguage' ? { subtitleMode: subtitleMode(settings) } : {}), [s.key]: v });
                   if (s.key === 'glass') applyGlassMode(v as Settings['glass']);
                 }}
-                testId={`setting-${s.key}`}
-                label={`${s.label}: ${cur.label}`}
-              >
-                <span className="setting-label">
-                  {s.label}
-                  {hint && <small>{hint}</small>}
-                </span>
-                <span className="setting-val">
-                  {cur.label} <Icon name="chevronRight" size={16} />
-                </span>
-              </Focusable>
+              />
               {s.key === 'glass' && <EffectsSetting />}
             </Fragment>
           );
@@ -670,7 +642,7 @@ export default function SettingsPage() {
   if (tv) cats.push({ id: 'this-tv', title: 'This TV', icon: 'shows', band: 2, body: <ThisTvSection update={update} heading={false} /> });
   cats.push({
     id: 'together',
-    title: 'Watch together',
+    title: 'Watch party',
     icon: 'people',
     band: 2,
     body: <WatchPartySection />,
@@ -805,9 +777,9 @@ export default function SettingsPage() {
     attempt();
     return false;
   };
+  const at = (k: string | null) => (k ? document.querySelector(`[data-fk="${k.replace(/["\\]/g, '\\$&')}"]`) : null);
   useEffect(() => {
     if (!split || !open) return;
-    const at = (k: string | null) => (k ? document.querySelector(`[data-fk="${k.replace(/["\\]/g, '\\$&')}"]`) : null);
     const onKey = (e: KeyboardEvent) => {
       const dir = dirOfKey(e);
       const cur = getCurrentFocusKey();
@@ -835,6 +807,12 @@ export default function SettingsPage() {
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, [split, open?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a TV: Back goes one step, from the page to the list of sections; the next one leaves Settings
+  useBackHandler(() => {
+    if (!open || !at(getCurrentFocusKey())?.closest('.set-pane')) return false;
+    setFocus(`SET-nav-${open.id}`);
+  }, split && isTvLayout());
 
   const updateBanner = update?.ready && (
     <section className="settings-section settings-update-ready" data-testid="update-ready">

@@ -103,6 +103,20 @@ export function programmeAt<P extends { start: string; end: string }>(progs: rea
   return { ...(now ? { now } : {}), ...(next ? { next } : {}) };
 }
 
+/** a channel is tuned at most this far behind what is on air (ms) */
+const TUNE_LAG_MS = 90_000;
+/**
+ * The same, for a channel tuned just after its programme changed: the picture runs some seconds behind, so it still shows the end of the
+ * programme before, which nobody listed (the play answer starts with the one on now). The bar then had no title and no Record until the
+ * picture caught up (seen 24 Dec 2026 in a test that ran at 23:00:06). The programme that was on when the channel was tuned stands in.
+ */
+export function programmeOnScreen<P extends { start: string; end: string }>(progs: readonly P[], wallMs: number, tuned: P | undefined): { now?: P; next?: P } {
+  const at = programmeAt(progs, wallMs);
+  const start = Date.parse(tuned?.start ?? '');
+  if (at.now || !at.next || Date.parse(at.next.start) !== start || start - wallMs > TUNE_LAG_MS) return at;
+  return programmeAt(progs, start);
+}
+
 /** programmes merged (a fresher listing wins where they overlap), the ones that ended more than `keepMs` before `nowMs` dropped */
 export function mergeProgrammes<P extends { start: string; end: string }>(had: readonly P[], fresh: readonly P[], nowMs: number, keepMs = 8 * 3600_000): P[] {
   const by = new Map<number, P>();

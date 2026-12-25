@@ -63,13 +63,17 @@ export class MockTogether implements WatchTogether {
     return j;
   }
   async openParty(ticket: string): Promise<{ groupId: string; path: string }> {
+    let play: string | undefined;
     try {
       const t = JSON.parse(atob(decodeURIComponent(ticket))) as { g: string; p: string };
-      if (typeof t.g === 'string' && typeof t.p === 'string' && t.p.startsWith('/play/')) return { groupId: t.g, path: t.p };
+      if (typeof t.g === 'string' && typeof t.p === 'string' && t.p.startsWith('/play/')) {
+        if ((await this.list()).some((g) => g.id === t.g)) return { groupId: t.g, path: t.p };
+        play = t.p;
+      }
     } catch {
       /* fall through */
     }
-    throw new Error('This watch-party link has expired. Ask for a new one.');
+    throw Object.assign(new Error('This watch-party link has expired. Ask for a new one.'), { status: 410, code: 'party_ended', play });
   }
   async leave(): Promise<void> {
     if (!this.group) return;

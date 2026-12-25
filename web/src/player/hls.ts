@@ -4,6 +4,7 @@
 import type Hls from 'hls.js';
 import type { ErrorData, HlsConfig } from 'hls.js';
 
+import { mediaRoom, tvEngine, type MediaRoom } from './engineFacts';
 import { truePieceTimes } from './pieceTimes';
 
 type HlsCtor = typeof Hls;
@@ -26,19 +27,38 @@ export interface AttachOptions {
 /** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
 const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
 
+/** the most a sound track takes that is sent as it is (Dolby Digital Plus with Atmos); the playlist doesn't say what this one takes */
+const SOUND_BPS = 768_000;
+
 /**
  * Buffer lengths that fit the browser's media buffer at this bitrate. Chrome holds ~150 MB of video per element; a 4K remux at
  * 30-60 Mbps fills that with ~20-40 s, so the 60 s ahead + 20 s behind defaults overflowed (12 Dec, The Odyssey in Chrome: "The
  * SourceBuffer is full" every few seconds, the same 20-60 MB piece fetched twice, from Usenet, while the next jump waited).
- * Seconds that fit `budgetBytes` in total: a short stretch behind (the 10 s back button), the rest ahead.
+ * Seconds that fit `room` in total: a short stretch behind (the 10 s back button), the rest ahead. A TV holds a third of that, and only
+ * 4 MB of sound, which a Dolby track fills in under a minute whatever the picture takes: there the piece on its way counts too.
  */
-export function vodBufferFor(bitsPerSec: number, budgetBytes = HLS_DEFAULTS.maxBufferSize ?? 120e6): { maxBufferLength: number; backBufferLength: number } {
-  const base = { maxBufferLength: HLS_DEFAULTS.maxBufferLength ?? 60, backBufferLength: HLS_DEFAULTS.backBufferLength ?? 20 };
-  if (!(bitsPerSec > 0)) return base;
-  const total = (budgetBytes * 8) / bitsPerSec;
+export function vodBufferFor(bitsPerSec: number, room: MediaRoom = mediaRoom(false), want = { ahead: HLS_DEFAULTS.maxBufferLength ?? 60, back: HLS_DEFAULTS.backBufferLength ?? 20 }): { maxBufferLength: number; backBufferLength: number } {
+  const base = { maxBufferLength: want.ahead, backBufferLength: want.back };
+  const small = room.audio !== Infinity;
+  if (!(bitsPerSec > 0) && !small) return base;
+  const total = Math.min(bitsPerSec > 0 ? (room.video * 8) / bitsPerSec : Infinity, (room.audio * 8) / SOUND_BPS) - (small ? PIECE_SEC : 0);
   if (total >= base.maxBufferLength + base.backBufferLength) return base;
-  const back = Math.round(Math.min(base.backBufferLength, Math.max(4, total * 0.2)));
-  return { maxBufferLength: Math.round(Math.max(12, Math.min(base.maxBufferLength, total - back))), backBufferLength: back };
+  const back = Math.round(Math.min(base.backBufferLength, Math.max(small ? 2 : 4, total * 0.2)));
+  return { maxBufferLength: Math.round(Math.max(Math.min(small ? 5 : 12, base.maxBufferLength), Math.min(base.maxBufferLength, total - back))), backBufferLength: back };
+}
+/** a piece of film being added while the buffer is at its length (Jellyfin cuts 3 s, or up to the next keyframe) */
+const PIECE_SEC = 4;
+
+const topBitrate = (levels: { bitrate?: number; averageBitrate?: number }[]): number => Math.max(0, ...levels.map((l) => Math.max(l.bitrate || 0, l.averageBitrate || 0)));
+
+/** the lengths hls.js was given, shortened to what the engine holds at this bitrate */
+export function fitBuffer(c: Pick<HlsConfig, 'maxBufferLength' | 'maxMaxBufferLength' | 'backBufferLength' | 'liveBackBufferLength'>, bitsPerSec: number, room: MediaRoom): void {
+  const back = c.liveBackBufferLength ?? c.backBufferLength;
+  const fit = vodBufferFor(bitsPerSec, room, { ahead: c.maxBufferLength, back: Number.isFinite(back) ? back : 20 });
+  c.maxBufferLength = fit.maxBufferLength;
+  c.maxMaxBufferLength = Math.min(c.maxMaxBufferLength, fit.maxBufferLength);
+  c.backBufferLength = fit.backBufferLength;
+  if (c.liveBackBufferLength != null) c.liveBackBufferLength = fit.backBufferLength;
 }
 
 /** the slice of hls.js the seek watchdog needs (a fake in the unit test) */
@@ -282,13 +302,11 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
           seekLoads();
           idleLoads();
         };
-        hh.on(Ctor.Events.MANIFEST_PARSED, (_e, d) => {
-          const bps = Math.max(0, ...d.levels.map((l) => Math.max(l.bitrate || 0, l.averageBitrate || 0)));
-          const fit = vodBufferFor(bps);
-          hh.config.maxBufferLength = fit.maxBufferLength;
-          hh.config.maxMaxBufferLength = fit.maxBufferLength;
-          hh.config.backBufferLength = fit.backBufferLength;
-        });
+        hh.on(Ctor.Events.MANIFEST_PARSED, (_e, d) => fitBuffer(hh.config, topBitrate(d.levels), mediaRoom()));
+      } else if (tvEngine()) {
+        // live, and tiles: their own lengths fit a desktop, not a TV
+        const hh = h;
+        hh.on(Ctor.Events.MANIFEST_PARSED, (_e, d) => fitBuffer(hh.config, topBitrate(d.levels), mediaRoom()));
       }
       h.loadSource(url);
       h.attachMedia(v);

@@ -139,6 +139,8 @@ describe('guest entrance: watch-party link', () => {
     const r = await g('/api/together/party', { method: 'POST', sid: guest, body: { ticket: ended } });
     expect(r.status).toBe(410);
     expect(r.json.error).toMatch(/ended/);
+    // with the film's own page, for "Watch on my own"
+    expect(r.json).toMatchObject({ code: 'party_ended', play: '/play/tmdb-movie-900001' });
   });
 
   it('a link only opens play pages, and expires', () => {

@@ -96,7 +96,7 @@ describe('creditsStart / inCredits: when the Up Next card opens', () => {
 });
 
 describe('endOfPlay: what happens when an episode ends or the countdown hits zero', () => {
-  const base = { hasNext: true, nextBlocked: false, auto: true, autoplayNext: true, streak: 0, stillAfter: 3, episodic: true, sleepEpisode: false };
+  const base = { hasNext: true, nextBlocked: false, auto: true, autoplayNext: true, streak: 0, stillAfter: 3, sleepEpisode: false };
   it('autoplay on: plays the next one', () => expect(endOfPlay(base)).toBe('next'));
   it('a press (not auto) always plays next, even with autoplay off and past the streak', () => {
     expect(endOfPlay({ ...base, auto: false, autoplayNext: false, streak: 9 })).toBe('next');
@@ -110,9 +110,8 @@ describe('endOfPlay: what happens when an episode ends or the countdown hits zer
   it('the next episode is not out: the player leaves instead of sitting on the last frame', () => {
     expect(endOfPlay({ ...base, nextBlocked: true })).toBe('leave');
   });
-  it('no next: an episode ends with the finale card, a film just leaves', () => {
+  it('no next: the end card (a last episode, a film)', () => {
     expect(endOfPlay({ ...base, hasNext: false })).toBe('finale');
-    expect(endOfPlay({ ...base, hasNext: false, episodic: false })).toBe('leave');
   });
   it('the "stop after this episode" sleep timer wins over everything', () => {
     expect(endOfPlay({ ...base, sleepEpisode: true })).toBe('leave');
