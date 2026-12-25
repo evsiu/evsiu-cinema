@@ -100,7 +100,11 @@ body .sx2 .st-hero-row:empty { display: none; }
 .st-mom { position: relative; display: block; height: 0.9rem; border-radius: 0.45rem; overflow: hidden; background: var(--c2, #3b6fe0); box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6); }
 .st-mom i { display: block; height: 100%; background: var(--c1, #d8344a); }
 .st-mom::after { content: ''; position: absolute; left: 50%; top: 0; width: 2px; height: 100%; background: rgba(255, 255, 255, 0.8); }
-.st-pbp { font-size: max(14px, 1.3rem); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-pbp { font-size: max(14px, 1.3rem); font-weight: 500; }
+/* where it is on, then the venue: one line, and a venue that doesn't fit beside the name wraps out of sight whole instead of being cut */
+.st-pbp { display: flex; flex-wrap: wrap; line-height: 1.4; height: 1.4em; overflow: hidden; }
+.st-pbp > span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-pbp > span + span::before { content: "\00a0·\00a0"; }
 html.layout-tv .st-bdg, html.layout-tv .st-sc small, html.layout-tv .st-pbp { font-size: max(1.4rem, var(--tv-lab)); }
 html.layout-tv .st-clk { font-size: max(2.1rem, var(--tv-dat)); }
 
