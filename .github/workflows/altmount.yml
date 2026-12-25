@@ -37,29 +37,47 @@ jobs:
       - if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
-      - id: build
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name != 'pull_request'
+      # a release needs no new build of a version that is already published and signed (its number goes up with every change)
+      - id: have
+        if: github.ref_type == 'tag'
+        run: |
+          if cosign verify --certificate-identity-regexp "^https://github.com/${{ github.repository }}/\.github/workflows/altmount\.yml@" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${{ steps.t.outputs.ref }}" > /dev/null; then
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
+            echo "${{ steps.t.outputs.ref }} is already published and signed" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # built and tested here first, published after: a failed test must neither replace a good image nor stay in the cache
+      - if: steps.have.outputs.signed != 'yes'
         uses: docker/build-push-action@v6
         with:
           context: deploy/altmount
           platforms: linux/amd64
-          load: ${{ github.event_name == 'pull_request' }}
-          push: ${{ github.event_name != 'pull_request' }}
+          load: true
           tags: ${{ steps.t.outputs.ref }}
           cache-from: type=gha,scope=altmount
-          cache-to: type=gha,scope=altmount,mode=max
       # the Go tests ran inside the build (the source is cloned there, so unlike upstream's image the _test.go files are
       # present): fail on anything but upstream's timing-flaky prefetch test
       - name: Go tests (inside the image)
+        if: steps.have.outputs.signed != 'yes'
         run: |
-          [ "${{ github.event_name }}" = pull_request ] || docker pull -q "${{ steps.t.outputs.ref }}" >/dev/null
           docker run --rm --entrypoint cat "${{ steps.t.outputs.ref }}" /app/build-test.out > test.out
           grep -E '^(ok|FAIL|--- FAIL|test exit)' test.out
           grep -q '^ok' test.out || { echo "::error::no Go test ran"; exit 1; }
           if grep -E '^\s*--- FAIL' test.out | grep -vi prefetch; then echo "::error::AltMount tests failed"; exit 1; fi
           if grep -qE '^FAIL' test.out && ! grep -qE '^\s*--- FAIL' test.out; then echo "::error::a test package failed to build or panicked"; exit 1; fi
-      - if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3
-      - if: github.event_name != 'pull_request'
+      - id: build
+        if: github.event_name != 'pull_request' && steps.have.outputs.signed != 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/altmount
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.t.outputs.ref }}
+          cache-from: type=gha,scope=altmount
+          cache-to: type=gha,scope=altmount,mode=max
+      - if: github.event_name != 'pull_request' && steps.have.outputs.signed != 'yes'
         run: |
           ref="${{ steps.t.outputs.ref }}"
           cosign sign --yes "${ref%:*}@${{ steps.build.outputs.digest }}"
