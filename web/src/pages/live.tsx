@@ -14,6 +14,9 @@ import { multiviewMax } from '../../../shared/quality/caps';
 import { orderByNumber } from '../../../shared/live/channelOrder';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
+import { mvPath, mvPicks } from '../app/multiview';
+import { intents, removeIntent, setTeamRecording } from '../app/pendingRec';
+import type { AutoRecStatus, AutoRecTeam } from '../../../shared/sports-autorec';
 import { loadPage, peekPage } from '../data/pages';
 import { proc } from '../art/procedural';
 import { Icon } from '../components/Icon';
@@ -30,7 +33,7 @@ import { useStarredStatus } from '../components/starredStatus';
 import '../styles/round5.css';
 import '../styles/live-peek.css';
 import '../styles/live-calm.css';
-import { hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
+import { cameBack, forgetScroller, hasRemembered, rememberedUi, usePageState, useUiEcho } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import { isPhone, isTvLayout } from '../app/layout';
 import { MetalPill } from '../fx/Libs';
@@ -76,7 +79,8 @@ export function LiveTabRedirect() {
   const { tab } = useParams();
   const loc = useLocation();
   const rewrite = useRewriteAddress();
-  useEffect(() => rewrite('/live', { ...keepHop(loc.state), liveTab: tab }), [loc.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // (the address too: a second /live/… that arrives while the first is still on its way can carry the same key, and the page stayed blank)
+  useEffect(() => rewrite('/live', { ...keepHop(loc.state), liveTab: tab }), [loc.key, loc.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
 
@@ -129,9 +133,10 @@ export function LivePage() {
   // takes the focus then, so the remote never starts on a control that is not there
   const none = channels.length === 0;
   useInitialFocus(data ? (tab === 'guide' && !none ? 'GUIDE' : tab === 'channels' && !none ? 'CHT-0' : `LIVE-TAB-${tab}`) : null, [!!data, tab]);
-  const max = multiviewMax(source.caps().cls);
+  const max = multiviewMax(source.caps());
   const mvIds = (data ?? []).filter((c) => c.favorite && !c.dead).slice(0, max);
-  const mvList = (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
+  const chosen = mvPicks();
+  const mvList = chosen.length ? chosen : (mvIds.length >= 2 ? mvIds : (data ?? []).filter((c) => c.programs.some((p) => p.isSports && Date.parse(p.start) <= Date.now() && Date.parse(p.end) > Date.now())).concat(data ?? []).filter((c, i, a) => a.indexOf(c) === i).slice(0, max)).map((c) => c.id);
   // one lane of filters: All, Favorites, then the channel groups (Favorites and a group are each a view of their own, never both)
   const lanes = ['', '★', ...(groups.length > 1 ? groups : [])];
   const laneOn = (g: string) => (g === '★' ? favOnly : !favOnly && group === g);
@@ -156,8 +161,8 @@ export function LivePage() {
         {tab !== 'recordings' && <PageFind value={find} onChange={setFind} placeholder="Find a channel" focusKey="LIVE-FIND" testId="live-find" />}
         {/* holds Multiview's place until the channels arrive, so the row does not jump when it appears */}
         {!data && <span className="icon-btn glass lv-mv" aria-hidden="true" style={{ visibility: 'hidden' }} />}
-        {mvList.length >= 2 && (
-          <Focusable className="icon-btn glass lv-mv" onEnter={() => nav(`/multiview?ids=${mvList.map(encodeURIComponent).join(',')}`)} testId="live-multiview" label="Multiview" title="Multiview">
+        {mvList.length >= (chosen.length ? 1 : 2) && (
+          <Focusable className="icon-btn glass lv-mv" onEnter={() => nav(mvPath(mvList))} testId="live-multiview" label="Multiview" title="Multiview">
             <Icon name="grid4" size={20} />
           </Focusable>
         )}
@@ -281,7 +286,12 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   // (the 24 h guide replacing the 6 h one, a background refresh, a favourite moving to the top, a channel going dead), and a cursor
   // kept as a row number then sat on, and opened, a different channel than the one it was put on (13 Dec 2026, Edison: "sometimes
   // clicking a live channel opens a different one")
+  // the place it was left at comes back only with Back (from a programme): opened anew, the guide always starts at now
   const [cur, setCur] = useState<GuideFocus & { id?: string }>(() => {
+    if (!cameBack()) {
+      forgetScroller('live-guide');
+      return { row: 0, t: now, id: channels[0]?.id };
+    }
     const row = Math.min(Math.max(0, Math.round(rememberedUi('gRow', 0))), Math.max(0, channels.length - 1));
     const t = rememberedUi('gT', now);
     const id = rememberedUi('gId', '') || channels[row]?.id;
@@ -304,6 +314,8 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   const width = ((win.end - win.start) / SLOT_MS) * g.slotPx;
   const height = channels.length * g.rowH;
   const xOf = (t: number) => ((t - win.start) / SLOT_MS) * g.slotPx;
+  // where the guide rests: the running half hour near the left; on a phone (two columns wide) now itself, so it shows what is coming
+  const nowLeft = () => Math.max(0, isPhone() ? xOf(Date.now()) - g.slotPx * 0.2 : xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
 
   const measure = useCallback(() => {
     const el = scroller.current;
@@ -321,7 +333,7 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   useLayoutEffect(() => {
     const el = scroller.current;
     // (not when Back is putting the guide back where it was left)
-    if (el && !hasRemembered(el)) el.scrollLeft = Math.max(0, xOf(Math.floor(Date.now() / SLOT_MS) * SLOT_MS) - g.slotPx * 0.5);
+    if (el && !hasRemembered(el)) el.scrollLeft = nowLeft();
     if (el) setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight });
     measure();
   }, [channels.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -378,6 +390,18 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
   const hues = useHueMap(channels.slice(rows.first, rows.last + 1).map((c) => ({ id: c.id, image: c.logo })));
   const tFrom = win.start + ((view.left - g.slotPx) / g.slotPx) * SLOT_MS;
   const tTo = win.start + ((view.left + view.w + g.slotPx) / g.slotPx) * SLOT_MS;
+  // away from now: the ruler's corner is the way back, and so is the remote's Back (its first press; the next one leaves Live)
+  const nowOff = view.w > 0 && (xOf(now) < view.left || xOf(now) > view.left + view.w - g.chW);
+  const ahead = !!focused && Date.parse(focused.start) > now;
+  const toNow = () => {
+    setFocusState({ row: focus.row, t: Date.now() });
+    const el = scroller.current;
+    if (el) {
+      el.scrollLeft = nowLeft();
+      setView({ top: el.scrollTop, left: el.scrollLeft, w: el.clientWidth, h: el.clientHeight });
+    }
+  };
+  useBackHandler(() => (toNow(), true), active && kbd && (nowOff || ahead));
   const slots: number[] = [];
   for (let t = Math.max(win.start, Math.floor(tFrom / SLOT_MS) * SLOT_MS); t < Math.min(win.end, tTo); t += SLOT_MS) slots.push(t);
 
@@ -397,11 +421,13 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
       onArrow={(dir) => {
         const next = moveFocus(focus, dir as 'left' | 'right' | 'up' | 'down', channels, win);
         if (!next) {
+          // nothing lies beside the guide: Left and Right stop at its ends, and the highlight stays
+          if (dir === 'left' || dir === 'right') return false;
           // a held or queued press stops at the guide's edge (Fire TV, 10 Dec 2026: presses queued while the guide lagged ran on out of
           // its top row to the top bar); a fresh press leaves it
           if (!arrowPressFresh()) return false;
           setActive(false);
-          return true; // edge: the sidebar (left) or the tabs (up) take focus
+          return true; // edge: the controls above take focus
         }
         setFocusState(next);
         reveal(next);
@@ -411,7 +437,13 @@ export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: 
       <div className="guide2-scroll" data-rk="live-guide" ref={scroller} onScroll={measure} style={{ ['--row-h' as string]: `${g.rowH}px`, ['--ch-w' as string]: `${g.chW}px`, ['--head-h' as string]: `${g.headH}px`, ['--slot-h' as string]: `${g.slotH}px` }}>
         <div className="guide2-canvas" style={{ width: width + g.chW, height: height + g.headH }}>
           <div className="guide2-times" style={{ width: width + g.chW }}>
-            <span className="guide2-corner">{fmtDate(Math.max(win.start, tFrom), { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+            <span className="guide2-corner">
+              {nowOff ? (
+                <button type="button" tabIndex={-1} className="guide2-tonow" data-testid="guide-now" aria-label="Back to now" onClick={(e) => (e.stopPropagation(), toNow())}><Icon name="back" size={16} /> Now</button>
+              ) : (
+                <span data-testid="guide-day">{fmtDate(Math.max(now, tFrom), { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+              )}
+            </span>
             {slots.map((t) => (
               <span key={t} className="guide2-slot mono" style={{ transform: `translateX(${g.chW + xOf(t)}px)`, width: g.slotPx }}>
                 {hhmm(t)}
@@ -646,13 +678,11 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
     <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', unavailable right now' : c.vpn === 'off' ? ', needs a VPN to play' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
       <div className="ct-art">
         <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
-        <span className="ct-num mono">{c.number}</span>
         {c.vpn && <VpnMark c={c} />}
-        <FavStar c={c} />
       </div>
       <div className="ct-meta">
         <span className="ct-name">
-          <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
+          <span className={`src-mark ${c.source ?? 'streaming'}`} /> <span className="ct-num mono">{c.number}</span> {c.name}
         </span>
         {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
         {!c.dead && c.vpn === 'off' && <span className="ct-off" data-testid={`ct-vpn-${c.id}`}>Needs a VPN to play</span>}
@@ -664,6 +694,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
           </span>
         )}
       </div>
+      <FavStar c={c} />
     </Focusable>
   );
 }
@@ -716,12 +747,35 @@ function ChannelsView({ channels }: { channels: LiveChannel[] }) {
 
 // ---------- recordings ----------
 function RecordingsView({ version, onChanged }: { version: number; onChanged: () => void }) {
-  const { source, toast } = useApp();
+  const { source, toast, profile } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getRecordings(), [version], 'live:recordings');
   const [ask, setAsk] = useState<{ id: string; title: string } | null>(null);
+  const [waiting, setWaiting] = useState(() => intents().filter((i) => Date.parse(i.start) > Date.now() - 30 * 60_000));
+  const [rules, setRules] = useState<AutoRecStatus | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!profile?.isKids) void source.getAutoRec?.().then((r) => live && setRules(r), () => undefined);
+    return () => void (live = false);
+  }, [version, profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!data) return <Spinner />;
+  // coming up: what the DVR has scheduled, the games still waiting for a channel to list them (kept on this device), and the teams whose
+  // every game is recorded (the household's rules, Sports › Recording)
+  const soon = [
+    ...waiting.map((w) => ({ kind: 'wait' as const, start: w.start, w })),
+    ...data.scheduled.map((t) => ({ kind: 'timer' as const, start: t.start, t })),
+  ].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const teams = rules?.rules.teams ?? [];
+  const stopTeam = async (t: AutoRecTeam) => {
+    try {
+      setRules(await setTeamRecording(source, t, false));
+    } catch (e) {
+      return toast(`Couldn’t change it: ${(e as Error).message || 'try again'}`, 'err');
+    }
+    toast(`${t.name} games won’t be recorded from now on`, 'info');
+    onChanged();
+  };
   const cancel = async (id: string, series?: boolean) => {
     try {
       await source.cancelRecording(id, series);
@@ -746,7 +800,7 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
   };
   return (
     <div className="recordings" data-testid="recordings">
-      {data.recordings.length === 0 && data.scheduled.length === 0 && data.series.length === 0 && <p className="empty">Nothing recorded yet. Open a programme in the guide and choose Record.</p>}
+      {data.recordings.length === 0 && soon.length === 0 && teams.length === 0 && data.series.length === 0 && <p className="empty">Nothing recorded yet. Open a programme in the guide and choose Record.</p>}
       {data.recordings.length > 0 && (
         <FocusSection focusKey="REC" className="row" row>
           <div className="row-head">
@@ -785,20 +839,41 @@ function RecordingsView({ version, onChanged }: { version: number; onChanged: ()
           </div>
         </FocusSection>
       )}
-      {data.scheduled.length > 0 && (
-        <section className="rec-list">
-          <h2 className="row-title">Scheduled</h2>
+      {(soon.length > 0 || teams.length > 0) && (
+        <section className="rec-list" data-testid="rec-soon">
+          <h2 className="row-title">Coming up</h2>
           <FocusSection focusKey="SCHED">
-            {data.scheduled.map((t) => (
-              <div key={t.id} className="rec-item" data-testid={`sched-${t.programId}`}>
-                <span className="mono">{fmtDate(t.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
-                <span>{t.title}</span>
-                <span className="muted">{t.channelName}</span>
-                {!t.id.startsWith('auto-') && (
-                  <Focusable className="btn btn-pill small" onEnter={() => cancel(t.id)} testId={`sched-cancel-${t.programId}`}>
-                    {t.status === 'recording' ? 'Stop recording' : 'Cancel'}
+            {soon.map((s) =>
+              s.kind === 'wait' ? (
+                <div key={s.w.gameId} className="rec-item" data-testid={`wait-${s.w.gameId}`}>
+                  <span className="mono">{fmtDate(s.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                  <span>{s.w.label}</span>
+                  <span className="muted">Waiting for a channel to list it</span>
+                  <Focusable className="btn btn-pill small" onEnter={() => (removeIntent(s.w.gameId), setWaiting((l) => l.filter((x) => x !== s.w)), toast(`${s.w.label} won’t be recorded`, 'info'))} testId={`wait-cancel-${s.w.gameId}`} label={`Cancel ${s.w.label}`}>
+                    Cancel
                   </Focusable>
-                )}
+                </div>
+              ) : (
+                <div key={s.t.id} className="rec-item" data-testid={`sched-${s.t.programId}`}>
+                  <span className="mono">{fmtDate(s.t.start, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+                  <span>{s.t.title}</span>
+                  <span className="muted">{s.t.channelName}</span>
+                  {!s.t.id.startsWith('auto-') && (
+                    <Focusable className="btn btn-pill small" onEnter={() => cancel(s.t.id)} testId={`sched-cancel-${s.t.programId}`}>
+                      {s.t.status === 'recording' ? 'Stop recording' : 'Cancel'}
+                    </Focusable>
+                  )}
+                </div>
+              ),
+            )}
+            {teams.map((t) => (
+              <div key={`${t.league}:${t.teamId}`} className="rec-item" data-testid={`rec-team-${t.league}-${t.teamId}`}>
+                <span className="mono">Always</span>
+                <span>{t.name}</span>
+                <span className="muted">Every game</span>
+                <Focusable className="btn btn-pill small" onEnter={() => void stopTeam(t)} testId={`rec-team-cancel-${t.league}-${t.teamId}`} label={`Stop recording ${t.name}`}>
+                  Cancel
+                </Focusable>
               </div>
             ))}
           </FocusSection>

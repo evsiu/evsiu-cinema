@@ -6,7 +6,7 @@ const g = globalThis as unknown as Record<string, unknown>;
 g.window = globalThis;
 g.location = { href: 'http://nas:8095/play/x' };
 
-const bridge = await import('../../web/src/native/bridge');
+const bridge = { ...(await import('../../web/src/native/bridge')), ...(await import('../../web/src/native/handoff')) };
 
 const session = (over: Partial<PlaybackSession> = {}): PlaybackSession =>
   ({

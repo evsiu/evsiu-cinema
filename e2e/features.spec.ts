@@ -1,6 +1,9 @@
 // Round 6: features from the traceability matrix (FEATURES.md) that had no end-to-end test yet, plus the round-6
 // quality features in the browser (8K on a 4K screen, the audio track the BFF/mock chose).
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
+import { reload } from './support/reload';
+import { allowClipboard } from './support/clipboard';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -19,7 +22,7 @@ test('rate a title: thumbs toggle and persist', async ({ page }) => {
   await page.getByTestId('title-actions-more').click();
   await page.getByTestId('rate-up').click();
   await expect(page.getByTestId('rate-up')).toHaveClass(/\bon\b/);
-  await page.reload();
+  await reload(page);
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('rate-up')).toHaveClass(/\bon\b/);
   await page.getByTestId('rate-love').click();
@@ -28,7 +31,7 @@ test('rate a title: thumbs toggle and persist', async ({ page }) => {
 });
 
 test('share copies the title link', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await allowClipboard(context);
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }));
@@ -73,7 +76,7 @@ test('“Still watching?” after N autoplayed episodes', async ({ page }) => {
   await signIn(page);
   // one autoplayed episode is enough to ask: save the full settings once through the UI, then lower the threshold
   await page.goto('/settings/playback');
-  await page.getByTestId('setting-stillWatchingAfter').click();
+  await pickSetting(page, 'stillWatchingAfter', '2 episodes');
   await page.evaluate(() => {
     const k = Object.keys(localStorage).find((x) => x.startsWith('evsiu.cinema.state.'))!;
     const st = JSON.parse(localStorage.getItem(k)!);
@@ -106,12 +109,18 @@ test('an 8K-only file on a smaller screen: the quality path says so, and offers 
   await expect(page.getByTestId('request-4k')).toHaveCount(0);
 });
 
-test('the player shows the audio track it chose and why (object audio first, converted on Chrome)', async ({ page }) => {
+test('the player shows the audio track it chose and why (object audio first, converted where the browser has no Dolby)', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/m-meridian?restart=1');
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(0.3);
   const choice = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { audioChoice?: { index: number; mode: string; reason: string } } } }).__evsiuPlayer.session.audioChoice);
-  // headless Chrome has no E-AC-3: the English TrueHD Atmos original is chosen and converted (not the Spanish AAC)
-  expect(choice).toMatchObject({ index: 1, mode: 'convert' });
-  expect(choice!.reason).toMatch(/TrueHD Atmos/);
+  // a browser that plays Dolby Digital Plus itself (Safari) gets the film's English Dolby Digital Plus Atmos track as it is; one that doesn't
+  // (headless Chrome, Firefox) gets the English TrueHD Atmos original converted. Never the Spanish AAC, which every browser plays
+  if (await page.evaluate(() => document.createElement('video').canPlayType('audio/mp4; codecs="ec-3"') !== '')) {
+    expect(choice).toMatchObject({ index: 8, mode: 'decode' });
+    expect(choice!.reason).toMatch(/Atmos/);
+  } else {
+    expect(choice).toMatchObject({ index: 1, mode: 'convert' });
+    expect(choice!.reason).toMatch(/TrueHD Atmos/);
+  }
 });

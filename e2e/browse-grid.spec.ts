@@ -1,6 +1,7 @@
 // Browse all (Movies / TV Shows → "Browse all"): the 4K chip is gone, Language lists languages and filters the grid, and the grid is
 // windowed (a long list keeps the DOM small, the D-pad still walks it). Mock mode (MockSource): /browse?browseSynth=N pads the demo catalog.
 import { expect, test } from '@playwright/test';
+import { press } from './support/dpad';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/profiles?mockSpeed=6');
@@ -54,8 +55,7 @@ test('Browse all: 2000 titles keep the DOM small and the D-pad walks the whole l
   await page.getByTestId('filter-kind-movie').focus();
   const seen: string[] = [];
   for (let i = 0; i < 14; i++) {
-    await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(120);
+    await press(page, 'ArrowDown');
     seen.push((await page.locator('[data-focused="true"]').first().getAttribute('data-fk')) ?? '');
   }
   const idx = seen.map((k) => /^BROWSE-(\d+)$/.exec(k)?.[1]).filter(Boolean).map(Number);

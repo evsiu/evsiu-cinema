@@ -69,3 +69,10 @@ html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat, 28px
   .prepare-ledger li { padding: .28rem .6rem; font-size: .95rem; column-gap: .55rem; grid-template-columns: 1.4rem minmax(0, 1fr) auto 3.4rem; }
   .prepare-title { font-size: clamp(1.5rem, 6vw, 2rem); }
 }
+
+/* the title page while Play's film is on its way (pages/Title.tsx) */
+.onway-ring { flex: none; display: inline-block; width: 1.2em; height: 1.2em; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; opacity: .85; animation: onway-turn 1.4s linear infinite; }
+@keyframes onway-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .onway-ring { animation: none; } }
+.title-onway { margin: .9rem 0 0; font-size: 1rem; color: var(--ink2, #cfc9ba); }
+html.layout-tv .title-onway { font-size: max(var(--tv-lab, 22px), 1em); }

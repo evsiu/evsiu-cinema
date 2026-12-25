@@ -1,5 +1,6 @@
 // Download UI shared by the Title page and the Downloads page: the hook and the offline player (the Download controls are in TitleDownloads.tsx).
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatRemaining } from '../../../shared/downloads';
 import { useApp } from '../app/context';
 import type { DownloadEngine } from './engine';
@@ -118,8 +119,9 @@ function WebOfflinePlayer({ d, onClose, engine, app }: { d: LocalDownload; onClo
     for (const tr of Array.from(v.textTracks)) tr.mode = 'disabled';
     if (subIdx >= 0 && v.textTracks[subIdx]) v.textTracks[subIdx].mode = 'showing';
   }, [subIdx]);
-  return (
-    <div className="offline-player" data-testid="offline-player">
+  // drawn at the top of the document, over the app's header and bottom bar (inside the page it sat under them, Close included)
+  return createPortal(
+    <div className="offline-player" data-testid="offline-player" data-boundary="">
       <video ref={ref} controls playsInline autoPlay className="offline-video" onError={() => setErr((x) => x ?? 'This copy can’t be played.')}>
         {d.subs.map((s, i) => (
           <track key={s.name} kind="subtitles" label={s.label} srcLang={s.language.slice(0, 2)} src={dlUrl(d.rec.id, s.name)} default={false} data-i={i} />
@@ -140,7 +142,8 @@ function WebOfflinePlayer({ d, onClose, engine, app }: { d: LocalDownload; onClo
         )}
       </div>
       {err && <div className="offline-error">{err}</div>}
-    </div>
+    </div>,
+    document.body,
   );
 }
 

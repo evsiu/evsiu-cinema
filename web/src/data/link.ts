@@ -5,6 +5,9 @@
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
 
 const FRESH_MS = 10 * 60_000;
+/** how long a measured line counts: a slow one is not measured again before every film */
+const LINE_FAST_MS = 30 * 60_000;
+const LINE_SLOW_MS = 2 * 60 * 60_000;
 
 class LinkSampler {
   private est = new ThroughputEstimator(0.3, 512 * 1024, 80);
@@ -50,11 +53,19 @@ class LinkSampler {
     return Date.now() - this.at < FRESH_MS ? this.est.mbps : null;
   }
 
+  private line: { mbps: number; at: number } | null = null;
+  /** The line as a real transfer measured it, never a guess from artwork (files out of the cache look like a very fast line). */
+  get lineMbps(): number | null {
+    if (!this.line) return null;
+    return Date.now() - this.line.at < (this.line.mbps < 40 ? LINE_SLOW_MS : LINE_FAST_MS) ? this.line.mbps : null;
+  }
+
   /** Small active probe: ≤ 1 s / ≤ 4 MB. */
   async probe(url: string, headers: Record<string, string>): Promise<number | null> {
     try {
       const t0 = performance.now();
       const res = await fetch(url, { cache: 'no-store', headers });
+      if (!res.ok) return null;
       let bytes = 0;
       const reader = res.body?.getReader();
       if (reader)
@@ -68,6 +79,7 @@ class LinkSampler {
       this.est.reset();
       this.est.add(bytes, ms);
       this.at = Date.now();
+      if (bytes >= 256 * 1024) this.line = { mbps: (bytes * 8) / 1000 / Math.max(1, ms), at: this.at };
       return this.est.mbps;
     } catch {
       return null;

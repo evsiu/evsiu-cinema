@@ -53,6 +53,37 @@ describe('subtitle windows', () => {
     expect(n).toBe(2);
   });
 
+  it('stops a read once everyone who asked for it has jumped away, and only then', async () => {
+    const stopped: boolean[] = [];
+    const sw = new SubWindows({
+      run: (_a, _t, signal) =>
+        new Promise((resolve, reject) => {
+          const i = stopped.push(false) - 1;
+          const t = setTimeout(() => resolve({ out: 'WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi\n', complete: true }), 40);
+          signal?.addEventListener('abort', () => (clearTimeout(t), (stopped[i] = true), reject(new Error('stopped'))));
+        }),
+    });
+    const [a, b, c] = [new AbortController(), new AbortController(), new AbortController()];
+    const one = sw.read('f', 's:0', 0, a.signal);
+    const two = sw.read('f', 's:0', 0, b.signal);
+    await Promise.resolve();
+    a.abort();
+    expect(await two).toContain('hi'); // the other one still waited
+    expect(await one).toContain('hi');
+    expect(stopped).toEqual([false]);
+    const three = sw.read('f', 's:0', 5, c.signal);
+    await new Promise((r) => setTimeout(r, 5));
+    c.abort();
+    const again = sw.read('f', 's:0', 5); // back at the same place: a new read, not the stopped one
+    expect(await three).toBeNull();
+    expect(stopped[1]).toBe(true);
+    expect(await again).not.toBeNull();
+    expect(stopped).toHaveLength(3);
+    expect(sw.stats.failed).toBe(0);
+    expect(await sw.read('f', 's:0', 9, c.signal)).toBeNull(); // gone before it began: nothing is read
+    expect(stopped).toHaveLength(3);
+  });
+
   it.skipIf(!ffmpeg)('reads one window of a real file with absolute timestamps', async () => {
     const d = mkdtempSync(join(tmpdir(), 'subw-'));
     const srt = Array.from({ length: 50 }, (_, i) => `${i + 1}\n${ts(i * 5 + 1)} --> ${ts(i * 5 + 3)}\nLine ${i}\n`).join('\n');

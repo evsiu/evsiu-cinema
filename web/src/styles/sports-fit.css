@@ -70,7 +70,7 @@ html.layout-tv .toast { font-size: max(1.4rem, var(--tv-lab)); }
 .sx2 .sp-titlebar { flex-wrap: wrap; align-items: center; gap: .8rem 1.2rem; }
 .sx2 .sp-tools { flex-wrap: wrap; justify-content: flex-end; min-width: 0; max-width: 100%; flex: 1 1 24rem; }
 .sx2 .sp-tools > * { min-width: 0; }
-.sx2 .sw-badge { display: inline-flex; align-items: center; white-space: nowrap; border-radius: 999px; padding: .1rem .55rem; margin-left: .4rem; }
+.sx2 .sw-badge { display: inline-flex; align-items: center; white-space: pre; border-radius: 999px; padding: .1rem .55rem; margin-left: .4rem; }
 /* tiles on the hub: a long league + time caption wraps to a second line instead of an ellipsis */
 .sx2 .card-caption, .sx2 .card-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: clip; }
 
@@ -242,3 +242,5 @@ html:not(.layout-tv) body .sx2 .chip.sm { min-width: 44px; }
 /* game hero on a small phone (360 px): a long team name ("Manchester City") ran 1 px past the right gutter; a step smaller, and a word
    that still doesn't fit its column breaks instead of leaving it */
 @media (max-width: 420px) { .sx2 .gm-side b { font-size: 1.25rem; overflow-wrap: anywhere; } }
+/* the smallest phones have no room for the word in the tab: the line under Up next says "9 channels live" in full */
+@media (max-width: 380px) { .sw-noun { display: none; } }

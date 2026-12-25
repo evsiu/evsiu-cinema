@@ -167,10 +167,11 @@ export class DownloadQueue {
   pump(): Promise<void> {
     if (this.pumping) return this.pumping;
     const run = () => this.loop();
-    this.pumping = (this.d.exclusive ? this.d.exclusive(run) : run()).catch(() => undefined).then(() => {
+    this.pumping = (this.d.exclusive ? this.d.exclusive(run) : run()).then(() => true, () => false).then((ok) => {
       this.pumping = null;
-      // something was added between the last look and now
-      if (this.next()) return this.pump();
+      // something was added between the last look and now. Never straight after a failure: a page that is being closed is refused the lock at
+      // once, so asking again span for ever and held up the page that was opening (24 Dec 2026). The keeper looks again by itself
+      if (ok && this.next()) return this.pump();
     });
     return this.pumping;
   }

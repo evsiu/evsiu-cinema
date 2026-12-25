@@ -143,37 +143,45 @@ export function TabBar() {
 /** the underline is drawn at this width and scaled to the label: only transform changes, so the slide stays on the compositor (Fire TV) */
 const LINE_BASE = 100;
 
-/** puts the sliding underline under the active tab's label: on page change, when the bar resizes (window, fonts, layout switch) */
+/** puts the sliding underline under the active tab's label: on page change, and when the bar resizes (window, fonts, layout switch). Every tab's place is
+ *  measured once and kept, so a press only writes a transform: measuring at the press made the browser lay the page out several times per switch */
 function useTabUnderline(line: React.RefObject<HTMLSpanElement | null>, path: string) {
   const placed = useRef(false);
-  useLayoutEffect(() => {
+  const spots = useRef(new WeakMap<Element, { x: number; w: number }>());
+  const place = useRef(() => {
     const el = line.current;
-    const bar = el?.parentElement;
-    if (!el || !bar) return;
-    const place = () => {
-      const tab = bar.querySelector<HTMLElement>('.tab.active');
-      if (!tab || !tab.offsetWidth) {
-        el.classList.remove('on');
-        return;
-      }
+    const tab = el?.parentElement?.querySelector<HTMLElement>('.tab.active');
+    if (!el) return;
+    let at = tab ? spots.current.get(tab) : undefined;
+    if (tab && !at && tab.offsetWidth) {
       const cs = getComputedStyle(tab);
       const padL = parseFloat(cs.paddingLeft) || 0;
-      const w = Math.max(8, tab.clientWidth - padL - (parseFloat(cs.paddingRight) || 0));
-      el.style.transform = `translate3d(${tab.offsetLeft + padL}px,0,0) scaleX(${w / LINE_BASE})`;
-      el.classList.add('on');
-      if (!placed.current) {
-        placed.current = true;
-        // the first placement appears in place; only later page changes slide
-        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('ready')));
-      }
+      at = { x: tab.offsetLeft + padL, w: Math.max(8, tab.clientWidth - padL - (parseFloat(cs.paddingRight) || 0)) };
+      spots.current.set(tab, at);
+    }
+    if (!at) return el.classList.remove('on');
+    el.style.transform = `translate3d(${at.x}px,0,0) scaleX(${at.w / LINE_BASE})`;
+    el.classList.add('on');
+    if (!placed.current) {
+      placed.current = true;
+      // the first placement appears in place; only later page changes slide
+      requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('ready')));
+    }
+  });
+  useLayoutEffect(() => place.current(), [path]);
+  useLayoutEffect(() => {
+    const bar = line.current?.parentElement;
+    if (!bar) return;
+    const again = () => {
+      spots.current = new WeakMap();
+      place.current();
     };
-    place();
+    void document.fonts?.ready.then(again, () => undefined);
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => place());
+    const ro = new ResizeObserver(again);
     ro.observe(bar);
-    document.fonts?.ready.then(place, () => undefined);
     return () => ro.disconnect();
-  }, [line, path]);
+  }, [line]);
 }
 
 /** the gear on the Settings page itself closes it again: back where the person came from, else Home */

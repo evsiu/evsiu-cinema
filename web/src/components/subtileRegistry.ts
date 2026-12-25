@@ -2,6 +2,7 @@
 // and the builder turns (ctx, env) into the list. All filtering (kids profile, hide scores, offline, state of the title) happens HERE,
 // before the layer opens: an empty list means the tile shakes ("No options") instead of opening an empty layer.
 // Pure module (no React, no DOM) so it is unit tested directly.
+import { UNDO_MS } from '../data/removed';
 import { isListed } from '../data/myList';
 import { playCta } from '../../../shared/resume';
 import { isPlayable } from '../../../shared/availability';
@@ -42,6 +43,8 @@ export interface SubtileEnv {
   setMyList: (t: TitleSummary, on: boolean) => Promise<void>;
   markWatched: (t: TitleSummary, watched: boolean, episodeId?: string) => Promise<void>;
   removeFromContinue: (titleId: string) => Promise<void>;
+  /** the removal's message: says so when the file leaves the server too */
+  removedLine?: (t: TitleSummary) => Promise<string>;
   /** zk-manage: undo of a removal from Up Next (absent in sources without it) */
   restoreContinue?: (titleIds: string[]) => Promise<void>;
   /** Live TV: favourite a channel, record / cancel a programme (the same calls the guide's sheet makes) */
@@ -51,6 +54,8 @@ export interface SubtileEnv {
   /** Sports: the followed teams ("league:teamId" keys, settings.favoriteTeams) and their saver */
   favoriteTeams: string[];
   setFavoriteTeams: (next: string[]) => void;
+  /** Live TV and sports: put this channel into Multiview (app/multiview.ts) */
+  addToMultiview?: (channelId: string, name: string) => void;
   /** pages refetch after a change */
   changed: () => void;
 }
@@ -59,7 +64,7 @@ export interface SubtileCtxMap {
   poster: { t: TitleSummary; /** Recently played: take this title out of the list */ onRemove?: () => void; removeLabel?: string };
   top10: { t: TitleSummary; rank: number };
   continue: { t: TitleSummary; ep?: Episode; removable?: boolean; onRemoved?: () => void };
-  episode: { t: TitleSummary; ep: Episode };
+  episode: { t: TitleSummary; ep: Episode; /** on the show's own page: its way to mark an episode (at once, with Undo) */ mark?: (watched: boolean) => Promise<void> };
   genre: { g: Genre };
   brand: { brand: BrandDef };
   season: { key: string; label: string };
@@ -67,6 +72,8 @@ export interface SubtileCtxMap {
   collectionGroup: { id: string; title: string };
   /** a sports game / event tile (league = the league id) */
   sportGame: { league: string; g: SportGame; carrier?: { id: string; name: string } };
+  /** a picture in Multiview (pages/extras.tsx registers it) */
+  multiview: { title: string; swap: () => void; remove: () => void; full?: () => void };
   /** a "Who's watching?" profile tile: enter / manage are the page's own handlers (PIN and admin steps stay there) */
   profile: { p: Profile; current: boolean; enter: () => void; manage?: () => void };
   /** a channel tile in Live -> Channels (p = what is on now) */
@@ -191,7 +198,7 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
           env.toast(`Couldn’t remove ${t.title} from Continue Watching — ${(e as Error).message || 'try again'}`, 'err');
           return;
         }
-        env.toast(`Removed ${t.title} from Continue Watching`, 'info', env.restoreContinue ? { label: 'Undo', ms: 6000, run: () => void env.restoreContinue!([t.id]).then(() => env.changed(), () => env.toast('Couldn’t undo', 'err')) } : undefined);
+        env.toast(env.removedLine ? await env.removedLine(t) : `Removed ${t.title}`, 'info', env.restoreContinue ? { label: 'Undo', ms: UNDO_MS, run: () => void env.restoreContinue!([t.id]).then(() => env.changed(), () => env.toast('Couldn’t undo', 'err')) } : undefined);
         onRemoved?.();
       },
     });
@@ -199,12 +206,12 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
   return out;
 });
 
-registerSubtiles('episode', ({ t, ep }, env) => {
+registerSubtiles('episode', ({ t, ep, mark }, env) => {
   const gated = isUnreleased(ep) || isUnreleased(t);
   const out: SubtileItem[] = [];
   if (!gated) out.push({ id: 'play', label: ep.user?.progress ? 'Resume' : 'Play', hint: `S${ep.season} · E${ep.number}`, icon: 'play', run: () => env.go(playPath(t, ep.id)) });
   if (!gated && ep.user?.progress) out.push(fromStart(t, ep.id, env));
-  out.push({ id: 'details', label: 'Go to show', icon: 'info', run: () => env.go(titlePath(t)) });
+  if (!mark) out.push({ id: 'details', label: 'Go to show', icon: 'info', run: () => env.go(titlePath(t)) });
   if (!gated) {
     const watched = !!ep.user?.played;
     out.push({
@@ -213,6 +220,7 @@ registerSubtiles('episode', ({ t, ep }, env) => {
       icon: watched ? 'restart' : 'eye',
       notKids: true,
       run: async () => {
+        if (mark) return mark(!watched);
         await env.markWatched(t, !watched, ep.id);
         env.toast(watched ? 'Marked unwatched' : 'Marked watched', 'ok');
         env.changed();
@@ -227,7 +235,7 @@ registerSubtiles('genre', ({ g }, env) => [
   { id: 'movies', label: 'Movies only', icon: 'movies', run: () => env.go(`/browse?kind=movie&genre=${encodeURIComponent(g.id)}`) },
   { id: 'shows', label: 'Shows only', icon: 'shows', run: () => env.go(`/browse?kind=show&genre=${encodeURIComponent(g.id)}`) },
   { id: 'top', label: 'Top rated', icon: 'thumbUp', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&sort=score`) },
-  { id: 'nas', label: 'In your library', icon: 'download', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&where=nas`) },
+  { id: 'nas', label: 'Ready now', icon: 'download', run: () => env.go(`/browse?genre=${encodeURIComponent(g.id)}&where=nas`) },
 ]);
 
 registerSubtiles('brand', ({ brand }, env) => {
@@ -268,6 +276,8 @@ registerSubtiles('profile', ({ p, current, enter, manage }) => {
 });
 
 const watchPath = (ch: Pick<LiveChannel, 'id'>) => `/play/${encodeURIComponent(ch.id)}?channel=1`;
+export const multiviewItem = (id: string, name: string, env: SubtileEnv): SubtileItem[] =>
+  env.addToMultiview ? [{ id: 'multiview', label: 'Add to Multiview', hint: name, icon: 'grid4', needsNet: true, run: () => env.addToMultiview!(id, name) }] : [];
 const favItem = (ch: LiveChannel, env: SubtileEnv): SubtileItem => {
   const on = !!ch.favorite;
   return {
@@ -287,6 +297,7 @@ const recordable = (p: LiveProgram, now: number) => !p.id.endsWith(':live') && D
 
 registerSubtiles('channel', ({ ch, p, now }, env) => {
   const out: SubtileItem[] = [{ id: 'watch', label: 'Watch', hint: `${ch.number} ${ch.name}`, icon: 'play', run: () => env.go(watchPath(ch)) }];
+  if (!ch.dead) out.push(...multiviewItem(ch.id, ch.name, env));
   out.push(favItem(ch, env));
   if (p && !ch.dead && recordable(p, now ?? Date.now())) {
     out.push({
@@ -312,6 +323,7 @@ registerSubtiles('guideCell', ({ ch, p, openSheet, now }, env) => {
   const airing = Date.parse(p.start) <= now && Date.parse(p.end) > now;
   if (airing) out.push({ id: 'watch', label: 'Watch now', hint: ch.name, icon: 'play', run: () => env.go(watchPath(ch)) });
   out.push({ id: 'details', label: 'Programme details', hint: p.title, icon: 'info', run: openSheet });
+  if (airing && !ch.dead) out.push(...multiviewItem(ch.id, ch.name, env));
   if (recordable(p, now)) {
     if (p.timerId) {
       out.push({

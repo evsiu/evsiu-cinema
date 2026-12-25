@@ -86,7 +86,22 @@ html:not(.layout-tv) .fx-logo.poster-type > span { font-size: 14px !important; }
 
 /* ---- Settings on a phone: the heading starts below the floating Back button, not under it ---- */
 @media (max-width: 760px) {
-  .settings-page > .page-title { margin-top: calc(env(safe-area-inset-top, 0px) + 6.9rem); }
+  .settings-page > .page-title,
+  .remote-page > .page-title { margin-top: calc(env(safe-area-inset-top, 0px) + 6.9rem); }
+}
+
+/* ---- a tapped settings row stays "hovered" on a phone or tablet; its plate is clear there, so app.css's black hover text could not be read ---- */
+@media (hover: none) {
+  html:not(.kbd) .settings-calm .settings-list > .setting:hover { color: var(--ink); }
+}
+
+/* ---- long league and player names on a phone: the TV and desktop sizes won there and cut words in two ("Associati / on", "Ferrant / e").
+   --nm is the longest word's letter count (pages/PlayerPage.tsx) ---- */
+@media (max-width: 760px) {
+  html:not(.layout-tv) body .sx2.league-page.lm:not(.lm-v2) .lm-title h1 { font-size: 2.6rem; }
+}
+@media (max-width: 900px) {
+  html:not(.layout-tv) body .sx2 .pp-who h1 { font-size: min(clamp(2.2rem, 11vw, 3.4rem), calc((100vw - 32px) / (var(--nm, 8) * 0.7))); }
 }
 
 /* ---- the preparing screen: the poster fills a box whose size comes from the card alone, so a late image cannot move the card ---- */
@@ -185,8 +200,10 @@ html.layout-tv .vp-times > span { font-size: max(var(--tv-dat), 1em) !important;
 /* a figure inside a label's span (.setting > span, .prepare-numbers > span) must not lose to the label size on specificity */
 html.layout-tv .setting .setting-val,
 html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat), 1em) !important; }
-/* the VPN mark is a word, so it keeps the text floor (the guide gives it the room: it sits on the logo, not beside it) */
+/* the LIVE and VPN marks share one size (24 Dec 2026, Edison: LIVE looked small beside VPN); they are words, so they keep the text floor (the guide gives VPN the room: it sits on the logo, not beside it) */
+html:not(.layout-tv) .lps-badge,
 html:not(.layout-tv) .ch-vpn { font-size: max(14px, 0.62rem) !important; }
+html.layout-tv .lps-badge,
 html.layout-tv .ch-vpn { font-size: max(var(--tv-lab), 1em) !important; }
 html.layout-tv .badge { height: auto; min-height: 1.5rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 

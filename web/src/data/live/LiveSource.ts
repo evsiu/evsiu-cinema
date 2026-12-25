@@ -1,4 +1,6 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import { isSlow, Lane } from './slowLane';
+import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
@@ -30,6 +32,7 @@ import type {
   RemoteDevice, SeriesTimer, ServicePage, Timer, TwoFactorSetup, TwoFactorStatus, WarmInfo, WatchTogether,
 } from '../../../../shared/types';
 import { linkSampler } from '../link';
+import { countedAway } from '../../app/boot';
 import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
 import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
@@ -58,7 +61,7 @@ const RESTART_RETRY_MS = [250, 500, 750, 1000, 1500, 2000, 2000, 2000];
 const MEMO_MAX = 12;
 
 class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  constructor(public status: number, message: string, public code?: string, public play?: string) {
     super(message);
   }
 }
@@ -184,13 +187,20 @@ export class LiveSource implements CinemaSource {
       try {
         const e = early;
         early = undefined;
-        res = e ? await e : await fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        const ask = () => fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
+        res = e ? await e : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
           return memo.data as T;
         }
         // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
+        // "slow down" (429) says for how long: a page waits that out instead of telling the person it didn't load
+        const slow = get && res.status === 429 && i < 3 ? Number(res.headers.get('retry-after')) : 0;
+        if (slow > 0 && slow <= 5) {
+          await new Promise((r) => setTimeout(r, slow * 1000));
+          continue;
+        }
         if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
       } catch (e) {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
@@ -236,16 +246,18 @@ export class LiveSource implements CinemaSource {
       const text = await res.text().catch(() => '');
       let msg = text || res.statusText;
       let code: string | undefined;
+      let play: string | undefined;
       try {
-        const j = JSON.parse(text) as { error?: string; code?: string };
+        const j = JSON.parse(text) as { error?: string; code?: string; play?: string };
         msg = j.error ?? msg;
         code = j.code;
+        play = j.play;
       } catch {
         /* plain text */
       }
       // never show a proxy's HTML error page (openresty "502 Bad Gateway") as the message
       if (/^\s*</.test(msg)) msg = res.status === 502 || res.status === 503 || res.status === 504 ? 'The server is restarting or busy. Try again in a moment.' : `The server answered ${res.status}.`;
-      throw new HttpError(res.status, msg, code);
+      throw new HttpError(res.status, msg, code, play);
     }
     if (res.status === 204) return undefined as T;
     const text = await res.text();
@@ -410,10 +422,18 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ trailer: TrailerRef | null }>(`/api/trailer/${kind}/${encodeURIComponent(id)}`);
     return r?.trailer ?? null;
   }
+  private previewAsks: AbortController[] = [];
+  private slow = new Lane();
   /** round 11: the server-direct preview clip (ready → a plain <video> on its URL; asking kicks its resolution) */
   async getPreviewStatus(kind: TitleKind, id: string, opts: { prebuffer?: boolean; need?: number; vp9?: number; native?: boolean } = {}): Promise<PreviewStatus | null> {
     const query = { prebuffer: opts.prebuffer ? '1' : undefined, h: opts.need ? String(opts.need) : undefined, v: opts.need ? String(opts.vp9 ?? 0) : undefined, n: opts.native ? '1' : undefined };
-    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true });
+    // the server may hold the answer for seconds while it looks for the clip, also after the tile was left: at most three open, the oldest
+    // gives way (the server keeps looking, and the next ask finds it)
+    const stop = new AbortController();
+    if (this.previewAsks.push(stop) > 3) this.previewAsks.shift()!.abort();
+    const r = await this.call<PreviewStatus>(`/api/preview/${kind}/${encodeURIComponent(id)}/status`, { query, background: true, signal: stop.signal }).finally(() => {
+      this.previewAsks = this.previewAsks.filter((x) => x !== stop);
+    });
     if (!r || typeof r.ready !== 'boolean') return null;
     return r.url ? { ...r, url: this.base + r.url } : r;
   }
@@ -827,6 +847,10 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ titleIds?: string[] }>(API.continueClear, { method: 'POST', body: '{}' });
     return { titleIds: r?.titleIds ?? [] };
   }
+  private offloads?: Promise<boolean>;
+  removalDeletesFile(): Promise<boolean> {
+    return (this.offloads ??= this.call<{ rowOffload?: boolean }>(API.config).then((c) => !!c?.rowOffload, () => ((this.offloads = undefined), false)));
+  }
   async restoreUpNext(titleIds: string[]): Promise<void> {
     await this.call(API.continueRestore, { method: 'POST', body: JSON.stringify({ titleIds }) });
   }
@@ -850,8 +874,17 @@ export class LiveSource implements CinemaSource {
   /** Web Push subscription for this browser (needs a secure context, a service worker and the user's permission) */
   private async subscribePush(): Promise<boolean> {
     if (!window.isSecureContext || !('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return false;
-    const perm = Notification.permission === 'default' ? await Promise.race([Notification.requestPermission(), new Promise<NotificationPermission>((r) => setTimeout(() => r('default'), 15_000))]) : Notification.permission;
-    if (perm !== 'granted') return false;
+    if (Notification.permission === 'default') {
+      // Firefox keeps its question open until it is answered: the reminder is already set, so say so after a moment
+      // instead of waiting in silence, and still sign this device up when "Allow" comes later
+      const asked = Notification.requestPermission();
+      const answer = await Promise.race([asked, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      if (answer === null) void asked.then((p) => p === 'granted' && this.registerPush()).catch(() => undefined);
+      if (answer !== 'granted') return false;
+    }
+    return Notification.permission === 'granted' && this.registerPush();
+  }
+  private async registerPush(): Promise<boolean> {
     // no service worker (http://IP, blocked, still installing): in-app only
     const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
     if (!reg) return false;
@@ -906,17 +939,28 @@ export class LiveSource implements CinemaSource {
     const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
     const held = pending(localStorage, Date.now(), this.profileKey()).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();
-    return Promise.all([capsP, held]).then(([base]) => {
+    const line = opts.extra === 'trailer' || opts.preview || eff.quality === 'original' ? Promise.resolve(null) : this.awayLine();
+    return Promise.all([capsP, line, held]).then(([base, lineMbps]) => {
       const q = applyStreamingQuality(base, opts.extra === 'trailer' ? 'auto' : eff.quality, opts.maxBitrateMbps);
       // `avc`: the last session ended in "format not supported" / a decode error, so the next one is H.264-only (always plays)
       const caps = opts.avc ? { ...q.caps, video: { ...q.caps.video, hevc: false, hevcMain10: false, av1: false, vp9: false } } : q.caps;
       const { webEngine: _w, ...rest } = opts;
-      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, caps }), interactive: true }).then((s) => {
+      const askedAt = performance.now();
+      return this.call<PlaybackSession>(API.play(titleId), { method: 'POST', body: JSON.stringify({ ...rest, ...(this.automated() ? { automated: true } : {}), audioLang, ...(eff.subtitleLang && eff.subtitleLang !== 'off' ? { subtitleLang: eff.subtitleLang } : {}), maxBitrateMbps: q.maxBitrateMbps, ...(q.cap ? { qualityCap: q.cap } : {}), ...(q.original ? { original: true } : {}), rClientMbps: opts.rClientMbps ?? linkSampler.mbps ?? undefined, ...(lineMbps ? { lineMbps: Math.round(lineMbps) } : {}), caps }), interactive: true }).then((s) => {
         // remembered under both ids, so the title sheet and the next Play know it without the title page
         for (const id of new Set([titleId, s.titleId])) rememberOriginal(id, s.originalLanguage);
+        notePlay(s, askedAt);
         return s;
       });
     });
+  }
+
+  /** Counted as away from home, a play is limited to a small bitrate: the line is measured once (≤ 1 s, ≤ 4 MB) so that a TV on
+   *  another network of the same house is not (shared/quality/away.ts). At home nothing is measured. */
+  private async awayLine(): Promise<number | null> {
+    if (!countedAway() || !this.session) return null;
+    if (linkSampler.lineMbps === null) await Promise.race([this.clientLinkMbps({ probe: true, force: true }), new Promise<void>((r) => setTimeout(r, 1500))]).catch(() => undefined);
+    return linkSampler.lineMbps;
   }
 
   /** a session for a Google Cast receiver (H.264 + AAC, MP4/HLS): the BFF transcodes whatever it can't decode */
@@ -961,6 +1005,11 @@ export class LiveSource implements CinemaSource {
       return;
     }
     await this.call(API.report, { method: 'POST', body, background: true }).then(done);
+  }
+
+  /** the timings this device took of itself (app/feel.ts); keepalive: the last ones leave as the app is put away */
+  async sendFeel(body: unknown): Promise<void> {
+    if (this.session) await this.call(API.feel, { method: 'POST', body: JSON.stringify(body), keepalive: true, noResume: true, background: true });
   }
 
   /** deliver reports the device held (offline, app killed): at launch, when the network returns, when the app comes back to the front, and before a play */

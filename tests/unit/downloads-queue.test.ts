@@ -22,6 +22,31 @@ const ok = async () => ({ status: 'done' });
 const ready = { step: 'ready', progress: 1, message: '' } as PrepareEvent;
 
 describe('download queue', () => {
+  it('refused its turn (the page is being closed), it stops asking instead of spinning, and goes on when asked again', async () => {
+    let asked = 0;
+    let closing = true;
+    const saved: string[] = [];
+    const box = [ep(1), ep(2)];
+    const q = new DownloadQueue({
+      engine: { autoResume: async () => undefined, list: async () => [], start: async (o: { episodeId?: string }) => (saved.push(o.episodeId!), { status: 'done' }) } as unknown as DownloadEngine,
+      source: {} as never,
+      store: { load: () => [...box], save: (l) => void box.splice(0, box.length, ...l) },
+      deviceId: 'd', deviceName: 'D',
+      exclusive: async (f) => {
+        // with the fault this never ended: give up by letting it through after a while
+        if (++asked > 50) closing = false;
+        if (closing) throw Object.assign(new Error('The document is not fully active'), { name: 'InvalidStateError' });
+        await f();
+      },
+    });
+    await q.pump();
+    expect(asked).toBe(1);
+    expect(saved).toEqual([]);
+    closing = false;
+    await q.pump();
+    expect(saved).toEqual(['e1', 'e2']);
+  });
+
   it('saves a season one episode at a time, in order', async () => {
     let live = 0;
     let most = 0;

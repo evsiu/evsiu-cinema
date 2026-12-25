@@ -29,7 +29,7 @@
     <string name="tunneling_body">Decoder → display with hardware A/V sync. Applies from the next play.</string>
     <string name="sound_output">Soundbar audio</string>
     <string name="audio_sync">Audio sync</string>
-    <string name="lead_in">After a skip</string>
+    <string name="lead_in">After a skip or pause</string>
     <string name="lead_in_off">picture starts right away</string>
     <string name="lead_in_on">picture waits %1$d ms for the soundbar</string>
     <string name="audio_sync_off">in step</string>
@@ -78,6 +78,7 @@
     <string name="channel_failed">Couldn’t tune that channel</string>
     <string name="check_updates">Check for updates</string>
     <string name="update_pill">Update available (v%1$s)</string>
+    <string name="update_pill_plain">Update available</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_current_title">You’re up to date</string>
     <string name="update_current_body">evsiu Media %1$s is the newest build on your server.</string>

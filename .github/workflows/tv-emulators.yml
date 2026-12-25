@@ -4,7 +4,7 @@
 #     the Install-unknown-apps screen the self-updater opens. clients/android-tv/scripts/emulator-smoke.sh; screenshots uploaded.
 #     Once more with the Zidoo's build (gecko flavor), so a change that breaks only the Zidoo shows here.
 #   - webos: the LG launcher (clients/webos) from file:// in Chromium with the LG TV user agent and LG remote key codes, framing the
-#     live-fake BFF's web app (e2e/webos.spec.ts).
+#     live-fake BFF's web app (e2e/webos.spec.ts), and playing there in an engine that behaves like LG's (e2e/play.webos.spec.ts).
 name: TV emulators
 
 on:
@@ -14,9 +14,14 @@ on:
       - clients/webos/**
       - web/src/native/**
       - web/src/nav/keys.ts
-      - web/src/player/playerKeys.ts
+      - web/src/player/**
+      - web/src/nav/spatial.tsx
+      - web/src/components/livePreviews.tsx
+      - shared/quality/**
       - server/src/security/hardening.ts
       - e2e/webos.spec.ts
+      - e2e/play.webos.spec.ts
+      - e2e/support/lgEngine.ts
       - scripts/gradle-ci.sh
       - .github/workflows/tv-emulators.yml
   workflow_dispatch:

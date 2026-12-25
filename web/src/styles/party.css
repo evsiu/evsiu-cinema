@@ -231,6 +231,8 @@ html.glass-lite .party-card { -webkit-backdrop-filter: none; backdrop-filter: no
 .party-mark-ep { margin: 0; font-size: 0.95rem; opacity: 0.72; }
 .party-mark.small .party-mark-logo img { max-height: 4.2rem; max-width: min(15rem, 60vw); }
 .party-mark.small .party-mark-name { font-size: 1.7rem; }
+/* the name first, then its logo in the same room: what is under it stays where it is */
+.party-phone .party-mark.small { min-height: 4.2rem; justify-content: center; }
 /* QR beside the words (TV lobby, TV code screen) */
 .party-split { display: flex; align-items: center; gap: 2.6rem; text-align: left; }
 .party-side { display: flex; flex-direction: column; align-items: flex-start; gap: 0.9rem; min-width: 0; }
@@ -254,9 +256,10 @@ html.glass-lite .party-card { -webkit-backdrop-filter: none; backdrop-filter: no
 @media (max-width: 560px) {
   .party-card { padding: 1.7rem 1.3rem 1.4rem; border-radius: 28px; gap: 0.95rem; }
   .party-mark-name { font-size: 2.1rem; }
-  .party-split { flex-direction: column; text-align: center; gap: 1.4rem; }
-  .party-side, .party-side .party-mark { align-items: center; }
 }
+/* beside each other they need a TV's wide card: on a tablet or a computer the QR code hung out of the card's side */
+html:not(.layout-tv) .party-split { flex-direction: column; text-align: center; gap: 1.4rem; }
+html:not(.layout-tv) .party-side, html:not(.layout-tv) .party-side .party-mark { align-items: center; }
 /* the TV: everything read from the sofa (3 m away) */
 html.layout-tv .party-card { width: auto; max-width: 74rem; padding: 3.2rem 3.6rem 2.8rem; gap: 1.6rem; border-radius: 44px; }
 html.layout-tv .party-join .party-card { min-width: 40rem; }

@@ -15,6 +15,11 @@ import { resetMeridian } from './support/fixture-state';
 // most of these start The Long Meridian from its fixture resume point (the prompt's Restart); an earlier play on the
 // shared server (this file's or another spec's) may have moved it
 test.beforeEach(async ({ request }) => resetMeridian(request));
+// a player that is still open says where it stopped as its page goes: before the next test puts the film's saved place back, not after it
+test.afterEach(async ({ page }) => {
+  await page.goto('about:blank');
+  await page.waitForTimeout(300);
+});
 test.afterAll(async ({ request }) => resetMeridian(request));
 
 /** Play on the title page (an On-demand title goes straight to the Preparing screen) */
@@ -206,7 +211,7 @@ test('Samsung AVPlay engine (mocked webapis.avplay): opted in, plays the BFF URL
   expect(end.some((x) => x[0] === 'close')).toBe(true);
 });
 
-test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible session loads at the position', async ({ page }) => {
+test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible session loads at the position', async ({ page, browserName }) => {
   await page.addInitScript(() => { (window as unknown as { __evsiuAskResume?: boolean }).__evsiuAskResume = true; });
   let sdkLoads = 0;
   await page.route('https://www.gstatic.com/cv/js/sender/v1/cast_sender.js*', (r) => {
@@ -234,14 +239,21 @@ test('Google Cast: fake cast_sender.js loaded only on tap; a receiver-compatible
       })();`,
     });
   });
-  // Cast needs Chrome (window.chrome) in a secure context; 127.0.0.1 is one
-  await page.addInitScript(() => ((window as unknown as W).chrome ??= {}));
+  // Cast needs Chrome (window.chrome) in a secure context; 127.0.0.1 is one. Google makes it for Chrome and Edge only: Safari has AirPlay in
+  // its place, and no other browser may offer a button that cannot work
+  const chrome = browserName === 'chromium';
+  if (chrome) await page.addInitScript(() => ((window as unknown as W).chrome ??= {}));
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900001');
   await playTitle(page);
   await page.getByTestId('resume-restart').click();
   await expect.poll(() => video(page), { timeout: 20_000 }).toBeGreaterThan(1);
   expect(sdkLoads).toBe(0); // nothing loaded until the user taps Cast
+  if (!chrome) {
+    await openMore(page);
+    await expect(page.getByTestId('vp-chromecast')).toHaveCount(0);
+    return;
+  }
   const castPlay = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/api/play/') && !!(r.postDataJSON() as { caps?: { nativeHls?: boolean; video?: { hevc?: boolean } } }).caps?.nativeHls);
   await openMore(page);
   await page.getByTestId('vp-chromecast').click();

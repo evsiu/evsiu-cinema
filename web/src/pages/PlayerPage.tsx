@@ -3,6 +3,7 @@
 // tabs: Overview (form chart, next game, latest, honours, headlines) / Game log / Splits (season rows, home-away and win-loss
 // mirrored bars) / vs League (radar + mirrored bars from ESPN's qualified-player table) / Bio. A tab with no data is not shown.
 // Data: source.getPlayerPage (ESPN through the BFF).
+import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import { RowLink } from '../components/RowLink';
 import '../styles/look-glass-sports.css';
@@ -17,6 +18,7 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { Face, heroVars, isCutout } from '../components/athlete';
 import { CountUp, MirrorBar, Radar, ordinal, splitAverages, tone, type RadarRow } from '../components/athleteCharts';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { safeNews, tellsResult } from '../../../shared/sports-spoilers';
 import { leagueById, type PlayerPage as PP } from '../../../shared/sports';
 import { initialsOf } from '../../../shared/sports-ui';
 import { Badge } from './sportsHub';
@@ -203,6 +205,7 @@ export function PlayerPage() {
   const nav = useNavigate();
   const league = leagueById(lid);
   const { data: raw, error, reload } = useData(() => source.getPlayerPage(lid, id), [lid, id, profile?.id], `player:${lid}:${id}`);
+  usePageTitle(raw?.name);
   // R19 hide-scores (sports audit, Dec 2026): the form chart, game log and win/loss split showed each game's result and score with scores hidden.
   // With hide-scores on, results and scores leave the data before anything draws (the player's own numbers stay, as on the team page's roster).
   const hide = settings.spoilerFree !== false;
@@ -259,7 +262,7 @@ export function PlayerPage() {
         <div className="pp-main">
           <div className="pp-who">
             <p className="pp-kicker">{[league.short, data.pos, data.active === false ? 'Inactive' : undefined].filter(Boolean).join(' · ')}</p>
-            <h1 data-testid="player-name">{first && <span className="pp-first">{first} </span>}<span className="pp-last">{last}</span></h1>
+            <h1 data-testid="player-name" style={{ ['--nm' as string]: Math.max(...`${last}`.split(/[\s-]/).map((w) => w.length), 6) }}>{first && <span className="pp-first">{first} </span>}<span className="pp-last">{last}</span></h1>
             <div className="pp-chips">
               {t && (
                 <Focusable as="div" className="pp-team" onEnter={() => t.id && nav(`/sports/team/${encodeURIComponent(lid)}/${encodeURIComponent(t.id)}`)} testId="player-team" label={`${t.name} team page`}>
@@ -322,7 +325,7 @@ export function PlayerPage() {
             {t && <div className="pp-span"><LiveRail scope={{ label: t.short || t.name, words: [t.name, t.name.trim().split(/\s+/).slice(-1)[0] ?? t.name] }} title="Watch" hideWhenEmpty idPrefix="PPT" /></div>}
             {data.gamelog && data.gamelog.games.length > 1 && <div className="pp-wide"><FormChart p={data} onOpen={openGame} /></div>}
             {data.next && <div className="pp-side"><NextGame p={data} onOpen={openGame} /></div>}
-            {data.note && (
+            {data.note && !(hide && (tellsResult(data.note.headline) || tellsResult(data.note.text))) && (
               <section className="gp-panel pp-note pp-half" data-testid="pp-note">
                 <h3>Latest</h3>
                 <p><b>{data.note.headline}</b>{data.note.text ? ` ${data.note.text}` : ''}</p>
@@ -334,10 +337,10 @@ export function PlayerPage() {
                 <div className="pp-awards">{data.awards.map((a) => <span key={a.name} className="pp-award"><Icon name="trophy" size={16} />{a.name}{a.count ? <b>{a.count}</b> : null}</span>)}</div>
               </section>
             )}
-            {!!data.news.length && (
+            {!!safeNews(data.news, hide).length && (
               <section className="gp-panel pp-span" data-testid="pp-news">
                 <h3>Headlines</h3>
-                <ul className="pp-news">{data.news.slice(0, 5).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
+                <ul className="pp-news">{safeNews(data.news, hide).slice(0, 5).map((n) => <li key={n.id}><NewsPic src={n.image} width={160} height={90} /><span><b>{n.headline}</b>{n.summary && <small>{n.summary}</small>}</span></li>)}</ul>
               </section>
             )}
           </>

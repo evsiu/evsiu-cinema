@@ -1,3 +1,4 @@
+import { applyPageTitle } from './app/pageTitle';
 import { createElement, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as HistoryRouter, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
@@ -6,6 +7,8 @@ import { fadeCommitted, fadeLocation, setFadePrepare } from './nav/pageFade';
 import { useApp } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
+import { isTvLayout } from './app/layout';
+import { OfflineLine } from './components/OfflineLine';
 
 import { PageBackdrop } from './components/PageBackdrop';
 import { TilePreviewLayer, warmPreviewPlayer } from './components/Preview';
@@ -18,7 +21,7 @@ import { FocusBeam } from './fx/Libs';
 import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { leaveLinkedVisit } from './native/bridge';
 import { backOnHome, canLeaveApp, forgetLeave, leaveApp } from './native/leave';
-import { goTab } from './nav/tabs';
+import { goTab, setHistoryAt } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
@@ -178,6 +181,7 @@ function Shell() {
   useEffect(() => {
     if (!ADMIN_SCOPE_RE.test(loc.pathname)) source.endAdmin?.();
   }, [loc.pathname, source]);
+  useEffect(applyPageTitle, [loc.pathname]);
   const bare = loc.pathname.startsWith('/play') || loc.pathname.startsWith('/profiles') || loc.pathname === '/settings/picture' || loc.pathname.startsWith('/multiview') || loc.pathname.startsWith('/invite') || loc.pathname.startsWith('/party') || loc.pathname.startsWith('/together/');
 
   useEffect(() => {
@@ -239,11 +243,11 @@ function Shell() {
   useLayoutEffect(() => {
     restoring.current = commitRoute(loc.key);
     navigated(loc.pathname); // a new page may hold its reveal for its pictures (art/reveal.ts)
-    fadeCommitted(); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
+    fadeCommitted(loc.pathname); // a cross-fade waiting for this page captures it once its pictures are in (nav/pageFade.ts)
   }, [loc.key]);
   // a history entry written without the router's key (an outside pushState: a shell, an extension, a probe) keeps key "default": the
   // fade waiting for it must still see the new page commit, or the screen stays frozen for the whole WAIT_MS (measured 440 ms per title open)
-  useLayoutEffect(() => fadeCommitted(), [loc.pathname]);
+  useLayoutEffect(() => fadeCommitted(loc.pathname), [loc.pathname]);
   // another profile sees its own pages: nothing of the previous one's positions is restored
   const profileId = profile?.id;
   const lastProfile = useRef(profileId);
@@ -312,12 +316,19 @@ function Shell() {
           Test mode · ends {new Date(testUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
         </div>
       )}
+      {/* keyboards: the first Tab of a page jumps over the top bar (a TV's remote has no Tab) */}
+      {!bare && !isTvLayout() && (
+        <a className="skip-link" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
+          Skip to content
+        </a>
+      )}
       {!bare && <TabBar />}
       {!bare && <RouteBack />}
+      {!bare && <OfflineLine />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />
-      <main className="main" id="main">
+      <main className="main" id="main" tabIndex={-1}>
         <PageBoundary route={loc.pathname}>
         <Suspense fallback={<Spinner overlay />}>
           {/* a tab press opens its page fresh: a new mount, even when the same page component was still on screen (nav/tabs.ts) */}
@@ -454,6 +465,7 @@ export function App() {
   const basename = hash ? undefined : import.meta.env.BASE_URL.replace(/\/$/, '') || undefined;
   appBase = basename;
   appHistory ??= fadingHistory(hash ? createHashHistory({ v5Compat: true }) : createBrowserHistory({ v5Compat: true }), basename);
+  setHistoryAt(historyAt);
   return (
     <HistoryRouter history={appHistory} basename={basename} future={ROUTER_FUTURE}>
       <Shell />

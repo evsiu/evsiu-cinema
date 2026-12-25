@@ -5,6 +5,7 @@ import '../styles/look-glass-sports.css';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
+import { PhoneListSeg } from '../components/PhoneListSeg';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { matchesAll, PageFind } from '../components/PageFind';
@@ -23,6 +24,7 @@ import { SportsHome } from './sportsHome';
 import { SportsPageV2 } from './sportsV2';
 import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
+import { mvPath, mvPicks } from '../app/multiview';
 import { multiviewIdFor } from '../../../shared/live/guide';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { freshVisit, usePageState } from '../nav/restore';
@@ -52,6 +54,7 @@ export function GenrePage() {
                 <RowView key={r.id} row={r} index={i} />
               ))}
             </div>
+            {!data.rows.length && <p className="muted" data-testid="genre-empty">No {data.genre.name} titles right now.</p>}
           </>
         );
       })()}
@@ -69,6 +72,7 @@ export function MyListPage() {
   useInitialFocus(data?.length ? (data.length > 6 ? 'MYLIST-FIND' : 'MYLIST-0') : null, [!!data]);
   return (
     <div className="page mylist-page list-page" data-testid="mylist-page">
+      <PhoneListSeg on="/mylist" />
       <ListHead title="My List">
         {data && data.length > 6 && <PageFind value={find} onChange={setFind} placeholder="Find in My List" focusKey="MYLIST-FIND" testId="mylist-find" />}
       </ListHead>
@@ -160,7 +164,8 @@ function SportsPageV1() {
       </div>
     );
   // Multiview plays channel ids for live games and title ids for recordings — never a Sportarr fixture id
-  const mvIds = [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
+  const chosen = mvPicks();
+  const mvIds = chosen.length ? chosen : [...new Set([...data.filter((e) => e.status !== 'upcoming').map((e) => multiviewIdFor(e)).filter((x): x is string => !!x), ...watch.onNow.map((x) => x.c.id)])];
   return (
     <div className="page sports-page sx2" data-testid="sports-page">
       <LiveDock shortcut={false} />
@@ -169,7 +174,7 @@ function SportsPageV1() {
         <FocusSection focusKey="SPORTS-view" className="sg-seg glass-seg sp-views" row>
           {(['home', 'watch', 'scores'] as const).map((v) => (
             <Focusable key={v} focusKey={`SPORTS-view-${v}`} className={`seg${view === v ? ' on' : ''}`} selected={view === v} onEnter={() => choose(v)} testId={`sports-view-${v}`}>
-              {v === 'watch' ? <>Watch{liveNowCount > 0 && <span className="sw-badge">{liveNowCount} live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
+              {v === 'watch' ? <>Watch{liveNowCount > 0 && <span className="sw-badge" title={`${liveNowCount} channels showing sport now`}>{liveNowCount} <span className="sw-noun">{liveNowCount === 1 ? 'channel' : 'channels'} </span>live</span>}</> : v === 'home' ? 'Home' : 'Leagues'}
             </Focusable>
           ))}
         </FocusSection>
@@ -185,8 +190,8 @@ function SportsPageV1() {
               <span className="sp-tool-label">{reorder ? 'Done' : 'Reorder'}</span>
             </Focusable>
           )}
-          {mvIds.length > 1 && (
-            <Focusable className="chip icon" onEnter={() => nav(`/multiview?ids=${mvIds.slice(0, 4).map(encodeURIComponent).join(',')}`)} testId="multiview-open" label="Multiview" title="Multiview">
+          {mvIds.length > (chosen.length ? 0 : 1) && (
+            <Focusable className="chip icon" onEnter={() => nav(mvPath(mvIds.slice(0, 4)))} testId="multiview-open" label="Multiview" title="Multiview">
               <Icon name="grid4" size={18} />
               <span className="sp-tool-label">Multiview</span>
             </Focusable>

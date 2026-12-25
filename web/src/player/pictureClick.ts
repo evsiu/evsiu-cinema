@@ -24,6 +24,13 @@ export function hoverNone(): boolean {
 type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
 type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
 
+export const isFullscreen = (): boolean => !!((document as FsDoc).fullscreenElement || (document as FsDoc).webkitFullscreenElement);
+/** the browser can put the page full screen (an iPhone can't: only its own video player) */
+export const canFullscreen = (): boolean => {
+  const el = document.documentElement as FsEl;
+  return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+};
+
 /** double-click on the picture: full screen on / off (the whole app, so the controls and menus come along) */
 export function toggleFullscreen(): void {
   const d = document as FsDoc;

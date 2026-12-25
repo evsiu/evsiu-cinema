@@ -322,7 +322,7 @@ test.describe('Live player on layout=tv', () => {
     await expect.poll(() => page.evaluate(() => location.pathname)).not.toBe(u1);
   });
 
-  test('Left / Right with the bar hidden only reveal it (no jump); with the bar up, Left on the scrub bar goes back in the channel', async ({ page }) => {
+  test('Left / Right with the bar hidden reveal it and take one step, as on a film; with the bar up, Left on the scrub bar goes back in the channel', async ({ page }) => {
     await open(page, '/play/ch-3-1?channel=1');
     await hideBar(page);
     const t = () => page.evaluate(() => (document.querySelector('video') as HTMLVideoElement).currentTime);
@@ -330,8 +330,9 @@ test.describe('Live player on layout=tv', () => {
     await press(page, 'Right', { wait: 450 });
     await expect.poll(() => barShown(page)).toBe(true);
     await expect.poll(() => focused(page)).toBe('scrubber');
-    const t1 = await t();
-    expect(Math.abs(t1 - t0)).toBeLessThan(8);
+    // one step of 10 s, at once where the picture is loaded (it used to land 0.6 s after the press)
+    await expect.poll(async () => (await t()) - t0, { timeout: 3000 }).toBeGreaterThan(8);
+    expect((await t()) - t0).toBeLessThan(16);
     await page.waitForTimeout(600); // as on a film: the press that revealed the bar has settled
     const t2 = await t();
     await press(page, 'Left', { wait: 300 });

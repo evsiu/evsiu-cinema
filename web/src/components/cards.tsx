@@ -1,3 +1,4 @@
+import { SlideRow } from './SlideRow';
 import React, { memo, startTransition, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { titleColourArt, useArtHue } from '../fx/titleHue';
 import { soonLabel } from '../../../shared/facts';
@@ -18,8 +19,8 @@ import { flushSync } from 'react-dom';
 import { Focusable, FocusSection, registerPlaceholder } from '../nav/spatial';
 import { useSubtiles } from './useSubtiles';
 import { openFor, shakeTile } from './subtileStore';
-import { applyRemembered, usePageState } from '../nav/restore';
-import { Art, AvailabilityMark, posterMarkShown, EmptyState, ProgressBar } from './ui';
+import { applyRemembered, arrivingAtTop, usePageState } from '../nav/restore';
+import { Art, AvailabilityMark, posterMarkShown, shownAvailability, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
@@ -87,6 +88,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
   const { source } = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const chip = serviceChip(t);
+  const avail = shownAvailability(t);
   const posterCta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const hold = useSubtiles('poster', { t, onRemove: onManageRemove ? () => onManageRemove(t) : undefined, removeLabel: 'Remove from Recently played' }, t.title);
   return (
@@ -118,9 +120,9 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
         {chip && <span className="poster-chip">{chip}</span>}
-        {posterMarkShown(t) && (
+        {posterMarkShown({ availability: avail, unreleased: t.unreleased }) && (
           <span className="poster-avail">
-            <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
+            <AvailabilityMark a={avail} compact unreleased={t.unreleased} />
           </span>
         )}
         <ComingBadge x={t} />
@@ -316,20 +318,38 @@ const CARD_MIN = 8;
 // and the rows above the card were all placeholders after Back: the card ended ~290 px off)
 const rowHeights = new Map<string, number>();
 const rowHeightKey = (id: string) => `${typeof location === 'undefined' ? '' : location.pathname}|${id}`;
-const noteRowHeight = (id: string, shell: HTMLElement | null) => {
+/** ...and the height of the last built row of each kind at this window size, for a row that was never built: it is as tall, so nothing under it moves when it is */
+const kindHeights = new Map<string, number>();
+const kindHeightKey = (layout: string) => `${typeof window === 'undefined' ? '' : `${window.innerWidth}x${window.innerHeight}`}|${layout}`;
+const noteRowHeight = (id: string, layout: string, shell: HTMLElement | null) => {
   const sec = shell?.firstElementChild as HTMLElement | null;
   if (!sec || sec.hasAttribute('data-ph')) return;
   const h = sec.offsetHeight;
-  if (h > 0) rowHeights.set(rowHeightKey(id), h);
+  if (h <= 0) return;
+  rowHeights.set(rowHeightKey(id), h);
+  // (a title that wraps, or stands above its note, makes that one row taller, not its kind: counted with a title of one line)
+  const title = sec.querySelector<HTMLElement>('.row-head .row-title');
+  const line = title ? parseFloat(getComputedStyle(title).lineHeight) : NaN;
+  const wrapped = line > 0 ? Math.max(0, Math.round(title!.closest<HTMLElement>('.row-head')!.offsetHeight - line)) : 0;
+  kindHeights.set(kindHeightKey(layout), h - wrapped);
 };
 
-export function RowView({ row, index, onChanged }: { row: Row; index: number; onChanged?: () => void }) {
+export function RowView({ row, index, onChanged, underHero = false }: { row: Row; index: number; onChanged?: () => void; /** the rows start below a full banner (Home, Movies, Shows, a service) */ underHero?: boolean }) {
   const nav = useNavigate();
   const key = `ROW-${row.id}`;
   const ref = useRef<HTMLDivElement>(null);
   const lm = useListManage(row, onChanged);
   const [inRow, setInRow] = useState(false);
-  const [near, setNear] = useState(index < 3);
+  // the first rows are there at once; under a banner, on a page just opened at its top, only the first can be in view on any screen, so the next ones
+  // come right after (each row is some 120 elements, and nothing on the screen moves while the page is built; 24 Dec 2026)
+  const [near, setNear] = useState(() => index < (underHero && arrivingAtTop() ? 1 : 3));
+  // ...and the card shapes of the rows further down, which nobody can see yet, once the page has settled
+  const [shapes, setShapes] = useState(() => index < 2 || !underHero || !arrivingAtTop());
+  useEffect(() => {
+    if (shapes) return;
+    const t = setTimeout(() => startTransition(() => setShapes(true)), 700);
+    return () => clearTimeout(t);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // the number of mounted cards is remembered with the page: Back must find the card the cursor was on (and the scroll offset it needs)
   const [limit, setLimit] = usePageState(`lim:${key}`, CARD_MIN, true);
   // the pending unmount of a row that went away (one per row): a row the D-pad builds on the spot, or one that holds the focus, cancels it
@@ -355,11 +375,11 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
     }, { rootMargin: '100% 0px 100% 0px' });
     io.observe(el);
     // the built row's height, kept up to date while it is laid out (a hidden page measures 0 and is ignored)
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => noteRowHeight(row.id, el));
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => noteRowHeight(row.id, row.layout, el));
     ro?.observe(el);
     return () => (io.disconnect(), ro?.disconnect(), clearTimeout(drop.current));
   }, []);
-  const knownH = near ? undefined : rowHeights.get(rowHeightKey(row.id));
+  const knownH = near ? undefined : rowHeights.get(rowHeightKey(row.id)) ?? kindHeights.get(kindHeightKey(row.layout));
   // a row that is not built yet still counts as a row for Up / Down: the press builds it on the spot (nav/spatial.tsx), so a held key can
   // never run past it
   const phRef = useRef<HTMLElement>(null);
@@ -422,7 +442,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
             {row.note && <span className="row-note">{row.note}</span>}
           </div>
           {/* round 10: never a bare header — card-shaped blocks at their final size until the row mounts */}
-          <SkeletonTrack layout={row.layout} />
+          {shapes && <SkeletonTrack layout={row.layout} />}
         </section>
       ) : (
         // a row with header buttons (Manage) is entered on its cards: the buttons take focus only once the row has it (one Up
@@ -446,6 +466,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               </FocusSection>
             )}
           </div>
+          <SlideRow>
           <div ref={applyRemembered} className="row-track" onScroll={total > limit ? onScroll : undefined} style={{ ['--rise-delay' as string]: `${Math.min(index, 6) * 40}ms` }}>
             {row.layout === 'genre' && row.genres?.slice(0, limit).map((g, i) => <MGenre key={g.id} g={g} focusKey={`${key}-${i}`} onFocused={onFocusAt(i)} />)}
             {row.items.slice(0, limit).map((it, i) => {
@@ -470,6 +491,7 @@ export function RowView({ row, index, onChanged }: { row: Row; index: number; on
               </Focusable>
             )}
           </div>
+          </SlideRow>
         </FocusSection>
       )}
     </div>

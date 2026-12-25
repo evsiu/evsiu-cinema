@@ -79,7 +79,7 @@ export function sameSpoken(a: string | undefined, b: string | undefined): boolea
   return variantFit(asVariant(a), asVariant(b)) > 0 && variantFit(asVariant(b), asVariant(a)) > 0;
 }
 
-export type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'quality' | 'titlePrefs' | 'originalLanguage'>;
+export type RuleSettings = Pick<Settings, 'defaultAudioLang' | 'defaultSubtitleLang' | 'subtitleMode' | 'quality' | 'titlePrefs' | 'originalLanguage'>;
 
 /** the language the person watches in: their audio language ("Your language"), English when that is set to Original */
 export function yourLanguage(s: Partial<RuleSettings>): string {
@@ -87,22 +87,31 @@ export function yourLanguage(s: Partial<RuleSettings>): string {
   return a === ORIGINAL_AUDIO ? (s.defaultSubtitleLang && s.defaultSubtitleLang !== 'off' ? s.defaultSubtitleLang : 'en') : a;
 }
 
+/** when subtitles show by themselves; settings saved before the choice existed keep doing what they did */
+export function subtitleMode(s: Partial<RuleSettings>): 'needed' | 'always' | 'off' {
+  if (s.subtitleMode) return s.subtitleMode;
+  if (s.originalLanguage !== false) return 'needed';
+  return s.defaultSubtitleLang && s.defaultSubtitleLang !== 'off' ? 'always' : 'off';
+}
+
 /** audio + subtitles before this title's own choice: the original-language rule, or the profile's two defaults */
 export function baseLangs(s: Partial<RuleSettings>, original?: string): { audioLang: string; subtitleLang: string; source: 'original' | 'profile' } {
+  const mine = yourLanguage(s);
+  const mode = subtitleMode(s);
+  const always = s.defaultSubtitleLang && s.defaultSubtitleLang !== 'off' ? s.defaultSubtitleLang : mine;
+  const subs = (needed: string): string => (mode === 'off' ? 'off' : mode === 'always' ? always : needed);
   if (s.originalLanguage !== false) {
-    const mine = yourLanguage(s);
     // until the original language is known, subtitles are offered in your language; the audio that plays settles it
-    return { audioLang: ORIGINAL_AUDIO, subtitleLang: original && sameSpoken(original, mine) ? 'off' : mine, source: 'original' };
+    return { audioLang: ORIGINAL_AUDIO, subtitleLang: subs(original && sameSpoken(original, mine) ? 'off' : mine), source: 'original' };
   }
-  return { audioLang: s.defaultAudioLang ?? 'en', subtitleLang: s.defaultSubtitleLang ?? 'off', source: 'profile' };
+  return { audioLang: s.defaultAudioLang ?? 'en', subtitleLang: subs('off'), source: 'profile' };
 }
 
 export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undefined, original: string | undefined = originalOf(titleId)): EffectivePrefs {
   const o: TitlePrefs = (titleId && s.titlePrefs?.[titleId]) || {};
   const base = baseLangs(s, original);
-  const ruled = base.source === 'original';
   // a title's own audio choice keeps the rule's subtitles automatic (Japanese picked on a dub: subtitles on; English: off)
-  const autoSubs = ruled && o.subtitleLang === undefined;
+  const autoSubs = subtitleMode(s) === 'needed' && o.subtitleLang === undefined;
   const audioLang = o.audioLang ?? base.audioLang;
   const subtitleLang =
     o.subtitleLang ??

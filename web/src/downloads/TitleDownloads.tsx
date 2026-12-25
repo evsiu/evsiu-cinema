@@ -198,13 +198,14 @@ export function DlShowMenu() {
   const d = useDl();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
-  useBackHandler(() => (setOpen(false), setFocus('DLMENU-btn'), true), open);
+  const phone = isPhone();
+  useBackHandler(() => (setOpen(false), setFocus('DLMENU-btn'), true), open && !phone);
   useEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener('pointerdown', away);
     return () => document.removeEventListener('pointerdown', away);
-  }, [open]);
+  }, [open, phone]);
   if (!d || d.t.kind !== 'show' || !d.t.seasons?.length) return null;
   const { t, season } = d;
   const seasons = t.seasons!;
@@ -222,6 +223,31 @@ export function DlShowMenu() {
     d.open(scope);
   };
   const aria = allSum.working ? `Downloading ${allSum.working} episodes` : allSum.done ? `${allSum.done} episodes downloaded` : 'Download';
+  const list = (
+    <>
+      {rows.map(({ x, sum: sm }) => (
+        <Focusable key={x.number} focusKey={`DLMENU-s${x.number}`} className="season-opt" testId={`dl-menu-season-${x.number}`} onEnter={() => pick({ kind: 'season', season: x.number })}>
+          <span>
+            {x.name}
+            {sm.done ? <small className="muted"> · {sm.done === sm.total ? 'saved' : `${sm.done} of ${sm.total} saved`}</small> : null}
+          </span>
+          <Icon name={sm.total && sm.done === sm.total ? 'check' : 'download'} size={18} />
+        </Focusable>
+      ))}
+      {rows.length > 1 && (
+        <Focusable focusKey="DLMENU-all" className="season-opt" testId="dl-menu-all" onEnter={() => pick({ kind: 'all' })}>
+          <span>All {rows.length} seasons</span>
+          <Icon name="download" size={18} />
+        </Focusable>
+      )}
+      {anySaved && (
+        <Focusable focusKey="DLMENU-remove" className="season-opt danger" testId="dl-menu-remove" onEnter={() => pick({ kind: 'all', manage: true })}>
+          <span>Manage downloads · {allSum.done + allSum.working + allSum.paused} saved</span>
+          <Icon name="trash" size={18} />
+        </Focusable>
+      )}
+    </>
+  );
   return (
     <div className="dl-menu-wrap" ref={wrap}>
       <Focusable
@@ -238,30 +264,17 @@ export function DlShowMenu() {
         <span className="dl-label">Download</span>
         <Icon name="chevronDown" size={18} />
       </Focusable>
-      {open && (
-        <FocusSection focusKey="DLMENU" className="dl-menu glass" testId="dl-menu-list" boundary>
-          {rows.map(({ x, sum: sm }) => (
-            <Focusable key={x.number} focusKey={`DLMENU-s${x.number}`} className="season-opt" testId={`dl-menu-season-${x.number}`} onEnter={() => pick({ kind: 'season', season: x.number })}>
-              <span>
-                {x.name}
-                {sm.done ? <small className="muted"> · {sm.done === sm.total ? 'saved' : `${sm.done} of ${sm.total} saved`}</small> : null}
-              </span>
-              <Icon name={sm.total && sm.done === sm.total ? 'check' : 'download'} size={18} />
-            </Focusable>
-          ))}
-          {rows.length > 1 && (
-            <Focusable focusKey="DLMENU-all" className="season-opt" testId="dl-menu-all" onEnter={() => pick({ kind: 'all' })}>
-              <span>All {rows.length} seasons</span>
-              <Icon name="download" size={18} />
-            </Focusable>
-          )}
-          {anySaved && (
-            <Focusable focusKey="DLMENU-remove" className="season-opt danger" testId="dl-menu-remove" onEnter={() => pick({ kind: 'all', manage: true })}>
-              <span>Manage downloads · {allSum.done + allSum.working + allSum.paused} saved</span>
-              <Icon name="trash" size={18} />
-            </Focusable>
-          )}
-        </FocusSection>
+      {/* a phone: a sheet from the bottom (the menu was wider than the screen); elsewhere a menu under the button */}
+      {phone ? (
+        <Modal open={open} onClose={() => setOpen(false)} title="Download" focusKey="DLMENU" preferred={first !== undefined ? `DLMENU-s${first}` : 'DLMENU-all'}>
+          <div className="dl-sheet" data-testid="dl-menu-list">{list}</div>
+        </Modal>
+      ) : (
+        open && (
+          <FocusSection focusKey="DLMENU" className="dl-menu glass" testId="dl-menu-list" boundary>
+            {list}
+          </FocusSection>
+        )
       )}
     </div>
   );

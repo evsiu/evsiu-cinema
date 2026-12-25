@@ -1,7 +1,7 @@
 // Playback decision (mirrors Jellyfin's StreamBuilder at the level that matters to people) and the human
 // "quality path" line + "Why?" explainer shown in the player.
 import type { MediaCaps } from './caps';
-import { allowedRanges, transcodeAudioTarget } from './profile';
+import { allowedRanges, transcodeAudioTarget, tvFile } from './profile';
 
 export interface SourceInfo {
   container: string;
@@ -84,7 +84,8 @@ export function planPlayback(src: SourceInfo, caps: MediaCaps, maxBitrateMbps = 
   const audioSupported = { aac: caps.audio.aac, mp3: true, ac3: caps.audio.ac3, eac3: caps.audio.eac3, ac4: !!caps.audio.ac4, lpcm: !!caps.audio.lpcm, opus: caps.audio.opus, flac: caps.audio.flac, truehd: caps.audio.truehd, dts: caps.audio.dts } as Record<string, boolean>;
   if (!audioSupported[a]) reasons.push('AudioCodecNotSupported');
   else if (src.audio.channels > caps.audio.maxChannels && !caps.passthrough) reasons.push('AudioChannelsNotSupported');
-  if (!caps.containers.includes(src.container.toLowerCase())) reasons.push('ContainerNotSupported');
+  const box = src.container.toLowerCase();
+  if (!caps.containers.includes(box) || (caps.tvEngine && box === 'mkv' && !(tvFile(caps).video.includes(v) && tvFile(caps).audio.includes(a)))) reasons.push('ContainerNotSupported');
 
   // a range Jellyfin can copy with the DV/HDR10+ layer stripped is a remux, not a video re-encode
   const stripOnly = reasons.includes('VideoRangeTypeNotSupported') && rangeCopyable(src.video.range, caps);

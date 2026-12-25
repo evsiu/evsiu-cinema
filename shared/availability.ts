@@ -94,20 +94,21 @@ export function availabilityFromSeerr(media: SeerrMediaInfoLike | undefined | nu
   }
 }
 
-export function availabilityLabel(a: Availability, long = false): string {
+/**
+ * The words for "can I watch this now?", the same everywhere: Ready (it plays now), On demand (the server gets it first, then it plays),
+ * Getting ready (it is on its way). Never "Get" (Edison's rule: no Get / download wording outside the Download button) and never
+ * "Available", which reads as "on the NAS already".
+ */
+export function availabilityLabel(a: Availability): string {
   switch (a.state) {
     case 'ready':
-      return long ? 'In your library' : 'Ready';
+      return 'Ready';
     case 'partial':
       return 'Partly ready';
-    case 'ondemand': {
-      // not on the NAS: Play fetches it and starts it. Never "Get" (Edison's rule: no Get / download wording outside the Download
-      // button) and never "Available", which reads as "on the NAS already"
-      if (a.note) return `${long ? 'Streams on demand' : 'On demand'} · ${a.note}`;
-      return long ? 'Streams on demand' : 'On demand';
-    }
+    case 'ondemand':
+      return a.note ? `On demand · ${a.note}` : 'On demand';
     case 'preparing':
-      return a.note ? `Preparing · ${a.note}` : `Preparing · ${Math.round((a.progress ?? 0) * 100)}%`;
+      return 'Getting ready';
     case 'requested':
       return 'Requested';
     case 'unavailable':

@@ -8,6 +8,7 @@
 //   direct play <video> error (network / src / decode) → a new session at the current position
 //   stalled > stallMs with no progress                → hls: startLoad(); again → new session. direct: new session
 //   stands still with the next seconds loaded         → a seek to the same spot after 4 s, and once more (shouldUnstick)
+//   a jump never lands with its spot loaded          → hls.js: the player's buffer is built again; direct: the same seek again. After 3, 6 and 12 s (shouldSeekAgain)
 //   resumed after a long pause                        → a new session (transcode reaped, token may be stale)
 //
 // Backoff 0.5 → 1 → 2 → 4 → 8 → 15 s. After `maxResessions` new sessions without `healthyMs` of good playback in
@@ -164,6 +165,19 @@ export const UNSTICK_MS = 4_000;
  */
 export function shouldUnstick(o: { stillMs: number; aheadSec: number; seeking: boolean; tries: number }): boolean {
   return !o.seeking && o.aheadSec >= 2 && o.tries < 2 && o.stillMs >= UNSTICK_MS;
+}
+
+/** a jump whose spot is loaded (2 s from it on) lands in well under a second; this long and the engine has lost it */
+export const LOST_SEEK_MS = 3_000;
+/** Ask a lost jump again? Three times, waiting twice as long each time: a slow box that is still decoding is not pushed over and over. */
+export function shouldSeekAgain(o: { waitedMs: number; tries: number }): boolean {
+  return o.tries < 3 && o.waitedMs >= LOST_SEEK_MS * 2 ** o.tries;
+}
+
+/** seconds loaded without a hole from the clock on (video and sound both) */
+export function loadedAhead(v: { currentTime: number; buffered: { length: number; start(i: number): number; end(i: number): number } }): number {
+  for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.1 && v.buffered.end(i) > v.currentTime) return v.buffered.end(i) - v.currentTime;
+  return 0;
 }
 
 /**

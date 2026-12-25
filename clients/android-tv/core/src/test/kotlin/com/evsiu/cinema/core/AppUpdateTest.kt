@@ -114,4 +114,16 @@ class AppUpdateTest {
         assertEquals("standard", AppUpdate.wantedEngine("standard", null))
         assertEquals("gecko", AppUpdate.wantedEngine("gecko", "142.0.7444.0"))
     }
+
+    @Test
+    fun oneVersionNumberForPeople() {
+        assertEquals("0.18.8", AppUpdate.shownVersion("0.18.8"))
+        assertEquals("0.18.8", AppUpdate.shownVersion("0.18.8-381"), "a build between releases")
+        assertEquals("0.18.8", AppUpdate.shownVersion("0.18.8-debug"))
+        assertEquals("", AppUpdate.shownVersion("0.1.0-main.374"), "the old build names say nothing")
+        assertEquals("", AppUpdate.shownVersion("57"))
+        assertEquals("0.18.9", AppUpdate.offeredVersion("0.18.9", "0.18.8"))
+        assertEquals("0.18.9", AppUpdate.offeredVersion("0.18.9", "0.1.0-main.374"))
+        assertEquals("", AppUpdate.offeredVersion("0.18.8-381", "0.18.8"), "same number: no number in the offer")
+    }
 }

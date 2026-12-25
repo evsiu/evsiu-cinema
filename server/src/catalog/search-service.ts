@@ -567,6 +567,18 @@ export class SearchService {
   }
 
   /**
+   * TMDB has no such genre for this kind (Noir and Sports for either, Horror / Romance / Thriller / Music for series): it files them under a
+   * keyword of that name. Those keyword ids, OR-joined for discover; null = the genre has an id of its own, '' = there is no such keyword.
+   */
+  async genreKeywords(s: SearchSession, genre: string | undefined, kind: 'movie' | 'show'): Promise<string | null> {
+    const g = genre ? genreById(genre) : undefined;
+    if (!g || (kind === 'movie' ? g.tmdbMovieId : g.tmdbTvId)) return null;
+    const names = g.id === 'noir' ? ['film noir', 'neo-noir'] : [g.name];
+    const ids = await Promise.all(names.map((n) => withTimeout(this.keywords.resolve(n, (x) => this.lookupKeyword(x, s, true)), 5000, null as number | null)));
+    return ids.filter((x) => x).join('|');
+  }
+
+  /**
    * Where search reads: Seerr's text search (its answers carry each title's request / fetch state), and TMDB itself for the keyword / studio
    * lookups and the catalogue lists when the TMDB token is set (the same lists, a hop shorter: the lookups took ~1.1 s through Seerr, gating
    * every list behind them). A list with a parameter TMDB's discover doesn't name the same way stays on Seerr.

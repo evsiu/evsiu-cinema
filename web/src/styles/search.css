@@ -294,3 +294,9 @@ html.kbd .search-page .ta-pop .typeahead-item.is-focused { background: rgba(255,
 /* TV: the chip lines sit in the right column, left-aligned; the list beside the keys loses its icons */
 html.layout-tv .search-page .search-recent { padding: 0; margin-bottom: 1.4rem; }
 html.layout-tv .search-page .typeahead-item > svg { display: none; }
+/* the field holds the ring from the start (Down goes on from it), but it is drawn only once a keyboard is in use: never on a phone that just opened Search */
+html:not(.kbd):not(.layout-tv) .search-box.is-focused { outline: none; }
+/* the glow lies on the field and never takes a press (fx/Libs.tsx LineBeam) */
+.line-beam-box { position: relative; }
+.line-beam-box > .line-beam { position: absolute; inset: 0; pointer-events: none; }
+.line-beam-fill { height: 100%; }

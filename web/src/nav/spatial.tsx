@@ -11,12 +11,20 @@ import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
 import { auditOk, installOkAudit, notePressed } from './okAudit';
 import { inputIsTouch, railRevealLeft } from './railReveal';
 import { noteFocus } from './restore';
+import { TOAST_KEY, toastTakesDown } from './toastKey';
+import { installTabKey } from './tabKey';
+import { noteControl } from './swapMark';
 import './perfProbe';
 
+/** the engine's records of controls whose measure on being added has been skipped */
+const measuredOnce = new WeakSet<object>();
 let inited = false;
 export function initSpatialNav(): void {
   if (inited) return;
   inited = true;
+  const html = document.documentElement;
+  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
+  installTabKey(isTV, (key) => setFocus(key)); // first: its Enter rule comes before every other key handler
   // DOM focus (for screen readers / TV accessibility services) is moved by Focusable right after the frame that shows
   // the new focus ring, not inside the key handler: element.focus() there forced a synchronous React flush + style
   // recalc before the frame (≈ 7 ms of the 4×-throttled key→paint p95).
@@ -25,7 +33,18 @@ export function initSpatialNav(): void {
     // round 10 (TV audit): measure every focusable at its layout size around its on-screen centre. The focused
     // element's own scale (1.06–1.10) made its rectangle overlap its neighbour, which then wasn't "to the right" any
     // more: Right from Get never reached Play, "H" on the search keyboard was unreachable.
-    layoutAdapter: { measureLayout: async (component: { node: HTMLElement }) => ({ ...layoutRect(component.node), node: component.node }) } as never,
+    // The engine also measures every control the moment it is added, while the page is still being put together: the first of them made the browser lay
+    // out a page that was not finished (about a tenth of a tab switch, 24 Dec 2026). Nothing reads that first measure: the engine measures
+    // again when a control takes the focus or a section picks its child, and the arrows use their own (collect). So the first one is left out.
+    layoutAdapter: {
+      measureLayout: async (component: { node: HTMLElement; layout: unknown }) => {
+        if (!measuredOnce.has(component)) {
+          measuredOnce.add(component);
+          return component.layout;
+        }
+        return { ...layoutRect(component.node), node: component.node };
+      },
+    } as never,
   });
   // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
   // engine's sibling-section scoring, which jumped rows / skipped in-line neighbours (docs/dpad-navigation.md). The engine keeps
@@ -61,8 +80,6 @@ export function initSpatialNav(): void {
     e.stopImmediatePropagation();
   }, true);
   // Show focus rings only once a remote/keyboard is used; pointer/touch hides them again.
-  const html = document.documentElement;
-  const isTV = /Tizen|Web0S|SMART-TV|SmartTV|AFT|BRAVIA|evsiuCinemaTV/i.test(navigator.userAgent);
   if (isTV) html.classList.add('kbd', 'tv');
   window.addEventListener('keydown', (e) => {
     if (e.key.startsWith('Arrow') || e.key === 'Enter' || e.key === 'Tab') html.classList.add('kbd');
@@ -78,6 +95,14 @@ export function initSpatialNav(): void {
     moved += Math.abs(e.movementX) + Math.abs(e.movementY);
     if (moved > 24) html.classList.remove('kbd');
   }, true);
+  // a TV's pointer (LG's Magic Remote, an air mouse) moves the ring: hover styles are off on a TV, so pointing at a tile showed nothing until it
+  // was clicked. What it points at becomes the ring's control, without a scroll (the row would run away under the pointer), and an arrow
+  // pressed next starts from there. A page scrolling under a pointer that rests moves nothing.
+  if (isTV) window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' || !(e.movementX || e.movementY)) return;
+    const at = (e.target as Element | null)?.closest?.('[data-fk]');
+    if (at && !at.closest('[data-nofocus]')) syncRingToPointer(at.getAttribute('data-fk') ?? undefined);
+  }, { capture: true, passive: true });
   // round 10 (TV audit): typing in a text field — OK / Enter submits its form, ←/→ move the caret — never reach the
   // D-pad engine (it listens on window). Before, OK in the password sheet re-pressed the profile tile behind it and
   // cleared the field, so a password profile couldn't sign in with a remote. ↑/↓ still leave the field.
@@ -121,7 +146,8 @@ const QUEUED_MS = 250;
  *  lagged ran out of the guide's top and on through the header to the top bar. One more press, once the screen has caught up, leaves. */
 let pressFresh = true;
 export const arrowPressFresh = (): boolean => pressFresh;
-let lastMove: { from: string; to: string; dir: Dir } | null = null;
+/** `caret`: what had DOM focus when the arrow was pressed (a field entered after that keeps it, see focusDomAfterPaint) */
+let lastMove: { from: string; to: string; dir: Dir; caret: Element | null } | null = null;
 
 function elementOf(key: string): HTMLElement | null {
   return document.querySelector(`[data-fk="${key.replace(/["\\]/g, '\\$&')}"]`);
@@ -266,6 +292,7 @@ function release(token: number): void {
 }
 /** the focused control's own arrow handler; true = it dealt with the key */
 function ownArrow(cur: string, dir: Dir): boolean {
+  if (dir === 'down' && toastTakesDown(cur)) return engineSetFocus(TOAST_KEY), true;
   const el = elementOf(cur);
   arrowCtx = el ? { el, dir } : null;
   try {
@@ -292,7 +319,7 @@ function flushPending(): void {
     }
     const to = nextFocusKey(cur, dir, true);
     if (to) {
-      lastMove = { from: cur, to, dir };
+      lastMove = { from: cur, to, dir, caret: document.activeElement };
       cur = to;
     }
   }
@@ -383,7 +410,7 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
     trail = [];
     runX = null;
   }
-  lastMove = { from: cur, to, dir };
+  lastMove = { from: cur, to, dir, caret: document.activeElement };
   if (!isChrome(to)) chromeEntry = null;
   else if (!isChrome(cur)) chromeEntry = cur;
   // a row that has nothing under the run's column (a lone list on the right, a shorter rail) takes the column over: the run continues from where it landed
@@ -508,17 +535,20 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
 let initialFocus: { key: string; at: number } | null = null;
 
 let domFocusToken = 0;
-function focusDomAfterPaint(el: HTMLElement | null): void {
+function focusDomAfterPaint(el: HTMLElement | null, before: Element | null): void {
   const token = ++domFocusToken;
   requestAnimationFrame(() =>
     setTimeout(() => {
       const a = document.activeElement;
       if (token !== domFocusToken || !el?.isConnected || el.contains(a)) return; // (or in the field OK just opened inside it)
+      const field = a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement;
+      // a field entered since the ring moved is the newer choice: taking the caret back lost what was typed next (a new profile's name)
+      if (field && a !== before) return;
       // round 10: a sheet's text field being typed in keeps the caret when the sheet puts the D-pad ring on its button
       const sheet = a?.closest('.modal');
       const own = el.closest('.modal');
       // (nor does a late focus move for something behind the sheet take the caret out of it)
-      if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && sheet && (!own || own === sheet)) return;
+      if (field && sheet && (!own || own === sheet)) return;
       el.focus({ preventScroll: true });
     }, 0),
   );
@@ -647,6 +677,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
     onEnterPress: () => {
       if (realKey) notePressed(realKey, 'enter');
       pressPop(ref.current as HTMLElement | null);
+      noteControl(ref.current as HTMLElement | null);
       // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
       // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
       lastMove = null;
@@ -664,7 +695,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       if (!quiet) {
         focusKick(ref.current as HTMLElement);
         // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
-        focusDomAfterPaint(ref.current as HTMLElement);
+        focusDomAfterPaint(ref.current as HTMLElement, lastMove ? lastMove.caret : document.activeElement);
       }
       onFocused?.();
     },
@@ -695,6 +726,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
         if (e.detail > 0 && focusable) syncRingToPointer(realKey);
         if (realKey) notePressed(realKey, e.detail > 0 ? 'click' : 'key-click');
         pressPop(e.currentTarget as HTMLElement);
+        noteControl(e.currentTarget as HTMLElement);
         activation(unavailable, onEnter, onBlocked)?.();
       },
       'aria-label': unavailable && label ? `${label}, ${unavailable}` : label,

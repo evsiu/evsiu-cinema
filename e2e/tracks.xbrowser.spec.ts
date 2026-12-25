@@ -3,54 +3,11 @@
 // The page is the real one against the real server code with fake upstreams (tests/live-fake); the film is a real one with a tone per
 // language (tests/helpers/realfilm.ts), so the test listens for the right tone and looks for the drawn letters.
 import { expect, test, type Page } from '@playwright/test';
-import { hasFfmpeg, realFilm, SUBS, VOICES, type RealFilm } from '../tests/helpers/realfilm';
+import { hasFfmpeg, VOICES } from '../tests/helpers/realfilm';
+import { closeFilm, open, time } from './support/realplay';
 
-const LIVE = `http://127.0.0.1:${process.env.E2E_LIVE_PORT ?? 4321}`;
 test.skip(!hasFfmpeg, 'needs ffmpeg');
-let film: RealFilm | undefined;
-let made: boolean | undefined;
-test.afterAll(() => film?.close());
-
-/** @param late says of a piece of the film whether the server gives up on it this time (504 audio_timeout) */
-async function open(page: Page, late?: (path: string) => boolean | Promise<boolean>) {
-  await page.goto(`${LIVE}/profiles`);
-  const h264 = await page.evaluate(() => { const M = window.MediaSource ?? (window as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource; return !M || (M.isTypeSupported('video/mp4;codecs="avc1.42C01E"') && M.isTypeSupported('audio/mp4;codecs="mp4a.40.2"')); });
-  if (!film || made !== h264) film = realFilm((made = h264));
-  await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
-  await page.route('**/realfilm/**', async (r) => {
-    const path = new URL(r.request().url()).pathname.replace('/realfilm/', '');
-    // the server reads a whole Blu-ray track out of the whole film first, minutes on a cold one: the first line must not wait for it
-    if (path === 'whole.sup') return;
-    if (await late?.(path)) return r.fulfill({ status: 504, contentType: 'application/json', body: '{"code":"audio_timeout"}' }).catch(() => {});
-    if (path === 'whole.ass') await new Promise((res) => setTimeout(res, 3000));
-    const a = await film!.answer(path);
-    await (a ? r.fulfill({ status: 200, contentType: a.type, body: a.body }) : r.fulfill({ status: 404 })).catch(() => {});
-  });
-  // it starts at 0: WebKit on Linux (GStreamer) can lock up for good on a seek before the first frame when sound and picture are separate
-  // streams (its main thread waits inside gst_pad_push_event, 22 Dec). Starting at a saved spot is tested in player.xbrowser.spec.ts
-  await page.route('**/api/play/**', async (r) => {
-    if (r.request().method() !== 'POST') return r.continue();
-    // (Playwright can't read a request's body in a browser as old as Samsung's; the answer is replaced below anyway)
-    const res = await r.fetch({ postData: r.request().postData() ?? '{"startSec":0}' });
-    const j = (await res.json()) as Record<string, unknown>;
-    return r.fulfill({ response: res, json: {
-      ...j, url: '/realfilm/master.m3u8', protocol: 'hls', startSec: 0, durationSec: 60, segments: [], chapters: [], next: undefined, trickplay: undefined, audioIndex: 2, audioChoice: undefined,
-      audioTracks: VOICES.map(({ hz: _, ...v }) => v),
-      subtitleTracks: SUBS.map((s) => ({ ...s, cues: `/realfilm/s/${s.index}`, url: `/realfilm/whole.${s.format === 'pgs' ? 'sup' : s.format}` })),
-    } });
-  });
-  await page.getByTestId('profile-edison').click();
-  if (await page.getByTestId('pin-password').count()) {
-    await page.getByTestId('pin-password').fill('1234');
-    await page.getByTestId('pin-password-go').click();
-  }
-  await expect(page.getByTestId('home')).toBeVisible();
-  // in-app navigation (one document), the way a press on Play moves through the router
-  await page.evaluate(() => { history.pushState({}, '', '/play/tmdb-movie-900001?restart=1'); window.dispatchEvent(new PopStateEvent('popstate')); });
-  await expect(page.getByTestId('video-player')).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => time(page), { timeout: 30_000 }).toBeGreaterThan(0.5);
-}
-const time = (page: Page) => page.evaluate(() => document.querySelector<HTMLVideoElement>('.vp video')?.currentTime ?? 0);
+test.afterAll(() => closeFilm());
 
 /** what the player knew at a moment something did not happen, for the error */
 const why = (page: Page) => page.evaluate(() => {
@@ -59,7 +16,7 @@ const why = (page: Page) => page.evaluate(() => {
   return JSON.stringify({ t: v.currentTime, ready: v.readyState, paused: v.paused, seeking: v.seeking, error: v.error?.message, to: w.__to, said: w.__said?.join(' '),
     loaded: Array.from({ length: v.buffered.length }, (_, i) => `${v.buffered.start(i).toFixed(2)}-${v.buffered.end(i).toFixed(2)}`).join(' ') });
 });
-const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.message}\n${await why(page)}`); };
+const explain = (page: Page) => async (e: Error) => { throw new Error(`${e.message}\n${await why(page).catch((w: Error) => `the page could not say more: ${w.message}`)}`); };
 /** the film goes on by itself */
 const runsOn = (page: Page, from: number) => expect.poll(() => time(page)).toBeGreaterThan(from + 0.3).catch(explain(page));
 

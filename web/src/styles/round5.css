@@ -249,6 +249,14 @@ html.kbd .gk-key.is-focused {
 .invite-card.wide {
   width: min(78rem, 100%);
 }
+/* the code field: the highlight follows the field's own round shape, not a box around its row */
+.invite-code-row.is-focused {
+  outline: none;
+  box-shadow: none;
+}
+html.kbd .invite-code-row.is-focused .code-input {
+  box-shadow: 0 0 0 3px var(--lk-ring);
+}
 .invite-step .name-field {
   width: min(28rem, 100%);
 }
@@ -620,18 +628,25 @@ html:not(.kbd) .channel-tile:hover {
   overflow: hidden;
   flex: none;
 }
+/* the number leads the name and the star ends the tile: on the logo they covered it (102 CBS News Baltimore, 24 Dec 2026) */
 .ct-num {
-  position: absolute;
-  left: 0.4rem;
-  bottom: 0.3rem;
-  font-size: 1.1rem;
-  color: #fff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  color: var(--ink2);
+  margin-right: 0.2rem;
 }
-.ct-art .ch-fav {
-  position: absolute;
-  right: 0.4rem;
-  top: 0.2rem;
+.live-page .channel-tile > .ch-star.ch-star {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex: none;
+  align-self: center;
+}
+/* on a TV a remote holds OK for the star: only a favourite shows it, as in the guide */
+html.layout-tv .channel-tile > .ch-star:not(.on),
+html.layout-tv .ct-name .src-mark {
+  display: none;
+}
+.ct-name .src-mark {
+  margin-left: 0;
 }
 .ct-meta {
   display: flex;

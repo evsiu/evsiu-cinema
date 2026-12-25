@@ -1,6 +1,7 @@
 // Round 9: one avatar everywhere. Pick a library avatar for the signed-in profile → the sidebar corner, the top bar,
 // the profile picker and Manage profiles all show it at once, and after a reload.
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 
 const ID = 'd-adventurer-biscuit';
 async function signIn(page: Page) {
@@ -35,7 +36,7 @@ test('pick an avatar: the corner badge, sidebar, picker and Manage profiles show
     await page.getByTestId('profile-edison').click();
     if (await page.getByTestId('pin-1').waitFor({ timeout: 2000 }).then(() => true, () => false)) for (const k of '1234') await page.getByTestId(`pin-${k}`).click();
     await expect(page.getByTestId('home')).toBeVisible();
-    await page.reload();
+    await reload(page);
     await expect(page.getByTestId('home')).toBeVisible();
   }
 });

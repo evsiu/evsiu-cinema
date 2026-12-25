@@ -28,7 +28,7 @@ test.describe.configure({ mode: 'serial' });
 
 test('live: Jellyfin profiles → PIN login → home rows from Jellyfin + Seerr', async ({ page }) => {
   await page.goto('/profiles');
-  expect(await page.evaluate(() => (window as unknown as { __evsiu: { mode: string } }).__evsiu.mode)).toBe('live');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __evsiu?: { mode: string } }).__evsiu?.mode)).toBe('live');
   await page.getByTestId('profile-edison').click();
   await enterPin(page);
   await expect(page.getByTestId('home')).toBeVisible();
@@ -82,7 +82,7 @@ test('live: search a person, add an on-demand title to My List (Seerr watchlist)
   await expect(page.getByTestId('top-hit')).toContainText('Hana Morikawa');
   await page.screenshot({ path: 'test-results/screens/51-live-search-1080.png' });
   await page.goto('/title/movie/tmdb-movie-900002');
-  await expect(page.getByText(/Streams on demand|^On demand$/).first()).toBeVisible();
+  await expect(page.getByText(/^On demand$/).first()).toBeVisible();
   // Ashfall is already on the fixture watchlist: the page says so (✓), so a press removes it and the next one adds it back
   const listBtn = page.getByTestId('title-mylist');
   await expect(listBtn).toHaveAttribute('aria-label', 'Remove from My List');

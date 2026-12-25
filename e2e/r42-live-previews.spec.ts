@@ -49,8 +49,9 @@ async function ready(browser: Browser, opts: BrowserContextOptions, init?: () =>
 }
 /** star four channels so the Live page shows its "Live now" strip */
 async function starChannels(page: Page, n = 4) {
-  // guide rows show only a small star mark now (calm guide); starring lives on the Channels tab tiles
-  await page.goto('/live');
+  // guide rows show only a small star mark now (calm guide); starring lives on the Channels tab tiles. With the browser's layout: on a TV a
+  // tile shows its star only once it is a favourite (a remote holds OK for it), so the TV tests star here and open the TV's page after it
+  await page.goto('/live?layout=web');
   await page.getByTestId('live-tab-channels').click();
   await page.waitForSelector('.channel-tile .ch-star');
   for (let i = 0; i < n; i++) {
@@ -60,6 +61,10 @@ async function starChannels(page: Page, n = 4) {
     await s.click();
     await expect(page.locator('.channel-tile .ch-star.on')).toHaveCount(i + 1);
   }
+  // Live opens again where it was left, and nothing streams while the strip is off the screen: leave it at the top (Playwright scrolls further
+  // down by itself when a star can't be tapped yet)
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(0);
 }
 const strip = (page: Page) => page.getByTestId('live-preview-strip');
 const vids = (page: Page, root = '[data-testid=live-preview-strip]') => page.locator(`${root} video.lps-video`);
@@ -104,9 +109,8 @@ test.describe('Live strip per device', () => {
 
   test('Fire TV (layout-tv, WebView UA): exactly ONE decoder, the focused tile', async ({ browser }) => {
     const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: UA.fireTv });
-    await page.goto('/live?layout=tv');
     await starChannels(page);
-    await page.goto('/live');
+    await page.goto('/live?layout=tv');
     await expect(strip(page)).toHaveAttribute('data-device', 'fire-tv');
     await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBe(1);
     await page.waitForTimeout(1500);
@@ -122,9 +126,8 @@ test.describe('Live strip per device', () => {
       const page = await ready(browser, { viewport: { width: 1920, height: 1080 }, userAgent: ua });
       const nativeHls = await page.evaluate(() => !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'));
       const engine = tizen && nativeHls ? 'native' : 'hlsjs';
-      await page.goto('/live?layout=tv');
       await starChannels(page);
-      await page.goto('/live');
+      await page.goto('/live?layout=tv');
       await expect(strip(page)).toHaveAttribute('data-device', device);
       await expect(strip(page)).toHaveAttribute('data-engine', engine);
       await expect.poll(() => vids(page).count(), { timeout: 15_000 }).toBe(1);

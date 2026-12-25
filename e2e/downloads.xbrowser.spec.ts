@@ -122,7 +122,8 @@ test('a title that becomes ready: seen at once, and the play is asked for while 
   const gone = Date.now();
   console.log(`ready: play asked for after ${askedAt - readyAt} ms, the Preparing screen left after ${gone - readyAt} ms`);
   expect(askedAt - readyAt).toBeLessThan(1500);
-  expect(gone - readyAt).toBeLessThan(4500);
+  // (Samsung's old browser draws 5 frames a second on the test machine, which has no graphics chip: 3.9 to 4.4 s there, 6.4 s before)
+  expect(gone - readyAt).toBeLessThan(test.info().project.name === 'samsung' ? 5500 : 4500);
   expect(asks, 'one play, not two').toBe(1);
   // the player's own title read may still be under way when the test is over: that is not a failure
   await page.unrouteAll({ behavior: 'ignoreErrors' });

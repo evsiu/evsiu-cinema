@@ -1,6 +1,8 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
 import { TestModes } from './testmode';
+import { FEEL_MAX_BODY, FeelStore } from './feel';
+import { fromPlayReport } from '../../shared/feel';
 import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
 import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
@@ -273,7 +275,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript)/ });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    return { mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}) };
+    const away = viaT || networkOf(clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies), cfg.lanCidrs) !== 'lan';
+    return { ...(away ? { away: true as const } : {}), mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}), ...(catalog?.offloads ? { rowOffload: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
   // round 9: the image pipeline (sharp on the alpine image) is checked once at startup and reported here
@@ -625,7 +628,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!req.url.startsWith('/api/') || req.url.startsWith('/api/hooks/sab/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
-    const wait = limiter.take('api', who) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
+    // (each device has its own allowance of page reads: a household shares one profile, and one busy screen must not stop the others' pages)
+    const wait = limiter.take('api', `${who}|${ip(req)}`) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
     if (wait) return reply.code(429).header('Retry-After', String(wait)).send({ error: 'Too many requests — slow down a little.', code: 'rate_limited' });
   });
   const idleMs = cfg.sessionIdleDays * 86_400_000;
@@ -685,7 +689,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // security review 2026-10: an unexpected 5xx (upstream library error, TypeError, …) is logged, not echoed: its
     // message can carry upstream URLs or internals. Our own HttpErrors keep their (user-facing) message.
     const message = err instanceof HttpError || status < 500 ? err.message : 'Something went wrong on the server. Try again in a moment.';
-    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}) });
+    reply.code(status >= 400 && status < 600 ? status : 500).send({ error: message, ...(err instanceof HttpError && err.code ? { code: err.code } : {}), ...(err instanceof HttpError && err.extra ? err.extra : {}) });
   });
 
   app.get(API.profiles, async (req) => {
@@ -1227,9 +1231,9 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.post<{ Body: { ticket?: string } }>(API.togetherParty, async (req) => {
     const s = session(req);
     const t = parties.open(req.body?.ticket);
-    if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.');
+    if (!t) throw new HttpError(410, 'This watch-party link has expired. Ask for a new one.', undefined, 'party_ended');
     // the party may have ended since the link was made (everyone left: Jellyfin drops the group)
-    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.');
+    if (!(await catalog.syncGroupExists(s, t.g))) throw new HttpError(410, 'That watch party has ended. Ask for a new link.', undefined, 'party_ended', { play: t.p });
     let set = partyGroups.get(s.id);
     if (!set) partyGroups.set(s.id, (set = new Set()));
     set.add(t.g);
@@ -1306,6 +1310,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.play(s, req.params.id, { ...(clientClass && !body.clientClass ? { ...body, clientClass } : body), nativeTv });
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
+  const feel = new FeelStore(join(cfg.cacheDir, 'feel'));
+  const feelFrom = (req: FastifyRequest) => {
+    const n = networkOf(ip(req), cfg.lanCidrs);
+    return { ua: String(req.headers['user-agent'] ?? ''), net: tunnel(req) ? 'tunnel' : n === 'lan' ? 'home' : n === 'tailscale' ? n : 'away' };
+  };
   // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console
   // breadcrumbs from the player: no sign-in needed (the player's own fetch carries no token, so this answered 401 and
   // nothing was ever logged), tiny and truncated, written to the log only
@@ -1316,8 +1325,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const trail = Array.isArray(crumbs)
       ? crumbs.slice(-20).map((c) => { const e = (c ?? {}) as { t?: unknown; k?: unknown; d?: unknown }; return `${String(e.t ?? '').slice(0, 8)} ${String(e.k ?? '').slice(0, 24)}${e.d ? ' ' + String(e.d).slice(0, 64) : ''}`; }).join(' | ').slice(0, 1600)
       : undefined;
+    // the TV player times its own starts and skips and says so when it closes: kept with the other devices' timings (feel.ts)
+    if (rest.what === 'play-report' && Array.isArray(rest.skips)) void feel.keep(fromPlayReport(rest), { form: 'tv' }, feelFrom(req));
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
+  });
+  // How fast each device really was, timed by the device itself (feel.ts): it only sends, an admin reads
+  app.post(API.feel, { bodyLimit: FEEL_MAX_BODY }, async (req) => {
+    session(req);
+    return { kept: await feel.add(req.body, feelFrom(req)) };
+  });
+  app.get<{ Querystring: { days?: string; device?: string; net?: string; kind?: string; raw?: string } }>(API.feel, async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const q = { days: Number(req.query.days) || undefined, device: req.query.device, net: req.query.net, kind: req.query.kind };
+    return req.query.raw ? { rows: (await feel.read(q)).slice(-2000) } : feel.summary(q);
   });
   // Device diagnostics (diag.ts): the TV apps' own logs, crash / freeze reports and what each play really used; admins read them back
   const diag = new DiagStore(join(cfg.cacheDir, 'diag'));
@@ -2202,12 +2223,19 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const spec = pt.subs?.map[Number(sw[1])];
       if (!pt.subs || !spec) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);
+      // the player jumped away and dropped the request: the read stops too
+      const gone = new AbortController();
+      reply.raw.once('close', () => {
+        if (!reply.raw.writableEnded) gone.abort();
+      });
       if (sw[3] === 'sup') {
-        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]));
+        const sup = await subWindows.readSup(pt.subs.file, spec, Number(sw[2]), gone.signal);
+        if (gone.signal.aborted) return reply;
         if (sup === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
         return reply.header('content-type', 'application/octet-stream').header('cache-control', 'private, max-age=600').send(sup);
       }
-      const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]));
+      const vtt = await subWindows.read(pt.subs.file, spec, Number(sw[2]), gone.signal);
+      if (gone.signal.aborted) return reply;
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
     }
