@@ -10,7 +10,7 @@ import { altmountConfig, altmountDesiredSections, toYaml } from '../src/services
 import { deepMerge, DEFAULTS, loadDesired } from '../src/desired.js';
 import { prewarmRules, onDemandRules, APP, ACT } from '../src/services/maintainerr.js';
 import { ROLE_PERMISSIONS, P } from '../src/services/seerr.js';
-import { libraryOptions, encodingOptions } from '../src/services/jellyfin.js';
+import { libraryOptions, encodingOptions, hwAccel } from '../src/services/jellyfin.js';
 import { parseArgs } from '../src/cli.js';
 
 describe('.env', () => {
@@ -27,7 +27,7 @@ describe('.env', () => {
     setAndPersist(env, 'NEW_KEY', 'with space');
     const text = readFileSync(p, 'utf8');
     expect(text).toContain('# head\nA=1\nRADARR_API_KEY=abc123def456\n');
-    expect(text).toContain('NEW_KEY="with space"');
+    expect(text).toContain("NEW_KEY='with space'");
     expect(statSync(p).mode & 0o777).toBe(0o600);
     expect(loadEnv(p, {}).values.get('NEW_KEY')).toBe('with space');
   });
@@ -151,6 +151,17 @@ describe('policy encodings', () => {
     expect(ROLE_PERMISSIONS.family & P.AUTO_APPROVE_4K).toBeTruthy();
     expect(ROLE_PERMISSIONS.family & P.REQUEST_4K).toBeTruthy();
     expect(ROLE_PERMISSIONS.kids & (P.REQUEST_4K | P.AUTO_APPROVE | P.AUTO_APPROVE_4K)).toBe(0);
+  });
+  it('converts video with the graphics the computer has; none on a computer without Intel or AMD ones', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gpu-'));
+    const card = (v: string) => { const p = join(dir, v); writeFileSync(p, `${v}\n`); return p; };
+    expect(hwAccel('compose.yml:gpu.yml', 'auto', card('0x8086'))).toBe('qsv');
+    expect(hwAccel('compose.yml:gpu.yml', 'auto', card('0x1002'))).toBe('vaapi');
+    expect(hwAccel('compose.yml:gpu.yml', 'auto', card('0x10de'))).toBe('none');
+    expect(hwAccel('compose.yml:gpu.yml', 'auto', join(dir, 'nothing'))).toBe('none');
+    expect(hwAccel('compose.yml', 'auto', card('0x8086'))).toBe('none');
+    expect(hwAccel('', undefined, join(dir, 'nothing'))).toBe('qsv');
+    expect(encodingOptions('none')).toMatchObject({ HardwareAccelerationType: 'none', EnableHardwareEncoding: false, EnableIntelLowPowerH264HwEncoder: false });
   });
   it('Jellyfin: on-demand libraries never read whole files; QSV low-power + VPP tone mapping', () => {
     const ctx = { desired: DEFAULTS } as never;

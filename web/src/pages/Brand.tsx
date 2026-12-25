@@ -18,7 +18,7 @@ import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
 import { usePageState } from '../nav/restore';
-import { arrivingRows } from './tileRows';
+import { arrivingRows, readRow } from './tileRows';
 
 interface BrandPageData {
   home: HomeData;
@@ -26,7 +26,6 @@ interface BrandPageData {
   note?: string;
 }
 
-const MIN_ROW = 4;
 /** how long a brand page waits for its service's own page before it opens without it */
 const SERVICE_MS = 3000;
 
@@ -47,12 +46,10 @@ function heroFrom(rows: Row[]): TitleSummary[] {
   return [...cand.filter((t) => t.logo), ...cand.filter((t) => !t.logo)].slice(0, 6);
 }
 
-/** one read per collection, each answering with its row (or nothing: too short, or it failed) */
-function collectionReads(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined): Promise<Row[]>[] {
+/** one read per collection, each answering with its row (or nothing: too short, or no answer after a few tries) */
+function collectionReads(source: ReturnType<typeof useApp>['source'], ids: string[], date: string | undefined) {
   if (!source.getCuratedCollection) return [];
-  const read = (id: string) => source.getCuratedCollection!(id, { limit: 100, date }).then((r) => (r.row && r.row.items.length >= MIN_ROW ? [r.row] : []));
-  // a read that failed (a hiccup, a busy server) is asked once more: its row then joins the page instead of missing from it
-  return ids.map((id) => read(id).catch(() => new Promise((r) => setTimeout(r, 1500)).then(() => read(id))).catch(() => []));
+  return ids.map((id) => readRow(() => source.getCuratedCollection!(id, { limit: 100, date })));
 }
 
 const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
@@ -72,7 +69,8 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       const lead: Row[] = [];
       let service: Row[] = [];
       // the tile's own lists, then its film series (Iron Man, The Avengers …), each in release order (TMDB's own collections)
-      const own = live ? collectionReads(source, cols, override) : [];
+      const reads = live ? collectionReads(source, cols, override) : [];
+      const own = reads.map((p) => p.then((r) => r.rows));
       const series = live && !seasonPage && brand && source.getTileSeries ? source.getTileSeries(brand.id).then((r) => r.rows.filter((x) => x.items.length >= 2), () => [] as Row[]) : null;
       let hero: TitleSummary[] = [];
       let note: string | undefined;
@@ -116,7 +114,13 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       // depth: re-cut everything the page has into shelves (kind, rating, newest, genres, decades…)
       if (rows.length) rows.push(...facetRows(poolOf(rows), rows));
       if (!hero.length) hero = heroFrom(rows);
-      if (!rows.length && !note) note = profile?.isKids ? 'Nothing here for this profile right now.' : brand ? `We couldn't load ${brand.label}'s titles just now. Try again in a moment.` : 'Not enough titles to show here right now.';
+      if (!rows.length && !note) {
+        // "not enough titles" only when every list really answered so
+        const unread = (await Promise.all(reads)).some((r) => r.unfinished);
+        if (profile?.isKids && !unread) note = 'Nothing here for this profile right now.';
+        else if (brand || unread) note = `We couldn't load ${brand ? `${brand.label}'s` : 'these'} titles just now. Try again in a moment.`;
+        else note = 'Not enough titles to show here right now.';
+      }
       if (alive) setState({ data: { home: { hero, rows }, note } });
     })().catch((e: Error) => alive && setState({ error: e }));
     return () => {

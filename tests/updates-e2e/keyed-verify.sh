@@ -17,7 +17,7 @@ cp "$SH" "$W/deploy/home/updater.sh"
 echo "release $TAG, updater $SH, docker:$CLI"
 set +e
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$W:$W" -w "$W/deploy/home" \
-  -e GITHUB_TOKEN -e EVSIU_BUNDLE="$W" -e STATUS_DIR=/tmp/status -e TAG="$TAG" -e WAIT_S "docker:$CLI" sh -c '
+  -e GITHUB_TOKEN -e EVSIU_BUNDLE="$W" -e STATUS_DIR=/tmp/status -e TAG="$TAG" -e WAIT_S -e OLD "docker:$CLI" sh -c '
     set -e
     printf %s "$GITHUB_TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null
     # on a release, this runs while docker.yml still builds the tag'"'"'s image: wait for it (up to WAIT_S, 50 min)
@@ -30,7 +30,16 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$W:$W" -w "$W/d
     done
     ref=$(docker image inspect --format "{{range .RepoDigests}}{{println .}}{{end}}" "ghcr.io/evsiu/evsiu-cinema:${TAG#v}" | grep "^ghcr.io/evsiu/evsiu-cinema@sha256:" | head -1)
     echo "checking $ref"
-    sh updater.sh verify "$ref"'
+    # docker.yml signs the image a few seconds after publishing it (0.18.8 was checked in between): only "not signed yet"
+    # is asked again, for up to 3 min, and any other answer counts at once
+    i=0
+    until sh updater.sh verify "$ref" 2> /tmp/verify.err; do
+      rc=$?
+      cat /tmp/verify.err >&2
+      [ -z "${OLD:-}" ] && [ "$i" -lt 180 ] && grep -q "no signatures found" /tmp/verify.err || exit "$rc"
+      i=$((i + 15))
+      sleep 15
+    done'
 rc=$?
 set -e
 echo "verify exit: $rc"

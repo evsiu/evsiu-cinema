@@ -217,7 +217,7 @@ last viewed > 30 days, OR never viewed). Action delete (= unmonitor + delete the
 *force Seerr* on so the title can be requested again.
 
 ### Bazarr, Cleanuparr, Recyclarr, FlareSolverr
-Bazarr: Play-now Radarr + Sonarr, language profile English, providers Podnapisi (+ OpenSubtitles.com with an account);
+Bazarr: Play-now Radarr + Sonarr, language profile English, providers Gestdown and YIFY (+ OpenSubtitles.com with an account);
 **embedded-subtitles provider off** (J: it reads whole files through Usenet). Bazarr supports one Radarr and one Sonarr,
 so Best-quality titles get subtitles only when their Play-now twin has them (J: acceptable — remuxes carry full subs).
 Cleanuparr: queue cleaner every 5 min, 3 strikes for failed imports / errored / stuck metadata, private trackers ignored.

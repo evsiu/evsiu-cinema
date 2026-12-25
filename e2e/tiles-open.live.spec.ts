@@ -78,3 +78,19 @@ test('Crunchyroll: film series that arrive late join at the end, and nothing on 
   await expect.poll(async () => (await ids()).join(' ')).toContain('series-1');
   expect((await ids()).slice(0, before.length)).toEqual(before);
 });
+
+test('a tile whose lists are still being built keeps asking, and opens with them instead of saying it has nothing', async ({ page }) => {
+  await signIn(page);
+  await lists(page);
+  const asked = new Map<string, number>();
+  await page.route('**/api/collections/*', async (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').pop()!;
+    const n = (asked.get(id) ?? 0) + 1;
+    asked.set(id, n);
+    if (n === 1) return route.fulfill({ json: { id, row: null, partial: true, hasMore: true } });
+    return route.fallback();
+  });
+  await page.goto('/brand/ghibli');
+  await expect(page.locator('[data-testid="brand-page"] [data-row-id]').first()).toBeVisible({ timeout: OPEN_MS });
+  await expect(page.getByTestId('brand-note')).toHaveCount(0);
+});

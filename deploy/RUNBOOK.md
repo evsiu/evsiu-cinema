@@ -148,7 +148,7 @@ The "Notes" block lists the manual items of phase 7. Rollback per service: each 
   online metadata fetchers (otherwise "Formula 1" becomes "Drive to Survive"). Follow leagues in Sportarr only to record every game.
 - **FastChannels** (`http://<LXC_IP>:5523/admin/`): set the server URL, enable sources, build a feed; put the M3U
   and XMLTV URLs into `.env` (`FAST_M3U_URL`, `XMLTV_URL`) and re-run `setup apply`.
-- **Bazarr**: OpenSubtitles.com credentials into `.env`, re-run `setup apply` (or leave Podnapisi only).
+- **Bazarr**: OpenSubtitles.com credentials into `.env`, re-run `setup apply` (or leave the two that need no account: Gestdown and YIFY).
 - **Cleanuparr / Seerr / NzbDav / Maintainerr**: nothing (CLI-configured); change the generated admin passwords if
   you prefer your own (then update `.env`).
 
