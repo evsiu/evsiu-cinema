@@ -21,7 +21,7 @@
 #
 # Private repository (you were invited): your read-only GitHub key goes in GITHUB_TOKEN, e.g.
 #   curl -fsSL -H "Authorization: token $KEY" https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo EVSIU_GITHUB_TOKEN="$KEY" bash
-# (it asks for it otherwise). See SELF-HOSTING.md, "Invited to a private copy".
+# (it asks for it otherwise). See SELF-HOSTING.md, "GitHub key for a private copy".
 set -euo pipefail
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
