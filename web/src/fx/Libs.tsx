@@ -1,6 +1,6 @@
 // libraries.dev pieces (border-beam, thinking-orbs), used sparingly and only where the device can afford them: Effects = Full on a
 // non-TV layout. On TVs / Lite / Off they render nothing extra (children pass straight through), so the Fire TV Stick pays nothing.
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { currentFx } from '../app/fx';
 import { layerOpen } from '../components/subtileStore';
@@ -23,14 +23,28 @@ export function useCanAfford(): boolean {
   return ok;
 }
 
-/** a slow glow along the bottom edge of what it wraps (search bar) */
+/** a slow glow along the bottom edge of what it wraps (search bar). The glow is a layer of its own on top: it used to go around the field once
+ *  its code had arrived, which made a new field, so the first Search after opening the app lost the letters typed at that moment (24 Dec 2026) */
 export function LineBeam({ children, active = true }: { children: ReactNode; active?: boolean }) {
   const ok = useCanAfford();
-  if (!ok || !active) return <>{children}</>;
+  const box = useRef<HTMLDivElement>(null);
+  const [radius, setRadius] = useState<number>();
+  const on = ok && active;
+  useEffect(() => {
+    const el = on ? box.current?.firstElementChild : null;
+    if (el) setRadius(parseFloat(getComputedStyle(el).borderTopLeftRadius) || undefined);
+  }, [on]);
   return (
-    <Suspense fallback={children}>
-      <BorderBeam size="line" className="line-beam">{children}</BorderBeam>
-    </Suspense>
+    <div className="line-beam-box" ref={box}>
+      {children}
+      {on && (
+        <Suspense fallback={null}>
+          <BorderBeam size="line" className="line-beam" borderRadius={radius} aria-hidden="true">
+            <div className="line-beam-fill" />
+          </BorderBeam>
+        </Suspense>
+      )}
+    </div>
   );
 }
 

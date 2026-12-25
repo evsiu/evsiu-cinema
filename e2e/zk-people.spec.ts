@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { signIn, VPS } from './support/appLayout';
+import { press as settled } from './support/dpad';
 
 const dir = 'test-results/people';
 if (process.env.PEOPLE_SHOTS) mkdirSync(dir, { recursive: true });
@@ -161,7 +162,7 @@ test('D-pad: every chip and the first tile are reachable from the first focus, o
   await page.goto('/person/p-idris?layout=tv');
   await expect(page.getByTestId('person-page')).toBeVisible();
   const focusId = () => page.evaluate(() => (document.querySelector('[data-focused="true"]') as HTMLElement | null)?.dataset.testid ?? '');
-  const press = async (k: string) => (await page.keyboard.press(k), await page.waitForTimeout(120), focusId());
+  const press = async (k: string) => (await settled(page, k)) ?? '';
   // from wherever the page puts focus, walk Down until the scope chips; then Down to the role chips and sweep them with Right
   let at = await focusId();
   for (let i = 0; i < 12 && at !== 'person-scope-all'; i++) at = await press('ArrowDown');

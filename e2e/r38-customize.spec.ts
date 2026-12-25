@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 
 async function signIn(page: Page) {
   await page.goto('/profiles?mockSpeed=6');
@@ -19,7 +20,7 @@ test('Customize hides an overview section and the choice survives a reload', asy
   await expect(page.getByTestId('customize-panel')).toBeVisible();
   await page.getByTestId('customize-standings').click();
   await expect(page.getByTestId('mini-table')).toHaveCount(0);
-  await page.reload();
+  await reload(page);
   await expect(page.getByTestId('league-page')).toBeVisible();
   await expect(page.getByTestId('mini-table')).toHaveCount(0);
   await page.getByTestId('customize-toggle').click();

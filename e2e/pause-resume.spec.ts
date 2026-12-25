@@ -4,6 +4,7 @@
 //     the button stays on Pause through the reconnect, and the new session plays from the paused spot;
 //   - the section marks stay visible over the played (blue) part of the bar.
 import { expect, test, type Page } from '@playwright/test';
+import { mobile } from './support/phone';
 
 type W = Record<string, unknown>;
 const t = (page: Page) => page.evaluate(() => ((window as unknown as W).__evsiuPlayer as { video?: HTMLVideoElement } | undefined)?.video?.currentTime ?? 0);
@@ -84,6 +85,26 @@ test('back after a long pause: no play of the old picture, the button stays on P
   await expect.poll(() => t(page), { timeout: 20_000 }).toBeGreaterThan(at + 0.3);
 });
 
+// Safari on CI, 24 Dec 2026: the fresh session's first play() met the stream's own load and was dropped, and the button went back to Play
+test('back after a long pause, the first play() is dropped: asked again, and the button stays on Pause', async ({ page }) => {
+  await signIn(page, { longPauseHlsMs: 1500, longPauseDirectMs: 1500 });
+  await page.goto('/play/m-glasshouse?restart=1');
+  await expect.poll(() => t(page), { timeout: 30_000 }).toBeGreaterThan(2);
+  await page.keyboard.press('Space');
+  const at = await t(page);
+  await page.waitForTimeout(2000);
+  await page.evaluate(() => {
+    const real = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      HTMLMediaElement.prototype.play = real;
+      return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+  });
+  const log = await watch(page, 2500, () => page.keyboard.press('Space'));
+  expect(log.filter((x) => x.startsWith('icon:')), log.join(' ')).toEqual(['icon:Play', 'icon:Pause']);
+  await expect.poll(() => t(page), { timeout: 20_000 }).toBeGreaterThan(at + 0.3);
+});
+
 test('section marks stay visible over the played part of the bar', async ({ page }) => {
   await signIn(page);
   await page.goto('/play/m-glasshouse?restart=1');
@@ -129,7 +150,7 @@ test('desktop: a click anywhere on the picture plays / pauses (like YouTube); a 
 });
 
 test('phone: a tap on the picture shows the controls and keeps playing', async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, ...mobile(browser.browserType().name()) });
   const page = await ctx.newPage();
   await signIn(page);
   await page.goto('/play/m-glasshouse?restart=1');

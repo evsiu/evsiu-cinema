@@ -3,6 +3,7 @@
 // around its subject, instead of a clip: each league its own set, in a random order that rotates while the row stays lit. The demo build
 // draws a stand-in for each photo (no network in tests); the real ones come from the hive.
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 import { go, signIn, VPS } from './support/sportsLayout';
 import { legendById, legendCredit, legendsForRow } from '../shared/sports-legends';
 
@@ -52,7 +53,7 @@ test('Edit removes a league (kept after a reload) and adds it back', async ({ pa
   await page.getByTestId('lr-toggle-mlb').click();
   await page.getByTestId('lr-edit').click(); // Done
   await expect(page.getByTestId('league-mlb')).toHaveCount(0);
-  await page.reload();
+  await reload(page);
   await expect(page.getByTestId('league-nfl')).toBeVisible();
   await expect(page.getByTestId('league-mlb')).toHaveCount(0);
   // while editing a removed league is still listed, dimmed, with Add
@@ -120,7 +121,7 @@ test('each row shows its own photos: one after a dwell, the next while it stays 
   await expect.poll(async () => oly.includes((await shownPhoto(page))[0] ?? ''), { timeout: 15_000 }).toBe(true);
   // phone: no photo at all
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
+  await reload(page);
   await expect(page.getByTestId('league-nfl')).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(page.getByTestId('ls-panel')).toHaveCount(0);

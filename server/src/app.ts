@@ -1,6 +1,8 @@
 // Fastify BFF: serves the built SPA and /api/*. Secrets (Jellyfin API key, Seerr API key, user tokens) never leave here.
 import { ensureStereoDownmix } from './playback/downmix';
 import { TestModes } from './testmode';
+import { FEEL_MAX_BODY, FeelStore } from './feel';
+import { fromPlayReport } from '../../shared/feel';
 import { DiagStore, DIAG_MAX_BODY, parseDiag } from './diag';
 import { parseTestCommand } from '../../shared/testmode';
 import { registerPairing, TvPairing } from './party/pairing';
@@ -627,7 +629,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!req.url.startsWith('/api/') || req.url.startsWith('/api/hooks/sab/') || req.url.startsWith('/api/img') || req.url.startsWith('/api/avatar-art/') || req.url.startsWith('/api/stream/') || req.url.startsWith('/api/livehls/') || /^\/api\/preview\/[^/]+\/[^/?]+(\?|$)/.test(req.url)) return;
     const sid = req.headers[SESSION_HEADER] as string | undefined;
     const who = (sid && catalog.sessions.get(sid)?.userId) || `ip:${ip(req)}`;
-    const wait = limiter.take('api', who) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
+    // (each device has its own allowance of page reads: a household shares one profile, and one busy screen must not stop the others' pages)
+    const wait = limiter.take('api', `${who}|${ip(req)}`) || (req.method === 'POST' && req.url.startsWith(API.request) ? limiter.take('request', who) : 0) || (req.method === 'POST' && req.url.startsWith(API.prewarm) ? limiter.take('prewarm', who) : 0) || (req.method === 'POST' && req.url.startsWith('/api/play/') ? limiter.take('play', who) : 0);
     if (wait) return reply.code(429).header('Retry-After', String(wait)).send({ error: 'Too many requests — slow down a little.', code: 'rate_limited' });
   });
   const idleMs = cfg.sessionIdleDays * 86_400_000;
@@ -1308,6 +1311,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return catalog.play(s, req.params.id, { ...(clientClass && !body.clientClass ? { ...body, clientClass } : body), nativeTv });
   });
   app.get<{ Params: { id: string }; Querystring: { rClient?: string } }>('/api/warm/:id', async (req) => catalog.warmStatus(session(req), req.params.id, req.query.rClient ? Number(req.query.rClient) : undefined));
+  const feel = new FeelStore(join(cfg.cacheDir, 'feel'));
+  const feelFrom = (req: FastifyRequest) => {
+    const n = networkOf(ip(req), cfg.lanCidrs);
+    return { ua: String(req.headers['user-agent'] ?? ''), net: tunnel(req) ? 'tunnel' : n === 'lan' ? 'home' : n === 'tailscale' ? n : 'away' };
+  };
   // a player that gave up tells the server why (device, address it used, the recovery steps): phones can't show a console
   // breadcrumbs from the player: no sign-in needed (the player's own fetch carries no token, so this answered 401 and
   // nothing was ever logged), tiny and truncated, written to the log only
@@ -1318,8 +1326,20 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const trail = Array.isArray(crumbs)
       ? crumbs.slice(-20).map((c) => { const e = (c ?? {}) as { t?: unknown; k?: unknown; d?: unknown }; return `${String(e.t ?? '').slice(0, 8)} ${String(e.k ?? '').slice(0, 24)}${e.d ? ' ' + String(e.d).slice(0, 64) : ''}`; }).join(' | ').slice(0, 1600)
       : undefined;
+    // the TV player times its own starts and skips and says so when it closes: kept with the other devices' timings (feel.ts)
+    if (rest.what === 'play-report' && Array.isArray(rest.skips)) void feel.keep(fromPlayReport(rest), { form: 'tv' }, feelFrom(req));
     req.log.warn({ clientLog: JSON.stringify(rest).slice(0, 3000), ...(trail ? { trail } : {}), ua: String(req.headers['user-agent'] ?? '').slice(0, 200), via: tunnel(req) ? 'tunnel' : 'lan', host: req.headers.host }, 'player breadcrumb');
     return { ok: true };
+  });
+  // How fast each device really was, timed by the device itself (feel.ts): it only sends, an admin reads
+  app.post(API.feel, { bodyLimit: FEEL_MAX_BODY }, async (req) => {
+    session(req);
+    return { kept: await feel.add(req.body, feelFrom(req)) };
+  });
+  app.get<{ Querystring: { days?: string; device?: string; net?: string; kind?: string; raw?: string } }>(API.feel, async (req) => {
+    if (!session(req).profile.isAdmin) throw new HttpError(403, 'Admin only', undefined, 'forbidden');
+    const q = { days: Number(req.query.days) || undefined, device: req.query.device, net: req.query.net, kind: req.query.kind };
+    return req.query.raw ? { rows: (await feel.read(q)).slice(-2000) } : feel.summary(q);
   });
   // Device diagnostics (diag.ts): the TV apps' own logs, crash / freeze reports and what each play really used; admins read them back
   const diag = new DiagStore(join(cfg.cacheDir, 'diag'));

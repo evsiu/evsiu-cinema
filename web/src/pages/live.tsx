@@ -646,13 +646,11 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
     <Focusable as="div" focusKey={`CHT-${i}`} extraProps={hold} className={`channel-tile${c.dead ? ' dead' : ''}`} onEnter={() => nav(`/play/${encodeURIComponent(c.id)}?channel=1`)} onFocused={() => warm.rest(c.name)} label={`${c.number} ${c.name}${c.dead ? ', unavailable right now' : c.vpn === 'off' ? ', needs a VPN to play' : p ? `, now ${p.title}` : ''}`} testId={`chtile-${c.id}`}>
       <div className="ct-art">
         <ChannelLogo image={c.logo ?? proc(c.logoSeed, c.name, 'logo')} seed={c.id} meta={logoMetaOf(c)} />
-        <span className="ct-num mono">{c.number}</span>
         {c.vpn && <VpnMark c={c} />}
-        <FavStar c={c} />
       </div>
       <div className="ct-meta">
         <span className="ct-name">
-          <span className={`src-mark ${c.source ?? 'streaming'}`} /> {c.name}
+          <span className={`src-mark ${c.source ?? 'streaming'}`} /> <span className="ct-num mono">{c.number}</span> {c.name}
         </span>
         {c.dead && <span className="ct-off" data-testid={`ct-off-${c.id}`}>Unavailable right now</span>}
         {!c.dead && c.vpn === 'off' && <span className="ct-off" data-testid={`ct-vpn-${c.id}`}>Needs a VPN to play</span>}
@@ -664,6 +662,7 @@ function ChannelTile({ c, i, now, p, n, warm }: { c: LiveChannel; i: number; now
           </span>
         )}
       </div>
+      <FavStar c={c} />
     </Focusable>
   );
 }

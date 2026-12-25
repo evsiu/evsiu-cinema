@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import './e2e/support/engineFaults';
 
 // The player and every page on each browser family people use (e2e/*xbrowser.spec.ts), on the production build in MODE=mock.
 // Safari = WebKit at Mac, iPhone and iPad size; Chrome and Edge = the real, branded browsers (they decode H.264, Chromium doesn't).
@@ -7,6 +8,8 @@ import { defineConfig, devices } from '@playwright/test';
 const PORT = Number(process.env.E2E_PORT ?? 4318);
 const LIVE_PORT = Number(process.env.E2E_LIVE_PORT ?? 4321);
 const autoplay = { args: ['--autoplay-policy=no-user-gesture-required'] };
+// (a machine without a mouse makes Firefox say "no hover, no pointer", as a touch screen does: this is the desktop one. 6 = fine + hover)
+export const desktopFirefox = { launchOptions: { firefoxUserPrefs: { 'ui.primaryPointerCapabilities': 6, 'ui.allPointerCapabilities': 6 } } };
 // (the user agent goes in as a launch flag: Playwright's own override is not understood by a browser this old)
 const samsung = '--user-agent=Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) 85.0.4183.93/6.5 TV Safari/537.36';
 // the D-pad walk is for screens with a remote or a keyboard
@@ -25,7 +28,7 @@ export default defineConfig({
     { name: 'safari', use: { ...devices['Desktop Safari'], viewport: { width: 1440, height: 900 } } },
     { name: 'iphone', ...touch, use: { ...devices['iPhone 15'] } },
     { name: 'ipad', ...touch, use: { ...devices['iPad Pro 11'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1920, height: 1080 } } },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'], ...desktopFirefox, viewport: { width: 1920, height: 1080 } } },
     { name: 'chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome', viewport: { width: 1920, height: 1080 }, launchOptions: autoplay } },
     { name: 'edge', use: { ...devices['Desktop Edge'], channel: 'msedge', viewport: { width: 1440, height: 900 }, launchOptions: autoplay } },
     { name: 'android', ...touch, use: { ...devices['Pixel 7'], channel: 'chrome', launchOptions: autoplay } },

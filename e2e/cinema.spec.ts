@@ -1,5 +1,6 @@
 // End-to-end against the production build + BFF in MODE=mock (MockSource in the browser), Chromium.
 import { expect, test, type Page } from '@playwright/test';
+import { isMobile } from './support/phone';
 import { leavePlayer } from './support/player';
 import { press } from './support/dpad';
 import { mkdirSync } from 'node:fs';
@@ -141,6 +142,8 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
       for (const m of ms) w.__maxRy = Math.max(w.__maxRy, Number((m.target as HTMLElement).style.getPropertyValue('--ry')) || 0);
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['style'] });
   });
+  // the pointer still lies where the profile was pressed: a card that scrolls under it leans to it instead (Safari's engine reports that move)
+  await page.mouse.move(0, 0);
   await press(page, 'ArrowRight');
   const card = page.locator('.fx.is-focused').first();
   await expect(card).toBeVisible();
@@ -383,7 +386,7 @@ test('other screens render: shows, live guide, sports, settings', async ({ page 
 });
 
 test.describe('phone 390×844 (touch)', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile, deviceScaleFactor: 2 });
   test('home / search / title / player at phone width', async ({ page }) => {
     await signIn(page, 'guest');
     const noHScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

@@ -37,8 +37,8 @@
 .lr-row[data-focused='true'], .lr-row.is-focused { outline: none; box-shadow: none; }
 
 .lr-logo .pe-lt { width: 4rem; height: 4rem; }
-.lr-text { display: grid; gap: .3rem; min-width: 0; }
-.lr-name { font-size: 2rem; font-weight: 300; letter-spacing: -.01em; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-text { display: grid; gap: .15rem; min-width: 0; }
+.lr-name { font-size: 2rem; font-weight: 300; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lr-sub { display: flex; align-items: center; gap: .7rem; min-width: 0; font-size: max(14px, .95rem); }
 .lr-next { opacity: .66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lr-live { display: inline-flex; align-items: center; gap: .4rem; font-style: normal; color: var(--sx-live, #ff5b5b); white-space: nowrap; }

@@ -24,12 +24,20 @@ export interface TabHopState {
   tabBase?: string;
 }
 
+type At = { pathname: string; state: unknown };
+let historyAt: () => At | null = () => null;
+/** set by the app: the page the browser's history is on (null without URL routing) */
+export function setHistoryAt(fn: () => At | null): void {
+  historyAt = fn;
+}
+
 /** go to a top-level tab (TabBar, phone bar, TV Back to Home). `back`: the Back key brought us here, so the page is restored, not reset */
 export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unknown }, root: string, back = false): void {
   const to = root;
-  // a switch still getting its page ready (nav/pageFade.ts) is already in the history: the next press moves from there, not from the
-  // page still on screen (else Movies then Sports pushed twice, and Home stepped back to Movies)
-  const at = fadePendingLocation() ?? loc;
+  // a switch is in the history at once and on screen a moment later: the next press moves from there, not from the page still on screen (else
+  // Movies then Sports pushed twice and Home stepped back to Movies, and Live, Movies, Live did nothing on the second Live). A page getting ready
+  // (nav/pageFade.ts) was covered; the 0.1 to 0.5 s a slow engine takes to draw it was not (Safari, 24 Dec 2026)
+  const at = historyAt() ?? fadePendingLocation() ?? loc;
   const st = (at.state ?? null) as TabHopState | null;
   const m = tabMove(at.pathname, st?.tabBase, to);
   if (m.kind === 'same') {

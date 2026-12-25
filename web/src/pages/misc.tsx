@@ -52,6 +52,7 @@ export function GenrePage() {
                 <RowView key={r.id} row={r} index={i} />
               ))}
             </div>
+            {!data.rows.length && <p className="muted" data-testid="genre-empty">No {data.genre.name} titles right now.</p>}
           </>
         );
       })()}
