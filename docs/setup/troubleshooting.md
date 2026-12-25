@@ -32,6 +32,7 @@ Commands that start with `sudo` go in the server's terminal. On a Windows server
 | "containers with these names" | Jellyfin, Radarr or a similar app already runs in Docker here. Remove the old ones with the command it prints. Their settings stay |
 | "ports are already used" | Stop the other Jellyfin, Radarr, Sonarr or Prowlarr on this computer |
 | "Only N GB free" | Pick a folder on a bigger disk |
+| "Some downloads didn't finish" | Check the internet connection, wait a few minutes and paste the install line again. It keeps what it already downloaded |
 | "Usenet provider refused the user name or password" | Copy both again from the welcome email. The user name isn't your email address |
 | "Can't reach your Usenet provider" | Check the server address and port in the welcome email. The port is usually 563 |
 | "Your indexer didn't accept the API key" | Copy the key again. A free account doesn't work: buy the membership first |
