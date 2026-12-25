@@ -74,7 +74,7 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_AUDIO_SYNC, 0)
         set(v) = sp.edit().putInt(KEY_AUDIO_SYNC, v.coerceIn(-500, 500)).apply()
 
-    /** After a skip (player info panel), ms: silence sent ahead of Dolby sound so the soundbar is awake when the picture starts; 0 = off (core/LeadIn.kt) */
+    /** After a skip or pause (player info panel), ms: silence sent ahead of Dolby sound so the soundbar is awake when the picture starts; 0 = off (core/LeadIn.kt) */
     var leadInMs: Int
         get() = sp.getInt(KEY_LEAD_IN, LeadIn.DEFAULT_MS)
         set(v) = sp.edit().putInt(KEY_LEAD_IN, v.coerceIn(0, 2000)).apply()

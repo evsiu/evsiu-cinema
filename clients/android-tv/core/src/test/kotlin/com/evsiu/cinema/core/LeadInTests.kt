@@ -84,6 +84,13 @@ class SkipTimesTest {
         assertEquals(listOf("to 0 s: picture 300, sound 520", "to 1234 s: picture -1, sound 400 + 768"), s.lines())
     }
 
+    @Test fun aResumeTimesOnlyTheSound() {
+        val s = SkipTimes()
+        s.begin(1_000, 60_000, resume = true)
+        s.sound(1_040, 1024)
+        assertEquals(listOf("resume at 60 s: sound 40 + 1024"), s.lines())
+    }
+
     @Test fun keepsTheLatest() {
         val s = SkipTimes()
         repeat(SkipTimes.MAX + 3) { s.begin(it.toLong(), it * 1000L) }

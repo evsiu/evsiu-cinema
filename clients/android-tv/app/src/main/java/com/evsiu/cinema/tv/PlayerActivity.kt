@@ -768,7 +768,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             }
             // how long picture and sound took after each start and skip (core/SkipTimes.kt)
             override fun onPositionDiscontinuity(eventTime: AnalyticsListener.EventTime, oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) playReport.skips.begin(SystemClock.elapsedRealtime(), newPosition.positionMs)
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && !reopenSeek) playReport.skips.begin(SystemClock.elapsedRealtime(), newPosition.positionMs)
             }
             override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
                 val ago = (System.currentTimeMillis() - playoutStartSystemTimeMs).coerceAtLeast(0L)
@@ -978,10 +978,13 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val before = lastState
         lastState = playbackState
         if (playbackState == Player.STATE_READY) retryPending = false
-        buffering.visibility = if (playbackState == Player.STATE_BUFFERING || retryPending || tuning) View.VISIBLE else View.GONE
+        // the sound stream reopened during a pause (reopenSound): nobody asked for anything, so nothing shows it
+        val quiet = reopening
+        if (playbackState != Player.STATE_BUFFERING) reopening = false
+        buffering.visibility = if ((playbackState == Player.STATE_BUFFERING && !quiet) || retryPending || tuning) View.VISIBLE else View.GONE
         updateSession()
         if (closing) return
-        if (spec.party && started && adRun == null) {
+        if (spec.party && started && adRun == null && !quiet) {
             if (playbackState == Player.STATE_BUFFERING && !partyStalled) {
                 partyStalled = true
                 emitParty(PartyEvents.STALL)
@@ -1053,6 +1056,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (closing) return
         // only a real pause (the viewer, the remote, the OS) shows the bar; a rebuffer leaves it as it is
         if (playWhenReady) scheduleHide() else setControls(true)
+        if (playWhenReady && soundReopened) {
+            soundReopened = false
+            // the picture waits for the soundbar now, as after a skip: not a stall
+            lastSeekAt = SystemClock.elapsedRealtime()
+            playReport.skips.begin(lastSeekAt, player?.currentPosition ?: 0L, resume = true)
+        }
         partyPlayIntent(playWhenReady)
     }
 
@@ -1062,10 +1071,38 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (!isPlaying && started && !closing && adRun == null && p.playbackState == Player.STATE_READY && !p.playWhenReady) {
             emit(PlayerEvents.PAUSE)
             if (pausedAt == 0L) pausedAt = SystemClock.elapsedRealtime()
+            ui.post(reopenSound)
         }
         if (isPlaying) pausedAt = 0L
         updateSession()
         if (isPlaying) scheduleHide()
+    }
+
+    /** inside the seek of [reopenSound] itself: it is no skip of the viewer's, so the party and the report stay out of it */
+    private var reopenSeek = false
+    /** ... and until the player is ready again there: no spinner */
+    private var reopening = false
+    /** the next play starts on the stream [reopenSound] made ready */
+    private var soundReopened = false
+
+    /**
+     * A pause stops the Dolby stream, and the soundbar has to recognise it again when it goes on, while the picture already runs
+     * (Edison, 24 Dec 2026). A seek to where the film stands, right after the pause, makes Media3 open a new stream, and that one
+     * begins with the same silence as after a skip (LeadInOutput.kt). The picture stands anyway and comes from memory
+     * (VOD_BACK_BUFFER_MS). Only for a stream that had a lead-in itself: other sound, live and "off" go on as they were.
+     */
+    private val reopenSound = Runnable {
+        val p = player ?: return@Runnable
+        if (closing || isLive || adRun != null || leadInMs == 0 || streamLeadMs == 0) return@Runnable
+        if (p.playWhenReady || p.playbackState != Player.STATE_READY) return@Runnable
+        val at = p.currentPosition
+        if (at < 1) return@Runnable
+        reopening = true
+        soundReopened = true
+        reopenSeek = true
+        // (1 ms back: Media3 leaves out a seek to the very spot it is at)
+        p.seekTo(at - 1)
+        reopenSeek = false
     }
 
     /** the viewer pressed play or pause (or the party asked for it: then it is an echo and stays quiet) */
@@ -1079,7 +1116,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             lastSeekAt = SystemClock.elapsedRealtime()
             audioHealth.restart()
-            if (spec.party && started && adRun == null && !isLive && !partyEcho.isEcho(PartyEvents.SEEK, newPosition.positionMs / 1000.0, lastSeekAt)) emitParty(PartyEvents.SEEK)
+            // a skip while the stream reopens is the viewer's own again: spinner, party and report as always
+            if (!reopenSeek) {
+                reopening = false
+                soundReopened = false
+            }
+            if (!reopenSeek && spec.party && started && adRun == null && !isLive && !partyEcho.isEcho(PartyEvents.SEEK, newPosition.positionMs / 1000.0, lastSeekAt)) emitParty(PartyEvents.SEEK)
         }
         updateSession()
     }
@@ -3317,7 +3359,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             syncUs = prefs.audioSyncMs * 1000L
             showInfoPanel(1)
         }
-        // After a skip: the soundbar gets silence first and the picture waits for it; heard from the next skip on
+        // After a skip or pause: the soundbar gets silence first and the picture waits for it; heard from the next skip on
         if (leadInPossible) items += "${getString(R.string.lead_in)}: ${if (prefs.leadInMs == 0) getString(R.string.lead_in_off) else getString(R.string.lead_in_on, prefs.leadInMs)}" to {
             prefs.leadInMs = LeadIn.next(prefs.leadInMs)
             leadInMs = prefs.leadInMs
