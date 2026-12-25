@@ -1,0 +1,39 @@
+name: Install
+on:
+  pull_request:
+    paths: ['deploy/**', 'tests/install-e2e/**', '.github/workflows/install.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  published:
+    name: The README line, as friends run it today
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /; ls -la /dev/dri || true
+      - run: |
+          tests/install-e2e/answer.py --timeout 2700 'Set them up now=>n' -- bash -c 'curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash'
+      - if: always()
+        run: sudo tests/install-e2e/check.sh
+      - if: always()
+        run: docker ps -a
+  wsl-probe:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - shell: powershell
+        run: |
+          $env:WSL_UTF8 = '1'
+          [Environment]::OSVersion.Version; $PSVersionTable.PSVersion
+          wsl --version
+          wsl --status
+          wsl --list --verbose
+          wsl --install -d Ubuntu-24.04 --name evsiu --no-launch
+          "exit $LASTEXITCODE"
+          wsl --list --verbose
+          wsl -d evsiu -u root -- bash -c 'cat /etc/wsl.conf; uname -r; ps -p 1 -o comm=; df -PhT / /mnt/c; ls -la /dev/fuse /dev/dri; ip -o -4 addr; ip -o -4 route; command -v docker git curl; findmnt -no PROPAGATION /; free -g; ls /mnt'
