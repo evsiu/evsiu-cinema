@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { SwrCache } from '../../../shared/swr';
+import { withTimeout } from '../speed';
 import type { Candidate, MediaKind } from '../../../shared/catalog/merge';
 import type { DiscoverQuery, PageRow } from '../../../shared/catalog/plan';
 import { normName } from '../../../shared/catalog/services';
@@ -321,6 +322,9 @@ export function classifySeasonal(ids: readonly string[], reads: readonly { n: nu
  */
 export const COLLECTION_PAGE_MAX = 5000;
 
+/** how long a tile's page is kept waiting for its film series */
+export const TILE_SERIES_ANSWER_MS = 6_000;
+
 /** what the route needs from the catalog (LiveCatalog.collectionRow) */
 export interface CollectionRowSource<S> {
   seasonalFilled?(s: S, date?: Date): Promise<{ ids: string[]; pending: string[] }>;
@@ -350,7 +354,9 @@ export function registerCollectionRoutes<S>(app: FastifyInstance, catalog: Colle
   /** GET /api/tiles/:id/series → { rows }: the tile's film series (The Avengers, Iron Man …), each in release order */
   app.get<{ Params: { id: string } }>('/api/tiles/:id/series', async (req) => {
     if (!catalog.tileSeries) return { rows: [] };
-    return await catalog.tileSeries(session(req), req.params.id);
+    // the page leaves them for the next visit after a few seconds anyway (web tileRows.ts): a request left open would hold one of the
+    // browser's few connections while the next page needs them. The work goes on and is there for the next visit.
+    return await withTimeout(catalog.tileSeries(session(req), req.params.id), TILE_SERIES_ANSWER_MS, { rows: [] });
   });
   /** GET /api/seasonal-filled?date= → { ids, pending }: the in-season collections that have titles for this profile (the Seasonal tile, page and lanes show only these); `pending` ones could not be read yet (kept in ids, ask again) */
   app.get<{ Querystring: Record<string, string> }>('/api/seasonal-filled', async (req) => {

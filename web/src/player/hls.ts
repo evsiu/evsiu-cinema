@@ -104,6 +104,37 @@ export function watchSeekLoads(h: SeekWatchHls, events: { FRAG_LOADING: string }
   };
 }
 
+/** the slice of hls.js `openAtSpot` needs (a fake in the unit test) */
+export interface SpotHls {
+  on(ev: string, fn: () => void): void;
+  off(ev: string, fn: () => void): void;
+}
+
+/**
+ * A film opened part-way starts at its spot instead of jumping there. hls.js jumps right after the first piece is in, while the next ones
+ * are being added, and Safari's engine loses such a jump about 1 time in 3 (WebKitGTK 2.52, 25 Dec 2026): everything loaded, no picture,
+ * and only a new buffer frees it, whose own first jump could be lost again (3, 9 and 21 s of waiting). A spot set before the element
+ * knows the film is where it opens (HTML's "default playback start position"), so there is no jump left to lose. The same after
+ * hls.js rebuilds its buffer. Returns the detach.
+ */
+export function openAtSpot(h: SpotHls, events: Record<'MEDIA_ATTACHED', string>, v: HTMLVideoElement, startSec?: number): () => void {
+  let spot = startSec ?? 0;
+  // followed while the film is open: by the time hls.js says it is letting go of the buffer the element is back at 0
+  const follow = () => {
+    if (v.readyState > 0) spot = v.currentTime;
+  };
+  const opened = () => {
+    // (a skip made while the film was still opening has set its own spot already)
+    if (spot > 0 && v.readyState === 0 && !v.currentTime) v.currentTime = spot;
+  };
+  h.on(events.MEDIA_ATTACHED, opened);
+  for (const e of ['seeking', 'timeupdate']) v.addEventListener(e, follow);
+  return () => {
+    h.off(events.MEDIA_ATTACHED, opened);
+    for (const e of ['seeking', 'timeupdate']) v.removeEventListener(e, follow);
+  };
+}
+
 /** what the idle-loader guard needs of a piece hls.js asked for */
 interface AskedFrag {
   type?: string;
@@ -281,8 +312,12 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
       }
       const times = isLiveConfig(o.config) ? null : truePieceTimes(Ctor.DefaultConfig.loader as unknown as Parameters<typeof truePieceTimes>[0], typeof fetch === 'function' && typeof ReadableStream === 'function' ? (FetchLoader as unknown as Parameters<typeof truePieceTimes>[1]) : undefined);
       h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(times ? { ...VOD_LOAD_POLICIES, fLoader: times.loader as unknown as HlsConfig['fLoader'] } : {}), ...o.config });
+      const unspot = isLiveConfig(o.config) ? undefined : openAtSpot(h as unknown as SpotHls, Ctor.Events, v, o.startSec);
       const untime = times?.watch(h as unknown as Parameters<typeof times.watch>[0], Ctor.Events, v);
-      unwatch = untime;
+      unwatch = () => {
+        unspot?.();
+        untime?.();
+      };
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
         if (destroyed || !data.fatal) return;
@@ -298,6 +333,7 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
           o.onIdleRestart?.(t, loaderState(hh));
         });
         unwatch = () => {
+          unspot?.();
           untime?.();
           seekLoads();
           idleLoads();

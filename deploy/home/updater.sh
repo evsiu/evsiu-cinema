@@ -50,13 +50,15 @@ gh_git() {
 registry_login() { [ -z "$TOKEN" ] || printf '%s' "$TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null 2>&1 || true; }
 
 log() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
-envget() { grep -E "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+# a value with a $ # quote or space sits in single quotes in .env (install.sh's envq says why)
+envget() { grep -E "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | sed "/^'.*'\$/{s/^'//;s/'\$//;s/\\\\'/'/g;}" || true; }
 envset() {
   if grep -qE "^$1=" "$ENVF"; then sed -i "s|^$1=.*$|$1=$2|" "$ENVF"; else echo "$1=$2" >> "$ENVF"; fi
 }
 
 # a value written as is (any character but a newline): passwords can hold | & \\ that a sed replacement would mangle
 envput() {
+  case $2 in *[\$\#\'\"\`]*|*[[:space:]]*) set -- "$1" "'$(printf '%s' "$2" | sed "s/'/\\\\'/g")'" ;; esac
   k=$1 v=$2 awk 'BEGIN { k = ENVIRON["k"]; v = ENVIRON["v"] } index($0, k "=") == 1 { if (!d) print k "=" v; d = 1; next } { print } END { if (!d) print k "=" v }' "$ENVF" > "$ENVF.new" \
     && cat "$ENVF.new" > "$ENVF" && rm -f "$ENVF.new"
 }

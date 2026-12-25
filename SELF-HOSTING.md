@@ -4,7 +4,7 @@ Your own copy, on your own computer. About 30 minutes from nothing, most of it w
 
 **Start to finish, in short:**
 
-1. Get the computer ready: Docker and git ([1](#1-a-computer-that-stays-on)).
+1. Pick the computer that will be the server: Linux, a NAS, or a Windows PC ([1](#1-a-computer-that-stays-on)).
 2. Make three accounts: a **Usenet provider** (Newshosting), a **Usenet indexer** (NZBgeek) and **TMDB** (free).
    Each one below says exactly where to click and which value you'll need ([2–4](#2-a-usenet-provider-paid-monthly)).
 3. Run **one command**. It asks for each value in turn, says where to find it, checks it, and sets everything up
@@ -20,14 +20,13 @@ Keep this page open while the installer runs: it asks for things in the same ord
 Every item here is needed, or the install doesn't work (or the app looks bare).
 
 #### 1. A computer that stays on
-- What: the server that runs everything. Linux with Docker: Ubuntu or Debian, TrueNAS SCALE, Unraid, or a mini PC.
+- What: the server that runs everything. Linux (Ubuntu, Debian, Fedora), a NAS (TrueNAS SCALE, Unraid), or a
+  Windows 10 or 11 PC. A Linux mini PC or a NAS suits it best: a Windows PC has to stay awake and signed in. Not a Mac.
   Intel or AMD (x86-64). 8 GB memory (16 GB is comfortable), 4 cores, about 100 GB free disk, a wired connection and
   100 Mbps or faster internet.
-- Get it ready: install **Docker** with Compose ([get Docker](https://docs.docker.com/engine/install/); on a NAS, from
-  its app screen) and **git** (`sudo apt install git`). Ubuntu/Debian in one line:
-  `sudo apt install docker.io docker-compose-v2 docker-buildx git` (without buildx the app can't be built on your
-  computer). On a VM or LXC, turn on **FUSE** for it. The installer checks
-  all of this first and tells you what's missing.
+- Get it ready: nothing, on Ubuntu, Debian, Fedora and Windows. The installer adds **Docker** and **git** if they're
+  missing (it asks first). On a NAS, turn on Docker in its app screen. On a VM or LXC, turn on **FUSE** for it.
+  Docker from the Snap store and Docker Desktop don't work for this; the installer says so if it finds one.
 
 #### 2. A Usenet provider (paid, monthly)
 What: the server the films and shows actually stream from. We use **Newshosting**; Frugal Usenet, Eweka and Easynews
@@ -155,10 +154,18 @@ Where these prices come from (checked 10 Dec 2026): [4usenet Black Friday 2026](
 
 ## 2. Install
 
-On the computer, in a terminal:
+On the computer that will be the server:
+
+**Linux or a NAS**, in its terminal or over SSH:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.sh | sudo bash
+```
+
+**Windows 10 or 11**, in PowerShell (see [On a Windows PC](#on-a-windows-pc)):
+
+```powershell
+irm https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.ps1 | iex
 ```
 
 It asks, in this order, and says where to find each one as it goes:
@@ -190,6 +197,26 @@ translated one). Watch parties with other homes work right away too: every insta
 you set another one on Settings › Setup › Watch party. Installs that update from an older version get all of this
 with the update: after it, the updater connects anything new by itself.
 
+### On a Windows PC
+
+Right-click **Start**, choose **Terminal** or **PowerShell**, paste the Windows line above and press Enter. Say **Yes**
+when Windows asks for permission. If it asks you to restart Windows, do that and paste the same line again.
+
+It adds Windows' own Linux (WSL) with a small system called `evsiu`, and installs everything in there. Your files and any
+other Linux you have aren't touched. Then it opens port 8095 to your home network and adds a task that starts it all
+when you sign in to Windows.
+
+- **After a restart, sign in once.** It starts by itself then; until someone signs in, it's off.
+- **Keep the PC awake.** The installer offers to switch off sleep while it's plugged in.
+- **Video is converted by the processor**, not the graphics card, so fewer people can watch at once than on Linux.
+- Commands in this guide that start with `sudo` go in its Linux. Open it with `wsl -d evsiu -u root`.
+- **Remove it all**, films and settings included, in PowerShell as administrator:
+
+```powershell
+Unregister-ScheduledTask 'evsiu Media' -Confirm:$false; Remove-NetFirewallRule -Name evsiu-media
+netsh interface portproxy delete v4tov4 listenport=8095 listenaddress=0.0.0.0; wsl --unregister evsiu
+```
+
 ### Invited to a private copy
 
 The repository is private, so the installer needs a GitHub key once:
@@ -208,8 +235,14 @@ Installed without a key, or the key stopped working (expired, or you left the re
 **Settings › Setup › GitHub key**: it is tested right there, and the next update uses it (no restart, no files to edit).
 
 **TrueNAS SCALE:** run it from **System › Shell** (or SSH); it suggests a folder on your pool. **Synology / QNAP:**
-use SSH with Container Manager installed. Docker must be installed first everywhere else
-([get Docker](https://docs.docker.com/engine/install/)).
+use SSH with Container Manager installed (not tested on these).
+
+On **Windows**, open PowerShell as administrator and use this instead:
+
+```powershell
+$env:EVSIU_GITHUB_TOKEN = Read-Host 'GitHub key'
+irm -Headers @{ Authorization = "token $env:EVSIU_GITHUB_TOKEN" } https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.ps1 | iex
+```
 
 ## 3. Add your Usenet indexer (only if you skipped it)
 
@@ -294,6 +327,10 @@ The installer checks most of this before it starts, and **Settings › Setup** s
 
 | What you see | Why | What to do |
 |---|---|---|
+| "A parameter cannot be found that matches parameter name 'fsSL'" | the Linux line was pasted into Windows PowerShell | on the server that's Linux, paste it there; to use this Windows PC as the server, use the [Windows line](#on-a-windows-pc) |
+| "'sudo' is not recognized", or "This is a Mac" | the Linux line was run on a computer that isn't Linux | run it on the server, not on the computer you watch on |
+| Installer: "plan: unbound variable" | a fault in v0.18.4 to v0.18.8 stopped every first install | paste the install line again: it gets past it now |
+| Installer: "containers with these names" | Jellyfin, Radarr or another of these already runs in Docker here | remove the old containers with the command it prints (their settings folders stay) |
 | Installer: "ports are already used" | another Jellyfin, Radarr, Sonarr or Prowlarr runs on this computer | stop or uninstall it; for the app's own port, set `APP_PORT=` in `deploy/home/.env` |
 | Installer: "Only N GB free" | the data folder is too small | pick a folder on a bigger disk (it asks again when you re-run) |
 | Installer: "Usenet provider refused the user name or password" | a typo, or the account isn't active yet | copy them again from the provider's welcome email |

@@ -47,8 +47,9 @@ test('Browse all: 2000 titles keep the DOM small and the D-pad walks the whole l
   }
   const loaded = Number((await page.getByTestId('result-count').textContent())!.split(' ')[0]);
   expect(loaded).toBeGreaterThanOrEqual(120);
-  const cards = await page.locator('.title-grid .poster-card').count();
-  expect(cards).toBeLessThan(90);
+  // (a very fast scroll keeps a few more rows ready until the next slow one: that one comes first, then the count)
+  await page.evaluate(() => window.scrollBy(0, -2));
+  await expect.poll(() => page.locator('.title-grid .poster-card').count()).toBeLessThan(90);
   expect(await page.evaluate(() => document.getElementsByTagName('*').length)).toBeLessThan(2500);
   // D-pad: down through the rows moves focus by one row of cards at a time and keeps it on screen
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -64,6 +65,23 @@ test('Browse all: 2000 titles keep the DOM small and the D-pad walks the whole l
   const box = await page.locator('[data-focused="true"]').first().boundingBox();
   expect(box!.y).toBeGreaterThanOrEqual(0);
   expect(box!.y + box!.height).toBeLessThanOrEqual(1080);
+});
+
+// Safari on CI, 24 and 25 Dec 2026: the press chose a card left over from the bottom of the list, which was then taken away
+test('Browse all: Down right after a jump to the top goes to the first row, not to a row of the old place', async ({ page }) => {
+  await page.goto('/browse?kind=movie&browseSynth=2000');
+  await expect(page.locator('.title-grid .poster-card').first()).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(400);
+  }
+  await page.evaluate(() => {
+    (document.querySelector('[data-testid="filter-kind-movie"]') as HTMLElement).focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('[data-focused="true"]').first()).toHaveAttribute('data-fk', /^BROWSE-\d$/);
+  await expect(page.locator('[data-focused="true"]').first()).toBeInViewport();
 });
 
 test('Back from a title returns to the same card in the Browse grid', async ({ page }) => {
