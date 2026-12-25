@@ -6,7 +6,7 @@ import { budgetConfigFromEnv, SharedIndexerBudget } from '../../server/src/pipel
 import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 import { WantedList, WantedSweeper, wantedConfigFromEnv, type WantedConfig } from '../../server/src/pipeline/wanted';
 import { isNotReleased, stageFromArr, withStage, type ArrSnapshot } from '../../shared/prepare-stage';
-import { episodeGate, formatReleaseDate, movieGate, notReleasedMessage, tmdbDateGate } from '../../shared/release-gate';
+import { airsLaterToday, episodeGate, formatReleaseDate, movieGate, notReleasedMessage, tmdbDateGate } from '../../shared/release-gate';
 import type { PrepareEvent } from '../../shared/types';
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
@@ -38,6 +38,27 @@ describe('release gate', () => {
     expect(episodeGate({}, NOW).unreleased).toBe(false);
     expect(tmdbDateGate('2026-12-01', NOW).unreleased).toBe(true);
     expect(tmdbDateGate('2026-01-01', NOW).unreleased).toBe(false);
+  });
+  it('episodes: the air DAY decides, not the series\' usual hour, and the day shown is the air date (Harry Potter, 25 Dec 2026)', () => {
+    // out at 3 AM ET on the 25th; Sonarr adds HBO's usual 8 PM ET, which is the 26th in UTC
+    const hp = { airDate: '2026-12-25', airDateUtc: '2026-12-26T01:00:00Z' };
+    const at = Date.parse('2026-12-25T22:57:00Z');
+    expect(episodeGate(hp, at)).toEqual({ unreleased: false });
+    expect(airsLaterToday(hp, at)).toBe(true);
+    expect(airsLaterToday(hp, Date.parse('2026-12-26T01:00:01Z'))).toBe(false);
+    expect(airsLaterToday({ ...hp, hasFile: true }, at)).toBe(false);
+    // the days before: not out, and the date is the 25th, never the 26th
+    expect(episodeGate(hp, Date.parse('2026-12-24T12:00:00Z'))).toEqual({ unreleased: true, date: '2026-12-25' });
+    expect(airsLaterToday(hp, Date.parse('2026-12-24T12:00:00Z'))).toBe(false);
+    // the same answer as the title page, on every hour around the day
+    for (let h = 0; h < 72; h++) {
+      const t = Date.parse('2026-12-24T00:00:00Z') + h * 3_600_000;
+      expect(episodeGate(hp, t)).toEqual(tmdbDateGate('2026-12-25', t));
+    }
+    // east of UTC the hour comes before the day does: whichever is first
+    expect(episodeGate({ airDate: '2026-12-26', airDateUtc: '2026-12-25T15:00:00Z' }, Date.parse('2026-12-25T16:00:00Z')).unreleased).toBe(false);
+    expect(episodeGate({ airDate: '2026-12-26', airDateUtc: '2026-12-25T15:00:00Z' }, Date.parse('2026-12-25T14:00:00Z'))).toEqual({ unreleased: true, date: '2026-12-26' });
+    expect(episodeGate({ airDate: '2026-12-26' }, Date.parse('2026-12-25T14:00:00Z')).unreleased).toBe(true);
   });
   it('message', () => {
     expect(formatReleaseDate('2026-11-20')).toBe('Nov 20, 2026');
@@ -189,6 +210,24 @@ describe('episode Get on an unaired episode', () => {
   });
 });
 
+describe('episode Get on the air day, before the series\' usual hour', () => {
+  it('searches at once, and says it may land later today', async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      calls.push(`${init?.method ?? 'GET'} ${u.pathname}`);
+      const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+      if (u.pathname === '/api/v3/series') return j([{ id: 62, tvdbId: 433637 }]);
+      if (u.pathname === '/api/v3/episode' && (init?.method ?? 'GET') === 'GET') return j([{ id: 4376, seriesId: 62, seasonNumber: 1, episodeNumber: 1, monitored: true, hasFile: false, airDate: new Date().toISOString().slice(0, 10), airDateUtc: new Date(Date.now() + 2 * 3_600_000).toISOString() }]);
+      return j({});
+    }) as unknown as typeof fetch;
+    const r = await new EpisodeGetter({ now: { url: 'http://s', apiKey: 'k' } }, fetchImpl).getEpisode(433637, 1, 1);
+    expect(r.unreleased).toBeUndefined();
+    expect(r.airsLater).toBe(true);
+    expect(calls).toContain('POST /api/v3/command');
+  });
+});
+
 describe('wanted sweeper', () => {
   const wcfg: WantedConfig = { enabled: true, maxPerDay: 10, spacingMs: 60_000, maxSearches: 5, checkEveryMs: 3_600_000 };
   function world(movies: Record<number, Record<string, unknown>>, health: unknown[] = []) {
@@ -293,6 +332,36 @@ describe('wanted sweeper', () => {
     expect(searches(calls)).toEqual(['POST /api/v3/command {"name":"EpisodeSearch","episodeIds":[5]}']);
     expect(wantedConfigFromEnv({ WANTED_SWEEP: 'off' } as NodeJS.ProcessEnv).enabled).toBe(false);
     expect(await new WantedSweeper({ ...wcfg, enabled: false }, { list, sonarr, fetchImpl }).maybeRun()).toBeNull();
+  });
+  it('an episode is looked for as its day starts and every 3 hours until a day after its hour, then daily; nothing waits for the daily pass', async () => {
+    let t = Date.parse('2026-12-24T20:00:00Z');
+    let last = 0;
+    const list = new WantedList(undefined, () => t);
+    list.note({ key: 'ep:5', kind: 'episode', seriesId: 2, arrId: 5 });
+    const at: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const u = new URL(url);
+      const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
+      if (init?.method === 'POST') at.push(new Date(t).toISOString().slice(0, 13));
+      if (u.pathname === '/api/v3/health') return j([]);
+      if (u.pathname === '/api/v3/indexer') return j([{ protocol: 'usenet', enableAutomaticSearch: true }]);
+      if (u.pathname === '/api/v3/episode') return j([{ id: 5, monitored: true, hasFile: false, airDate: '2026-12-25', airDateUtc: '2026-12-26T01:00:00Z' }]);
+      return j({});
+    }) as unknown as typeof fetch;
+    const sw = new WantedSweeper(wcfg, { list, sonarr, fetchImpl, budget: new SharedIndexerBudget({ now: () => t }), now: () => t, sleep: async () => undefined, last: { get: () => last, set: (a) => void (last = a) } });
+    let passes = 0;
+    for (; t < Date.parse('2027-01-05T00:00:00Z'); t += 3_600_000) if (await sw.maybeRun()) passes++;
+    expect(at[0]).toBe('2026-12-25T00'); // the pass at 20:00 the day before would otherwise be the last for 24 hours
+    const fresh = at.filter((x) => x < '2026-12-27T01');
+    expect(fresh).toHaveLength(17); // 49 hours, one every 3
+    expect(at.length - fresh.length).toBe(5); // then WANTED_MAX_SEARCHES daily looks, and it is let go
+    expect(list.get('ep:5')).toBeUndefined();
+    expect(passes).toBeLessThan(35); // never a pass every hour
+  });
+  it('a Get that already searched on the air day is looked at again three hours later, not at once', () => {
+    const list = new WantedList(undefined, () => NOW);
+    list.note({ key: 'ep:5', kind: 'episode', seriesId: 2, arrId: 5, searchedAt: NOW });
+    expect(list.get('ep:5')).toMatchObject({ searchedAt: NOW, nextAt: NOW + 3 * 3_600_000 });
   });
   it('a title searched five times is dropped; the list survives a restart', async () => {
     const store = mem();

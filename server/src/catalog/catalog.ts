@@ -5383,6 +5383,8 @@ export class LiveCatalog {
       this.wanted.note({ key: `ep:${r.episodeId}`, kind: 'episode', seriesId: r.seriesId, arrId: r.episodeId, date: r.unreleased.date });
     }
     else if (r.wasMonitored && !r.alreadyHad) giveBack();
+    // its day has come but maybe not its hour: searched now, and kept on the wanted list so a copy that lands later today is fetched by itself
+    if (r.airsLater) this.wanted.note({ key: `ep:${r.episodeId}`, kind: 'episode', seriesId: r.seriesId, arrId: r.episodeId, searchedAt: Date.now() });
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
     // the search is under way: the status polls that follow must not start a second one (research.ts noteSearched)
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
