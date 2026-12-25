@@ -48,7 +48,7 @@ jobs:
       - name: tsc --strict (web, server, tests)
         run: npm run typecheck
       - name: ffmpeg (preview clip tests)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+        run: scripts/ci-packages.sh ffmpeg
       - name: vitest (unit + contract)
         run: npx vitest run
       # the vitest run above skips the first-load budget (no dist/web yet): build the web app and check it here
@@ -86,7 +86,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Firefox for Playwright
-        run: npx playwright install --with-deps firefox
+        run: scripts/ci-packages.sh --browser firefox
       - name: Chromium 83 (snapshot 756066 = 83.0.4103.0, the Zidoo's web view major)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/c83.zip" https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/756066/chrome-linux.zip
@@ -116,11 +116,10 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
+        run: scripts/ci-packages.sh --browser chromium
       # the live stack's server-direct trailer previews copy-mux with ffmpeg (r11-preview): without it every clip fails on CI
-      # (the package lists were just refreshed by --with-deps)
       - name: ffmpeg (server-direct preview clips)
-        run: sudo apt-get install -y -qq --no-install-recommends ffmpeg && ffmpeg -version | head -1
+        run: scripts/ci-packages.sh ffmpeg && ffmpeg -version | head -1
       - name: e2e (builds web, demo and Tizen bundles first)
         run: npx playwright test --project=mock --project=live-fake --project=live-crawl --shard=${{ matrix.shard }}/8
         env:
@@ -148,7 +147,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      - run: scripts/ci-packages.sh --browser chromium
       - run: npm run build
       # CI runners are noisy; budgets are judged on Edison's machine (npm run bench). This proves the harness runs.
       - name: Benchmarks
