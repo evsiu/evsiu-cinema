@@ -93,8 +93,9 @@ test('“Still watching?” after N autoplayed episodes', async ({ page }) => {
 });
 
 test('a background request that finishes shows a Ready toast (notification)', async ({ page }) => {
-  await signIn(page, 12);
-  await page.goto('/title/movie/m-tangram?mockSpeed=12'); // On demand: nothing is requested until Play
+  // (at 12 the whole request took 1.5 s, and a slow machine that no longer waits for the tick had left Preparing before the press)
+  await signIn(page, 3);
+  await page.goto('/title/movie/m-tangram?mockSpeed=3'); // On demand: nothing is requested until Play
   await page.getByTestId('title-play').click();
   await expect(page.getByTestId('prepare')).toBeVisible();
   await page.getByTestId('prepare-leave').click(); // leave Preparing; the request keeps going in the background
