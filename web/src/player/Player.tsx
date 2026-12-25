@@ -202,6 +202,17 @@ export default function PlayerPage() {
     const t = s.audioTracks.find((a) => a.index === index);
     if (t?.language && lang3(t.language) !== 'und') setSettings(withTitlePref(outerSettings.current, s.titleId, { audioLang: lang2(t.language) }));
   });
+  const rememberSub = useRef((s: PlaybackSession, index: number) => {
+    const t = s.subtitleTracks.find((x) => x.index === index);
+    if (index === -1 || t) setSettings(withTitlePref(outerSettings.current, s.titleId, { subtitleLang: t ? lang2(t.language) : 'off' }));
+  });
+  const nativeSetting = useRef((key: string, value: string) => {
+    if (!['subtitleMode', 'subtitleSize', 'subtitleStyle'].includes(key)) return;
+    const next = { ...outerSettings.current, [key]: value } as Settings;
+    setSettings(next);
+    // a session recovered later in this play is handed over with the new choice
+    if (nativeOpts.current) nativeOpts.current = { ...nativeOpts.current, settings: next, subtitleMode: subtitleMode(next) };
+  });
   /** what the last native hand-off was told, so a recovered session is handed over the same way */
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
@@ -236,6 +247,10 @@ export default function PlayerPage() {
       onLiveChange: () => bumpRef.current(),
       onExit: () => (alive.current ? backRef.current() : location.pathname.startsWith('/play') ? leavePlay(navRef.current) : undefined),
       onAudio: (i) => rememberAudio.current(s, i),
+      onSubtitle: (i) => rememberSub.current(s, i),
+      onSetting: (k, v) => nativeSetting.current(k, v),
+      subtitleMode: subtitleMode(settings),
+      endCard: s.live || extra ? undefined : { film: !/^S\d+ · E\d+/.test(s.subtitle ?? '') },
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app

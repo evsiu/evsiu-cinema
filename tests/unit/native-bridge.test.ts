@@ -296,4 +296,36 @@ describe('gecko build: waits for the app to push its answers', () => {
     expect((await dl.read!('a')).state).toBe('done');
     delete g.evsiuNative;
   });
+
+  it('saves the subtitle choices made in the native player, and groups the versions of one language', () => {
+    install();
+    const onSubtitle = vi.fn();
+    const onSetting = vi.fn();
+    const tr = (index: number, language: string, variant?: string) => ({ index, language, variant, label: language, isDefault: false });
+    bridge.handOffToNative(session({ subtitleTracks: [tr(3, 'en'), tr(4, 'eng'), tr(5, 'spa', 'es-419')] as never }), source, vi.fn() as never, opts({ onSubtitle, onSetting, subtitleMode: 'needed' }));
+    const group = Object.fromEntries((sent.subtitleTracks as { index: number; group: string }[]).map((t) => [t.index, t.group]));
+    expect(group).toEqual({ 3: 'eng|', 4: 'eng|', 5: 'spa|es-419' });
+    expect(sent.prefs).toMatchObject({ subtitleMode: 'needed' });
+    emit({ type: 'subtitle', subtitleIndex: -1 });
+    emit({ type: 'setting', key: 'subtitleSize', value: 'large' });
+    expect(onSubtitle).toHaveBeenCalledWith(-1);
+    expect(onSetting).toHaveBeenCalledWith('subtitleSize', 'large');
+  });
+
+  it('end card: the native player hears of a title like this one, and its answer opens it or plays the film again', async () => {
+    const more = { ...source, getMoreLikeThis: vi.fn(async () => [{ id: 'tmdb-1', kind: 'movie', title: 'T' }, { id: 'tmdb-2', kind: 'movie', title: 'Next one' }]) } as unknown as CinemaSource;
+    const told: string[] = [];
+    for (const [closed, to] of [[{ more: { kind: 'movie', id: 'tmdb-2' } }, /^\/title\/movie\/tmdb-2$/], [{ again: true }, /^\/play\/tmdb-1\?restart=1&again=\d+$/]] as const) {
+      install();
+      (g.evsiuNative as Record<string, unknown>).liveUpdate = (j: string) => told.push(j);
+      const nav = vi.fn();
+      bridge.handOffToNative(session({ next: undefined }), more, nav as never, opts({ endCard: { film: true } }));
+      expect(sent.endCard).toEqual({ film: true });
+      emit({ type: 'start' });
+      await vi.waitFor(() => expect(told.length).toBeGreaterThan(0));
+      expect(JSON.parse(told[0]!)).toEqual({ type: 'more', kind: 'movie', id: 'tmdb-2', title: 'Next one' });
+      emit({ type: 'closed', ...closed });
+      expect(nav).toHaveBeenCalledWith(expect.stringMatching(to), { replace: true });
+    }
+  });
 });

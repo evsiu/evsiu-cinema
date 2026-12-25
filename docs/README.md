@@ -1,7 +1,7 @@
 # evsiu Media documentation
 
 Every document in the repository, grouped by what you are trying to do. New here? Read the
-[project README](../README.md) first, then [architecture.md](architecture.md).
+[project README](../README.md) first, then [DEVELOPING.md](DEVELOPING.md).
 
 Dated notes (in [notes/](notes/), `*-2026-11-05.md` and similar) are working records from one batch of work: they explain why something was
 built the way it was, but the code and the undated guides win where they differ.
@@ -10,7 +10,8 @@ built the way it was, but the code and the undated guides win where they differ.
 
 | Document | What it covers |
 |---|---|
-| [Project README](../README.md) | What evsiu Media is, how it fits together, setup, testing, CI and deployment at a glance |
+| [Project README](../README.md) | What evsiu Media is and how to get your own |
+| [DEVELOPING.md](DEVELOPING.md) | How it fits together, the repository layout, running, testing, CI and deployment at a glance |
 | [architecture.md](architecture.md) | The SPA, the BFF and the upstream services; mock vs live data; search; the merged catalogue; speed work |
 | [every-device.md](every-device.md) | Every change covers every device: how each one updates, where to build, the checks that hold it |
 | [coverage.md](coverage.md) | Every feature against every device, connection and kind of file: what is checked, what only a real device can prove |
@@ -26,7 +27,8 @@ built the way it was, but the code and the undated guides win where they differ.
 |---|---|
 | [../deploy/README.md](../deploy/README.md) | The turnkey bundle: the 26-service stack, scripts and the `evsiu-setup` CLI |
 | [../deploy/RUNBOOK.md](../deploy/RUNBOOK.md) | Phase-by-phase setup from a bare host to "press Play", with verification and rollback |
-| [../SELF-HOSTING.md](../SELF-HOSTING.md) | Host your own copy: requirements, one-command install, Settings › Setup, updates |
+| [../SELF-HOSTING.md](../SELF-HOSTING.md) | Set up your own, step by step |
+| [setup/running.md](setup/running.md) · [setup/troubleshooting.md](setup/troubleshooting.md) · [setup/costs.md](setup/costs.md) | After the install: updates, storage, backups, removing it; what to do when something goes wrong; what the accounts cost |
 | [setup/](setup/README.md) | Short install guides per device (Fire TV, Android TV, Apple TV, iPhone/iPad, Mac, Windows, browsers) |
 | [deploy-standalone.md](deploy-standalone.md) | Adding only the app container to an existing Jellyfin + Seerr stack |
 | [../deploy/SETTINGS.md](../deploy/SETTINGS.md) | Best picture, audio, speed and efficiency settings for every service and device |

@@ -49,7 +49,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - if: matrix.install != ''
-        run: npx playwright install --with-deps ${{ matrix.install }}
+        run: scripts/ci-packages.sh --browser ${{ matrix.install }}
       - if: contains(matrix.projects, 'samsung')
         run: |
           mkdir -p "$RUNNER_TEMP/c85"
@@ -60,7 +60,7 @@ jobs:
       # the machine has no sound card, and Firefox then never starts Web Audio, which is how that test listens: a silent sound server
       - name: ffmpeg (makes the film of the sound and subtitle test) and a silent sound server
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          scripts/ci-packages.sh ffmpeg pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
           # left alone it holds two seconds of sound (a real card: a few hundredths), and Firefox's picture waits for the sound after every
           # skip, so each one measured 1.9 s. One player that asks for a short delay keeps it short for all
@@ -94,11 +94,11 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npx playwright install --with-deps ${{ matrix.install }}
+      - run: scripts/ci-packages.sh --browser ${{ matrix.install }}
       # the machine has no sound card, and Firefox then never starts Web Audio (the sound effects): a silent sound server
       - name: ffmpeg and a silent sound server
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          scripts/ci-packages.sh ffmpeg pulseaudio pulseaudio-utils
           pulseaudio --start --exit-idle-time=-1
           # left alone it holds two seconds of sound (a real card: a few hundredths), and Firefox's picture waits for the sound after every
           # skip, so each one measured 1.9 s. One player that asks for a short delay keeps it short for all

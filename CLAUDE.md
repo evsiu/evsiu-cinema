@@ -1,6 +1,6 @@
 # evsiu-cinema: instructions for Claude
 
-evsiu Media (this repo is named evsiu-cinema): Edison's private Apple-TV-style streaming app (web SPA + Node BFF + Tizen/Android TV/Fire TV/Apple TV clients) in front of Jellyfin, Seerr and the *arr stack. Hub doc with the repo map and NAS rules: `evsiu-homelab/docs/WORKFLOW.md`. Product description: `README.md`; features: `FEATURES.md`.
+evsiu Media (this repo is named evsiu-cinema): Edison's private Apple-TV-style streaming app (web SPA + Node BFF + Tizen/Android TV/Fire TV/Apple TV clients) in front of Jellyfin, Seerr and the *arr stack. Hub doc with the repo map and NAS rules: `evsiu-homelab/docs/WORKFLOW.md`. Product description: `README.md`; how it fits together: `docs/DEVELOPING.md`; features: `FEATURES.md`.
 
 ## Commands
 - `npm install`, `npm run dev` (Vite on :5173, mock data unless a BFF answers)
