@@ -45,8 +45,8 @@ const ANDROID: Record<number, PKey> = {
 /** the arrow keyCodes of every desktop / WebView (the arrows are 37..40 whatever the `key` says) */
 const ARROW_CODE: Record<number, PKey> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down' };
 
-/** LG webOS remote (Magic Remote / the basic remote's media keys): Play 415, Pause 19, Stop 413, Rewind 412, Fast-forward 417, Back 461 */
-const WEBOS: Record<number, PKey> = { 19: 'pause', 413: 'pause', 415: 'play', 412: 'rew', 417: 'ff', 461: 'back' };
+/** LG webOS remote (Magic Remote / the basic remote's media keys): Play 415, Pause 19, Stop 413, Rewind 412, Fast-forward 417, Channel 33 / 34, Back 461 */
+const WEBOS: Record<number, PKey> = { 19: 'pause', 413: 'pause', 415: 'play', 412: 'rew', 417: 'ff', 33: 'chup', 34: 'chdown', 461: 'back' };
 
 export function classifyKey(e: { key?: string; keyCode?: number }, webos = WEBOS_KEYS): PKey {
   const code = e.keyCode ?? 0;

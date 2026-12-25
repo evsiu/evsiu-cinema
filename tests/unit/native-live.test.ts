@@ -9,7 +9,7 @@ const g = globalThis as unknown as Record<string, unknown>;
 g.window = globalThis;
 g.location = { href: 'http://nas:8095/play/ch1?channel=1' };
 
-const bridge = await import('../../web/src/native/bridge');
+const bridge = { ...(await import('../../web/src/native/bridge')), ...(await import('../../web/src/native/handoff')) };
 
 const NOW = Date.parse('2026-11-03T20:15:00Z');
 const live = (over: Partial<PlaybackSession> = {}): PlaybackSession =>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioEffectsAvailable, capsFromProbe, classifyClient, multiviewMax, type ClientClass, type ProbeResults } from '../../shared/quality/caps';
+import { audioEffectsAvailable, capsFromProbe, classifyClient, multiviewMax, multiviewStart, type ClientClass, type ProbeResults } from '../../shared/quality/caps';
 import { describeQualityPath, planFromJellyfin, planPlayback, REASON_TEXT, TRANSCODE_REASONS, type SourceInfo } from '../../shared/quality/path';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,9 +25,12 @@ describe('client classification', () => {
     expect(classifyClient('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36')).toBe('chromium');
     expect(classifyClient('Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0')).toBe('generic');
   });
-  it('Multiview tile limits: 2 on Samsung, 4 elsewhere', () => {
-    expect(multiviewMax('tizen')).toBe(2);
-    expect(multiviewMax('chromium')).toBe(4);
+  it('Multiview tile limits: 2 on Samsung and LG, 4 elsewhere', () => {
+    expect(multiviewMax({ cls: 'tizen' })).toBe(2);
+    expect(multiviewMax({ cls: 'chromium' })).toBe(4);
+    // an LG plays one video at a time: two tiles, one of them moving
+    expect(multiviewMax({ cls: 'chromium', tvEngine: true })).toBe(2);
+    expect(multiviewStart({ cls: 'chromium', tvEngine: true })).toBe(1);
   });
 });
 

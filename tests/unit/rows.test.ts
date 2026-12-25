@@ -36,7 +36,7 @@ describe('row builders', () => {
       { ...T.vector, leavingOn: '2026-12-01T00:00:00Z' },
     ], now)!;
     expect(r.items.map((i) => i.title.id)).toEqual(['m5', 'm1']);
-    expect(r.items[0].caption).toMatch(/^Leaving Oct 1[45]/);
+    expect(r.items[0].caption).toMatch(/^Leaves Oct 1[45]/);
   });
   it('collections need ≥2 titles', () => {
     const rows = collectionRows([{ ...T.meridian, collection: 'Meridian' }, { ...T.vector, collection: 'Meridian', year: 2019 }, { ...T.fennel, collection: 'Solo' }]);

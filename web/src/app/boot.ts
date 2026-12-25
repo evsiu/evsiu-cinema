@@ -19,6 +19,10 @@ export const BOOT_BACKOFF_MS = [400, 800, 1500, 3000, 5000, 8000, 12000];
 /** one attempt may take this long before it counts as unreachable */
 const BOOT_TIMEOUT_MS = 4000;
 
+let away = false;
+/** the server does not count this device's network as home: its plays get the away-from-home limit (shared/quality/away.ts) */
+export const countedAway = (): boolean => away;
+
 const isJson = (ct: string | null) => !!ct && /\bjson\b/i.test(ct);
 
 /** classify one /api/config answer (body = parsed JSON, or undefined when it wasn't JSON) */
@@ -66,6 +70,7 @@ async function probeOnce(url: string, fetchImpl: typeof fetch, early?: Promise<R
     const ct = res.headers.get('content-type');
     let body: unknown;
     if (isJson(ct)) body = await res.json().catch(() => undefined);
+    away = (body as Partial<ConfigResponse> | undefined)?.away === true;
     return classifyConfig(res.status, ct, body);
   } catch (e) {
     return { kind: 'unreachable', reason: (e as Error).name === 'AbortError' ? 'timed out' : 'no answer' };

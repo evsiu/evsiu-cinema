@@ -1,7 +1,16 @@
 // Titles the person just took out of Up Next / Recently played / Ready to play. The three lists are one list for removal: taking a title out of any
 // of them takes it out of all three (the server stores one marker for all). This keeps the card from flashing back from a snapshot that was read
 // before the marker landed: it is hidden here at once and stays hidden for a couple of minutes, after which the server's answer decides.
-import type { Row, TitleSummary } from '../../../shared/types';
+import type { CinemaSource, Row, TitleSummary } from '../../../shared/types';
+
+/** how long Undo stays: the whole time the server waits before the file goes (server: OFFLOAD_GRACE_SEC, two seconds more for the way there) */
+export const UNDO_MS = 20_000;
+/** what a removal says: that the file goes too, when it does (this server removes files, there is one, and the profile is not a Kids one) */
+export async function removedLine(source: Pick<CinemaSource, 'removalDeletesFile'>, kids: boolean, what: string, hasFile: boolean): Promise<string> {
+  const goes = hasFile && !kids && !!(await source.removalDeletesFile?.().catch(() => false));
+  return goes ? `${what}. The file leaves the server too.` : what;
+}
+export const hasFile = (t: Pick<TitleSummary, 'availability'>): boolean => t.availability.state === 'ready' || t.availability.state === 'partial';
 
 export const LIST_ROW_IDS = ['upnext', 'continue', 'recent', 'ready'];
 const TTL_MS = 120_000;

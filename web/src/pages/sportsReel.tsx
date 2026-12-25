@@ -4,6 +4,7 @@
 // Clips come from the BFF (server/src/sports/clips.ts); with scores hidden it only sends footage at least a day old.
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app/context';
+import { tvEngine } from '../player/engineFacts';
 import { attachStream } from '../player/hls';
 import type { SportClip } from '../../../shared/sports';
 
@@ -98,7 +99,8 @@ export function SportReel({ league, settled }: { league: string | undefined; set
           const top = ls[ls.length - 1];
           if (!clip) return top ? [{ ...top, ready: false }] : []; // a league with no footage: the last clip fades away
           if (top?.clip.hls === clip.hls) return top.ready ? ls : [...ls.slice(0, -1), { ...top, ready: true }];
-          return [...ls.filter((l) => l.ready).slice(-1), { clip, ready: false }];
+          // (a TV that plays one video at a time cuts: the clip before it would stop the new one, or be stopped by it)
+          return [...(tvEngine() ? [] : ls.filter((l) => l.ready).slice(-1)), { clip, ready: false }];
         });
       });
     }, DWELL_MS);

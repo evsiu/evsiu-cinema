@@ -1,7 +1,7 @@
 # Native player parity (Android TV / Fire TV app vs the web player)
 
 Branches `feat-native-parity` (VOD parity), `feat-native-live` (live TV, touch, chapter list; on top of it) and `feat-native-gaps` (the remaining gaps: live captions, Start over / Record / guide refresh / logo, phone layout + PiP + swipes, sleep timer, sound adjustments, PGS audit). The native app (`clients/android-tv`) is a WebView around the web app; **Play** hands a
-BFF session to `PlayerActivity` (Media3 ExoPlayer) through `window.evsiuNative.play(spec)` (`web/src/native/bridge.ts`).
+BFF session to `PlayerActivity` (Media3 ExoPlayer) through `window.evsiuNative.play(spec)` (`web/src/native/handoff.ts`).
 Everything that is not the video itself (browse, title page, Prepare screen, profile, settings) stays web.
 Progress/stop events flow back as `window.__evsiuNativeEvent` and are reported to the BFF by the web app.
 

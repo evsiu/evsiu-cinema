@@ -36,7 +36,10 @@
 /* ---------- the guide, quieter ---------- */
 .lv2 .guide2 { background: transparent; box-shadow: none; border-radius: 0; margin-left: 0; margin-right: calc(-1 * var(--gutter)); }
 .lv2 .guide2-times, .lv2 .guide2-corner { background: #000; border-bottom: 0; }
-.lv2 .guide2-corner { color: transparent; } /* the date sits in the ruler's corner only for the screen reader */
+/* the ruler's corner: the day, or the way back to now once now is off the screen */
+.lv2 .guide2-corner { padding-left: 0; color: rgba(235, 240, 255, 0.72); white-space: nowrap; }
+.guide2-tonow { display: inline-flex; align-items: center; gap: 0.35rem; min-height: 1.9rem; padding: 0 0.9rem 0 0.6rem; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.16); color: #fff; font: inherit; cursor: pointer; }
+@media (max-width: 760px) { .guide2-tonow { min-height: 32px; } }
 .lv2 .guide2-slot { border-left: 0; color: rgba(235, 240, 255, 0.55); font-weight: 400; }
 /* the now marker: a dot on the ruler and a hairline down the rows (no red pill over the times) */
 .page.lv2 .guide2-nowchip, .lv2 .guide2-nowchip { width: 0.55rem; height: 0.55rem; padding: 0; margin: 0 0 0 -0.27rem; border-radius: 50%; font-size: 0 !important; line-height: 0; color: transparent; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12); top: calc(var(--head-h) - 0.65rem); }
@@ -198,3 +201,5 @@ html.layout-tv .gpk-ch { font-size: max(var(--tv-lab), 0.92rem) !important; }
 .guide2-ch .ch-fav.g-fav { background: var(--lg-body); box-shadow: var(--lg-spec); text-shadow: var(--lg-text-shadow); }
 html:not(.kbd) .guide2-ch .ch-star.g-star:hover { color: #fff; filter: brightness(1.2); }
 html:not(.kbd) .guide2-ch .ch-star.g-star.on:hover { color: #ffe08a; }
+:root[data-theme='day'] .lv2 .guide2-corner { color: var(--ink1); }
+:root[data-theme='day'] .guide2-tonow { background: rgba(0, 0, 0, 0.08); color: var(--ink); }

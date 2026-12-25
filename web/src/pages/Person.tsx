@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/pageTitle';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isOnNas } from '../../../shared/filters';
@@ -5,7 +6,7 @@ import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
 import { PersonAura } from '../components/PersonAura';
 import { MoreOnScroll } from '../components/MoreOnScroll';
-import { Art, AvailabilityMark, posterMarkShown, ErrorNote, Spinner } from '../components/ui';
+import { Art, AvailabilityMark, posterMarkShown, shownAvailability, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
 import {
@@ -35,6 +36,7 @@ export function PersonPage() {
   const { id } = useParams();
   const { source } = useApp();
   const { data: p, error, reload } = useData(() => source.getPerson(id!), [id], `person:${id}`);
+  usePageTitle(p?.name);
   if (error) return <ErrorNote error={error} retry={reload} />;
   if (!p) return <Spinner />;
   return <PersonView key={p.id} p={p} />;
@@ -132,7 +134,7 @@ function PersonView({ p }: { p: Person }) {
     if (sort === 'library') {
       const a = visible.filter((c) => inLib(c.title));
       const b = visible.filter((c) => !inLib(c.title));
-      return [a.length && b.length ? { head: 'In your library', n: shown.filter((c) => inLib(c.title)).length, items: a } : { head: '', n: 0, items: a }, { head: b.length && a.length ? 'Not in your library' : '', n: shown.length - a.length, items: b }].filter((g) => g.items.length);
+      return [a.length && b.length ? { head: 'Ready', n: shown.filter((c) => inLib(c.title)).length, items: a } : { head: '', n: 0, items: a }, { head: b.length && a.length ? 'On demand' : '', n: shown.length - a.length, items: b }].filter((g) => g.items.length);
     }
     if ((sort === 'newest' || sort === 'oldest') && shown.length >= 24) return groupByDecade(visible).map((g) => ({ head: g.decade, n: g.items.length, items: g.items }));
     return [{ head: '', n: 0, items: visible }];
@@ -178,7 +180,7 @@ function PersonView({ p }: { p: Person }) {
           )}
           <div className="psn-card" data-testid="person-card">
             <p className="muted psn-stats" data-testid="person-stats">
-              {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} in your library{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}{header.upcoming ? ` · ${header.upcoming} upcoming` : ''}
+              {new Set(all.map((c) => c.title.id)).size} titles · {new Set(lib.map((c) => c.title.id)).size} ready{header.years ? ` · active ${header.years[0]}${header.years[1] !== header.years[0] ? `–${header.years[1]}` : ''}` : ''}{header.upcoming ? ` · ${header.upcoming} upcoming` : ''}
             </p>
             {header.roles.length > 1 && (
               <p className="psn-tags" data-testid="person-role-tags">
@@ -232,13 +234,13 @@ function PersonView({ p }: { p: Person }) {
 
       <section className="psn-credits" data-testid="person-credits">
         <div className="row-head"><h2 className="row-title">Filmography <span className="count">{shown.length}</span></h2></div>
-        {!lib.length && <p className="muted psn-note" data-testid="person-nolib">None of {p.name}’s work is in your library yet. Open a title to get it.</p>}
+        {!lib.length && <p className="muted psn-note" data-testid="person-nolib">None of {p.name}’s work is ready yet. Open a title and press Play to watch it.</p>}
         <FocusSection focusKey="PS-SCOPE" className="psn-bar" row testId="person-scope">
           <Focusable className={`chip${everything ? ' active' : ''}`} focusKey="PS-SCOPE-all" onEnter={() => fadeSwap(() => pickScope(true))} selected={everything} testId="person-scope-all">
             Everything they’ve done <span className="muted psn-n">{new Set(all.map((c) => c.title.id)).size}</span>
           </Focusable>
           <Focusable className={`chip${!everything ? ' active' : ''}`} focusKey="PS-SCOPE-lib" onEnter={() => fadeSwap(() => pickScope(false))} disabled={!lib.length} selected={!everything} testId="person-scope-lib">
-            In your library <span className="muted psn-n">{new Set(lib.map((c) => c.title.id)).size}</span>
+            Ready <span className="muted psn-n">{new Set(lib.map((c) => c.title.id)).size}</span>
           </Focusable>
         </FocusSection>
         <FocusSection focusKey="PS-ROLES" className="psn-bar" row testId="person-role-chips" ariaLabel="Roles">
@@ -338,12 +340,13 @@ function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; 
   const nav = useNavigate();
   const t = c.title;
   const tv = tvLine(c);
+  const avail = shownAvailability(t);
   return (
     <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onEnter={() => nav(titlePath(t))} label={`${t.title}${yearLine(c) ? `, ${yearLine(c)}` : ''}, ${caption}`} testId={`card-${t.id}`}>
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
-        {posterMarkShown(t) && (
+        {posterMarkShown({ availability: avail, unreleased: t.unreleased }) && (
           <span className="poster-avail">
-            <AvailabilityMark a={t.availability} compact unreleased={t.unreleased} />
+            <AvailabilityMark a={avail} compact unreleased={t.unreleased} />
           </span>
         )}
       </FxArt>

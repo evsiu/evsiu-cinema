@@ -343,7 +343,8 @@ export function MatchupPanel({ d, hide, showOdds, showProb }: { d: GameDetail; h
     <section className="gm-panel" data-testid="matchup">
       <h3 className="gm-h">{pre ? 'Matchup' : 'Before the game'}</h3>
       <MarketStrip d={d} now={now} showOdds={showOdds} showProb={showProb} />
-      {m.form && (
+      {/* the last five of a finished game can hold the game itself */}
+      {m.form && !(hide && d.game.state === 'post') && (
         <div className="gm-form" data-testid="matchup-form">
           <em>Last five</em>
           {([['away', away], ['home', home]] as const).map(([k, s]) => (

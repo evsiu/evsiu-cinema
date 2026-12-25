@@ -1,6 +1,7 @@
 // Round 8 (agent 8D, UI): dead ends on TV, friendly error copy, the phone chip bar, Apple-TV Top 10 numerals, the day
 // theme's solid Play capsule and the bundle's preload hints / mock split. Visual baselines are separate (visual.spec).
 import { expect, test, type Page } from '@playwright/test';
+import { pickSetting } from './support/settings';
 
 async function signIn(page: Page, who: 'guest' | 'kids', layout: 'tv' | 'web' = 'tv') {
   await page.goto(`/profiles?mockSpeed=6&layout=${layout}`);
@@ -46,7 +47,7 @@ test.describe('dead ends on TV: every error / empty page takes focus, offers Bac
     await signIn(page, 'guest');
     await page.goto('/multiview');
     await expect(page.getByTestId('mv-empty')).toBeVisible();
-    await expect.poll(() => focused(page), { timeout: 8000 }).toBe('mv-open-live');
+    await expect.poll(() => focused(page), { timeout: 8000 }).toBe('mv-pick');
   });
   test('a kids profile hears a kid-friendly policy line, never "Something went wrong" or an id', async ({ page }) => {
     await signIn(page, 'kids');
@@ -93,7 +94,7 @@ test('Top 10 numerals are mostly visible beside their posters (Apple TV style)',
 test('day theme: Play is a solid ink capsule with light text; the hero scrim is light', async ({ page }) => {
   await signIn(page, 'guest', 'web');
   await page.goto('/settings/appearance');
-  for (let i = 0; i < 3 && (await page.evaluate(() => document.documentElement.dataset.theme)) !== 'day'; i++) await page.getByTestId('setting-theme').click();
+  await pickSetting(page, 'theme', 'Day');
   await page.goto('/');
   const play = page.getByTestId('hero-play');
   await expect(play).toBeVisible();

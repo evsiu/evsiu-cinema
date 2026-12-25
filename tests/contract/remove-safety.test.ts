@@ -67,6 +67,18 @@ beforeEach(() => {
   arrs.state.radarrQueue = [];
 });
 
+describe('a Kids profile', () => {
+  it('takes a title off its own row; the file stays on the server', async () => {
+    const kid = ((await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: J.IDS.kids } })).json() as { session: string }).session;
+    const n = arrs.calls.length;
+    const r = await app.inject({ method: 'DELETE', url: `/api/continue/${ID}`, headers: { 'x-evsiu-session': kid } });
+    expect(r.statusCode).toBeLessThan(500);
+    await wait(900); // past the undo time (0.3 s here)
+    expect(writes(n)).toEqual([]);
+    expect(arrs.state.movies).toHaveLength(1);
+  });
+});
+
 describe('a title somebody wants after all', () => {
   it('Play inside the undo time cancels the removal', async () => {
     const n = arrs.calls.length;

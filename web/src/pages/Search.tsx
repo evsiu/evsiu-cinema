@@ -61,9 +61,9 @@ const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, bu
     },
     [onQ],
   );
-  return (
-    <>
-      <LineBeam><label className="search-box glass">
+  const tv = isTvLayout();
+  const field = (
+      <>
         <Icon name="search" size={26} />
         <input
           ref={inputRef}
@@ -83,7 +83,20 @@ const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, bu
             <Icon name="close" size={18} />
           </button>
         )}
-      </label></LineBeam>
+      </>
+  );
+  // on a computer or phone the field itself holds the ring, so Down goes from it to the suggestions and results; the letter grid is the TV's
+  // (it used to be there too, unseen, and took the arrow keys and Enter)
+  if (!tv) return (
+    <LineBeam>
+      <Focusable as="div" focusKey="S-FIELD" className="search-box glass" onEnter={() => inputRef.current?.focus()} label="Search">
+        {field}
+      </Focusable>
+    </LineBeam>
+  );
+  return (
+    <>
+      <LineBeam><label className="search-box glass">{field}</label></LineBeam>
       <GridKeyboard setQ={set} voice={voice} listening={listening} onCompose={setComposing} />
     </>
   );
@@ -160,7 +173,7 @@ export default function SearchPage() {
       .sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length)
       .slice(0, 30);
   }, [q, guide]);
-  useInitialFocus('KEY-a', []);
+  useInitialFocus(isTvLayout() ? 'KEY-a' : 'S-FIELD', []);
   useEffect(() => {
     if (!indexReady) void warmTypeahead(source).then(() => setIndexReady(true));
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -247,7 +260,7 @@ export default function SearchPage() {
           <Icon name={e.kind === 'person' ? 'people' : e.kind === 'show' ? 'shows' : 'movies'} size={18} />
           <span className="ta-label">{e.label}</span>
           {e.sub && <span className="ta-sub">{e.sub}</span>}
-          {e.ready && <span className="ta-ready">In your library</span>}
+          {e.ready && <span className="ta-ready">Ready</span>}
         </Focusable>
       ))}
     </FocusSection>
@@ -382,7 +395,7 @@ export default function SearchPage() {
                   <div className="top-hit-meta" ref={topRef}>
                     <span className="top-hit-title">{res.top.title.title}</span>
                     <span className="card-caption">
-                      {res.top.title.kind === 'movie' ? 'Movie' : 'Series'} · {res.top.title.year} · {res.top.title.genres.slice(0, 2).join(', ')}
+                      {[res.top.title.kind === 'movie' ? 'Movie' : 'Series', res.top.title.year || '', res.top.title.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}
                     </span>
                     <AvailabilityMark a={res.top.title.availability} long={isUnreleased(res.top.title)} unreleased={res.top.title.unreleased} />
                   </div>
