@@ -119,6 +119,7 @@ import com.evsiu.cinema.core.LiveGuide
 import com.evsiu.cinema.core.LiveProgramSpec
 import com.evsiu.cinema.core.LiveUpdate
 import com.evsiu.cinema.core.LiveShift
+import com.evsiu.cinema.core.MoreSpec
 import com.evsiu.cinema.core.NextSpec
 import com.evsiu.cinema.core.PlaySpec
 import com.evsiu.cinema.core.PlayerAction
@@ -153,6 +154,7 @@ import com.evsiu.cinema.core.PartyCommand
 import com.evsiu.cinema.core.PartyEcho
 import com.evsiu.cinema.core.PartyEvents
 import com.evsiu.cinema.core.PartyFeed
+import com.evsiu.cinema.core.SubtitleMenu
 import com.evsiu.cinema.core.TapTracker
 import com.evsiu.cinema.core.TransportRules
 import com.evsiu.cinema.core.Unplayable
@@ -439,7 +441,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
             ui.postDelayed(this, 500)
         }
     }
-    private val hide = Runnable { if (player?.isPlaying == true && panel.visibility != View.VISIBLE) setControls(false) }
+    private val hide = Runnable {
+        if (player?.isPlaying == true && panel.visibility != View.VISIBLE) {
+            // an open More row stays, like an open list: somebody is reading it
+            if (controls.visibility == View.VISIBLE && moreRow.visibility == View.VISIBLE) scheduleHide() else setControls(false)
+        }
+    }
     private val commitScrub = Runnable { commitScrub() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -805,7 +812,12 @@ class PlayerActivity : TvActivity(), Player.Listener {
     }
 
     /** subtitle size: the choice made in this player wins, else the profile's setting from the web app (Settings → subtitles) */
-    private fun subtitleSize(): String? = prefs.subtitleSize ?: spec.prefs.subtitleSize
+    private fun subtitleSize(): String? = sizePick ?: prefs.subtitleSize ?: spec.prefs.subtitleSize
+
+    /** picked in "Subtitle options" during this play, and saved in the profile by the web app */
+    private var sizePick: String? = null
+    private var stylePick: String? = null
+    private var modePick: String? = null
 
     private fun applySubtitleLook() {
         playerView.subtitleView?.apply {
@@ -819,7 +831,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // the Apple TV subtitle face: Inter, the free SF stand-in (SF itself may only ship on Apple devices), as the web player's ::cue
         val face: Typeface = if (Build.VERSION.SDK_INT >= 26) resources.getFont(R.font.inter_semibold) else Typeface.DEFAULT_BOLD
         val ink = getColor(R.color.ink)
-        return when (SubtitleLook.edge(spec.prefs.subtitleStyle)) {
+        return when (SubtitleLook.edge(stylePick ?: spec.prefs.subtitleStyle)) {
             SubtitleLook.Edge.NONE -> CaptionStyleCompat(ink, 0x00000000, 0x00000000, CaptionStyleCompat.EDGE_TYPE_NONE, 0x00000000, face)
             SubtitleLook.Edge.BOX -> CaptionStyleCompat(ink, 0xB3000000.toInt(), 0x00000000, CaptionStyleCompat.EDGE_TYPE_NONE, 0x00000000, face)
             SubtitleLook.Edge.SHADOW -> CaptionStyleCompat(ink, 0x00000000, 0x00000000, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xCC000000.toInt(), face)
@@ -1020,11 +1032,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 next != null && spec.prefs.autoplayNext && spec.prefs.stillWatching -> {
                     // the web player pauses and asks after N autoplayed episodes in a row
                     emit(PlayerEvents.ENDED, at = end)
+                    atEnd = true
                     askStillWatching()
                     return
                 }
                 next != null && spec.prefs.autoplayNext -> emit(PlayerEvents.ENDED, episodeExtra("next", next, auto = true), at = end)
-                else -> emit(PlayerEvents.ENDED, at = end)
+                else -> {
+                    emit(PlayerEvents.ENDED, at = end)
+                    if (spec.endCard != null && !inPip) return showEndCard()
+                }
             }
             close()
         }
@@ -1747,6 +1763,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     /** the web app's answers: a fresh guide for this channel, the result of Record */
     private fun onLiveUpdate(json: String) {
+        MoreSpec.parse(json)?.let { more = it }
         val live = spec.live ?: return
         when (val u = LiveUpdate.parse(json) ?: return) {
             is LiveUpdate.Guide -> {
@@ -2554,6 +2571,27 @@ class PlayerActivity : TvActivity(), Player.Listener {
         )
     }
 
+    /** the title is over and only a question is left on screen: Back, or a tap beside it, leaves */
+    private var atEnd = false
+    private var more: MoreSpec? = null
+
+    /** a film, a show's last episode, or the next one when it does not start by itself: what now, instead of just closing (the web player's end card) */
+    private fun showEndCard() {
+        val card = spec.endCard ?: return close()
+        atEnd = true
+        hideUpNext()
+        skip.visibility = View.GONE
+        setControls(false)
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        val next = spec.next
+        if (next != null) items += getString(R.string.end_next, next.label) to { advanceToNext(auto = false) }
+        else more?.let { m -> items += getString(R.string.end_more, m.title) to { close(mapOf("more" to mapOf("kind" to m.kind, "id" to m.id))) } }
+        if (card.film) items += getString(R.string.end_again) to { close(mapOf("again" to true)) }
+        items += getString(R.string.end_done) to { close() }
+        val title = if (next != null) spec.title else getString(if (card.film) R.string.end_film else R.string.end_show)
+        showPanel(title, items, if (next != null) 0 else items.size - 1)
+    }
+
     private fun goPrevious() {
         val p = spec.prev
         when (TransportRules.previous(positionSec(), p != null, spec.chapters.isNotEmpty())) {
@@ -2702,6 +2740,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             scheduleHide()
         } else {
             commitScrub()
+            moreRow.visibility = View.GONE
             if (skip.visibility == View.VISIBLE) skip.requestFocus()
         }
     }
@@ -2967,25 +3006,67 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scheduleHide()
     }
 
-    private fun showSubtitlePanel() {
+    private fun showSubtitlePanel(others: Boolean = false) {
         if (isLive) return showCaptionsPanel()
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
         // (a picture track that needs burning in elsewhere is drawn here when it is inside the file itself)
         val now = player?.currentTracks ?: Tracks.EMPTY
         val known = now.groups.any { it.type == C.TRACK_TYPE_TEXT }
         val tracks = spec.subtitleTracks.filter { !it.dup && (if (known) it.cues != null || subtitleGroupFor(it.index, now) != null else it.format != "burn-in") }
-        val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to {
-            applySubtitle(-1)
-            hidePanel()
-        })
-        tracks.forEach { t ->
-            items += t.label.ifEmpty { t.language } to {
-                if (!applySubtitle(t.index)) Toast.makeText(this, R.string.subtitle_unavailable, Toast.LENGTH_SHORT).show()
-                hidePanel()
+        val lists = SubtitleMenu.split(tracks)
+        val open = others || lists.others.any { it.index == subtitleIndex }
+        val rows = lists.main + if (open) lists.others else emptyList()
+        val items = mutableListOf<Pair<String, () -> Unit>>(getString(R.string.subtitles_off) to { pickSubtitle(-1) })
+        lists.main.forEach { t -> items += SubtitleMenu.name(t) to { pickSubtitle(t.index) } }
+        if (open) lists.others.forEach { t -> items += t.label.ifEmpty { t.language } to { pickSubtitle(t.index) } }
+        else if (lists.others.isNotEmpty()) items += getString(R.string.subtitle_others) to { showSubtitlePanel(others = true) }
+        // (an older web build doesn't save the choices: it keeps the size alone)
+        items += if (spec.prefs.subtitleMode != null) getString(R.string.subtitle_options) to { showSubtitleOptions() } else subtitleSizeItem { showSubtitlePanel(others) }
+        val on = rows.indexOfFirst { it.index == subtitleIndex }
+        showPanel(getString(R.string.subtitles), items, if (others && on < lists.main.size) 1 + lists.main.size else 1 + on)
+    }
+
+    private fun pickSubtitle(index: Int) {
+        if (applySubtitle(index)) emit(PlayerEvents.SUBTITLE, mapOf("subtitleIndex" to index))
+        else Toast.makeText(this, R.string.subtitle_unavailable, Toast.LENGTH_SHORT).show()
+        hidePanel()
+    }
+
+    /** when subtitles show by themselves, their size and their look: each opens its list, and a pick shows on the picture at once */
+    private fun showSubtitleOptions(at: Int = 0) {
+        val modes = listOf("needed" to R.string.subtitle_mode_needed, "always" to R.string.subtitle_mode_always, "off" to R.string.subtitles_off)
+        val sizes = listOf("small" to R.string.size_small, "medium" to R.string.size_medium, "large" to R.string.size_large)
+        val looks = listOf("plain" to R.string.look_plain, "shadow" to R.string.look_shadow, "box" to R.string.look_box)
+        fun row(i: Int, name: Int, key: String, now: String, list: List<Pair<String, Int>>, set: (String) -> Unit): Pair<String, () -> Unit> {
+            val label = getString(list.firstOrNull { it.first == now }?.second ?: list[1].second)
+            return "${getString(name)}: $label" to {
+                showPanel(
+                    getString(name),
+                    list.map { (value, text) ->
+                        getString(text) to {
+                            set(value)
+                            applySubtitleLook()
+                            emit(PlayerEvents.SETTING, mapOf("key" to key, "value" to value))
+                            showSubtitleOptions(i)
+                        }
+                    },
+                    list.indexOfFirst { it.first == now }.coerceAtLeast(0),
+                )
             }
         }
-        items += subtitleSizeItem { showSubtitlePanel() }
-        showPanel(getString(R.string.subtitles), items, 1 + tracks.indexOfFirst { it.index == subtitleIndex }.coerceAtLeast(-1))
+        showPanel(
+            getString(R.string.subtitle_options),
+            listOf(
+                row(0, R.string.subtitle_mode, "subtitleMode", modePick ?: spec.prefs.subtitleMode ?: "needed", modes) { modePick = it },
+                row(1, R.string.subtitle_size_name, "subtitleSize", subtitleSize() ?: "medium", sizes) {
+                    sizePick = it
+                    prefs.subtitleSize = null // the profile holds it now
+                },
+                row(2, R.string.subtitle_look, "subtitleStyle", stylePick ?: spec.prefs.subtitleStyle ?: "shadow", looks) { stylePick = it },
+                getString(R.string.subtitles) to { showSubtitlePanel() },
+            ),
+            at,
+        )
     }
 
     /**
@@ -3415,6 +3496,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun onScreenTap(x: Float) {
         // a tap outside an open list is "Back" for it (not for the resume question: that one needs an answer)
         if (panel.visibility == View.VISIBLE) {
+            if (atEnd) return close()
             if (started || player?.playbackState != Player.STATE_IDLE) hidePanel()
             return
         }
@@ -3727,7 +3809,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
 
     override fun onBack() {
         when {
-            adRun != null -> close()
+            adRun != null || atEnd -> close()
             // still loading (or asking where to start): one Back always leaves, whatever is drawn over the picture
             !started && !isLive -> close()
             upnext.visibility == View.VISIBLE -> dismissUpNext()
@@ -3739,6 +3821,8 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 scrub.scrubMs = null
                 updateTrick(null)
             }
+            // an open More row closes before the bar it belongs to, as in the web player
+            controls.visibility == View.VISIBLE && moreRow.visibility == View.VISIBLE -> toggleMore()
             // a visible bar always goes first (paused or rebuffering too): Back hides it, the next Back leaves
             controls.visibility == View.VISIBLE -> {
                 ui.removeCallbacks(hide)
