@@ -221,6 +221,40 @@ test.describe('finding the way', () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest('#main') && document.activeElement.id !== 'main')).toBe(true);
   });
 
+  test('Skip Intro appearing does not take the highlight out of an open player menu', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/play/s-lowtide?episode=s-lowtide-s1e2&restart=1');
+    await waitForPlayback(page, 0.2);
+    await page.keyboard.press('ContextMenu');
+    await expect(page.getByTestId('strip-info')).toHaveAttribute('data-focused', 'true');
+    // the intro runs from 0:04 to 0:16
+    await expect(page.getByTestId('skip-segment')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1500); // it takes the highlight only after a quiet moment
+    await expect(page.getByTestId('strip-info')).toHaveAttribute('data-focused', 'true');
+    await press(page, 'ArrowRight');
+    await expect(page.getByTestId('cast-panel')).toBeVisible();
+  });
+
+  test('sending a party to a TV from a phone: the list of TVs arrives without moving "Send to TV"', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let answer = () => undefined as void;
+    const asked = new Promise<void>((r) => (answer = r));
+    await page.route('**/api/party/tvs', async (r) => {
+      await asked;
+      await r.fulfill({ json: { tvs: [{ code: 'ABCDEF', name: 'Living room', ageSec: 1 }] } });
+    });
+    await signIn(page);
+    await page.goto('/together/pair?c=QWERTY');
+    await page.getByTestId('party-pair-link').fill('evsiu-party-1.x');
+    const send = page.getByTestId('party-pair-send');
+    await expect(send).toBeEnabled();
+    await page.waitForTimeout(600); // the card's entrance is over
+    const before = await send.boundingBox();
+    answer();
+    await expect(page.getByTestId('party-pair-tv')).toBeVisible();
+    expect(await send.boundingBox()).toEqual(before);
+  });
+
   test('offline: the app says so until the network is back', async ({ page, context }) => {
     await signIn(page);
     await page.goto('/title/movie/m-meridian');
