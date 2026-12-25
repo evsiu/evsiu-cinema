@@ -94,7 +94,9 @@ jobs:
           line=$(grep -m1 -E '^curl .*install\.sh \| sudo bash$' README.md); echo "$line"
           [ "${{ github.event_name }}" != pull_request ] || line='cat deploy/home/install.sh | sudo bash'
           tests/install-e2e/answer.py --timeout 3000 'Set them up now=>n' -- bash -c "$line"
-      - run: sudo tests/install-e2e/check.sh
+      # what the released app itself can do is the daily run's business: a pull request can't change a release already out
+      - if: github.event_name != 'pull_request'
+        run: sudo tests/install-e2e/check.sh
 
   windows:
     name: Windows
