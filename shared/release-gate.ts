@@ -9,7 +9,9 @@ import { MONTHS } from './release';
 //   inCinemas / digitalRelease / physicalRelease (ISO dates), status (tba | announced | inCinemas | released | deleted).
 //   Semantics (Radarr MovieService): announced → always available; inCinemas → once inCinemas has passed; released → once a digital or
 //   physical release has passed (without either: 90 days after inCinemas).
-// Sonarr EpisodeResource: airDateUtc, hasFile, monitored.
+// Sonarr EpisodeResource: airDate (the calendar day), airDateUtc, hasFile, monitored. airDateUtc is only that day plus the SERIES' usual air
+//   time, so it is wrong for an episode that drops at another hour (Harry Potter, 25 Dec 2026: out at 3 AM ET, Sonarr said 8 PM ET, which in
+//   UTC is even the next day). The day decides, never the hour, and the day shown is airDate.
 
 export interface RadarrMovieDates {
   isAvailable?: boolean;
@@ -21,6 +23,8 @@ export interface RadarrMovieDates {
   hasFile?: boolean;
 }
 export interface SonarrEpisodeDates {
+  /** the calendar day it airs, YYYY-MM-DD */
+  airDate?: string | null;
   airDateUtc?: string | null;
   hasFile?: boolean;
 }
@@ -75,9 +79,13 @@ export function movieGate(m: RadarrMovieDates | undefined, now: number): Release
 
 export function episodeGate(e: SonarrEpisodeDates | undefined, now: number): ReleaseGate {
   if (!e || e.hasFile) return { unreleased: false };
-  const at = ms(e.airDateUtc);
-  return at > now ? { unreleased: true, date: new Date(at).toISOString().slice(0, 10) } : { unreleased: false };
+  const day = ms(e.airDate?.slice(0, 10)); // the start of its day (UTC), the same rule the title page uses (tmdbDateGate)
+  const at = Math.min(day || Infinity, ms(e.airDateUtc) || Infinity);
+  return at < Infinity && at > now ? { unreleased: true, date: new Date(day || at).toISOString().slice(0, 10) } : { unreleased: false };
 }
+
+/** its day has come (episodeGate lets it through) but Sonarr's usual hour has not: a copy may exist, or may still be hours away */
+export const airsLaterToday = (e: SonarrEpisodeDates, now: number): boolean => !e.hasFile && !episodeGate(e, now).unreleased && ms(e.airDateUtc) > now;
 
 /** TMDB's release date (YYYY-MM-DD) is a day-granular hint used only where Radarr is not asked: a day in the future = not released */
 export function tmdbDateGate(releaseDate: string | undefined | null, now: number): ReleaseGate {

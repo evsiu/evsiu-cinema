@@ -8,7 +8,7 @@
 //   · a queue row that failed validation is first blocklisted and removed (so the same release is not picked again),
 //   · never while the arr's indexers or its download client are down (health): such a search finds nothing and must not use up a try;
 //     the title is remembered as skipped and searched as soon as the pipeline is healthy again (resume())
-//   · never while the title is NOT RELEASED yet (Radarr isAvailable=false / a future Sonarr airDateUtc, shared/release-gate.ts): no try is reserved,
+//   · never while the title is NOT RELEASED yet (Radarr isAvailable=false / a Sonarr air day ahead, shared/release-gate.ts): no try is reserved,
 //     no budget is taken, nothing is blocklisted; the title goes into the wanted list (wanted.ts) and the daily sweeper searches it once it can exist
 //   · tries and skipped titles survive a restart (kv store)
 //   · only when every enabled indexer of that arr is Usenet (a torrent indexer anywhere → no search, fail closed).
@@ -427,10 +427,10 @@ export class Researcher {
     try {
       const s = (await this.call<{ id: number; tmdbId?: number; monitored?: boolean }[]>(e, 'GET', '/api/v3/series')).find((x) => x.tmdbId === tmdbId);
       if (!s || s.monitored === false) return 'unknown';
-      const eps = await this.call<{ id: number; monitored?: boolean; hasFile?: boolean; airDateUtc?: string | null }[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
+      const eps = await this.call<({ id: number; monitored?: boolean; hasFile?: boolean } & SonarrEpisodeDates)[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
       const t = this.now();
-      const wanted = eps.filter((x) => x.monitored && !x.hasFile && (!x.airDateUtc || Date.parse(x.airDateUtc) <= t)).map((x) => x.id);
-      if (!wanted.length && eps.some((x) => x.monitored && !x.hasFile && x.airDateUtc && Date.parse(x.airDateUtc) > t)) return 'not-released';
+      const wanted = eps.filter((x) => x.monitored && !x.hasFile && !episodeGate(x, t).unreleased).map((x) => x.id);
+      if (!wanted.length && eps.some((x) => x.monitored && episodeGate(x, t).unreleased)) return 'not-released';
       return await this.episodes(s.id, wanted);
     } catch {
       return 'error';
