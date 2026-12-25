@@ -66,6 +66,9 @@ class HttpError extends Error {
   }
 }
 
+/** a line that could not be measured is not tried again before every play */
+const LINE_RETRY_MS = 3 * 60_000;
+
 export class LiveSource implements CinemaSource {
   readonly mode = 'live' as const;
   private session: string | null = load<string | null>('live.session', null);
@@ -955,11 +958,24 @@ export class LiveSource implements CinemaSource {
     });
   }
 
+  private lineTry: Promise<void> | null = null;
+  private lineFailedAt = 0;
   /** Counted as away from home, a play is limited to a small bitrate: the line is measured once (≤ 1 s, ≤ 4 MB) so that a TV on
-   *  another network of the same house is not (shared/quality/away.ts). At home nothing is measured. */
+   *  another network of the same house is not (shared/quality/away.ts). At home nothing is measured. The title page asks for it when it
+   *  opens (measureLine), so that Play finds it done. A line that gave no answer is left alone for a few minutes. */
+  measureLine(): Promise<void> {
+    if (!countedAway() || !this.session || linkSampler.lineMbps !== null || Date.now() - this.lineFailedAt < LINE_RETRY_MS) return Promise.resolve();
+    return (this.lineTry ??= this.clientLinkMbps({ probe: true, force: true })
+      .catch(() => null)
+      .then(() => {
+        if (linkSampler.lineMbps === null) this.lineFailedAt = Date.now();
+        this.lineTry = null;
+      }));
+  }
+  /** what a play sends: the measured line, waited for at most 1.5 s when the title page did not get to it */
   private async awayLine(): Promise<number | null> {
     if (!countedAway() || !this.session) return null;
-    if (linkSampler.lineMbps === null) await Promise.race([this.clientLinkMbps({ probe: true, force: true }), new Promise<void>((r) => setTimeout(r, 1500))]).catch(() => undefined);
+    await Promise.race([this.measureLine(), new Promise<void>((r) => setTimeout(r, 1500))]);
     return linkSampler.lineMbps;
   }
 

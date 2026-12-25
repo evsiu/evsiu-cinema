@@ -149,16 +149,26 @@ test('smart start: VBR-aware plans — WEB-DL plays at once on 22 Mbps, remux ge
   await page.getByTestId('smart-now-anyway').click();
   await waitPlaying(page);
 
-  // Away from home (8 Mbps to this device): the film can't fit this device's buffer → choice, never an automatic transcode
+  // Away from home (8 Mbps to this device), in a browser that can't play the film's 4K HEVC: it is re-made for this browser anyway, at the
+  // 8 Mbps the link carries, so it starts with no question (a link slower than that: start-skip.xbrowser.spec.ts)
   await page.goto('/settings/demo');
   await pickSetting(page, 'mockLine', 'Away from home (8 Mbps)');
+  await page.goto('/play/m-meridian?restart=1');
+  await waitPlaying(page);
+  await expect(page.getByTestId('smart-start')).toHaveCount(0);
+  const path = () => page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line);
+  expect(await path()).toMatch(/^Transcoding/);
+
+  // the same link on a device that plays the file as it is: it can't fit this device's buffer → choice, never an automatic transcode
+  await page.addInitScript(() => {
+    navigator.mediaCapabilities.decodingInfo = async () => ({ supported: true, smooth: true, powerEfficient: true }) as MediaCapabilitiesDecodingInfo;
+  });
   await page.goto('/play/m-meridian?restart=1');
   await expect(page.getByTestId('smart-start')).toHaveAttribute('data-mode', 'choice');
   await expect(page.getByTestId('smart-start')).toHaveAttribute('data-bottleneck', 'client');
   await page.getByTestId('smart-lower').click();
   await waitPlaying(page);
-  const line = await page.evaluate(() => (window as unknown as { __evsiuPlayer: { session: { qualityPath?: { line: string } } } }).__evsiuPlayer.session.qualityPath?.line);
-  expect(line).toMatch(/^Transcoding/);
+  expect(await path()).toMatch(/^Transcoding/);
 });
 
 test('subtitles: PGS drawn on a canvas, ASS through libass (wasm), image formats only burned in after a warning', async ({ page }) => {

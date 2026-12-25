@@ -19,7 +19,7 @@
 import { byteAtSec, readCueIndex, type CueIndex } from './mkvcues';
 import { execFile } from 'node:child_process';
 import { open, realpath } from 'node:fs/promises';
-import { binPackets, planStart, ThroughputEstimator, type PlanDecision } from '../../../shared/quality/smartstart';
+import { binPackets, linkPlan, planStart, ThroughputEstimator, type PlanDecision, type PlanInput } from '../../../shared/quality/smartstart';
 import { usenetIngestMbps } from '../../../shared/sim/startpath';
 import { envPathMap } from '../envparse';
 
@@ -129,6 +129,8 @@ export interface WarmJobInput {
   /** client link (Mbps) and link-layer cap, for the plan */
   rClient?: number;
   capMbps?: number;
+  /** a converted play: what is sent at most (Mbps); the link is judged against this, not against the file */
+  sentMbps?: number;
   clientBufferBytes?: number;
   /** bytes from the start position that are already local (RAM head store) */
   localBytes?: number;
@@ -187,6 +189,8 @@ interface Job {
   fillReads: Set<AbortController>;
   /** the read-ahead's read in flight: a jump cuts it short (it is reading the old stretch) */
   aheadRead?: AbortController;
+  /** the read at the spot the viewer's finger rests on (aim) */
+  aimRead?: AbortController;
   filled: number;
   /** when the last progress report came (0 = none yet: the play's start counts) */
   reportedAt: number;
@@ -246,6 +250,10 @@ export function resumeFrom(r: [number, number][], played: number, align: number)
 
 /** how far ahead of the playhead a media request may be and still be the player's own buffering (hls.js / Media3 hold up to ~150 s) */
 const JUMP_AHEAD_SEC = 180;
+
+/** how much film is read at a spot the viewer aims at, and the most it may be */
+const AIM_SEC = 10;
+const AIM_MAX_BYTES = 64e6;
 
 export class Warmer {
   private jobs = new Map<string, Job>();
@@ -724,6 +732,45 @@ export class Warmer {
     }
   }
 
+  /**
+   * The viewer holds the bar on a spot and has not let go yet: read the film there now, so the seconds a part nobody loaded takes to
+   * arrive start before the skip does (24 Dec: 2.5-11 s cold). One spot at a time, a few seconds of film; the play position and the
+   * read-ahead stay where they are until the player really jumps. Never throws; the bytes read.
+   */
+  async aim(id: string, sec: number): Promise<number> {
+    const j = this.jobs.get(id);
+    if (!j?.local || j.state === 'local' || !Number.isFinite(sec) || sec < 0 || sec >= j.input.durationSec) return 0;
+    if (this.mem && !this.mem.prefetch) return 0;
+    // the player starts at the piece (3 s) around the spot; without a keyframe index the byte is a guess, so it starts a little earlier
+    const from = Math.max(0, this.byteOf(j, Math.max(0, sec - 3)) - (j.cues ? 0 : 4e6));
+    const start = j.ranges.some((x) => from >= x[0] && from < x[1]) ? resumeFrom(j.ranges, from, 1) : from;
+    const end = Math.min(j.input.sizeBytes, from + Math.min(AIM_MAX_BYTES, Math.max(8e6, ((j.input.avgMbps * 1e6) / 8) * AIM_SEC)));
+    j.aimRead?.abort();
+    if (start >= end) return 0;
+    const ac = linked(j.abort.signal);
+    j.aimRead = ac;
+    // the whole-title fills are background work: they leave the line to this
+    if (this.quietFor && this.holdLeft(this.quietFor) <= 0) this.quietFor = null;
+    this.quietUntil = Math.max(this.quietUntil, this.now() + 3000);
+    for (const x of this.jobs.values()) for (const r of x.fillReads) r.abort();
+    const read: Reader = this.deps.read ?? defaultRead;
+    let at = start;
+    try {
+      while (at < end && !ac.signal.aborted) {
+        const n = await read(j.local, at, Math.min(2 * 1024 * 1024, end - at), ac.signal);
+        if (n <= 0) break;
+        j.ranges = addRange(j.ranges, at, at + n);
+        at += n;
+      }
+    } catch {
+      /* a head start only: the skip itself still reads what it needs */
+    } finally {
+      ac.release();
+      if (j.aimRead === ac) j.aimRead = undefined;
+    }
+    return at - start;
+  }
+
   /** Progress reports move the play position (warming may then run further ahead). */
   position(id: string, positionSec: number): void {
     const j = this.jobs.get(id);
@@ -800,6 +847,12 @@ export class Warmer {
     if (j && rClient && rClient > 0) j.input.rClient = rClient;
   }
 
+  /** Jellyfin converts the picture of this play: what its link has to carry (known once PlaybackInfo has answered) */
+  sends(id: string, sentMbps?: number): void {
+    const j = this.jobs.get(id);
+    if (j) j.input.sentMbps = sentMbps;
+  }
+
   stop(id: string): void {
     const j = this.jobs.get(id);
     if (!j) return;
@@ -846,17 +899,19 @@ export class Warmer {
     const modelPrior = j.input.localBytes ? this.cfg.priorMbps : undefined;
     const ingest = j.state === 'local' ? undefined : j.est.count >= 2 || j.state === 'done' ? j.est.mbps ?? undefined : prior ?? modelPrior;
     const measuring = j.state !== 'local' && j.state !== 'done' && ingest === undefined;
-    const planFor = (rIngest: number | undefined) =>
-      planStart({
-        rIngest, rClient: j.input.rClient, capMbps: j.input.capMbps, bins: j.bins, binSec: this.cfg.binSec, avgMbps: j.input.avgMbps,
+    const inputFor = (rIngest: number | undefined): PlanInput => ({
+        rIngest, rClient: j.input.rClient, capMbps: j.input.capMbps, sentMbps: j.input.sentMbps, bins: j.bins, binSec: this.cfg.binSec, avgMbps: j.input.avgMbps,
         durationSec: j.input.durationSec, startSec: j.input.startSec, serverCacheBytes: this.cfg.cacheMaxBytes, clientBufferBytes: j.input.clientBufferBytes,
         localBytes: j.input.localBytes,
       });
+    const planFor = (rIngest: number | undefined) => planStart(inputFor(rIngest));
     // Until the first two reads have been timed (a cold first byte from Usenet is 1.3-3 s) there is no measurement, and the
     // player used to sit on "Checking…" for all of it. A film that plays fine at HALF the capped prior rate (a normal 1080p
     // remux or WEB-DL) needs no head start whatever the real rate turns out to be, so that answer is final now; anything
     // heavier keeps waiting for the real measurement exactly as before.
-    const provisional = measuring ? provisionalPlay(this.cfg.priorMbps, planFor) : null;
+    // (a converted play whose link can't carry what is sent: that verdict needs no ingest measurement either)
+    const link = measuring ? linkPlan(inputFor(undefined)) : null;
+    const provisional = measuring ? (link && link.mode !== 'now' ? link : provisionalPlay(this.cfg.priorMbps, planFor)) : null;
     const plan = measuring ? provisional : planFor(j.state === 'done' ? undefined : ingest);
     // the countdown is bytes in the cache vs bytes the plan needs (ingest-limited); a client-limited plan is a time wait
     const needBytes = plan && plan.bottleneck === 'ingest' ? plan.headBytes : 0;

@@ -1331,7 +1331,7 @@ export class MockSource implements CinemaSource {
     const q = this.qualityFor(t, capMbps, opts.burnInSubtitles);
     const runtime = (t.runtimeMin ?? 100) * 60;
     const avg = q.bitrateMbps ?? 8;
-    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), 1), sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!capMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6 });
+    this.warmJobs.set(playSessionId, { at: Date.now(), avg, durationSec: runtime, trace: syntheticTrace(avg, runtime, hashSeed(t.id), 1), sizeBytes: Math.round((avg * 1e6 * runtime) / 8), local: !!capMbps || !!opts.burnInSubtitles, headLocal: cache === 'ram' || (cache === 'nvme' && this.nvmeMetaKnown()), measureSec: cache === 'cold' ? 1.2 : 0.6, sent: q.convert?.mbps });
     if (this.warmJobs.size > 20) this.warmJobs.delete(this.warmJobs.keys().next().value as string);
     return {
       itemId: key,
@@ -1454,7 +1454,9 @@ export class MockSource implements CinemaSource {
       plan.reasons = [...plan.reasons, 'SubtitleCodecNotSupported'];
       plan.videoOut = { codec: caps.video.hevc ? 'hevc' : 'h264', width: Math.min(src.video.width, caps.video.maxWidth), range: 'SDR' };
     }
-    return { source: src, audioOut: plan.audioOut, bitrateMbps: maxBitrateMbps ? Math.min(maxBitrateMbps, src.bitrateMbps ?? Infinity) : src.bitrateMbps, qualityPath: describeQualityPath(src, plan, caps) };
+    // (away from home the server holds a conversion to 8 Mbps, server/src/catalog/catalog.ts remoteCap)
+    const sent = Math.min(maxBitrateMbps ?? Infinity, src.bitrateMbps ?? 8, this.getSettings().mockLine === 'remote' ? 8 : Infinity);
+    return { source: src, ...(plan.decision === 'transcode' ? { convert: { mbps: sent } } : {}), audioOut: plan.audioOut, bitrateMbps: maxBitrateMbps ? Math.min(maxBitrateMbps, src.bitrateMbps ?? Infinity) : src.bitrateMbps, qualityPath: describeQualityPath(src, plan, caps) };
   }
 
   caps(): MediaCaps {
@@ -1478,7 +1480,7 @@ export class MockSource implements CinemaSource {
   }
 
   /** mock warm jobs: bytes "read through the rclone cache" grow at the ingest rate (scaled by ?mockSpeed) */
-  private warmJobs = new Map<string, { at: number; avg: number; durationSec: number; trace: number[]; sizeBytes: number; local: boolean; headLocal?: boolean; measureSec?: number }>();
+  private warmJobs = new Map<string, { at: number; avg: number; durationSec: number; trace: number[]; sizeBytes: number; local: boolean; headLocal?: boolean; measureSec?: number; sent?: number }>();
 
   async warmStatus(id: string, rClientMbps?: number): Promise<WarmInfo> {
     await delay(20);
@@ -1496,7 +1498,7 @@ export class MockSource implements CinemaSource {
     for (let k = 0; k + 2 <= Math.min(cachedSec, j.trace.length); k += 2) bins.push((j.trace[k] + j.trace[k + 1]) / 2);
     const plan = measuring
       ? null
-      : planStart({ rIngest: j.local || warmedBytes >= j.sizeBytes ? undefined : net.ingest, rClient: rClientMbps ?? net.client, capMbps: this.caps().networkCapMbps, bins, binSec: 2, avgMbps: j.avg, durationSec: j.durationSec, serverCacheBytes: 160e9 });
+      : planStart({ rIngest: j.local || warmedBytes >= j.sizeBytes ? undefined : net.ingest, rClient: rClientMbps ?? net.client, capMbps: this.caps().networkCapMbps, sentMbps: j.sent, bins, binSec: 2, avgMbps: j.avg, durationSec: j.durationSec, serverCacheBytes: 160e9 });
     const ready = !!plan && (plan.mode === 'now' || (plan.bottleneck === 'ingest' && warmedBytes >= plan.headBytes));
     const etaSec = plan ? (plan.bottleneck === 'ingest' ? Math.max(0, Math.ceil(((plan.headBytes - warmedBytes) * 8) / (net.ingest * 1e6))) : plan.waitSec) : null;
     return { state: j.local ? 'local' : warmedBytes >= j.sizeBytes ? 'done' : 'warming', warmedBytes, ingestMbps: j.local || measuring ? null : net.ingest, plan, etaSec, ready };

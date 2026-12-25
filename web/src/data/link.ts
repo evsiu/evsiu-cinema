@@ -5,12 +5,18 @@
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
 
 const FRESH_MS = 10 * 60_000;
+const PROBE_READ_MS = 1000;
+/** less than this says nothing about a link */
+const PROBE_MIN_BYTES = 32 * 1024;
+/** ...and this much is enough to choose the picture for a play away from home */
+const LINE_MIN_BYTES = 256 * 1024;
+const PASSIVE_MIN_BYTES = 512 * 1024;
 /** how long a measured line counts: a slow one is not measured again before every film */
 const LINE_FAST_MS = 30 * 60_000;
 const LINE_SLOW_MS = 2 * 60 * 60_000;
 
 class LinkSampler {
-  private est = new ThroughputEstimator(0.3, 512 * 1024, 80);
+  private est = new ThroughputEstimator(0.3, PASSIVE_MIN_BYTES, 80);
   private at = 0;
   private started = false;
 
@@ -60,30 +66,44 @@ class LinkSampler {
     return Date.now() - this.line.at < (this.line.mbps < 40 ? LINE_SLOW_MS : LINE_FAST_MS) ? this.line.mbps : null;
   }
 
-  /** Small active probe: ≤ 1 s / ≤ 4 MB. */
+  /**
+   * Small active probe: ≤ 1 s of reading / ≤ 4 MB. The server stops SENDING after a second, but what the network had queued by then kept
+   * coming for 2-5 s on a phone away from home, with the film waiting (23 Dec), so the reading stops after a second too.
+   */
   async probe(url: string, headers: Record<string, string>): Promise<number | null> {
+    const stop = new AbortController();
+    // nothing at all in 3 s: no answer, never a hung start
+    let timer = setTimeout(() => stop.abort(), 3000);
+    let bytes = 0;
+    let t0 = performance.now();
+    let last = t0;
     try {
-      const t0 = performance.now();
-      const res = await fetch(url, { cache: 'no-store', headers });
+      const res = await fetch(url, { cache: 'no-store', headers, signal: stop.signal });
       if (!res.ok) return null;
-      let bytes = 0;
       const reader = res.body?.getReader();
-      if (reader)
+      if (reader) {
+        clearTimeout(timer);
+        t0 = last = performance.now();
+        timer = setTimeout(() => stop.abort(), PROBE_READ_MS);
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           bytes += value.length;
+          last = performance.now();
         }
-      const ms = performance.now() - t0;
-      // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
-      this.est.reset();
-      this.est.add(bytes, ms);
-      this.at = Date.now();
-      if (bytes >= 256 * 1024) this.line = { mbps: (bytes * 8) / 1000 / Math.max(1, ms), at: this.at };
-      return this.est.mbps;
+      }
     } catch {
-      return null;
+      /* cut off after its second (or the network failed): what arrived until then is the measurement */
+    } finally {
+      clearTimeout(timer);
     }
+    if (bytes < PROBE_MIN_BYTES) return null;
+    // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
+    const mbps = (bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6;
+    this.est.seed(mbps);
+    this.at = Date.now();
+    if (bytes >= LINE_MIN_BYTES) this.line = { mbps, at: this.at };
+    return this.est.mbps;
   }
 }
 

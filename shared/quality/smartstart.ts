@@ -47,6 +47,11 @@ export interface PlanInput {
    * local, the head start only has to cover what comes after it.
    */
   localBytes?: number;
+  /**
+   * the server converts the picture and sends at most this (Mbps): the client's link has to carry THIS, not the file. The file's own
+   * bitrate still counts for the ingest, because the server reads all of it. Undefined = the file goes out as it is.
+   */
+  sentMbps?: number;
 }
 
 export type PlanMode = 'now' | 'prebuffer' | 'choice';
@@ -111,7 +116,36 @@ export function maxDeficitMb(R: number, series: number[], binSec: number): numbe
   return best;
 }
 
+/**
+ * What a converted play sends at most (Mbps), from Jellyfin's stream address: the asked video + audio bitrate. With a generous limit
+ * Jellyfin stays near the file's own bitrate instead, allowing more for an older codec (EncodingHelper.ScaleBitrate: HEVC/AV1/VP9 to
+ * H.264 gets 1/0.6, and nothing extra from 30 Mbps up), so the lower of the two is the answer.
+ */
+export function convertedMbps(transcodingUrl: string | null | undefined, file: { mbps?: number; codec?: string }): number | undefined {
+  const q = new URLSearchParams((transcodingUrl ?? '').split('?')[1] ?? '');
+  const num = (...keys: string[]) => {
+    for (const [k, v] of q) if (keys.includes(k.toLowerCase()) && Number(v) > 0) return Number(v) / 1e6;
+    return 0;
+  };
+  const video = num('videobitrate');
+  if (!video) return undefined;
+  const asked = video + num('audiobitrate');
+  const modern = /^(hevc|h265|av1|vp9)$/i.test(file.codec ?? '');
+  const toOld = /^h264\b/i.test(q.get('VideoCodec') ?? '');
+  const like = file.mbps ? file.mbps * (modern && toOld && file.mbps < 30 ? 1 / 0.6 : 1) : Infinity;
+  return Math.round(Math.min(asked, like) * 10) / 10;
+}
+
+/** the plan of a converted play: the link against what is sent, the ingest against the file; the side that can't keep up decides */
+export function linkPlan(i: PlanInput): PlanDecision | null {
+  if (i.sentMbps === undefined) return null;
+  // the encoder is held to its bitrate: nothing to add for unknown scenes
+  return planStart({ ...i, sentMbps: undefined, rIngest: undefined, localBytes: undefined, bins: [], avgMbps: i.sentMbps, unknownMargin: 1 });
+}
+
 export function planStart(i: PlanInput): PlanDecision {
+  const link = linkPlan(i);
+  if (link) return link.mode !== 'now' ? link : planStart({ ...i, sentMbps: undefined, rClient: undefined, capMbps: undefined });
   const client = Math.min(i.rClient ?? Infinity, i.capMbps ?? Infinity);
   const ingest = i.rIngest ?? Infinity;
   const R = Math.min(client, ingest);
@@ -228,6 +262,11 @@ export class ThroughputEstimator {
   reset(): void {
     this.ewma = null;
     this.samples = 0;
+  }
+  /** start over from one measurement that is known to be good (an active probe), however few bytes it took */
+  seed(mbps: number): void {
+    this.ewma = mbps;
+    this.samples = 1;
   }
   get mbps(): number | null {
     return this.ewma === null ? null : Math.round(this.ewma * 10) / 10;

@@ -108,6 +108,8 @@ export interface FakeOptions {
   media?: { body: Buffer; type: string };
   /** serve HLS from this directory for /videos/{id}/master.m3u8 and its segments */
   hlsDir?: string;
+  /** what /videos/{id}/main.m3u8 answers (the piece list) */
+  pieceList?: string;
   jfPort?: number;
   seerrPort?: number;
   /** serve real-sized JPEG artwork (benchmarks) instead of a 1×1 PNG */
@@ -631,6 +633,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return reply.code(404).send();
   });
   jf.get<{ Params: { id: string; file: string } }>('/videos/:id/:file', async (req, reply) => {
+    if (opts.pieceList && req.params.file === 'main.m3u8') return reply.type('application/x-mpegURL').send(opts.pieceList);
     if (!opts.hlsDir || !/^[\w.-]+\.(m4s|mp4|ts)$/.test(req.params.file)) return reply.code(404).send();
     return reply.type(req.params.file.endsWith('ts') ? 'video/mp2t' : 'video/mp4').send(readFileSync(`${opts.hlsDir}/${req.params.file}`));
   });
