@@ -389,10 +389,12 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   useEffect(() => {
     // after a key: if focus left the hero, pause the drift and drop the preview. Once parked ('idle') nothing to do per
     // key — coming back is handled by the hero buttons' onFocused (startPreviewTimer)
-    const onKey = () =>
+    const look = (moved: boolean) =>
       !root.current?.classList.contains('idle') &&
       requestAnimationFrame(() => {
-        const inHero = !!root.current?.querySelector('[data-focused="true"]') || onBar(document.querySelector('[data-focused="true"]'));
+        const focused = document.querySelector('[data-focused="true"]');
+        if (moved && !focused) return;
+        const inHero = !!root.current?.querySelector('[data-focused="true"]') || onBar(focused);
         // the Ken Burns drift pauses while you're in the rows: glass over a moving backdrop would be re-blurred every frame
         root.current?.classList.toggle('idle', !inHero);
         if (!inHero) {
@@ -401,8 +403,13 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           setPreview(false);
         }
       });
+    const onKey = () => look(false);
+    // on a busy device the cursor lands more than a frame after the key: the look above still saw it in the hero, and the preview (with
+    // its sound) played on under the rows until the next key. So look again when the cursor lands (not after a click or a touch).
+    const onLand = () => document.documentElement.classList.contains('kbd') && look(true);
     window.addEventListener('keydown', onKey);
-    return () => (window.removeEventListener('keydown', onKey), clearTimeout(previewTimer.current));
+    document.addEventListener('focusin', onLand);
+    return () => (window.removeEventListener('keydown', onKey), document.removeEventListener('focusin', onLand), clearTimeout(previewTimer.current));
   }, []);
 
   // the sound toggle leaves with the preview: focus steps back to "More info"

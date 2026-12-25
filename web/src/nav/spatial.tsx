@@ -44,6 +44,10 @@ export function initSpatialNav(): void {
         }
         return { ...layoutRect(component.node), node: component.node };
       },
+      // The engine marks the control that takes the focus (data-focused) at once, ahead of React, but takes the mark off again only when it moves
+      // the DOM focus too (off here). React then had to: when the focus moved on before React had drawn the first mark (an arrow pressed just as
+      // a page put its focus down), React knew of nothing to remove and two controls stayed lit for good. So the mark goes the way it came.
+      blurNode: (component: { node?: HTMLElement | null }) => component.node?.removeAttribute?.('data-focused'),
     } as never,
   });
   // Arrow keys are routed by nav/dpad.ts (flat geometry over every focusable in the nearest focus boundary) instead of the
