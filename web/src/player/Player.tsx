@@ -4074,11 +4074,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   );
 }
 
+/** a menu of the player is open: somebody is in it, so Skip intro and the Up Next card leave the ring there (the Android player does the same) */
+const inMenu = () => !!document.querySelector('.vp-strip, .vp-panel, .vp-more-row');
 function SkipButton({ segment, onSkip }: { segment: MediaSegment; onSkip: () => void }) {
   const label = segment.type === 'Intro' ? 'Skip Intro' : segment.type === 'Outro' ? 'Skip Credits' : segment.type === 'Recap' ? 'Skip Recap' : 'Skip Preview';
   useEffect(() => {
     // Apple-TV style: the skip button takes focus when it appears, but never out from under a key that was just pressed (nav/okPress.ts)
-    const cancel = takeFocusWhenQuiet(() => setFocus('SKIP-btn'));
+    const cancel = takeFocusWhenQuiet(() => void (inMenu() || setFocus('SKIP-btn')));
     return () => {
       cancel();
       // when the segment ends (or was skipped) hand focus back to the scrubber instead of losing it
@@ -4110,7 +4112,7 @@ function FinaleFocus() {
 }
 function NextFocus() {
   // the Up Next card appears by itself: it takes the ring only when no key was just pressed (an OK meant for Pause must not start the next episode)
-  useEffect(() => takeFocusWhenQuiet(() => doesFocusableExist('NEXT-play') && setFocus('NEXT-play'), 0), []);
+  useEffect(() => takeFocusWhenQuiet(() => void (!inMenu() && doesFocusableExist('NEXT-play') && setFocus('NEXT-play')), 0), []);
   return null;
 }
 function ResumeFocus({ open, k = 'RESUME-resume' }: { open: boolean; k?: string }) {
