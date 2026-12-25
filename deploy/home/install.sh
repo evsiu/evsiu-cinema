@@ -324,8 +324,8 @@ away_from_home() { # away_from_home [force]
     echo "  Sign in to Tailscale: open the link below (on your phone is fine) and log in to your own account."
     tailscale up || { warn "Tailscale sign-in didn't finish. Run: sudo $HERE/install.sh --tailscale"; return 0; }
   fi
-  ip=$(tailscale ip -4 2>/dev/null | head -1)
-  dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1)
+  ip=$(tailscale ip -4 2>/dev/null | head -1 || true)
+  dns=$(tailscale status --json 2>/dev/null | sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -1 || true)
   url=http://$ip:$port
   # the https address needs "HTTPS certificates" on in the tailnet; when it is off, tailscale prints the link to turn it on
   if [ -n "$dns" ] && timeout 60 tailscale serve --bg --https=443 "http://127.0.0.1:$port" >/dev/null 2>&1; then url=https://$dns
@@ -393,7 +393,7 @@ check_answers() {
     warn "Can't reach your Usenet provider at $host:${port:-563}. Check the server address and port in its welcome email."
   elif command -v openssl >/dev/null && [ -n "$user" ]; then
     code=$(printf 'AUTHINFO USER %s\r\nAUTHINFO PASS %s\r\nQUIT\r\n' "$user" "$pass" \
-      | timeout 15 openssl s_client -quiet -connect "$host:${port:-563}" -servername "$host" 2>/dev/null | awk '/^(281|481|482|502)/ {print $1; exit}')
+      | timeout 15 openssl s_client -quiet -connect "$host:${port:-563}" -servername "$host" 2>/dev/null | awk '/^(281|481|482|502)/ {print $1; exit}' || true)   # awk leaves at the answer, which "breaks" the pipe
     case $code in
       281) ok "Usenet provider: signed in" ;;
       481|482) die "Your Usenet provider refused the user name or password. Check them (they're in its welcome email) and run this again." ;;

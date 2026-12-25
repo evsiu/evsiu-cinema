@@ -39,6 +39,22 @@ describe('.env keeps a password as typed', () => {
   }
 });
 
+describe('the Usenet login check', () => {
+  // openssl ends with an error once the answer is read: that must not stop the installer without a word
+  const check = (answer: string) => {
+    const d = dir();
+    writeFileSync(join(d, 'openssl'), `#!/bin/sh\nprintf '200 hi\\r\\n381 more\\r\\n${answer}\\r\\n'\nexit 1\n`);
+    writeFileSync(join(d, 'timeout'), '#!/bin/sh\nshift\n[ "$1" = bash ] && exit 0\nexec "$@"\n');
+    for (const f of ['openssl', 'timeout']) chmodSync(join(d, f), 0o755);
+    writeFileSync(join(d, '.env'), 'USENET_HOST=news.test\nUSENET_USER=u\nUSENET_PASS=p\n');
+    const sh = fns(INSTALL, ['envget', 'check_answers']);
+    const stubs = 'ok() { echo "ok $*"; }; warn() { echo "warn $*"; }; die() { echo "die $*"; exit 1; }; free_gb() { echo 500; }';
+    return spawnSync('bash', ['-c', `set -euo pipefail\nENVF=$1/.env DATA=$1\n${stubs}\n${sh}\ncheck_answers\necho went on`, 'x', d], { encoding: 'utf8', env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }).stdout;
+  };
+  it('a right password: goes on', () => expect(check('281 ok')).toMatch(/ok Usenet provider: signed in[\s\S]*went on/));
+  it('a wrong one: says so', () => expect(check('481 no')).toMatch(/die Your Usenet provider refused/));
+});
+
 describe('run in the wrong place', () => {
   const run = (uname: string) => {
     const bin = dir();
