@@ -50,7 +50,8 @@ jobs:
       - name: Paste the line, answer the questions, no accounts yet
         run: |
           tests/install-e2e/answer.py --timeout 3000 'Set them up now=>n' -- \
-            bash -c "cat deploy/home/install.sh | sudo EVSIU_REF=$SHA bash"
+            bash -c "cat deploy/home/install.sh | sudo EVSIU_REF=$SHA bash" | tee /tmp/install.txt
+          grep -q 'Services connected' /tmp/install.txt
       - name: Is it usable?
         run: sudo tests/install-e2e/check.sh
       - name: Paste it again, now with accounts

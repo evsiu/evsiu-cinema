@@ -723,7 +723,7 @@ done
 dc run --rm -T recyclarr sync </dev/null >/dev/null 2>&1 && ok "Quality profiles" || echo "  Quality profiles: will retry tonight"
 wired=0
 apply_out=$(dc --profile setup run --rm -T setup apply --skip "$SKIP_SETUP" </dev/null 2>&1) || wired=$?
-printf '%s\n' "$apply_out" | grep -E '✗ failed|\[blocked\]|has no Usenet indexer called' | sed 's/^ */  /' || true
+printf '%s\n' "$apply_out" | grep -E '✗ failed|⏸ blocked|\[blocked\]|has no Usenet indexer called' | { if [ -n "$(envget USENET_HOST)" ]; then cat; else grep -v '⏸ blocked: .*USENET_' || true; fi; } | sed 's/^ */  /' || true
 # a wrong indexer key is the one answer only Prowlarr can check (it tests the key as it saves): say why and ask again
 for _ in 1 2; do
   case $apply_out in *"indexer "*"refused the API key"*) ;; *) break ;; esac
@@ -741,6 +741,8 @@ case $apply_out in
   *) if [ -n "$(envget USENET_INDEXER_API_KEY)" ]; then ok "Usenet indexer $(envget USENET_INDEXER_NAME) is in Prowlarr"; fi ;;
 esac
 if [ "$wired" = 0 ]; then ok "Services connected"; [ -z "$ver" ] || echo "$ver" > "$DATA/config/evsiu/updater/setup-done"
+elif [ -z "$(envget USENET_HOST)" ] && ! printf '%s\n' "$apply_out" | grep -v '⏸ blocked: .*USENET_' | grep -qE '✗ failed|⏸ blocked'; then
+  ok "Services connected (your Usenet provider joins them once you add it)"
 else warn "Some connections didn't finish (listed above). Run this again in a few minutes; it picks up where it stopped."; fi
 # AltMount starts before rclone mounts the stream folder and only sees it if the mount carries over between containers. Without it every
 # fetched title stays "on the NAS, but the library cannot see it" (seen on a test install, 10 Dec 2026). Re-share and restart once.
