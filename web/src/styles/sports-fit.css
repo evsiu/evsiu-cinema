@@ -116,8 +116,9 @@ html:not(.layout-tv) body .sx2 :is(.pp-tile span, .tp-fcol b, .pp-team > span, .
 .sx2 .s4-stage-t b, .sx2 .s4-stage-t small { white-space: normal; overflow: visible; text-overflow: clip; }
 /* standings-style F1 rows are links: 44px on a touch screen */
 @media (pointer: coarse) { html:not(.layout-tv) .sx2 .f1-trow { min-height: 44px; } }
-/* the radar's axis names are drawn in SVG units: on the TV the 260px radar scales them to ~23px */
-html.layout-tv .ap-radar.mini .ap-axis { font-size: 28px; }
+/* the radar's axis names are drawn in SVG units: on the TV the radar (about 215px wide) scales them to ~23px */
+html.layout-tv .ap-radar.mini .ap-axis { font-size: 34px; }
+html.layout-tv .ap-radar.mini { margin-inline: 1.2rem; max-width: calc(100% - 2.4rem); } /* room for the words left and right of the web: they stood on the picture and past the edge */
 /* TV floors for the figures and labels that sit in plain <dd>, <li> and F1 / athlete cells (selected by tag or class; page sheets size them smaller) */
 html.layout-tv body .sx2 :is(dd, li > b, li > em, .f1-tpos, .f1-tpts, .f1-tgap, .f1-team > b, .f1-step strong, .f1-block > b, .f1-round > b, .pp-stage-foot b, .pp-sel b, .pp-award b) { font-size: max(1.25rem, var(--tv-dat)); }
 html.layout-tv body .sx2 :is(li > span, .f1-tname, .f1-tmname, .pp-sel, .pp-nx-vs, .pp-nx-when, .pp-award, .f1-round) { font-size: max(1rem, var(--tv-lab)); }
