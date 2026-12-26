@@ -43,7 +43,7 @@ the reported position, and it is cancelled on stop. The player's own buffer stay
 rclone mount usenet: /mnt/remote --allow-other --vfs-cache-mode full \
   --vfs-cache-max-size 30G --vfs-cache-max-age 3h --vfs-cache-min-free-space 20G \
   --vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M --buffer-size 64M --vfs-read-ahead 256M \
-  --dir-cache-time 30s --poll-interval 0
+  --dir-cache-time 1s --poll-interval 0
 ```
 
 ### Smart start

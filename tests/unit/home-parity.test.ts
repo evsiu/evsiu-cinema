@@ -86,3 +86,13 @@ describe('home install: watch parties across homes', () => {
     expect(loadConfig({ PARTY_RELAY_URL: relay } as NodeJS.ProcessEnv).partyRelay).toBe(relay);
   });
 });
+
+// 26 Dec 2026: a friend's episode sat at "Adding it to the library". Edison's server had been on 1 s since 10 Dec, the installers still said 30 s and
+// 10 s. Measured with rclone on a WebDAV source: a new file shows after 30.0 s, 10.1 s and 1.0 s with those three values
+describe('every install: a file that has arrived is seen within a second', () => {
+  it.each(['deploy/home/compose.yml', 'deploy/compose.yml', 'deploy/truenas/ondemand-install.sh'])('%s mounts the streaming folder with --dir-cache-time 1s', (f) => {
+    const all = [...readFileSync(resolve(__dirname, '../..', f), 'utf8').matchAll(/--dir-cache-time[ =](\S+)/g)].map((m) => m[1]);
+    expect(all.length).toBeGreaterThan(0);
+    expect(new Set(all)).toEqual(new Set(['1s']));
+  });
+});

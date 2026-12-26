@@ -348,9 +348,9 @@ export class AltMountWatcher {
   private following = new Set<string>();
   constructor(readonly cfg: AltMountWatchConfig & { pollMs: number; pathWaitMs: number }, private readonly deps: WatchDeps) {}
 
-  /** a user request is active: poll fast for a while (the entry expires by itself after `forMs`) */
+  /** a user request is active: poll fast for a while (the entry expires by itself after `forMs`; a shorter ask never cuts a longer one) */
   activate(key: string, forMs = 10 * 60_000): void {
-    this.active.set(key, (this.deps.now ?? Date.now)() + forMs);
+    this.active.set(key, Math.max(this.active.get(key) ?? 0, (this.deps.now ?? Date.now)() + forMs));
     if (!this.timer && !this.running) this.schedule(0);
   }
   release(key: string): void {
@@ -524,8 +524,9 @@ export class AltMountWatcher {
 }
 
 /** ~65 s of follow-up in all: dense first (the folder usually shows up within seconds), then the arr's own minute takes over */
-// every second for the first 12 s: the rclone mount lists a new folder only when its 10 s directory cache runs out (Wonka, 10 Dec: Radarr's
-// tries at +0.0/+0.3/+1.9/+3.9/+6.4 s all failed "No such file", +10.5 s worked), so the kick right after that is the one that imports
+// every second for the first 12 s: the rclone mount lists a new folder only when its directory cache runs out (Wonka, 10 Dec, a 10 s cache: Radarr's
+// tries at +0.0/+0.3/+1.9/+3.9/+6.4 s all failed "No such file", +10.5 s worked), so the kick right after that is the one that imports.
+// The cache is 1 s on every install since 26 Dec 2026 (--dir-cache-time, tests/unit/home-parity.test.ts); an older one still works, only later
 const DEFAULT_REKICK_MS = [1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 1_000, 2_000, 4_000, 8_000, 12_000, 12_000];
 
 export function altMountWatchConfigFromEnv(env: NodeJS.ProcessEnv = process.env): (AltMountWatchConfig & { pollMs: number; pathWaitMs: number }) | null {
