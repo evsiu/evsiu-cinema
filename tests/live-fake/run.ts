@@ -108,6 +108,8 @@ async function start(): Promise<void> {
     for (const m of fakes.state.userData.values()) m.delete(req.query.item);
     const n = catalog.state.db.prepare('DELETE FROM progress WHERE key = ?').run(`movie:tmdb:${Number(req.query.tmdb)}`).changes;
     catalog.invalidateIndex();
+    // the app keeps a film's details for 30 s per person: with the last spec's position in them, the next Play started at 0:00
+    catalog.jf.invalidate('itemc:');
     return { ok: true, ledgerRows: n };
   });
   // round 11: the "googlevideo" CDN for the fake yt-dlp (H.264 + AAC test reel, Range-capable)

@@ -22,6 +22,7 @@
 //    of a file in the library starts from it. ANIME_BOTH_AUDIO=off turns only this off.
 // RELEASE_RANK=off disables both (the order is then exactly as before).
 import { variantFit, VARIANTS } from '../../../shared/langvariant';
+import { THEATRICAL, cutOfRelease } from '../../../shared/cuts';
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { envNumber, envOff } from '../envparse';
@@ -511,6 +512,27 @@ export function preferBothAudio<T extends { title?: string | null }>(rows: RankR
   return { rows: out, ...(out[0] !== rows[0] ? { promoted: out[0] } : {}) };
 }
 
+/** a named version of a film other than the theatrical one (shared/cuts.ts) */
+const otherCut = (title: string | null | undefined): boolean => { const c = cutOfRelease(title); return !!c && c !== THEATRICAL; };
+
+/**
+ * Edison, 26 Dec 2026: Play starts the theatrical version unless another one is clearly the better copy. Walks the list like preferBothAudio: a copy named
+ * as another version gives its turn to the first theatrical (or unnamed) copy that is as good (pure).
+ */
+export function preferTheatrical<T extends { title?: string | null }>(rows: RankRow<T>[], p: RankProfile): RankRow<T>[] {
+  const other = new Set(rows.filter((r) => otherCut(r.item.title)));
+  if (!other.size || other.size === rows.length) return rows;
+  const j = new Map(rows.map((r) => [r, judge(r, p)]));
+  const left = [...rows];
+  const out: RankRow<T>[] = [];
+  while (left.length) {
+    const head = left[0]!;
+    const at = other.has(head) ? left.findIndex((r) => !other.has(r) && asGoodAs(j.get(r)!, j.get(head)!)) : 0;
+    out.push(...left.splice(Math.max(0, at), 1));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the ranker
 
 type Kind = 'radarr' | 'sonarr';
@@ -658,6 +680,13 @@ export class ReleaseRanker {
     return { list, ...(out.promoted ? { promoted: String(out.promoted.item.title ?? '').slice(0, 140) } : {}) };
   }
 
+  /** a film's ordered list with the theatrical copies ahead of the other versions they equal */
+  async theatricalFirst<T extends { title?: string | null; size?: number }>(items: T[]): Promise<T[]> {
+    if (!this.enabled || items.length < 2 || !items.some((x) => otherCut(x.title))) return items;
+    const read = await this.parseRows('radarr', items, false);
+    return read ? preferTheatrical(read.rows, read.p).map((r) => r.item) : items;
+  }
+
   /**
    * The arr's own ranked list (interactive search): its order stands, except that releases in the viewer's language go first when that is not
    * the original. No parse needed: the arr's answer carries its languages.
@@ -687,12 +716,20 @@ export async function bothAudioFirst(ranker: Partial<Pick<ReleaseRanker, 'prefer
   return r.list.map((c, i) => ({ ...c, ...(moved ? { rank: i } : {}), ...(hasBothAudio(c.title) ? { bothAudio: true } : {}) }));
 }
 
+/** a film's candidates, theatrical first at equal quality, ranks renumbered to the new order */
+export async function theatricalFirst(ranker: Partial<Pick<ReleaseRanker, 'theatricalFirst'>> | undefined, cands: TriageCandidate[]): Promise<TriageCandidate[]> {
+  const list = await ranker?.theatricalFirst?.(cands).catch(() => undefined);
+  if (!list || list.every((c, i) => c === cands[i])) return cands;
+  return list.map((c, i) => ({ ...c, rank: i, ...(otherCut(c.title) ? {} : { theatrical: true }) }));
+}
+
 // ---------------------------------------------------------------- takedown fallback: Dolby Vision without HDR fallback
 
 /** the TRaSH format "DV (w/o HDR fallback)" and look-alikes: Dolby Vision profile 5 style copies with no HDR10 base layer */
 const DV_NO_FALLBACK = /\bDV\b.*(w\/o|without|no)\s*HDR|\bDoVi\b.*only/i;
 /** formats that are a real quality problem: a release carrying one is never rescued */
 const BAD_FORMAT = /\bLQ\b|BR-?DISK|\b3D\b|upscal|hardcoded|\bbad\b|retag|obfuscat|extras|sing-?along|language|x265 \(HD\)|no-?rlsgroup/i;
+const X265_HD = /x265 \(HD\)/i;
 const CF_REJECT = /custom format.*(score|below)|score.*below.*minimum/i;
 /** a release's vertical resolution (2160, 1080 …) from the arr's parse, else its title; 0 when unknown */
 export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => {
@@ -731,20 +768,31 @@ export function theatreCopy(r: Pick<ArrRelease, 'title' | 'quality'>): boolean {
  * so a film or show that exists only as DVD / 720p / an un-allowed 1080p source had every copy refused and the person was told "not found"
  * (or "taken down" once the few allowed copies were gone). A copy refused for its quality alone may be taken, but only as the ladder's last
  * rung (nothing allowed is alive) and never a disc image, an upscale or a known low-quality group. Highest resolution first.
+ * `x265`: a 1080p x265 copy counts too (readableX265 below).
  */
-export function bestAvailable(r: ArrRelease): boolean {
+export function bestAvailable(r: ArrRelease, x265 = false): boolean {
   if (r.rejected !== true || r.downloadAllowed === false) return false;
   if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet') return false;
   const rej = r.rejections ?? [];
   if (!rej.length || !rej.some((x) => /not wanted in profile/i.test(x))) return false;
   if (!rej.every((x) => /not wanted in profile/i.test(x) || CF_REJECT.test(x))) return false;
-  if ((r.customFormats ?? []).some((f) => BAD_FORMAT.test(f.name ?? ''))) return false;
+  if ((r.customFormats ?? []).some((f) => BAD_FORMAT.test(f.name ?? '') && !(x265 && X265_HD.test(f.name ?? '')))) return false;
   const q = r.quality?.quality?.name ?? '';
   const t = r.title ?? '';
   if (/BR-?DISK|DVD-?R\b|Raw-HD|Unknown/i.test(q) || /\b(DVD[59]|ISO|VIDEO_TS|BDMV|COMPLETE[ .]BLU-?RAY|DVDR)\b/i.test(t)) return false;
   if (theatreCopy(r)) return false;
   if (/upscal|\bAI[ .-]?(enhanced|upscale)|\b(HC|HARDSUB)\b/i.test(t)) return false;
   return true;
+}
+
+/**
+ * The 1080p x265 copies worth taking instead of one made for another country's viewers (Naruto Shippuden S01E01, 26 Dec 2026: every x264
+ * copy at 1080p was French). Largest first; one less than half the size of the largest is a tiny re-encode and stays out.
+ */
+export function readableX265(list: ArrRelease[]): ArrRelease[] {
+  const x = list.filter((r) => bestAvailable(r, true) && !bestAvailable(r)).sort((a, b) => releaseRes(b) - releaseRes(a) || (b.size ?? 0) - (a.size ?? 0));
+  const top = (r: ArrRelease): number => Math.max(...x.filter((o) => releaseRes(o) === releaseRes(r)).map((o) => o.size ?? 0));
+  return x.filter((r) => (r.size ?? 0) * 2 >= top(r));
 }
 
 export function lqSkipped(r: ArrRelease): boolean {

@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import { cutLabel } from '../../../../shared/cuts';
 import type { SearchState } from '../../../../shared/search-state';
 import { orderByNumber } from '../../../../shared/live/channelOrder';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
@@ -17,7 +18,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr, withMockBroadcasts } from './sportsHub';
-import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound, OtherCopyState } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -332,8 +333,23 @@ export class MockSource implements CinemaSource {
     return [...this.catalog.values()].filter(this.allowed).map((t) => this.withUser(t));
   }
 
+  /** Granite Hymn has three versions: its own (theatrical), an extended one that is here, and a director's cut Play has to load */
+  private cuts = new Map([['directors', 163, 'ondemand'], ['extended', 151, 'ready']].map(([cut, runtimeMin, state]) => {
+    const t = this.catalog.get('m-granite')!;
+    return [`m-granite-${cut}`, { ...t, id: `m-granite-${cut}`, title: `${t.title} · ${cutLabel(String(cut))}`, runtimeMin: Number(runtimeMin), availability: { state } } as TitleDetail];
+  }));
+  private cutsOf(t: TitleDetail): Pick<TitleDetail, 'cuts' | 'cut'> {
+    if (t.id !== 'm-granite' || this.profile?.isKids) return {};
+    const own = this.st?.resume[t.id]?.lastPlayed ?? '';
+    const last = [...this.cuts.keys()].filter((id) => (this.st?.resume[id]?.lastPlayed ?? '') > own).sort((a, b) => this.st.resume[b]!.lastPlayed.localeCompare(this.st.resume[a]!.lastPlayed))[0];
+    return {
+      cuts: [{ id: 'theatrical', label: 'Theatrical', titleId: t.id, runtimeMin: t.runtimeMin }, ...[...this.cuts.values()].map((c) => ({ id: c.id.slice(t.id.length + 1), label: cutLabel(c.id.slice(t.id.length + 1)), titleId: c.id, runtimeMin: c.runtimeMin, availability: c.availability, user: this.withUser(c).user }))],
+      ...(last ? { cut: last.slice(t.id.length + 1) } : {}),
+    };
+  }
+
   private get(id: string): TitleDetail {
-    const t = this.catalog.get(id);
+    const t = this.catalog.get(id) ?? this.cuts.get(id);
     if (!t) throw new Error(`Title ${id} not found`);
     return t;
   }
@@ -355,7 +371,7 @@ export class MockSource implements CinemaSource {
   }
 
   private applyAvailability(id: string, av: Availability, persist = true) {
-    const t = this.catalog.get(id);
+    const t = this.catalog.get(id) ?? this.cuts.get(id);
     if (!t) return;
     t.availability = av;
     if (av.state === 'ready') {
@@ -618,7 +634,7 @@ export class MockSource implements CinemaSource {
       const eps = seasons.flatMap((s) => s.episodes);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps.find((e) => !e.user?.played && e.availability.state === 'ready') ?? eps[0])?.id;
     }
-    const out: TitleDetail = { ...t, ...withUser, seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), collectionId: t.collection ? `col-${t.collection}` : undefined };
+    const out: TitleDetail = { ...t, ...withUser, ...this.cutsOf(t), seasons, nextEpisodeId, ...mockFacts(t, seasons), ...(t.id === 'm-meridian' ? { audioLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv'], subtitleLangCodes: ['en', 'es', 'fr', 'de', 'it', 'pt', 'ja', 'ko', 'zh', 'ru', 'pl', 'sv', 'nl', 'da', 'fi', 'no', 'tr', 'ar'] } : {}), collectionId: t.collection ? `col-${t.collection}` : undefined };
     rememberOriginal(out.id, out.facts?.originalLang ?? out.facts?.originalLanguage);
     const nasLeaves = this.nasLeavesFor(out);
     // a copy on the server has an item id (the "..." menu's More languages asks for it)
@@ -639,6 +655,19 @@ export class MockSource implements CinemaSource {
     if (n === undefined) return { status: 'none' };
     this.audioReqs.set(k, n + 1);
     return { status: n >= 1 ? 'ready' : 'working' };
+  }
+
+  /** mock: another copy is found on the second look */
+  async requestOtherCopy(itemId: string): Promise<OtherCopyState> {
+    await this.lat();
+    this.audioReqs.set(`copy|${itemId}`, 0);
+    return { status: 'working' };
+  }
+  async otherCopy(itemId: string): Promise<OtherCopyState> {
+    const n = this.audioReqs.get(`copy|${itemId}`);
+    if (n === undefined) return { status: 'none' };
+    this.audioReqs.set(`copy|${itemId}`, n + 1);
+    return n >= 1 ? { status: 'ready', done: 1, total: 1 } : { status: 'working', done: 0, total: 1 };
   }
 
   async requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
@@ -1285,7 +1314,7 @@ export class MockSource implements CinemaSource {
     if (hold) await new Promise((r) => setTimeout(r, hold));
     if (cache === 'ram' && !opts.extra) await this.lat(20, 60);
     else await this.lat(150, 350);
-    if (opts.extra || !this.catalog.has(titleId)) return this.adHocSession(titleId, opts.extra, opts.startSec);
+    if (opts.extra || !(this.catalog.has(titleId) || this.cuts.has(titleId))) return this.adHocSession(titleId, opts.extra, opts.startSec);
     const t = this.get(titleId);
     if (!this.allowed(t)) throw new Error('Not allowed on this profile');
     let label = t.title;

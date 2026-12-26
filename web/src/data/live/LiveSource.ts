@@ -26,7 +26,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { AdInfo, AudioRequestState, LanguagesFound } from '../../../../shared/types';
+import type { AdInfo, AudioRequestState, LanguagesFound, OtherCopyState } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
@@ -407,11 +407,20 @@ export class LiveSource implements CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
   }
+  findCuts(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>> {
+    return this.call(API.cuts(id));
+  }
   requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
   }
   audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  requestOtherCopy(itemId: string): Promise<OtherCopyState> {
+    return this.call<OtherCopyState>(`/api/other-copy/${encodeURIComponent(itemId)}`, { method: 'POST', body: '{}' });
+  }
+  otherCopy(itemId: string): Promise<OtherCopyState> {
+    return this.call<OtherCopyState>(`/api/other-copy/${encodeURIComponent(itemId)}`);
   }
   requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
