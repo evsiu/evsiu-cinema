@@ -18,7 +18,7 @@ import { PageBoundary } from './components/PageBoundary';
 import { reauth } from './app/reauth';
 import { SubtileHost } from './components/SubtileHost';
 import { FocusBeam } from './fx/Libs';
-import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, runBackStack, setFocus, setRestoring } from './nav/spatial';
+import { doesFocusableExist, getCurrentFocusKey, isBackKey, recoverFocus, replayArrows, runBackStack, setFocus, setRestoring } from './nav/spatial';
 import { leaveLinkedVisit } from './native/bridge';
 import { backOnHome, canLeaveApp, forgetLeave, leaveApp } from './native/leave';
 import { goTab, setHistoryAt } from './nav/tabs';
@@ -143,7 +143,13 @@ export function prefetchChunks(): void {
 }
 
 // remembers where each page was left and restores it on Back / a tab return (nav/restore.ts); before the router makes its first navigation
-installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring });
+installPositionMemory({ exists: doesFocusableExist, focus: (k) => setFocus(k), current: getCurrentFocusKey, setRestoring, replay: replayArrows });
+
+/** A list page that can lead to another of its own kind (a tile inside a tile, a related collection): each address is a page of its own. The router
+ *  keeps one component for all of them, so the next page took over the last one's filter, and Back put neither its choices nor its list back. */
+function Own({ page: Page }: { page: ComponentType }) {
+  return <Page key={useLocation().pathname} />;
+}
 
 const TOP_LEVEL = ['/', '/movies', '/shows', '/sports', '/live', '/mylist', '/downloads', '/search'];
 
@@ -359,10 +365,10 @@ function Shell() {
             <Route path="/mylist" element={<MyListPage />} />
             <Route path="/downloads" element={<DownloadsPage />} />
             <Route path="/search" element={<SearchPage />} />
-            <Route path="/theme/:id" element={<ThemePage />} />
+            <Route path="/theme/:id" element={<Own page={ThemePage} />} />
             <Route path="/voice" element={<VoiceRoute />} />
             <Route path="/browse" element={<BrowsePage />} />
-            <Route path="/genre/:id" element={<GenrePage />} />
+            <Route path="/genre/:id" element={<Own page={GenrePage} />} />
             <Route path="/title/:type/:id" element={<TitlePage />} />
             <Route path="/person/:id" element={<PersonPage />} />
             <Route path="/play/:id" element={null} />
@@ -372,11 +378,11 @@ function Shell() {
             <Route path="/settings/:section" element={<SettingsPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />
-            <Route path="/collection/:id" element={<CollectionPage />} />
+            <Route path="/collection/:id" element={<Own page={CollectionPage} />} />
             <Route path="/collections" element={<CollectionsHubPage />} />
-            <Route path="/collections/:id" element={<CuratedCollectionPage />} />
-            <Route path="/service/:id" element={<ServicePageView />} />
-            <Route path="/brand/:id" element={<BrandPageView />} />
+            <Route path="/collections/:id" element={<Own page={CuratedCollectionPage} />} />
+            <Route path="/service/:id" element={<Own page={ServicePageView} />} />
+            <Route path="/brand/:id" element={<Own page={BrandPageView} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

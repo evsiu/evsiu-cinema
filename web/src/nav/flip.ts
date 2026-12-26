@@ -1,18 +1,13 @@
 // Poster → title page: a FLIP zoom done by hand (View Transitions don't exist on Chromium 85). A copy of the poster
 // is laid over its own rect, then scaled (uniformly, covering the viewport where the title backdrop will be) and faded
 // over 380 ms while the title page renders underneath. Glass-lite / reduced motion: no ghost, just the page crossfade.
-import { doesFocusableExist, getCurrentFocusKey, setFocus, setRestoring } from './spatial';
+import { arrowsPressed, doesFocusableExist, getCurrentFocusKey, setFocus, setRestoring } from './spatial';
 import { positionRemembered } from './restore';
 
 const reduce = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 /** the card the last title was opened from: focus returns to it on Back (and the reverse zoom lands on it) */
 let last: { key: string; src?: string } | null = null;
-/** D-pad presses so far: once the user moves after Back, the focus restore stops reclaiming and the zoom is skipped */
-let keys = 0;
-if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', (e) => e.key.startsWith('Arrow') && keys++, { capture: true, passive: true });
-}
 
 export function flipFrom(card: HTMLElement | null): void {
   if (!card) return;
@@ -64,31 +59,33 @@ export function flipBack(): boolean {
   if (!want) return false;
   const animate = !reduce?.matches && !document.documentElement.classList.contains('glass-lite') && !!want.src;
   const t0 = Date.now();
-  const k0 = keys;
+  const k0 = arrowsPressed();
   let held = 0;
-  setRestoring(want.key);
+  // (when the whole position is being put back, nav/restore.ts holds the page's own first focus off, for as long as that takes)
+  const block = (key: string | null, restored?: string | null) => { if (!positionRemembered()) setRestoring(key, restored); };
+  block(want.key);
   // the restore window ends after 1.2 s at most (the card never appeared: the page's own initial focus applies)
-  const giveUp = setTimeout(() => setRestoring(null), 1200);
+  const giveUp = setTimeout(() => block(null), 1200);
   let ended = false;
   const end = (restored: string | null) => {
     if (ended) return;
     ended = true;
     clearTimeout(giveUp);
-    setRestoring(null, restored);
+    block(null, restored);
   };
   const find = (): void => {
     // the user is already moving: their focus wins over the restore (and there is nothing to zoom back into)
-    if (keys !== k0) return end(getCurrentFocusKey());
+    if (arrowsPressed() !== k0) return end(getCurrentFocusKey());
     // focus goes back to the card it was opened from, which scrolls it into view like any focus move; the page's own
     // initial focus (polled every 50 ms) may land after ours, so keep reclaiming it until it has held for 3 checks
     if (getCurrentFocusKey() === want.key) held++;
-    else if (doesFocusableExist(want.key)) {
+    else if (!positionRemembered() && doesFocusableExist(want.key)) { // (nav/restore.ts finds the card itself: it may sit elsewhere in its row by now)
       setFocus(want.key);
       held = 0;
       // back to where the card was at once (Apple TV restores the position, it doesn't scroll there)
       const el = document.querySelector(`[data-fk="${want.key.replace(/["\\]/g, '')}"]`);
       const row = el?.closest('[data-row]') ?? el;
-      if (row && !positionRemembered()) {
+      if (row) {
         const top = row.getBoundingClientRect().top;
         if (top < window.innerHeight * 0.12 || top > window.innerHeight * 0.8) window.scrollTo({ top: Math.max(0, window.scrollY + top - window.innerHeight * 0.3), behavior: 'auto' });
       }

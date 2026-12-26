@@ -9,6 +9,7 @@ import { useApp } from '../app/context';
 import { PosterCard } from '../components/cards';
 import { Icon } from '../components/Icon';
 import { Spinner } from '../components/ui';
+import { keepForBack, keptForBack, usePageState, usePageStateOf } from '../nav/restore';
 import { VirtualGrid } from '../components/VirtualGrid';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { fadeSwap } from '../nav/pageFade';
@@ -50,24 +51,38 @@ export interface PagedState {
   retry: () => void;
 }
 
+interface KeptSearch { pg: SearchPage; items: TitleSummary[]; page: number }
+
+/** the filters of a results page, remembered with the visit: Back must not come back to another list than the one that was left */
+export function useFilters(): [Filters, (f: Filters) => void] {
+  const [raw, setRaw] = usePageState('filters', '', true);
+  const f = useMemo<Filters>(() => (raw ? { ...NO_FILTERS, ...(JSON.parse(raw) as Partial<Filters>) } : NO_FILTERS), [raw]);
+  return [f, useCallback((n: Filters) => setRaw(JSON.stringify(n) === JSON.stringify(NO_FILTERS) ? '' : JSON.stringify(n)), [setRaw])];
+}
+
 /** one page at a time: a new query aborts the one in flight (stale answers are ignored), "load more" appends the next page without duplicates */
 export function usePagedSearch(source: CinemaSource, query: SearchQuery | null, opts: { theme?: boolean; debounce?: number } = {}): PagedState {
-  const [pg, setPg] = useState<SearchPage | null>(null);
-  const [items, setItems] = useState<TitleSummary[]>([]);
+  const key = query ? JSON.stringify(query) : '';
+  // Back from a title: the list as it was, every page of it that had been loaded (asked for again it was one page long, or not there yet)
+  const [was] = useState(() => (key ? keptForBack<KeptSearch>(`search:${opts.theme ? 'theme' : 'all'}:${key}`) : undefined));
+  const [pg, setPg] = useState<SearchPage | null>(was?.pg ?? null);
+  const [items, setItems] = useState<TitleSummary[]>(was?.items ?? []);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [moreFailed, setMoreFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const key = query ? JSON.stringify(query) : '';
   const seq = useRef(0);
   const ctl = useRef<AbortController | null>(null);
   const busy = useRef(false);
-  const state = useRef({ page: 1, hasMore: false, query });
+  const state = useRef({ page: was?.page ?? 1, hasMore: !!was?.pg.hasMore, query });
+  const skip = useRef(was ? key : null);
   state.current.query = query;
   const call = useCallback((q: SearchQuery, signal: AbortSignal) => (opts.theme ? source.getTheme(q, signal) : source.searchPage(q, signal)), [source, opts.theme]);
 
   useEffect(() => {
+    if (skip.current === key && !attempt) return; // (back on it: what is shown is that answer)
+    skip.current = null;
     ctl.current?.abort();
     busy.current = false;
     setLoadingMore(false);
@@ -109,6 +124,10 @@ export function usePagedSearch(source: CinemaSource, query: SearchQuery | null, 
       c.abort();
     };
   }, [key, attempt, call]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (pg && key && !loading) keepForBack(`search:${opts.theme ? 'theme' : 'all'}:${key}`, { pg, items, page: state.current.page } satisfies KeptSearch);
+  }, [pg, items, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMore = useCallback(() => {
     const st = state.current;
@@ -303,13 +322,16 @@ export function ResultsList({ st, prefix = 'SR', storeKey, emptyText }: { st: Pa
 export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
   const { source } = useApp();
   const nav = useNavigate();
-  const [list, setList] = useState<ThemeList | null>(null);
-  const [season, setSeason] = useState<{ theme: ThemeChip; items: TitleSummary[] } | null>(null);
-  const [gid, setGid] = useState<string | null>(null);
+  type Season = { theme: ThemeChip; items: TitleSummary[] } | null;
+  const [was] = useState(() => keptForBack<{ list: ThemeList; season: Season }>('themes'));
+  const [list, setList] = useState<ThemeList | null>(was?.list ?? null);
+  const [season, setSeason] = useState<Season>(was?.season ?? null);
+  const [gid, setGid] = usePageStateOf<string | null>('themeGroup', null, true);
   // the screen draws once, with its season row already in place: the row arriving a moment after the themes pushed the whole theme
   // grid ~470 px down under the reader's eyes. A season row that takes longer than 1.5 s is left out rather than shoved in later.
-  const [settled, setSettled] = useState(false);
+  const [settled, setSettled] = useState(!!was);
   useEffect(() => {
+    if (was) return;
     let alive = true;
     let late = false;
     const cap = setTimeout(() => ((late = true), alive && setSettled(true)), 1500);
@@ -334,6 +356,7 @@ export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
   }, [source]);
   useEffect(() => {
     if (settled) onSettled?.();
+    if (settled && list) keepForBack('themes', { list, season });
   }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list || !settled) return <Spinner />;
   const active = list.groups.find((g) => g.id === gid) ?? list.groups.find((g) => g.themes.some((t) => t.inSeason)) ?? list.groups[0];
