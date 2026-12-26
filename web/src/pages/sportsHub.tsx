@@ -28,6 +28,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import { Later, PlayoffPicture } from '../components/b4Lazy';
 import { logoUrl, teamLogoFor } from '../components/sportsLogo';
 import { fadeSwap } from '../nav/pageFade';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 
 export const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -148,7 +149,7 @@ export const GameCard = memo(function GameCard({ g, i, league, hide, favs, open,
           <button type="button" tabIndex={-1} className={`sg-watch${g.state === 'in' ? ' live' : ''}`} data-testid={`watch-${g.id}`} onClick={(e) => { e.stopPropagation(); nav(`/play/${encodeURIComponent(carrier.id)}?channel=1`); }}>
             <Icon name="play" size={13} /> {g.state === 'in' ? 'Watch' : 'On'} · {carrier.name}
           </button>
-        ) : g.broadcast ? <span className="sg-cast">{g.broadcast}</span> : null}
+        ) : airsOn(g) ? <span className="sg-cast">{airsOn(g)}</span> : null}
       </div>
       {g.sides ? (
         <div className={`sg-sides${when ? ' has-when' : ''}`}>
@@ -201,7 +202,7 @@ export function Detail({ g, league, hide, favs, toggle, onClose }: { g: SportGam
           <div className="sg-meta">
             <span>{stateLabel(g, hide)}</span>
             {g.venue && <span>{g.venue}</span>}
-            {g.broadcast && <span>{g.broadcast}</span>}
+            {airsOn(g) && <span>On {airsOn(g)}</span>}
             <span>{fmtDate(g.start, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span>
           </div>
           {g.sides && (
