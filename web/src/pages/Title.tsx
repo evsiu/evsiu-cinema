@@ -13,7 +13,8 @@ import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
-import { CutPicker, cutNow } from '../components/CutPicker';
+import { CutPicker } from '../components/CutPicker';
+import { asCut, cutNow } from '../data/cuts';
 import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
@@ -110,11 +111,18 @@ export function TitlePage() {
     const key = `more:${kind}:${id}`;
     if (!(card && isOnNas(card)) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
   }, [kind, id, source]);
+  // a film nobody has looked up yet: its other versions join the page when they are known
+  useEffect(() => {
+    if (!data?.cutsPending || !source.findCuts) return;
+    let on = true;
+    source.findCuts(id!).then((r) => on && r.cuts && (invalidateTitle(kind, id!), reload()), () => undefined);
+    return () => void (on = false);
+  }, [data?.cutsPending, kind, id, source, reload]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
   // (asked for on this device a moment ago: polled too, the details in hand may be from before Play)
-  const state = data && shownAvailability(data).state;
+  const state = data && (data.cuts?.some((c) => c.availability?.state === 'preparing') ? 'preparing' : shownAvailability(data).state);
   useEffect(() => {
     if (!titlePollActive(state)) return;
     let attempt = 0;
@@ -240,17 +248,19 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   useEffect(() => whenPicturesIn(() => void source.measureLine?.()), [source, t.id]);
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
-  const [cut, setCut] = useState<string>();
-  const theCut = cutNow(t.cuts, cut);
-  const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
-  const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
+  // the film's versions: which one Play starts (`p` = the film as that version). A page that came without them asks once
+  const [cut, setCut] = usePageState('cut', '', true);
+  const theCut = cutNow(t, cut);
+  const p = asCut(t, theCut);
+  const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? p.user?.progress : undefined);
+  const playable = isPlayable(p.availability) && (!nextEp || nextEp.availability.state === 'ready');
   /** what Play would start is being fetched: the button says so and opens the waiting screen again */
-  const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(t).state === 'preparing' || preparingHere(t.id));
+  const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(p).state === 'preparing' || preparingHere(p.id));
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
-  const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
+  const runtimeSec = (nextEp?.runtimeMin ?? p.runtimeMin ?? 0) * 60;
   // Play / Resume / Watch again: the label, wheel and time left come from one rule (shared/resume.ts playCta)
-  const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? t.user?.played : undefined, runtimeSec });
+  const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? p.user?.played : undefined, runtimeSec });
   const resumable = cta.kind === 'resume';
   const playLabel = ctaLabel(cta, t.kind === 'show' && nextEp ? `S${nextEp.season} E${nextEp.number}` : '');
 
@@ -417,7 +427,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
 
   const directors = t.crew.filter((c) => c.department === 'Directing');
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
-  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && (theCut ? theCut.runtimeMin : t.runtimeMin) ? formatRuntime((theCut ? theCut.runtimeMin : t.runtimeMin)!) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && p.runtimeMin ? formatRuntime(p.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const coming = comingLine(t.kind, t.facts);
@@ -483,7 +493,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             onEnter={() => {
               // chunks only: a hint now would race /api/play into a second PlaybackInfo
               if (fastLoad()) preloadHls();
-              nav(playPath(t, nextEp?.id));
+              nav(playPath(p, nextEp?.id));
             }}
             {...gate.props}
             testId="title-play"
@@ -494,6 +504,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 if (!document.activeElement?.closest('[data-testid="title-play"]')) return;
                 // a Ready title only: its head + PlaybackInfo into the BFF's RAM from the NAS's own disk, player + hls.js
                 // chunks loaded (player/warmup.ts). Never a request / download (round 9).
+                if (p.id !== t.id) return;
                 if (!gate.label && isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
                 // not on the NAS: Play focused is intent, so the release is resolved (again, if the open was long ago); still nothing is fetched
                 else if (!gate.label) resolvePlayFocus(source, t);
@@ -512,8 +523,9 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </span>
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {theCut && !gate.label && <CutPicker cuts={t.cuts!} now={theCut} onPick={setCut} />}
           {resumable && !gate.label && (
-            <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
+            <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(p, nextEp?.id, { restart: true }))} testId="title-restart">
               <Icon name="restart" size={20} />
               <span className="from-start-word">Start from beginning</span>
             </Focusable>
@@ -537,10 +549,10 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
           {!gate.label && (
             // a watch party on this title, on this device (a show: the episode Play would start). A TV opens its lobby (QR for phones) first
             <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => {
-              const here = withParty(playPath(t, nextEp?.id));
+              const here = withParty(playPath(p, nextEp?.id));
               if (!isTvClient()) return nav(here);
               // (the lobby is for parties across homes: without a relay the player starts this server's own kind)
-              void import('../party/session').then((m) => m.partyRelay()).then((r) => nav(r ? partyLobby(t, nextEp?.id) : here));
+              void import('../party/session').then((m) => m.partyRelay()).then((r) => nav(r ? partyLobby(p, nextEp?.id) : here));
             }} testId="title-party" title="Watch party">
               <Icon name="people" size={22} />
             </Focusable>
@@ -620,7 +632,6 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </FocusSection>
           </TitleMenu>
         </FocusSection>
-        <CutPicker cuts={t.cuts} value={cut} onPick={setCut} />
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Offload ${t.title}?`} focusKey="TITLE-REMOVE" className="manage-confirm list-confirm">
           <p className="muted">Play it to load it again; everyone’s place is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>

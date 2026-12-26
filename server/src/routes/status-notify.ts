@@ -30,6 +30,7 @@ import { HttpError } from '../errors';
 import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from '../catalog/catalog-audit';
 import { MaintainerrClient } from '../upstream/maintainerr';
 import { fromJellyfin, parseTitleId } from '../catalog/map';
+import { parseCutId } from '../../../shared/cuts';
 import { PrepareTracker } from '../pipeline/prepare-track';
 import { PrepareTimings, attemptsFromHistory } from '../pipeline/prepare-timings';
 import { prepareGate, type PrepareGate } from '../pipeline/prepare-gate';
@@ -368,6 +369,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
   };
   const status = async (s: Session, titleId: string, heal = false): Promise<StatusResponse> => {
+    // another version of a film never goes through the arrs: its own state is all there is (pipeline/cuts.ts)
+    if (parseCutId(titleId)) {
+      const c = await catalog.status(s, titleId, heal);
+      if (c.event.step === 'ready' || c.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);
+      return c;
+    }
     const r = withNotFound(await probed(await overlay(await catalog.status(s, titleId, heal), titleId), titleId), trackKey(titleId));
     observe(titleId, r);
     if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);

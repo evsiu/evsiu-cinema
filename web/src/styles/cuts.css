@@ -1,7 +1,10 @@
-.title-page .cuts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; margin: 1.1rem 0 1.3rem; }
-.cuts-h { font-size: 1.05rem; color: rgba(226, 230, 255, 0.78); }
-.cuts .cut { font-size: 1.05rem; min-height: 2.75rem; }
-.cuts .cut svg { color: inherit; stroke: currentColor; }
-.cuts .cut-len { opacity: 0.72; font-weight: 400; }
-html.layout-tv .cuts-h, html.layout-tv .cuts .cut { font-size: 1.25rem; }
-@media (max-width: 760px) { .title-page .cuts { margin-top: 0.2rem; } .cuts-h { flex-basis: 100%; margin-bottom: -0.2rem; } }
+/* the version of a film: a capsule beside Play with the season picker's own menu */
+.cut-picker { position: relative; }
+.title-page .title-actions .cut-btn { height: 3.6rem; min-height: 3.6rem; padding-block: 0; font-weight: 400; white-space: nowrap; border-radius: 999px; }
+.cut-menu { min-width: 15rem; }
+.cut-menu .season-opt > span { white-space: nowrap; }
+.cut-len { margin-left: 0.7rem; opacity: 0.66; font-weight: 400; }
+html.layout-tv .cut-menu .season-opt { font-size: max(var(--tv-lab, 22px), 1em); }
+@media (max-width: 760px) {
+  html:not(.layout-tv) .title-page .title-actions .cut-btn { height: 2.55rem; min-height: 44px; padding-inline: 1.1rem 0.9rem; }
+}

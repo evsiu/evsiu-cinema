@@ -1,6 +1,7 @@
 // Language and quality, per profile with a per-title override (Round 16). The profile's Settings hold the defaults
 // (audio English, subtitles Off, quality Auto); a title page can change them for that title only. The player and both
 // sources read the effective values here, so a choice made on a show page applies to every episode of that show.
+import { baseTitleId } from './cut-id';
 import type { Settings, TitlePrefs } from './types';
 import { lang2, lang3 } from './lang-codes';
 import { BASE_LANGS, variantFit, VARIANTS } from './langvariant';
@@ -108,7 +109,8 @@ export function baseLangs(s: Partial<RuleSettings>, original?: string): { audioL
 }
 
 export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undefined, original: string | undefined = originalOf(titleId)): EffectivePrefs {
-  const o: TitlePrefs = (titleId && s.titlePrefs?.[titleId]) || {};
+  // (a film's other versions follow the film's own choices)
+  const o: TitlePrefs = (titleId && s.titlePrefs?.[baseTitleId(titleId)]) || {};
   const base = baseLangs(s, original);
   // a title's own audio choice keeps the rule's subtitles automatic (Japanese picked on a dub: subtitles on; English: off)
   const autoSubs = subtitleMode(s) === 'needed' && o.subtitleLang === undefined;
@@ -128,7 +130,7 @@ export function effectivePrefs(s: Partial<RuleSettings>, titleId: string | undef
 /** the audio language a fetch should prefer (POST /api/request `audioLang`): a title's own audio choice, or your language when the
  *  original-language rule is off; undefined = the arr's own order (it already wants the original-language audio) */
 export function requestAudioLang(s: Partial<RuleSettings>, titleId: string): string | undefined {
-  const own = s.titlePrefs?.[titleId]?.audioLang;
+  const own = s.titlePrefs?.[baseTitleId(titleId)]?.audioLang;
   const want = own ?? (s.originalLanguage === false ? s.defaultAudioLang ?? 'en' : undefined);
   return want && want !== ORIGINAL_AUDIO ? want : undefined;
 }

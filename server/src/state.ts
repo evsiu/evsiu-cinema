@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { exportRows, importEvents, mergeProgress, type LedgerEvent, type LedgerExport, type LedgerRow } from '../../shared/ledger';
+import { exportRows, importEvents, mergeProgress, parseCutKey, type LedgerEvent, type LedgerExport, type LedgerRow } from '../../shared/ledger';
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -353,13 +353,14 @@ export class ProgressLedger {
   }
 
   hide(profile: string, keyPrefix: string, at = Date.now()): number {
-    const r = this.db.prepare("UPDATE progress SET hidden = 1 WHERE profile = ? AND (key = ? OR key LIKE ? || ':%') AND updated_at <= ?").run(profile, keyPrefix, keyPrefix, at);
+    // (a film's other versions go with it)
+    const r = this.db.prepare("UPDATE progress SET hidden = 1 WHERE profile = ? AND (key = ? OR key LIKE ? || ':%' OR key LIKE ? || '~%') AND updated_at <= ?").run(profile, keyPrefix, keyPrefix, keyPrefix, at);
     return Number(r.changes);
   }
 
   /** undo of hide(): the title's rows count for Up Next again (zk-manage "Undo") */
   unhide(profile: string, keyPrefix: string): number {
-    const r = this.db.prepare("UPDATE progress SET hidden = 0 WHERE profile = ? AND (key = ? OR key LIKE ? || ':%')").run(profile, keyPrefix, keyPrefix);
+    const r = this.db.prepare("UPDATE progress SET hidden = 0 WHERE profile = ? AND (key = ? OR key LIKE ? || ':%' OR key LIKE ? || '~%')").run(profile, keyPrefix, keyPrefix, keyPrefix);
     return Number(r.changes);
   }
 
@@ -404,8 +405,9 @@ export class ProgressLedger {
   activityByTitle(profile: string): Map<string, number> {
     const out = new Map<string, number>();
     for (const r of this.list(profile, { limit: 5000 })) {
-      if (!r.tmdb) continue;
-      const k = `tmdb:${r.kind === 'movie' ? 'movie' : 'show'}:${r.tmdb}`;
+      const tmdb = r.tmdb ?? parseCutKey(r.key)?.tmdb;
+      if (!tmdb) continue;
+      const k = `tmdb:${r.kind === 'movie' ? 'movie' : 'show'}:${tmdb}`;
       out.set(k, Math.max(out.get(k) ?? 0, r.updatedAt, r.playedAt ?? 0));
     }
     return out;

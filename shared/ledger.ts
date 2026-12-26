@@ -69,6 +69,12 @@ export interface LedgerEvent {
 }
 
 export const movieKey = (tmdb: number): string => `movie:tmdb:${tmdb}`;
+/** another version of a film has its own place (shared/cuts.ts); it is not the film's row, so nothing that reads films by TMDB id mixes the two */
+export const cutKey = (tmdb: number, cut: string): string => `${movieKey(tmdb)}~${cut}`;
+export function parseCutKey(key: string): { tmdb: number; cut: string } | null {
+  const m = key.match(/^movie:tmdb:(\d+)~([a-z]+)$/);
+  return m ? { tmdb: Number(m[1]), cut: m[2]! } : null;
+}
 export function episodeKey(series: { tmdb?: number; tvdb?: number }, season: number, episode: number): string | null {
   if (series.tmdb) return `ep:tmdb:${series.tmdb}:s${season}e${episode}`;
   if (series.tvdb) return `ep:tvdb:${series.tvdb}:s${season}e${episode}`;
@@ -265,7 +271,7 @@ export function importEvents(data: unknown): LedgerEvent[] {
   if (!d || d.format !== 'evsiu-ledger' || d.version !== 1 || !Array.isArray(d.rows)) throw new Error('Not an evsiu ledger export (format "evsiu-ledger", version 1)');
   const out: LedgerEvent[] = [];
   for (const r of d.rows) {
-    if (!r || typeof r.key !== 'string' || !parseKey(r.key) || typeof r.updatedAt !== 'number') continue;
+    if (!r || typeof r.key !== 'string' || !(parseKey(r.key) || parseCutKey(r.key)) || typeof r.updatedAt !== 'number') continue;
     out.push({
       key: r.key, kind: r.kind === 'episode' ? 'episode' : 'movie', tmdb: r.tmdb, tvdb: r.tvdb, season: r.season, episode: r.episode, title: r.title, episodeTitle: r.episodeTitle,
       positionSec: Number(r.positionSec) || 0, durationSec: r.durationSec, at: r.updatedAt, source: 'import', hide: !!r.hidden,

@@ -40,8 +40,8 @@ import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
 import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
-  BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
+  Availability, BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
+  SportsEvent, TitleCut, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../../shared/types';
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
@@ -57,6 +57,9 @@ import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback
 import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
+import { baseTitleId, CUT_IDS, cutLabel, cutOfRelease, parseCutId, THEATRICAL, type CutId } from '../../../shared/cuts';
+import type { HedgeQuery } from '../pipeline/hedged-search';
+import type { CutFilm, Cuts } from '../pipeline/cuts';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
@@ -99,7 +102,7 @@ import { isJapaneseAnime } from '../pipeline/release-rank';
 import { WantedList } from '../pipeline/wanted';
 import { pathTail } from '../pipeline/verify';
 import type { ProvenStore } from '../pipeline/proven';
-import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, readFile, readlink, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
@@ -116,7 +119,7 @@ import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, 
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { awayLimit } from '../../../shared/quality/away';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, movieKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, cutKey, movieKey, parseCutKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import type { IndexedItem } from './tmdbindex';
@@ -756,6 +759,8 @@ export class LiveCatalog {
   watcher?: AltMountWatcher;
   /** extra audio languages from a second copy (server/src/pipeline/companions.ts); set by app.ts */
   companions?: Companions;
+  /** a film's other versions (server/src/pipeline/cuts.ts); set by app.ts */
+  cuts?: Cuts;
   /** subtitles in any language from the title menu (pipeline/subrequests.ts: Bazarr); undefined without BAZARR_URL / BAZARR_API_KEY */
   subRequests?: SubtitleRequests;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
@@ -1808,6 +1813,8 @@ export class LiveCatalog {
 
   // ---------- title ----------
   async title(s: Session, _kind: TitleKind, id: string): Promise<TitleDetail> {
+    const cid = parseCutId(id);
+    if (cid) return this.cutTitle(s, cid, id);
     const pid = parseTitleId(id);
     if (!pid) throw new HttpError(400, 'Bad title id');
     let jfItem: BaseItemDto | undefined;
@@ -2043,11 +2050,112 @@ export class LiveCatalog {
       extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
       collectionId: collection ? `col-${collectionTmdb ?? collection}` : undefined,
       ...(this.providerHints.get(base.id) ?? {}),
+      ...(await this.cutsOf(s, base, jfItem)),
     };
   }
 
-  async similar(s: Session, _kind: TitleKind, id: string): Promise<TitleSummary[]> {
+  // ---------- a film's versions (shared/cuts.ts, pipeline/cuts.ts) ----------
+
+  private libCuts = new Map<string, string>();
+  /** which version the library's file is, from its own name or the release behind its link; '' = unnamed and clearly longer than TMDB lists the film */
+  private async libraryCut(item: BaseItemDto, listedMin?: number): Promise<string> {
+    const path = item.MediaSources?.[0]?.Path ?? item.Path ?? '';
+    let cut = this.libCuts.get(path);
+    if (cut === undefined) {
+      const link = path ? await withTimeout(readlink(path).catch(() => ''), 500, '') : '';
+      cut = [...path.split(/[\\/]/).slice(-2), ...link.split('/').slice(-2)].map((x) => cutOfRelease(x)).find((x) => x && x !== 'fan') ?? '';
+      this.libCuts.set(path, cut);
+      if (this.libCuts.size > 2000) this.libCuts.delete(this.libCuts.keys().next().value as string);
+    }
+    if (cut) return cut;
+    const min = ticksToSec(item.RunTimeTicks) / 60;
+    return listedMin && min - listedMin > Math.max(6, listedMin * 0.06) ? '' : THEATRICAL;
+  }
+
+  /** the choice on the film's page; nothing for a kids profile: another version's rating is not known */
+  private async cutsOf(s: Session, t: TitleSummary, jfItem?: BaseItemDto): Promise<Pick<TitleDetail, 'cuts' | 'cut' | 'cutsPending'>> {
+    if (!this.cuts?.cfg.enabled || t.kind !== 'movie' || !t.tmdbId || s.profile.isKids || isUnreleased(t)) return {};
+    const tmdb = t.tmdbId;
+    const listed = await this.cs?.movie(tmdb, s.seerrUserId).then((d) => d.runtime ?? undefined, () => undefined);
+    const list = this.cuts.list(tmdb, jfItem ? await this.libraryCut(jfItem, listed) : undefined);
+    const pending = this.cuts.pending(tmdb) ? { cutsPending: true } : {};
+    if (!list.length) return pending;
+    let last = this.state.ledger.get(s.userId, movieKey(tmdb));
+    let cut: string | undefined;
+    const cuts: TitleCut[] = list.map((c) => {
+      if (parseTitleId(c.titleId)) return { id: c.id, label: c.label, titleId: t.id, ...(t.runtimeMin ? { runtimeMin: t.runtimeMin } : {}) };
+      const row = this.state.ledger.get(s.userId, cutKey(tmdb, c.id));
+      if (row && resumable(row) && rowActivity(row) > (last ? rowActivity(last) : 0)) { last = row; cut = c.id; }
+      const min = c.copy?.runtimeSec ?? row?.durationSec;
+      return { id: c.id, label: c.label, titleId: c.titleId, ...(min ? { runtimeMin: Math.round(min / 60) } : {}), availability: this.cutAvailability(tmdb, c.id), ...(row ? { user: { progress: resumable(row) ? rowProgress(row) : undefined, positionSec: resumable(row) ? row.positionSec : undefined, played: row.played } } : {}) };
+    });
+    return { cuts, ...(cut ? { cut } : {}), ...pending };
+  }
+
+  private cutAvailability(tmdb: number, cut: string): Availability {
+    const c = this.cuts?.copy(tmdb, cut);
+    return c?.status === 'ready' ? { state: 'ready' } : c?.status === 'working' ? { state: 'preparing', progress: this.cuts!.event(tmdb, cut).progress } : { state: 'ondemand' };
+  }
+
+  /** the film's page asked for its versions before anyone had looked: one search, shared with the one that readies Play when that runs */
+  async findCuts(s: Session, id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut' | 'cutsPending'>> {
     const pid = parseTitleId(id);
+    if (!pid || s.profile.isKids || !this.cuts?.cfg.enabled) return {};
+    const tmdb = pid.src === 'jf' ? await this.tmdbOfMovie(s, pid.itemId) : pid.kind === 'movie' ? pid.tmdbId : undefined;
+    if (!tmdb) return {};
+    if (this.cuts.pending(tmdb)) {
+      if (!(await this.tmdbIndex()).has(TmdbIndex.key('movie', tmdb))) await this.resolveAhead(s, id, 'title-open').catch(() => undefined);
+      if (this.cuts.pending(tmdb)) {
+        const f = await this.cutFilm(s, tmdb);
+        if (f) await withTimeout(this.cuts.look(f), 20_000, undefined);
+      }
+    }
+    const { cuts, cut } = await this.title(s, 'movie', id);
+    return { ...(cuts ? { cuts } : {}), ...(cut ? { cut } : {}) };
+  }
+
+  private async cutFilm(s: Session, tmdbId: number): Promise<CutFilm | undefined> {
+    const d = (await this.seerrDetails('movie', tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
+    return d && { tmdbId, query: movieQuery(tmdbId, d), ...(d.runtime ? { runtimeMin: d.runtime } : {}) };
+  }
+
+  /** one version as a title of its own, for the player: the film's page with this version's name, state, length and place */
+  private async cutTitle(s: Session, c: CutId, id: string): Promise<TitleDetail> {
+    if (s.profile.isKids) throw new HttpError(403, 'This title is not available on this profile');
+    const t = await this.title(s, 'movie', c.base);
+    const e = t.cuts?.find((x) => x.titleId === id);
+    const copy = this.cuts?.copy(c.tmdbId, c.cut);
+    const { cuts: _c, cut: _k, cutsPending: _p, badges: _b, source: _s, audioLangCodes: _a, subtitleLangCodes: _u, ...film } = t;
+    return {
+      ...film, id, title: `${t.title} · ${cutLabel(c.cut)}`, jellyfinId: copy?.itemId, availability: this.cutAvailability(c.tmdbId, c.cut), runtimeMin: e?.runtimeMin,
+      audioLanguages: [], subtitleLanguages: [], user: { ...t.user, progress: undefined, positionSec: undefined, played: undefined, ...e?.user },
+    };
+  }
+
+  private finishCuts(s: Session, tmdb: number | undefined): void {
+    for (const cut of tmdb ? CUT_IDS : []) {
+      const r = this.state.ledger.get(s.userId, cutKey(tmdb!, cut));
+      if (r && resumable(r)) this.progress.mark(s.userId, this.cutMeta(tmdb!, cut), true);
+    }
+  }
+  private async tmdbOfMovie(s: Session, itemId: string): Promise<number | undefined> {
+    const it = await this.jf.itemCached(s.token, s.userId, itemId).catch(() => undefined);
+    return it?.Type === BaseItemKind.Movie ? Number(it.ProviderIds?.Tmdb) || undefined : undefined;
+  }
+
+  private async cutName(s: Session, c: CutId): Promise<string> {
+    const d = (await this.seerrDetails('movie', c.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
+    return [d?.title, cutLabel(c.cut)].filter(Boolean).join(' · ');
+  }
+
+  /** a version's own place in the ledger */
+  private cutMeta(tmdb: number, cut: string, title?: string, durationSec?: number): PlayMeta {
+    const key = cutKey(tmdb, cut);
+    return { key, keys: [key], kind: 'movie', title, durationSec };
+  }
+
+  async similar(s: Session, _kind: TitleKind, id: string): Promise<TitleSummary[]> {
+    const pid = parseTitleId(baseTitleId(id));
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'tmdb' && this.seerr) {
       const ranked = await this.related(pid.kind, pid.tmdbId, s.seerrUserId);
@@ -2999,6 +3107,14 @@ export class LiveCatalog {
 
   private async requestNow(s: Session, titleId: string, seasons?: number[], episodeId?: string, audioLang?: string): Promise<StatusResponse> {
     this.findable.hold();
+    const cid = parseCutId(titleId);
+    if (cid) {
+      if (s.profile.isKids) throw new HttpError(403, 'This title is not available on this profile', undefined, 'kids_blocked');
+      const film = this.cuts?.cfg.enabled ? await this.cutFilm(s, cid.tmdbId) : undefined;
+      if (!film) throw new HttpError(409, 'This version can’t be loaded right now.');
+      this.cuts!.want(film, cid.cut);
+      return this.status(s, titleId);
+    }
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be requested');
     await this.wantAfterAll(s, titleId);
@@ -3088,6 +3204,8 @@ export class LiveCatalog {
 
   /** `heal`: the person pressed Play / Get on it (the Preparing screen polls with it) — a stale Seerr record may be reset and asked for again */
   async status(s: Session, titleId: string, heal = false): Promise<StatusResponse> {
+    const cid = parseCutId(titleId);
+    if (cid && this.cuts) return { titleId, availability: this.cutAvailability(cid.tmdbId, cid.cut), event: this.cuts.event(cid.tmdbId, cid.cut), jellyfinId: this.cuts.copy(cid.tmdbId, cid.cut)?.itemId };
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
     if (pid.src === 'jf') return { titleId, availability: { state: 'ready' }, event: { step: 'ready', progress: 1, message: 'Ready' }, jellyfinId: pid.itemId };
@@ -3607,8 +3725,7 @@ export class LiveCatalog {
       if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
-      const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
-      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb, title: d.title, ...(Number(String(d.releaseDate ?? '').slice(0, 4)) ? { year: Number(String(d.releaseDate).slice(0, 4)) } : {}), ...((d as { originalTitle?: string }).originalTitle ? { alt: [(d as { originalTitle?: string }).originalTitle!] } : {}) }, bothAudio: isJapaneseAnime(d), ...(consumer ? { consumer } : {}) });
+      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: movieQuery(pid.tmdbId, d), bothAudio: isJapaneseAnime(d), ...(consumer ? { consumer } : {}) });
     }
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
@@ -3742,10 +3859,12 @@ export class LiveCatalog {
    * already held (a Jellyfin item) is never touched: "kept". The watched / resume state is never touched (it is the ledger's).
    */
   async cancelPrepare(s: Session, titleId: string, episodeId: string | undefined, opts: { season?: number } = {}): Promise<PrepareCancelResult> {
-    const pid = parseTitleId(titleId);
+    const cid = parseCutId(titleId);
+    const pid = parseTitleId(baseTitleId(titleId));
     if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only requested titles can be cancelled');
     const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
     this.requestOnce.forget(`req|${s.userId}|${titleId}||${episodeId ?? ''}`);
+    if (cid) return this.cuts?.cancel(cid.tmdbId, cid.cut) ? { ...none, queueRemoved: 1 } : { ...none, kept: this.cuts?.copy(cid.tmdbId, cid.cut)?.status === 'ready' };
     const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
     if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, jfId, opts.season);
     if (episodeId) {
@@ -3976,12 +4095,22 @@ export class LiveCatalog {
   }
 
   private async playOnce(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
-    const pid = parseTitleId(titleId);
+    const cid = o.extra ? null : parseCutId(titleId);
+    const pid = parseTitleId(baseTitleId(titleId));
     if (!pid) throw new HttpError(400, 'Bad title id');
-    let { itemId } = await this.itemFor(s, titleId);
+    // another version's rating is not known, so a kids profile never plays one
+    if (cid && s.profile.isKids) throw new HttpError(403, 'This title is not available on this profile', undefined, 'kids_blocked');
+    let { itemId } = cid ? { itemId: this.cuts?.copy(cid.tmdbId, cid.cut)?.itemId } : await this.itemFor(s, baseTitleId(titleId));
     if (!itemId) throw new HttpError(409, 'Not in your library yet');
+    if (cid && (await withTimeout(this.cuts!.gone(this.cuts!.copy(cid.tmdbId, cid.cut)!), 1500, false))) {
+      this.cuts!.forget(cid.tmdbId, cid.cut);
+      this.jf.invalidateUser(s.userId);
+      throw new HttpError(410, 'This version was removed from your library. Press Play to load it again.', undefined, 'file_missing');
+    }
     // the title page / dwell hint usually fetched this item seconds ago (30 s per-user cache; reports invalidate it)
-    const top = await this.jf.itemCached(s.token, s.userId, itemId);
+    let top = await this.jf.itemCached(s.token, s.userId, itemId);
+    // a version's Jellyfin item knows only its file: the film gives it its name and original language
+    if (cid) top = { ...top, Name: await this.cutName(s, cid), ProviderIds: { Tmdb: String(cid.tmdbId) } };
     // (kids: before anything else — the trailer of a title a kid may not see is not played either)
     if (s.profile.isKids) await this.assertKidsPlayable(s, top);
     let label = top.Name ?? '';
@@ -4029,7 +4158,7 @@ export class LiveCatalog {
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
     // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
-    const known = o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    const known = cid ? this.cutMeta(cid.tmdbId, cid.cut, item.Name ?? undefined, ticksToSec(item.RunTimeTicks) || undefined) : o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // a device download writes no progress and is no screen, but the file must stay until it is whole on the device (inUseKeepEntries)
     // a test or a measurement is nobody watching: it must not move the profile's places (they moved Edison's several times, Dec 2026)
     const untracked = !o.download && item.Type !== BaseItemKind.TvChannel && (!!o.probe || (!!o.automated && process.env.TRACK_AUTOMATED !== 'on'));
@@ -4867,8 +4996,11 @@ export class LiveCatalog {
 
   // ---------- watched, collections, typeahead index ----------
   async markWatched(s: Session, titleId: string, watched: boolean, episodeId?: string): Promise<void> {
+    titleId = baseTitleId(titleId);
     const pid = parseTitleId(titleId);
     if (!pid) throw new HttpError(400, 'Bad title id');
+    // a film marked watched is watched: a place left in another version of it no longer waits in Continue Watching
+    if (watched && !episodeId) this.finishCuts(s, pid.src === 'tmdb' ? (pid.kind === 'movie' ? pid.tmdbId : undefined) : await this.tmdbOfMovie(s, pid.itemId));
     const tmdbEp = episodeId?.match(/^tmdbep-(\d+)-(\d+)-(\d+)$/);
     if (tmdbEp) {
       // an episode that is not on the NAS: the ledger alone remembers it
@@ -5025,6 +5157,8 @@ export class LiveCatalog {
 
   /** ledger meta for a Jellyfin item (episodes need their series' provider ids) */
   async metaForItem(s: Session, it: BaseItemDto): Promise<PlayMeta | null> {
+    const c = it.Id ? this.cuts?.byItem(it.Id) : undefined;
+    if (c) return this.cutMeta(c.tmdbId, c.cut, await this.cutName(s, { base: '', tmdbId: c.tmdbId, cut: c.cut }), ticksToSec(it.RunTimeTicks) || undefined);
     if (!(await this.jf.inCatalog(it))) return null;
     if (it.Type === BaseItemKind.Episode && it.SeriesId) {
       const series = await this.jf.item(s.token, s.userId, it.SeriesId).catch(() => undefined);
@@ -5046,12 +5180,15 @@ export class LiveCatalog {
     const inProgress: { title: TitleSummary; episode?: Episode; progress: number; positionSec?: number; lastPlayed: string }[] = [];
     const next: { title: TitleSummary; episode: Episode; fresh?: boolean; lastPlayed?: string }[] = [];
     const titleOf = async (r: LedgerRow): Promise<{ t: TitleSummary; seasons?: SeerrTvDetails['seasons'] } | null> => {
-      if (!r.tmdb) return null;
+      // another version of a film, part-way: the film's own tile, which carries on in that version
+      const cut = parseCutKey(r.key);
+      const tmdb = r.tmdb ?? cut?.tmdb;
+      if (!tmdb || (cut && s.profile.isKids)) return null;
       const kind = r.kind === 'movie' ? 'movie' : 'tv';
-      const d = await (kind === 'movie' ? this.cs!.movie(r.tmdb, s.seerrUserId) : this.cs!.tv(r.tmdb, s.seerrUserId)).catch(() => null);
+      const d = await (kind === 'movie' ? this.cs!.movie(tmdb, s.seerrUserId) : this.cs!.tv(tmdb, s.seerrUserId)).catch(() => null);
       if (!d) return null;
-      const t = fromSeerr({ ...(d as object), id: r.tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.lib(`${kind}:${r.tmdb}`));
-      return { t: { ...t, runtimeMin: 'runtime' in d ? d.runtime : (d as SeerrTvDetails).episodeRunTime?.[0] }, seasons: 'seasons' in d ? (d as SeerrTvDetails).seasons : undefined };
+      const t = fromSeerr({ ...(d as object), id: tmdb, mediaType: kind, genreIds: d.genres?.map((g) => g.id) } as SeerrMovieResult | SeerrTvResult, idx.lib(`${kind}:${tmdb}`));
+      return { t: { ...t, ...(cut ? { cut: cut.cut } : {}), runtimeMin: cut && r.durationSec ? Math.round(r.durationSec / 60) : 'runtime' in d ? d.runtime : (d as SeerrTvDetails).episodeRunTime?.[0] }, seasons: 'seasons' in d ? (d as SeerrTvDetails).seasons : undefined };
     };
     const epStub = (t: TitleSummary, tmdb: number, season: number, episode: number, r?: LedgerRow): Episode => ({
       id: `tmdbep-${tmdb}-${season}-${episode}`, showId: t.id, season, number: episode, title: r?.episodeTitle ?? `Episode ${episode}`, overview: '', runtimeMin: Math.round((r?.durationSec ?? (t.runtimeMin ?? 0) * 60) / 60),
@@ -5585,7 +5722,7 @@ export class LiveCatalog {
    * else the TMDB (YouTube) trailer from Seerr's detail — cached 7 days, shared by every profile.
    */
   async trailer(s: Session, kind: string, id: string): Promise<{ trailer: TrailerRef | null }> {
-    const pid = parseTitleId(id);
+    const pid = parseTitleId(baseTitleId(id));
     if (!pid) throw new HttpError(400, 'Bad title id');
     let tmdb: { kind: 'movie' | 'tv'; id: number } | undefined;
     let jfId: string | undefined;
@@ -5910,6 +6047,12 @@ export class LiveCatalog {
         if (meta) outcome = this.progress.reportLateChecked(s.userId, meta, b.itemId, b.positionSec, b.at, { creditsAtSec: b.creditsAtSec, durationSec: b.durationSec, sentAt: b.sentAt, event: b.event });
       } catch { /* the position is best effort: Jellyfin still gets the report below */ }
     }
+    // a film seen in any version has been seen; a place someone still has in the film's own version is never touched
+    const seen = outcome?.accepted && outcome.row?.played ? parseCutKey(outcome.row.key) : null;
+    if (seen) {
+      const film = this.state.ledger.get(s.userId, movieKey(seen.tmdb));
+      if (!film?.played && !(film && film.positionSec > 0)) this.progress.mark(s.userId, { key: movieKey(seen.tmdb), keys: [movieKey(seen.tmdb)], kind: 'movie', tmdb: seen.tmdb }, true);
+    }
     // The ledger is the truth for the resume point. A report it refused (a 0 from a player that had not got going, a late report older than
     // the stored one, a stale stop) must not reach Jellyfin either: Jellyfin would store it with a NEWER date and the next Play would
     // adopt it as "the other client's latest position". A refused stop still closes the stream, carrying the ledger's position.
@@ -6134,6 +6277,13 @@ export async function readSeerrStates(seerr: Pick<SeerrClient, 'media' | 'reques
     if (k) m.set(k, { ...(m.get(k) ?? { tmdbId: b.tmdbId, mediaType: b.mediaType }), status: 6 });
   }
   return m;
+}
+
+/** how a film is looked for: by its ids and its names */
+function movieQuery(tmdbId: number, d: SeerrMovieDetails): HedgeQuery {
+  const x = d as { externalIds?: { imdbId?: string }; imdbId?: string; originalTitle?: string };
+  const year = Number(String(d.releaseDate ?? '').slice(0, 4));
+  return { kind: 'movie', tmdbId, imdbId: x.externalIds?.imdbId ?? x.imdbId, title: d.title, ...(year ? { year } : {}), ...(x.originalTitle ? { alt: [x.originalTitle] } : {}) };
 }
 
 /** the companion job for a film or episode on the server: lined up against its English track (else the default, else the first) */
