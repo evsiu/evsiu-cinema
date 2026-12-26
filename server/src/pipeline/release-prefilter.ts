@@ -306,8 +306,14 @@ const fitsSwap = (req: PrefilterRequest, title: string): boolean => {
   const m = marketOf(req);
   return title.trim().toLowerCase() !== req.swap.from.trim().toLowerCase() && !(m && madeForElsewhere(title, m)) && goodInstead(title, req.swap.from);
 };
-/** refused by the arr only because the title already has a file, which is about to go */
-const onlyHasFile = (r: ArrRelease): boolean => r.downloadAllowed !== false && !!r.rejections?.length && r.rejections.every((x) => /^existing file/i.test(String(x)));
+/** "Get another copy" runs in the background, and an anime search through Sonarr can take over a minute */
+const SWAP_SEARCH_MS = 120_000;
+/** the arr's answer as it would be without the file that is about to go: "existing file ..." is no reason to refuse a copy (pure) */
+const asIfNoFile = (r: ArrRelease): ArrRelease => {
+  const rejections = r.rejections?.filter((x) => !/^existing file/i.test(String(x)));
+  if (!r.rejections?.length || rejections!.length === r.rejections.length) return r;
+  return { ...r, rejections, ...(rejections!.length ? {} : { rejected: false, approved: true }) };
+};
 
 export type PrefilterOutcome = {
   /** true: a release was grabbed (or, in dry mode, would have been) and the caller must NOT start the automatic search */
@@ -726,9 +732,10 @@ export class ReleasePrefilter {
   }
 
   /** the arr's interactive search for one item (its own ranking, profile and rejections applied) */
-  async arrSearch(req: Pick<PrefilterRequest, 'kind' | 'e' | 'itemId'>): Promise<ArrRelease[]> {
-    const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, this.cfg.searchTimeoutMs);
-    return Array.isArray(r) ? r : [];
+  async arrSearch(req: Pick<PrefilterRequest, 'kind' | 'e' | 'itemId' | 'swap'>): Promise<ArrRelease[]> {
+    const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, req.swap ? Math.max(this.cfg.searchTimeoutMs, SWAP_SEARCH_MS) : this.cfg.searchTimeoutMs);
+    const list = Array.isArray(r) ? r : [];
+    return req.swap ? list.map(asIfNoFile) : list;
   }
 
   /**
@@ -820,7 +827,7 @@ export class ReleasePrefilter {
       }
     }
     if (req.swap) {
-      cands = cands.filter((c) => fitsSwap(req, c.title));
+      cands = cands.filter((c) => c.source === 'arr' && fitsSwap(req, c.title));
       if (!cands.length) return { lastErr: 'no copy that suits these viewers better' };
     }
     // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
@@ -1009,7 +1016,8 @@ export class ReleasePrefilter {
           // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
           const tk = sharedIndexerBudget().take(req.consumer ?? 'user');
           if (req.consumer === 'heal' && !tk.ok) searchP = Promise.reject(new Error('heal-budget'));
-          else searchP = this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req);
+          // a swap reads the arr's own list only: its copies can always be grabbed, a pushed one may be refused after the old file is out
+          else searchP = this.d.search && !req.swap ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req);
           searchP.catch(() => undefined);
         }
         return searchP;
@@ -1077,7 +1085,7 @@ export class ReleasePrefilter {
         src.forEach((r, rank) => {
           if (!r?.guid || typeof r.indexerId !== 'number') return;
           // the quality profile, cutoff, language and blocklist stay Sonarr's call: a release its decision engine rejects is never grabbed
-          if ((r.rejected === true || r.approved === false || r.downloadAllowed === false) && !(req.swap && onlyHasFile(r))) return;
+          if ((r.rejected === true || r.approved === false || r.downloadAllowed === false)) return;
           if (String(r.protocol ?? '').toLowerCase() !== 'usenet') return;
           if (req.kind === 'sonarr' && r.fullSeason) return;
           const title = (r.title ?? '').trim();
@@ -1172,6 +1180,7 @@ export class ReleasePrefilter {
       const onlyAway = (cs: TriageCandidate[]): boolean => !!ladder && cs.length > 0 && cs.every((c) => away(c.title));
       const standsIn = (title: string): boolean => !held.length || (!away(title) && held.some((h) => goodInstead(title, h.title)));
       const first = candidates.map(toCand);
+      const refused: ArrRelease[] = [];
       if (onlyAway(first)) held = first;
       else if (first.length) await attempt(first);
       // the arr's own answer arrived after the hedge's deadline: it is the fallback when the hedged hits gave nothing
@@ -1186,9 +1195,14 @@ export class ReleasePrefilter {
           held = [...held, ...late];
           if (!onlyAway(held)) { const all = held; held = []; await attempt(all); }
         } else if (late.length) await attempt(late);
-        for (const r of more) tried.add(triageSig(r));
+        // what the arr refused stays open for the ladder, which knows the reason (its last step takes a copy refused for its quality alone);
+        // the same copy found by the indexers first was pushed and refused without one (Naruto Shippuden, 26 Dec 2026: "not found")
+        for (const r of more) {
+          if (r.rejected === true) { tried.delete(triageSig(r)); refused.push(r); } else tried.add(triageSig(r));
+        }
       }
       let usedRung: string | undefined;
+      const refusedSigs = new Set(refused.map(triageSig));
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
       const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
       const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null, paused?: string[] | null): PrefilterOutcome => {
@@ -1241,7 +1255,7 @@ export class ReleasePrefilter {
       if (!st.won && ladder && !st.superseded) {
         const runLadder = async (): Promise<PrefilterOutcome> => {
           const lr = await ladder.run(req, {
-            list,
+            list: refused.length ? [...list.filter((r) => !refusedSigs.has(triageSig(r))), ...refused] : list,
             tried,
             startedAt: t0,
             accept: async (cands, rung) => {

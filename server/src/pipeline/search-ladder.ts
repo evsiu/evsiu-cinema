@@ -20,10 +20,11 @@
 // monitored and a retry schedule (2 min, 10 min, 1 h, then the Researcher's own 10 min gap) replaces the old single 10-minute wait.
 import { sharedIndexerBudget } from './indexer-budget';
 import { looksLikePack, queryOf, type HedgedSearch, type Hit, titleMatchesEpisode } from './hedged-search';
-import { LQ_SKIPPED_RUNG, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
+import { LQ_SKIPPED_RUNG, marketOf, type ArrRelease, type PrefilterRequest, type SearchLadderHook } from './release-prefilter';
 import { triageSig, type TriageCandidate } from './release-triage';
 import { envNumber, envOff } from '../envparse';
-import { bestAvailable, dvOnlyRescue, lqSkipped, releaseRes } from './release-rank';
+import { madeForElsewhere, marketOn } from './release-market';
+import { bestAvailable, dvOnlyRescue, lqSkipped, readableX265, releaseRes } from './release-rank';
 
 export interface LadderConfig {
   enabled: boolean;
@@ -97,7 +98,9 @@ export class SearchLadder implements SearchLadderHook {
     const rungs: string[] = [];
     const i = req.ids ?? {};
     const hedge = this.d.hedge?.enabled ? this.d.hedge : undefined;
-    const fresh = (hs: (Hit | ArrRelease)[]): (Hit | ArrRelease)[] => hs.filter((h) => !ctx.tried.has(triageSig(h)));
+    // a copy the arr refused would be refused again when an indexer's hit of it is pushed: only its own row, with the reason, can be taken
+    const refused = new Set(ctx.list.filter((r) => r.rejected === true && (r as ArrRelease).source !== 'prowlarr').map((r) => triageSig(r)));
+    const fresh = (hs: (Hit | ArrRelease)[]): (Hit | ArrRelease)[] => hs.filter((h) => !ctx.tried.has(triageSig(h)) && !((h as Hit).source === 'prowlarr' && refused.has(triageSig(h))));
     const rungAccept = async (name: string, hs: (Hit | ArrRelease)[], extra: Partial<TriageCandidate> = {}): Promise<boolean> => {
       const f = fresh(hs);
       rungs.push(f.length ? name : `${name}:empty`);
@@ -182,6 +185,9 @@ export class SearchLadder implements SearchLadderHook {
       // an episode of an old show may exist only inside a season pack: single episodes first, then packs, each by resolution
       const pack = (r: ArrRelease): number => (episode && (r.fullSeason || looksLikePack(r.title ?? '')) ? 1 : 0);
       const low = ctx.list.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r)).sort((a, b) => pack(a.r) - pack(b.r) || releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
+      // some of them made for another country's viewers: the x265 copies made for these viewers may stand in (chooseAndGrab decides)
+      const m = marketOn() ? marketOf(req) : undefined;
+      if (m && low.some((r) => madeForElsewhere(r.title, m))) low.push(...readableX265(ctx.list.filter((r) => !pack(r) && !madeForElsewhere(r.title, m))));
       if (low.length && (await rungAccept('best-available', low))) return finish(true);
     }
     // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
