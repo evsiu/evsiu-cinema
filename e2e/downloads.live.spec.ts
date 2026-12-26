@@ -65,6 +65,6 @@ test('download a movie, play it offline, delete it', async ({ page, context, bas
   await page.locator('[data-testid^="download-delete-"]').first().click();
   await page.getByTestId('download-delete-confirm').click();
   await expect(page.getByTestId('downloads-empty')).toBeVisible();
-  const left = await page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).length);
-  expect(left).toBe(0);
+  // the row leaves the list first, its files right after (engine.ts wipe): a slow browser is still deleting when the list is already empty
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).length), { message: 'every saved piece is deleted' }).toBe(0);
 });
