@@ -74,5 +74,5 @@ html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat, 28px
 .onway-ring { flex: none; display: inline-block; width: 1.2em; height: 1.2em; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; opacity: .85; animation: onway-turn 1.4s linear infinite; }
 @keyframes onway-turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .onway-ring { animation: none; } }
-.title-onway { margin: .9rem 0 0; font-size: 1rem; color: var(--ink2, #cfc9ba); }
+.title-onway { margin: .9rem 0 .7rem; font-size: 1rem; color: var(--ink2, #cfc9ba); }
 html.layout-tv .title-onway { font-size: max(var(--tv-lab, 22px), 1em); }
