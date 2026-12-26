@@ -279,13 +279,19 @@ envset() { # replace or append KEY=value without printing it
 }
 dc() { docker compose --env-file "$ENVF" "$@"; }
 # every service's image. The places they come from refuse a busy moment ("toomanyrequests") and lines drop: ask again before
-# giving up (what's already here isn't downloaded twice). An older compose can't leave out what's built here, so it can't tell.
+# giving up (what's already here isn't downloaded twice). All at once is fastest, but one refusal stops all of them, and asking for 15
+# at once is what gets refused (five times in a row, 26 Dec 2026): from the second try on they come one by one, and each that
+# arrives stays. An older compose can't leave out what's built here, so it can't tell.
 download() {
-  local wait
+  local wait s missing
   if ! dc pull --help 2>/dev/null | grep -e --ignore-buildable >/dev/null; then dc pull -q --ignore-pull-failures 2>/dev/null || true; return 0; fi
-  for wait in 5 15 30 60 0; do
-    dc pull -q --ignore-buildable 2>/dev/null && return 0
-    [ "$wait" = 0 ] || { echo "  A download was cut short: trying again in $wait seconds…"; sleep "$wait"; }
+  dc pull -q --ignore-buildable 2>/dev/null && return 0
+  missing=$(dc config --services 2>/dev/null) || return 1
+  for wait in 5 15 30 60; do
+    echo "  A download was cut short: trying again in $wait seconds, one at a time…"; sleep "$wait"
+    set -- $missing; missing=
+    for s in "$@"; do dc pull -q --ignore-buildable "$s" 2>/dev/null || missing="$missing $s"; done
+    [ -n "$missing" ] || return 0
   done
   return 1
 }
