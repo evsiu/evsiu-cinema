@@ -58,6 +58,7 @@ import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
+import { lacksLanguage } from '../../../shared/other-copy';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, liveDolby, nativeDirectOk } from '../../../shared/quality/profile';
@@ -3485,6 +3486,24 @@ export class LiveCatalog {
       }
     }
     return c.status(itemId, lang);
+  }
+
+  /**
+   * "Get another copy" (copy-swap.ts): the paths of the copies here with no sound and no subtitles in these languages: this film or episode
+   * first, then the other episodes of its show in order.
+   */
+  async copiesLacking(itemId: string, yours: string[]): Promise<string[]> {
+    const it = await this.langItem(itemId);
+    if (!it) return [];
+    let all = [it];
+    if (it.Type === BaseItemKind.Episode && it.SeriesId) {
+      const q = new URLSearchParams({ ParentId: it.SeriesId, IncludeItemTypes: 'Episode', Recursive: 'true', Fields: 'Path,MediaStreams', IsMissing: 'false', SortBy: 'ParentIndexNumber,IndexNumber' });
+      const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${this.cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      const eps = r?.ok ? (((await r.json()) as { Items?: BaseItemDto[] }).Items ?? []) : [];
+      all = [it, ...eps.filter((e) => e.Id !== it.Id)];
+    }
+    const langs = (x: BaseItemDto, type: 'Audio' | 'Subtitle') => (x.MediaStreams ?? []).filter((s) => s.Type === type).map((s) => streamLang(s, type === 'Audio' ? 'audio' : 'sub'));
+    return all.filter((x) => x.Path && lacksLanguage(langs(x, 'Audio'), langs(x, 'Subtitle'), yours)).map((x) => x.Path!);
   }
 
   /** one Jellyfin item with what the language requests need (the subtitle downloader's ids, the companion's file) */

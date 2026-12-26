@@ -13,6 +13,7 @@ import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
+import { OtherCopyRow } from '../components/OtherCopyRow';
 import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
@@ -581,6 +582,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               <span>{listed ? 'Remove from My List' : 'Add to My List'}</span>
               <Icon name={listed ? 'check' : 'plus'} size={20} />
             </Focusable>
+            {t.audioLangCodes && <OtherCopyRow itemId={nextEp?.jellyfinId ?? t.jellyfinId} audio={t.audioLangCodes} subtitles={t.subtitleLangCodes} />}
             {notifier && (notifying || onWay || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
               <Focusable className={`tmenu-row${notifying ? ' on' : ''}`} label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'} selected={notifying} onEnter={toggleNotify} testId="menu-notify">
                 <span>{notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}</span>

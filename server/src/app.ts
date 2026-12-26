@@ -75,7 +75,8 @@ import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { ArticleProbe } from './pipeline/article-probe';
-import { Healer, healerConfigFromEnv } from './pipeline/healer';
+import { CopySwap, requestFor } from './pipeline/copy-swap';
+import { Healer, healerConfigFromEnv, type LibFile } from './pipeline/healer';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
 import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
@@ -1389,6 +1390,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };
   });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
+  let copySwap: CopySwap | undefined;
   const audioLang = (l: unknown) => {
     const v = String(l ?? '').trim().toLowerCase();
     if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(v)) throw new HttpError(400, 'bad language');
@@ -1401,6 +1403,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
     session(req);
     return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
+  });
+  // "..." menu > Get another copy: this one has nothing in the viewer's language (pipeline/copy-swap.ts)
+  app.post<{ Params: { id: string } }>('/api/other-copy/:id', async (req) => {
+    const s = session(req);
+    if (!copySwap) throw new HttpError(503, 'Radarr or Sonarr is not set up on this server');
+    return copySwap.start(req.params.id, catalog.viewerLangs(s.userId));
+  });
+  app.get<{ Params: { id: string } }>('/api/other-copy/:id', async (req) => {
+    session(req);
+    return copySwap?.status(req.params.id) ?? { status: 'none' };
   });
   // "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (pipeline/subrequests.ts)
   app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
@@ -1998,6 +2010,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     app.decorate('verifier', verifier);
+    copySwap = new CopySwap({
+      lacking: (id, yours) => cat.copiesLacking(id, yours),
+      fileFor: async (p) => proven?.fileFor(p),
+      releaseOf: async (f) => (await healer.grabbedEntry(f))?.sourceTitle,
+      grab: async (f, from, yours, beforeGrab) => {
+        const o = await swapSearch(f, yours, { from, beforeGrab });
+        return o?.action === 'grabbed';
+      },
+      drop: (f) => healer.dropFile(f),
+      refill: (f, yours) => swapSearch(f, yours),
+      audit: (target, ok, detail) => cat.state.audit.add({ actor: 'copy-swap', actorName: 'Get another copy', action: 'copy.swap', target, ok, detail }),
+    });
+    const swapSearch = async (f: LibFile, yours: string[], swap?: { from: string; beforeGrab: () => Promise<boolean> }) => {
+      const inst = arrs.find((a) => a.name === f.app);
+      return inst && cat.prefilter.searchAndGrab({ ...(await requestFor(fetchImpl, inst, f, yours)), ...(swap ? { swap } : {}) });
+    };
     const healFile = async (f: Parameters<Healer['heal']>[0], reason: string) => {
       await healer.heal(f, reason);
       void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);

@@ -279,6 +279,11 @@ export interface PrefilterRequest {
   bothAudio?: boolean;
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
+  /**
+   * "Get another copy" (copy-swap.ts): the title has a file, named `from`, and only a copy made for its viewers and at most one resolution
+   * step lower may replace it. `beforeGrab` takes the old file out once such a copy is known to be there; false = grab nothing.
+   */
+  swap?: { from: string; beforeGrab: () => Promise<boolean> };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
   stillWanted?: () => Promise<boolean>;
   /** when this search began (set by searchAndGrab): a grab the arr itself made since then means it is already downloading */
@@ -294,6 +299,15 @@ export const marketOf = (req: { lang?: PrefilterRequest['lang'] }): Market | und
   const yours = l.yours?.length ? l.yours : ['en'];
   return { original: l.original, yours: l.want && langCode(l.want) !== langCode(l.original) ? [...yours, l.want] : yours };
 };
+
+/** may this copy replace the one here (PrefilterRequest.swap)? */
+const fitsSwap = (req: PrefilterRequest, title: string): boolean => {
+  if (!req.swap) return true;
+  const m = marketOf(req);
+  return title.trim().toLowerCase() !== req.swap.from.trim().toLowerCase() && !(m && madeForElsewhere(title, m)) && goodInstead(title, req.swap.from);
+};
+/** refused by the arr only because the title already has a file, which is about to go */
+const onlyHasFile = (r: ArrRelease): boolean => r.downloadAllowed !== false && !!r.rejections?.length && r.rejections.every((x) => /^existing file/i.test(String(x)));
 
 export type PrefilterOutcome = {
   /** true: a release was grabbed (or, in dry mode, would have been) and the caller must NOT start the automatic search */
@@ -805,6 +819,10 @@ export class ReleasePrefilter {
         this.audit('release.prefilter.shelf', req.label, true, { app: req.app, added: known.length, titles: known.slice(0, 4).map((k) => k.title.slice(0, 100)) });
       }
     }
+    if (req.swap) {
+      cands = cands.filter((c) => fitsSwap(req, c.title));
+      if (!cands.length) return { lastErr: 'no copy that suits these viewers better' };
+    }
     // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
     if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
     // copies packed for another country's viewers go behind the ones that can stand in for them (a French anime copy: 26 Dec 2026)
@@ -852,6 +870,8 @@ export class ReleasePrefilter {
         if (!order.length) return { sel, lastErr: 'every copy left sits on an indexer that refuses NZB downloads right now' };
       }
     }
+    // a file that plays is given up only for a copy that was seen on Usenet
+    if (req.swap && sel && tri?.cfg.mode === 'on' && !sel.pick) return { sel, lastErr: 'no copy could be checked' };
     let lastErr = '';
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
@@ -865,6 +885,7 @@ export class ReleasePrefilter {
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
         if (v?.refused) { lastErr = 'its indexer refuses NZB downloads right now'; continue; }
       }
+      if (req.swap && !(await req.swap.beforeGrab().catch(() => false))) return { ...(sel ? { sel } : {}), lastErr: 'the old file stays' };
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
       if (r !== 'ok') {
@@ -953,7 +974,7 @@ export class ReleasePrefilter {
       const known = ledger && lscope ? ledger.goodFor(req.app, lscope, item) : undefined;
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
       // (a copy made for another country's viewers is not simply taken again: the search below looks for a better one first)
-      if (known && !away(known.title) && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
+      if (known && !req.swap && !away(known.title) && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
         if (pushed && req.kind === 'radarr') void this.oneGrabAfterPush(req).catch(() => undefined);
         if (pushed) {
@@ -1045,7 +1066,7 @@ export class ReleasePrefilter {
         src.forEach((r, rank) => {
           if (!r?.guid || typeof r.indexerId !== 'number') return;
           // the quality profile, cutoff, language and blocklist stay Sonarr's call: a release its decision engine rejects is never grabbed
-          if (r.rejected === true || r.approved === false || r.downloadAllowed === false) return;
+          if ((r.rejected === true || r.approved === false || r.downloadAllowed === false) && !(req.swap && onlyHasFile(r))) return;
           if (String(r.protocol ?? '').toLowerCase() !== 'usenet') return;
           if (req.kind === 'sonarr' && r.fullSeason) return;
           const title = (r.title ?? '').trim();
@@ -1169,8 +1190,9 @@ export class ReleasePrefilter {
         const base = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         // an indexer was out: the status says so (not "taken down") and the watch searches again as soon as it is back
         const rungsNoted = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
-        this.d.notFound?.note(nfKey, rungsNoted);
-        if (!down?.length) {
+        // (a title that has a file and only looked for a better one is not missing)
+        if (!req.swap) this.d.notFound?.note(nfKey, rungsNoted);
+        if (!down?.length && !req.swap) {
           // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
           const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
           const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = paused?.length ? {} : allBroken
