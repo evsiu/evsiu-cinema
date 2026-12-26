@@ -171,6 +171,23 @@ jobs:
           & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
           wsl -d evsiu -u root --exec bash /mnt/c/check.sh; if ($LASTEXITCODE) { $bad = 1 }
           exit $bad
+      # A runner can't be turned off and on. This is what a night leaves behind: signing out ended the task, Linux is gone, and the port
+      # still points at yesterday's address. The task then starts as signing in starts it.
+      - name: Turned off for the night, signed in the next morning
+        run: |
+          $task = Get-ScheduledTask 'evsiu Media'
+          $bad = 0
+          $on = $task.Triggers | Where-Object { $_.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger' -and $_.Enabled }
+          if (-not $on -or $task.State -eq 'Disabled') { 'NO  nothing starts it at sign-in'; $bad = 1 }
+          Stop-ScheduledTask 'evsiu Media'
+          wsl --shutdown
+          netsh interface portproxy set v4tov4 listenaddress=0.0.0.0 listenport=8095 connectaddress=10.99.99.99 connectport=8095
+          Start-Sleep 20
+          if ((wsl --list --running) -match 'evsiu') { 'NO  Linux still runs: this proves nothing'; $bad = 1 }
+          Start-ScheduledTask 'evsiu Media'
+          Start-Sleep 240
+          & tests/install-e2e/windows.ps1; if ($LASTEXITCODE) { $bad = 1 }
+          exit $bad
       # (the daily run installs the newest release, which only has this once it ships)
       - name: Freeze the app, does it come back by itself?
         if: github.event_name == 'push' || github.event_name == 'pull_request'
