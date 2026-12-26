@@ -31,6 +31,11 @@ export function TabBar() {
   const nav = useNavigate();
   const { profile, source, toast } = useApp();
   const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    // (the Back button lives outside the bar and moves up into the logo's place)
+    document.documentElement.classList.toggle('page-scrolled', scrolled);
+    return () => document.documentElement.classList.remove('page-scrolled');
+  }, [scrolled]);
   const [, tick] = useState(0);
   const seen = useRef<string | null>(null);
   const unread = source.notifications().filter((n) => !n.read).length;
@@ -80,11 +85,6 @@ export function TabBar() {
     io.observe(s);
     return () => (io.disconnect(), s.remove());
   }, []);
-  useEffect(() => {
-    // (the Back button lives outside the bar and moves up into the logo's place)
-    document.documentElement.classList.toggle('page-scrolled', scrolled);
-    return () => document.documentElement.classList.remove('page-scrolled');
-  }, [scrolled]);
   // a switch that waits for its page (nav/pageFade.ts) marks the new tab at once: the press answers in the same frame
   const pending = useSyncExternalStore(subscribePending, fadePending, () => null);
   const here = pending ?? loc.pathname;

@@ -9,6 +9,7 @@ const SIZES = [
   { name: 'phone', w: 390, h: 844, q: 'glass=full&' },
   { name: 'phone, simple look', w: 390, h: 844, q: 'glass=lite&' },
   { name: 'TV', w: 1920, h: 1080, q: 'layout=tv&' },
+  { name: 'TV with a 1280 page', w: 1280, h: 720, q: 'layout=tv&' },
   { name: 'Fire TV', w: 960, h: 540, q: 'layout=tv&' },
 ] as const;
 
