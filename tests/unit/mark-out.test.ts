@@ -1,4 +1,4 @@
-// Play on a film that is still in cinemas: refused before anything reaches Seerr, on every install (26 Dec 2026)
+// "It's already out": a wrong date is corrected and the fetch starts; a film that is only in cinemas is not (26 Dec 2026)
 import { describe, expect, it, vi } from 'vitest';
 import { ReleaseBook } from '../../server/src/arr/release-book';
 import { LiveCatalog } from '../../server/src/catalog/catalog';
@@ -17,43 +17,19 @@ function mk(details: Record<string, unknown>, radarr?: RadarrMovieDates) {
     prefilterMovie: async () => undefined, touchHome: nop, status: async () => 'asked', getEpisode, requestOnce: { run: (_k: string, f: () => unknown) => ({ p: f(), shared: false }) },
   });
   const who = (isKids = false) => ({ userId: 'u', profile: { name: 'P', isKids } });
-  return { createRequest, getEpisode, ask: () => proto.requestNow!.call(self, who(), 'tmdb-movie-5'), mark: (id = 'tmdb-movie-5', ep?: string, kids = false) => proto.markOut!.call(self, who(kids), id, ep) };
+  return { createRequest, getEpisode, mark: (id = 'tmdb-movie-5', ep?: string, kids = false) => proto.markOut!.call(self, who(kids), id, ep) };
 }
 const list = (...x: [number, number][]) => ({ results: [{ iso_3166_1: 'US', release_dates: x.map(([type, d]) => ({ type, release_date: day(d) })) }] });
-
-describe('a request for a film', () => {
-  it('in cinemas only: no request, and the answer says when', async () => {
-    const t = mk({ releaseDate: day(-8).slice(0, 10), releases: list([3, -8], [4, 60]) });
-    expect(await t.ask()).toMatchObject({ availability: { state: 'ondemand' }, event: { stage: 'not-released', message: expect.stringMatching(/^Still only in cinemas\. Home release /) } });
-    expect(t.createRequest).not.toHaveBeenCalled();
-  });
-  it('Radarr has a later date but it is out digitally: asked for', async () => {
-    const t = mk({ releases: list([3, -60], [4, -8]) }, { isAvailable: false, digitalRelease: day(30) });
-    expect(await t.ask()).toBe('asked');
-  });
-  it('Radarr knows it is not out: refused the same way', async () => {
-    const t = mk({ releases: list([3, -8]) }, { isAvailable: false, inCinemas: day(-8) });
-    expect(await t.ask()).toMatchObject({ event: { stage: 'not-released' } });
-    expect(t.createRequest).not.toHaveBeenCalled();
-  });
-  it('out for home viewing: asked for as before', async () => {
-    const t = mk({ releaseDate: day(-60).slice(0, 10), releases: list([3, -60], [4, -1]) });
-    expect(await t.ask()).toBe('asked');
-    expect(t.createRequest).toHaveBeenCalledOnce();
-  });
-});
 
 describe('"It’s already out"', () => {
   it('a missing date: the film counts as out and is asked for at once', async () => {
     const t = mk({ releases: { results: [] } }, { status: 'announced', isAvailable: false });
-    expect(await t.ask()).toMatchObject({ event: { stage: 'not-released' } });
     expect(await t.mark()).toEqual({ out: true });
     expect(t.createRequest).toHaveBeenCalledOnce();
   });
   it('still only in cinemas: refused, says so, asks for nothing', async () => {
     const t = mk({ releases: list([3, -8]) }, { status: 'inCinemas', inCinemas: day(-8) });
     expect(await t.mark()).toEqual({ out: false, message: 'Still only in cinemas' });
-    expect(await t.ask()).toMatchObject({ event: { stage: 'not-released' } });
     expect(t.createRequest).not.toHaveBeenCalled();
   });
   it('an episode is asked for at once; a kids profile cannot mark', async () => {
@@ -61,5 +37,10 @@ describe('"It’s already out"', () => {
     expect(await t.mark('tmdb-tv-6', 'tmdbep-6-1-2')).toEqual({ out: true });
     expect(t.getEpisode).toHaveBeenCalledOnce();
     await expect(t.mark('tmdb-tv-6', 'tmdbep-6-1-2', true)).rejects.toThrow('kids');
+  });
+  it('no source answers: nothing is marked, the person is asked to try again', async () => {
+    const t = mk(undefined as never);
+    await expect(t.mark()).rejects.toThrow('Try again');
+    expect(t.createRequest).not.toHaveBeenCalled();
   });
 });

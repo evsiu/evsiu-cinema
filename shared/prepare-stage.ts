@@ -67,7 +67,7 @@ export interface ArrSnapshot {
   /** the latest search command that covers this movie / series (episode scope: this episode) */
   search?: ArrCommand;
   /** the title / episode cannot exist on any indexer yet (release-gate.ts): Radarr isAvailable=false, or a Sonarr air day ahead */
-  unreleased?: { date?: string; label?: string };
+  unreleased?: { date?: string };
   /** the snapshot is scoped to one episode (queue / history / search were filtered to it) */
   episodeScoped?: boolean;
   /** the BFF is grabbing the next live copy right now, after this one failed (grab-follow.ts): never "no copy" meanwhile */
@@ -177,7 +177,7 @@ function stageFromArrCore(s: ArrSnapshot): StageResult | null {
   // grabbed, not in the queue yet (the download client is taking it)
   if (grabbed && (!failed || t(failed.date) < t(grabbed.date))) return { stage: 'grabbed', message: 'Source chosen · starting', progress: 0.28, stalled: false };
   // not released yet: nothing to look for, nothing failed, nothing to retry by hand. Honest and calm; it moves on by itself on the day
-  if (s.unreleased) return { stage: 'not-released', message: s.unreleased.label ?? notReleasedMessage(s.unreleased.date), progress: 0.1, stalled: false };
+  if (s.unreleased) return { stage: 'not-released', message: notReleasedMessage(s.unreleased.date), progress: 0.1, stalled: false };
   // a copy came up incomplete on Usenet and Sonarr/Radarr has not queued the next one yet: say so, with the real count
   const searchRunning = !!s.search && (s.search.status === 'queued' || s.search.status === 'started');
   if (failed && !searchRunning && s.now - Math.max(t(failed.date), t(s.search?.ended)) > NO_RELEASE_AFTER_MS) {

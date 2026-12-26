@@ -160,29 +160,6 @@ describe('known low-quality groups (12 Dec 2026, Clayface)', () => {
   });
 });
 
-describe('a film still in cinemas (26 Dec 2026)', () => {
-  const soon = () => new Date(Date.now() - 8 * 86_400_000).toISOString();
-  it('nothing is searched or grabbed, whatever Radarr\'s own availability setting says; not by its automatic search either', async () => {
-    for (const minimumAvailability of ['announced', 'inCinemas', 'released']) {
-      w.movies.set(55, { minimumAvailability, isAvailable: true, inCinemas: soon() });
-      w.add(55, { title: 'Old.Film.2019.2160p.WEB-DL-GRP' });
-      const { pf } = build();
-      expect(await pf.searchAndGrab(MOVIE)).toMatchObject({ handled: true, action: 'skipped', reason: 'not released yet' });
-      await pf.autoSearch(MOVIE);
-      expect(await pf.replaceNext(MOVIE)).toMatchObject({ handled: true, via: 'none' });
-    }
-    expect(w.grabbed).toHaveLength(0);
-    expect(w.prowlarrSearches).toHaveLength(0);
-    expect(w.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
-  });
-  it('the same film is fetched once its home release has come', async () => {
-    w.movies.set(55, { minimumAvailability: 'released', inCinemas: soon(), digitalRelease: soon() });
-    const r = w.add(55, { title: 'Old.Film.2019.2160p.WEB-DL-GRP' });
-    expect((await build().pf.searchAndGrab(MOVIE)).action).toBe('grabbed');
-    expect(w.grabbed.map((g) => g.guid)).toEqual([r.guid]);
-  });
-});
-
 describe('best available (12 Dec 2026, Edison: an old film that only exists in bad quality)', () => {
   const NW = (q: string) => [`${q} is not wanted in profile`];
   it('only DVD / 720p copies: the 720p one is checked live and grabbed, flagged lowerQuality', async () => {
@@ -211,6 +188,13 @@ describe('best available (12 Dec 2026, Edison: an old film that only exists in b
   it('films whose own name is one of the short tags are not mistaken for one', () => {
     for (const title of ['Cam.2018.1080p.NF.WEB-DL.DDP5.1.x264-NTG', 'TS.2019.2160p.WEB-DL-GRP', '1917.2019.2160p.UHD.BluRay-GRP', 'Cam 1080p WEB-DL']) expect(theatreCopy({ title }), title).toBe(false);
     for (const title of ['Cam.2018.1080p.HDTS.x264-X', 'A Film (2026) 1080p TELESYNC', 'A.Film.2026.TS.x264-X', 'A.Film.2026.HQ.CAM-X']) expect(theatreCopy({ title }), title).toBe(true);
+  });
+
+  it('a good copy beside a recording is the one taken', async () => {
+    w.add(55, { title: 'Old.Film.2019.2160p.HDCAM.x265-X', qualityWeight: 99 });
+    const good = w.add(55, { title: 'Old.Film.2019.1080p.WEB-DL-GRP' });
+    await build().pf.searchAndGrab(MOVIE);
+    expect(w.grabbed.map((g) => g.guid)).toEqual([good.guid]);
   });
 
   it('a dead 720p is skipped for the live DVD copy; a live allowed 1080p always wins', async () => {

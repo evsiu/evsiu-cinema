@@ -1806,8 +1806,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const prowlarr = process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined;
       const probe = async (r: GapRecord): Promise<ProbeAnswer | undefined> => {
         if (!hedge?.enabled || !triage?.enabled) return undefined;
-        // not out for home viewing: no copy is looked for
-        if (r.kind === 'movie' && r.tmdbId && (await cat.homeGate(r.tmdbId)).unreleased) return undefined;
         const res = await hedge.search(r.q, 'gaps');
         let hits: Hit[] = res.hits;
         if (!res.complete) hits = [...hits, ...(await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((ok) => setTimeout(() => ok([]), 25_000).unref())]))];
@@ -1832,7 +1830,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       };
       const gaps = new GapBook({
         probe,
-        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : async (r) => (r.kind === 'movie' && r.tmdbId && (await cat.homeGate(r.tmdbId)).unreleased ? undefined : binsearchLookup(r, fetchImpl)),
+        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, fetchImpl),
         sources: async () => {
           if (!prowlarr) return undefined;
           const res = await fetchImpl(`${prowlarr.url}/api/v1/indexer`, { headers: { 'X-Api-Key': prowlarr.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });

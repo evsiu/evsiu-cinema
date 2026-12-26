@@ -9,7 +9,7 @@ export interface BookStore {
 export interface Refusal {
   key: string;
   title?: string;
-  /** what asked: 'request', 'prefilter', ... */
+  /** where it was refused: 'page', 'search', 'sweep', 'mark' */
   by: string;
   at: string;
   rule: string;
@@ -86,11 +86,13 @@ export class ReleaseBook {
 
   // ---------- why a title was refused ----------
   refused(key: string, by: string, v: FilmVerdict, title?: string): Refusal {
-    const r: Refusal = { key, ...(title ? { title } : {}), by, at: new Date(this.now()).toISOString(), rule: v.rule, why: ruleText(v.rule), ...(v.date && !v.guess ? { date: v.date } : {}), canMark: !!v.canMark, sources: v.sources };
+    const r: Refusal = { key, ...(title ? { title } : {}), by, at: new Date(this.now()).toISOString(), rule: v.rule, why: ruleText(v.rule), ...(v.date ? { date: v.date } : {}), canMark: !!v.canMark, sources: v.sources };
+    const old = this.refusals.get(key);
     this.refusals.delete(key);
     this.refusals.set(key, r);
     if (this.refusals.size > REFUSALS) this.refusals.delete(this.refusals.keys().next().value as string);
-    this.put(`no:${key}`, r);
+    // a page opened again and again writes nothing new
+    if (!old || old.rule !== r.rule || old.by !== r.by || JSON.stringify(old.sources) !== JSON.stringify(r.sources)) this.put(`no:${key}`, r);
     return r;
   }
   view(): { refused: Refusal[]; marked: { key: string; at: string }[] } {

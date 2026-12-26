@@ -21,9 +21,6 @@
 import { lstat, open, realpath, stat } from 'node:fs/promises';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
-import type { RadarrMovieDates } from '../../../shared/release-gate';
-import { releasedMovieIds } from '../arr/home-release';
-import { sharedReleaseBook } from '../arr/release-book';
 import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
 import { degradedReason, type DegradedDetector } from './degraded';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
@@ -526,8 +523,8 @@ export class Healer {
     for (const id of ids) {
       if (busy.has(id)) continue;
       let gone = false;
-      const it = await this.call<{ monitored?: boolean; hasFile?: boolean; tmdbId?: number } & RadarrMovieDates>(inst.e, 'GET', ep ? `/api/v3/episode/${id}` : `/api/v3/movie/${id}`).catch((err: { status?: number }) => { gone = err?.status === 404; return undefined; });
-      if (gone || (!ep && sharedReleaseBook().film(it?.tmdbId, it, now).unreleased)) continue;
+      const it = await this.call<{ monitored?: boolean; hasFile?: boolean }>(inst.e, 'GET', ep ? `/api/v3/episode/${id}` : `/api/v3/movie/${id}`).catch((err: { status?: number }) => { gone = err?.status === 404; return undefined; });
+      if (gone) continue;
       if (!it || (it.monitored !== false && !it.hasFile)) out.push(id);
     }
     return out;
@@ -544,7 +541,6 @@ export class Healer {
       if (!left.length) return;
       ids = left;
     }
-    if (name === 'MoviesSearch' && !(ids = await releasedMovieIds(this.fetchImpl, inst.e, ids, this.now())).length) return;
     const budget = this.d.budget ?? sharedIndexerBudget();
     const t = budget.take('heal');
     if (!t.ok) {

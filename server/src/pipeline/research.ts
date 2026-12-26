@@ -356,7 +356,10 @@ export class Researcher {
       // not released yet: no try, no budget, no blocklist; the wanted sweeper searches it once it can exist
       await sharedReleaseBook().refresh(tmdbId);
       const g = sharedReleaseBook().film(tmdbId, m, this.now());
-      if (g.unreleased) return this.noteUnreleased(key, g, { key, kind: 'movie', tmdbId, arrId: m.id });
+      if (g.unreleased) {
+        sharedReleaseBook().refused(key, 'search', g);
+        return this.noteUnreleased(key, g, { key, kind: 'movie', tmdbId, arrId: m.id });
+      }
       this.unreleased.delete(key);
       const { live } = await this.cleanQueue(e, { movieIds: m.id }, (r) => r.movieId === m.id);
       if (live) return 'downloading';

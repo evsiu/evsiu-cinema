@@ -708,12 +708,6 @@ export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => 
  * A copy the profile refuses because its release group is on the LQ (known low-quality groups) list. Such copies are never fetched
  * (Edison, 12 Dec 2026: "if it's a known bad release group we shouldn't trust it"); the not-found answer only says they were skipped.
  */
-/**
- * Best available (12 Dec 2026, Edison: "what if a really old movie only has bad quality available?"): the profile allows 1080p / 2160p only,
- * so a film or show that exists only as DVD / 720p / an un-allowed 1080p source had every copy refused and the person was told "not found"
- * (or "taken down" once the few allowed copies were gone). A copy refused for its quality alone may be taken, but only as the ladder's last
- * rung (nothing allowed is alive) and never a disc image, an upscale or a known low-quality group. Highest resolution first.
- */
 /** filmed in a cinema, or a leaked pre-release screener: Radarr's own source names, and the tags such copies carry */
 const THEATRE_QUALITY = /^(CAM|TELESYNC|TELECINE|WORKPRINT|DVDSCR|REGIONAL)$/i;
 const THEATRE_TAG = /\b(HD|HQ)?CAM(RIP)?\b|\b(HD)?TS(RIP)?\b|TELESYNC|\b(HD)?TC\b|TELECINE|\b(DVD|BD|WEB)?SCR(EENER)?\b|\bPDVD\b|\bPREDVD(RIP)?\b|\bWORKPRINT\b/i;
@@ -732,6 +726,12 @@ export function theatreCopy(r: Pick<ArrRelease, 'title' | 'quality'>): boolean {
   return !!year && THEATRE_TAG.test(t.slice(year.index + 4));
 }
 
+/**
+ * Best available (12 Dec 2026, Edison: "what if a really old movie only has bad quality available?"): the profile allows 1080p / 2160p only,
+ * so a film or show that exists only as DVD / 720p / an un-allowed 1080p source had every copy refused and the person was told "not found"
+ * (or "taken down" once the few allowed copies were gone). A copy refused for its quality alone may be taken, but only as the ladder's last
+ * rung (nothing allowed is alive) and never a disc image, an upscale or a known low-quality group. Highest resolution first.
+ */
 export function bestAvailable(r: ArrRelease): boolean {
   if (r.rejected !== true || r.downloadAllowed === false) return false;
   if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet') return false;

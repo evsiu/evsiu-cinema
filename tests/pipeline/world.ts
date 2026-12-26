@@ -73,8 +73,6 @@ export class World {
   grabbed: { guid: string; via: 'release' | 'push'; at: number; itemId?: number }[] = [];
   blocklist: { sourceTitle: string; episodeIds?: number[]; movieId?: number; message?: string; date?: string }[] = [];
   history: Record<string, unknown>[] = [];
-  /** what the fake Radarr says about a film (dates); one not listed here has none, so it counts as out */
-  movies = new Map<number, Record<string, unknown>>();
   /** route knobs */
   searchDelayMs = 0;
   searchFails = false;
@@ -139,8 +137,6 @@ export class World {
     const body = init?.body ? JSON.parse(init.body) : undefined;
     this.calls.push({ at: this.now(), method, path: u.pathname, query: u.search, body, host: u.host });
     const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
-    const film = /\/api\/v3\/movie\/(\d+)$/.exec(new URL(url).pathname);
-    if (film) return new Response(JSON.stringify({ id: Number(film[1]), monitored: true, hasFile: false, ...this.movies.get(Number(film[1])) }), { status: 200 });
     if (u.host === 'prowlarr:9696' && /\/download$/.test(u.pathname)) {
       const rel = [...this.releases.values()].find((r) => u.searchParams.get('link') === r.dl.split('link=')[1]!.split('&')[0]);
       this.nzbFetches++;

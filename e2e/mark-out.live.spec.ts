@@ -24,9 +24,9 @@ test('a film with a wrong date: one press opens the waiting screen', async ({ pa
   expect(asked).toEqual([{ titleId: 'tmdb-movie-900001' }]);
 });
 
-test('still only in cinemas: said plainly, nothing to press', async ({ page }) => {
-  await open(page, film({ label: 'Still only in cinemas', cinemas: true }), {}, FILM);
-  await expect(page.getByTestId('title-unreleased')).toHaveText(/Still only in cinemas/);
+test('a film the sources agree is not out: no button', async ({ page }) => {
+  await open(page, film({ label: 'Not released yet — Sep 28, 2031', until: '2031-09-28' }), {}, FILM);
+  await expect(page.getByTestId('title-unreleased')).toHaveText(/Not released yet/);
   await expect(page.getByTestId('title-mark-out')).toHaveCount(0);
 });
 

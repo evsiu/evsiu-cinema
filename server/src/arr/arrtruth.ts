@@ -94,7 +94,7 @@ export class ArrTruth {
           const m = new Map<number, Verdict>();
           for (const x of list) if (x.tmdbId) m.set(x.tmdbId, x.hasFile || queued.has(x.id) || x.monitored ? 'active' : 'stopped');
           for (const x of list) if (x.tmdbId) movieFiles.set(x.tmdbId, !!x.hasFile);
-          for (const x of list) if (x.tmdbId) movieDates.set(x.tmdbId, { isAvailable: x.isAvailable, status: x.status, inCinemas: x.inCinemas, digitalRelease: x.digitalRelease, physicalRelease: x.physicalRelease, hasFile: x.hasFile });
+          for (const x of list) if (x.tmdbId) movieDates.set(x.tmdbId, { isAvailable: x.isAvailable, minimumAvailability: x.minimumAvailability, status: x.status, inCinemas: x.inCinemas, digitalRelease: x.digitalRelease, physicalRelease: x.physicalRelease, hasFile: x.hasFile });
           for (const x of list) if (x.tmdbId && x.hasFile && x.movieFile?.mediaInfo) movieBadges.set(x.tmdbId, badgesFromArr(x.movieFile.mediaInfo));
           return m;
         })().catch(() => null)

@@ -43,12 +43,6 @@ describe('shared helpers', () => {
     expect(unreleasedLabel({ unreleased: u }, NOW)).toBe('x');
     expect(unreleasedLabel({ unreleased: u }, Date.parse('2027-01-01T00:00:00Z'))).toBe('');
   });
-  it('still only in cinemas is said plainly, and a guessed date is never shown', () => {
-    expect(unreleasedFrom({ unreleased: true, date: '2026-12-25', rule: 'only-in-cinemas' })).toEqual({ until: '2026-12-25', label: 'Still only in cinemas. Home release Dec 25, 2026', cinemas: true });
-    const guess = unreleasedFrom({ unreleased: true, date: '2026-12-25', guess: true, rule: 'only-in-cinemas' })!;
-    expect(guess).toEqual({ label: 'Still only in cinemas', cinemas: true });
-    expect(comingBadge({ unreleased: guess }, NOW)).toBe('In cinemas');
-  });
   it('comingBadge / tmdbUnreleased', () => {
     expect(comingBadge({ unreleased: { label: 'x' } }, NOW)).toBe('Coming soon');
     expect(comingBadge({}, NOW)).toBe('');

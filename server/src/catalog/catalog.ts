@@ -1864,12 +1864,8 @@ export class LiveCatalog {
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = pickTitleCrew(d.credits?.crew ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : 'Production', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
-        // in cinemas but not out for home viewing: the page says so instead of offering Play
-        if (base.availability.state !== 'ready' && base.availability.state !== 'partial') {
-          const { unreleased: _u, ...rest } = base;
-          const u = unreleasedFrom(await this.homeGate(pid.tmdbId, s.seerrUserId, d));
-          base = u ? { ...rest, unreleased: u } : rest;
-        }
+        // every source's dates, so one wrong date does not decide alone (releaseGate reads them just below)
+        this.releases.noteFilm(pid.tmdbId, this.factsOf(d));
         collection = d.collection?.name;
         collectionTmdb = d.collection?.id;
         // two items for one TMDB id: the title page is about the one Seerr points at
@@ -1931,7 +1927,11 @@ export class LiveCatalog {
       base = { ...base, unreleased: undefined, jellyfinId: jfItem.Id, availability: { state: 'ready' }, badges: local.badges, user: local.user, addedOn: local.addedOn, cert: base.cert ?? local.cert, runtimeMin: base.runtimeMin ?? local.runtimeMin };
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
-    if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    if (!jfItem && pid.src === 'tmdb') {
+      const truth = await this.truth.index().catch(() => null);
+      base = this.truthify(base, truth);
+      if (pid.kind === 'movie' && base.unreleased) this.releases.refused(`movie:${pid.tmdbId}`, 'page', this.releases.film(pid.tmdbId, this.truth.releaseDates(truth, pid.tmdbId)), base.title);
+    }
     // a copy Jellyfin never probed (on-demand files on the streaming mount; every series item): Radarr / Sonarr's read of the
     // file(s) gives the 4K / Dolby Vision / Atmos labels. A real Jellyfin read wins; a page without a copy gets none.
     if (base.tmdbId && (base.availability.state === 'ready' || base.availability.state === 'partial') && noQualityBadges(base.badges)) {
@@ -3045,12 +3045,6 @@ export class LiveCatalog {
     this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
-    // still in cinemas (or not even there): nothing is asked for, on any install, whatever Seerr's or Radarr's own settings allow
-    const gate = await this.homeGate(pid.tmdbId, s.seerrUserId);
-    if (gate.unreleased) {
-      this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.not-released', target: titleId, ok: true, detail: { ...this.releases.refused(`movie:${pid.tmdbId}`, 'request', gate) } });
-      return this.notReleasedStatus(titleId, gate);
-    }
     const actor = await this.seerrActor(s);
     // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
     // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
@@ -3094,11 +3088,8 @@ export class LiveCatalog {
     return this.status(s, titleId);
   }
 
-  /**
-   * Is this film out for home viewing? Radarr's dates, TMDB's release list and the streaming services, read together (filmVerdict).
-   * Without either answer it passes here: the pre-filter asks Radarr again before anything is searched.
-   */
-  async homeGate(tmdbId: number, seerrUserId?: number, details?: SeerrMovieDetails): Promise<FilmVerdict> {
+  /** is this film out? The usual gate, then Radarr's dates, TMDB's release list and the streaming services read together (filmVerdict) */
+  private async filmGate(tmdbId: number, seerrUserId?: number, details?: SeerrMovieDetails): Promise<FilmVerdict> {
     const radarr = this.truth.releaseDates(await this.truth.index().catch(() => null), tmdbId);
     const d = details ?? ((this.seerr ? await this.seerrDetails('movie', tmdbId, seerrUserId).catch(() => undefined) : undefined) as SeerrMovieDetails | undefined);
     if (d) this.releases.noteFilm(tmdbId, this.factsOf(d));
@@ -3108,13 +3099,10 @@ export class LiveCatalog {
   private factsOf(d: SeerrMovieDetails) {
     return tmdbFacts(d.releaseDate, d.releases, d.watchProviders);
   }
-  private notReleasedStatus(titleId: string, gate: FilmVerdict): StatusResponse {
-    return { titleId, availability: { state: 'ondemand' }, event: { step: 'searching', stage: 'not-released', progress: 0.1, message: unreleasedFrom(gate)!.label }, jellyfinId: undefined };
-  }
 
   /**
    * "It's already out" on a title or episode whose listed date is wrong: remembered, and its fetch starts at once. A film every source shows is
-   * still only in cinemas (or not even there) stays refused, with the reason; nothing turns that off.
+   * still only in cinemas (or not even there) is not marked, and the answer says why.
    */
   async markOut(s: Session, titleId: string, episodeId?: string): Promise<MarkOutResult> {
     const pid = parseTitleId(titleId);
@@ -3123,11 +3111,11 @@ export class LiveCatalog {
     let key: string;
     if (pid.kind === 'movie') {
       key = `movie:${pid.tmdbId}`;
-      const gate = await this.homeGate(pid.tmdbId, s.seerrUserId);
-      if (gate.rule === 'no-answer') throw new HttpError(503, 'The release dates couldn’t be checked just now. Try again in a moment.');
-      if (gate.unreleased && !gate.canMark) {
+      const gate = await this.filmGate(pid.tmdbId, s.seerrUserId);
+      if (!gate.sources.length) throw new HttpError(503, 'The release dates couldn’t be checked just now. Try again in a moment.');
+      if (gate.cinemaOnly) {
         this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'release.mark-refused', target: titleId, ok: true, detail: { ...this.releases.refused(key, 'mark', gate) } });
-        return { out: false, message: unreleasedFrom(gate)!.label };
+        return { out: false, message: gate.rule === 'before-cinemas' ? 'It hasn’t reached cinemas yet' : 'Still only in cinemas' };
       }
       if (gate.unreleased) this.releases.mark(key);
     } else {
@@ -3227,10 +3215,6 @@ export class LiveCatalog {
       }
     }
     if (availability !== seerrSays) return { titleId, availability, event: { step: 'failed', progress: 0, message: `${arrName} isn’t fetching this one right now · it’s back to Get` }, jellyfinId: jfId };
-    if (pid.kind === 'movie' && !jfId && availability.state === 'ondemand') {
-      const gate = await this.homeGate(pid.tmdbId, s.seerrUserId, d as SeerrMovieDetails | undefined);
-      if (gate.unreleased) return this.notReleasedStatus(titleId, gate);
-    }
     // stuck in Searching while the page polls: ask the arr's indexers again (at most every 10 min, a few tries a day)
     // not in the first minutes after a request that went out: Seerr's search-on-add and the pre-filter are still working on it, and a third
     // search from here grabbed the same release again (8 Dec, Spider-Man: Into the Spider-Verse). A repeat press on a title already asked
@@ -3261,7 +3245,6 @@ export class LiveCatalog {
     this.healedAt.set(key, Date.now());
     try {
       await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
-      if (pid.kind === 'movie' && (await this.homeGate(pid.tmdbId, s.seerrUserId)).unreleased) return false;
       const gone = (e: { status?: number }) => (e.status === 404 ? undefined : Promise.reject(e));
       for (const r of (mi.requests ?? []) as { id?: number }[]) if (typeof r.id === 'number') await this.seerr.deleteRequest(r.id).catch(gone);
       await this.seerr.deleteMedia(mi.id).catch(gone);
@@ -3681,7 +3664,11 @@ export class LiveCatalog {
       if (idx.has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already in the library');
       const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
       if (!d) return skip('no details');
-      if ((await this.homeGate(pid.tmdbId, s.seerrUserId, d)).unreleased) return skip('not released yet');
+      if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) {
+        // looked for anyway only when a source shows it is out (or a person said so); Radarr's own "available" can mean "announced"
+        const g = await this.filmGate(pid.tmdbId, s.seerrUserId, d);
+        if (g.unreleased || g.rule === 'as-listed') return skip('not released yet');
+      }
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
@@ -4888,7 +4875,7 @@ export class LiveCatalog {
       if (!ep || ep.tmdb !== pid.tmdbId || !this.episodes.enabled) return 'skipped';
       target = ep.season;
       void season;
-    } else if (onNas || (await this.homeGate(pid.tmdbId, s.seerrUserId)).unreleased) return 'skipped';
+    } else if (onNas) return 'skipped';
     let p = this.prewarmers.get(s.userId);
     if (!p) {
       p = new Prewarmer(async (id, o) => {
@@ -5286,7 +5273,7 @@ export class LiveCatalog {
     if (!dates && !this.releases.knows(t.tmdbId)) return t;
     const u = unreleasedFrom(this.releases.film(t.tmdbId, dates));
     if (!u) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
-    return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label ? t : { ...t, unreleased: u };
+    return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label && t.unreleased.canMark === u.canMark ? t : { ...t, unreleased: u };
   }
 
   /** a title's arr state changed (removed, unmonitored, queue item deleted, or fetching again): drop what showed it */

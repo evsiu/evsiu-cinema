@@ -108,10 +108,8 @@ export type Rating = 'down' | 'up' | 'love';
 export interface Unreleased {
   /** the day it can exist (ISO YYYY-MM-DD), when known; the UI stops honouring it once that day has come (stale cached pages) */
   until?: string;
-  /** "Not released yet — Nov 20, 2026" / "Not released yet" / "Still only in cinemas" */
+  /** "Not released yet — Nov 20, 2026" / "Not released yet" */
   label: string;
-  /** every source says it is still only in cinemas */
-  cinemas?: boolean;
   /** the date may be wrong: the page offers "It’s already out" */
   canMark?: boolean;
 }

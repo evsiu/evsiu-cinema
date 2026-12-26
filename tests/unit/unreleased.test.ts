@@ -6,7 +6,7 @@ import { budgetConfigFromEnv, SharedIndexerBudget } from '../../server/src/pipel
 import { Researcher, type ResearchConfig } from '../../server/src/pipeline/research';
 import { WantedList, WantedSweeper, wantedConfigFromEnv, type WantedConfig } from '../../server/src/pipeline/wanted';
 import { isNotReleased, stageFromArr, withStage, type ArrSnapshot } from '../../shared/prepare-stage';
-import { airsLaterToday, episodeGate, formatReleaseDate, movieGate, notReleasedMessage, tmdbDateGate, tmdbHomeGate } from '../../shared/release-gate';
+import { airsLaterToday, episodeGate, formatReleaseDate, movieGate, notReleasedMessage, tmdbDateGate } from '../../shared/release-gate';
 import type { PrepareEvent } from '../../shared/types';
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
@@ -16,36 +16,19 @@ const snap = (o: Partial<ArrSnapshot> = {}): ArrSnapshot => ({ app: 'radarr', kn
 describe('release gate', () => {
   it('Radarr isAvailable=false is unreleased; the date is the one that makes it available', () => {
     expect(movieGate({ isAvailable: false, minimumAvailability: 'released', inCinemas: day(-30), digitalRelease: day(20), physicalRelease: day(40) }, NOW)).toEqual({ unreleased: true, date: day(20).slice(0, 10) });
-    expect(movieGate({ isAvailable: false, minimumAvailability: 'inCinemas', inCinemas: day(5) }, NOW)).toEqual({ unreleased: true, date: day(95).slice(0, 10) });
+    expect(movieGate({ isAvailable: false, minimumAvailability: 'inCinemas', inCinemas: day(5) }, NOW)).toEqual({ unreleased: true, date: day(5).slice(0, 10) });
     expect(movieGate({ isAvailable: false }, NOW)).toEqual({ unreleased: true, date: undefined });
   });
-  it('a film still in cinemas is unreleased whatever the server\'s own availability setting says (Doomsday, 26 Dec 2026)', () => {
-    for (const minimumAvailability of ['announced', 'inCinemas', 'released', undefined]) {
-      expect(movieGate({ isAvailable: true, minimumAvailability, inCinemas: day(-10) }, NOW)).toEqual({ unreleased: true, date: day(80).slice(0, 10) });
-      expect(movieGate({ isAvailable: true, minimumAvailability, inCinemas: day(-10), digitalRelease: day(20) }, NOW)).toEqual({ unreleased: true, date: day(20).slice(0, 10) });
-      expect(movieGate({ isAvailable: true, minimumAvailability, inCinemas: day(-50), digitalRelease: day(-1) }, NOW).unreleased).toBe(false);
-    }
-    expect(movieGate({ isAvailable: true, status: 'announced' }, NOW).unreleased).toBe(true);
-  });
-  it('the same rule from TMDB\'s release list, for a film Radarr does not know', () => {
-    const rel = (...x: [number, number][]) => ({ results: [{ release_dates: x.map(([type, d]) => ({ type, release_date: day(d) })) }] });
-    expect(tmdbHomeGate(day(-10), rel([3, -10]), NOW)).toEqual({ unreleased: true, date: day(80).slice(0, 10) });
-    expect(tmdbHomeGate(day(-12), rel([1, -12], [3, -10], [4, 30]), NOW)).toEqual({ unreleased: true, date: day(30).slice(0, 10) });
-    expect(tmdbHomeGate(day(-10), rel([3, -10], [4, -1]), NOW).unreleased).toBe(false);
-    expect(tmdbHomeGate(day(-2), rel([6, -2]), NOW).unreleased).toBe(false); // a TV film
-    expect(tmdbHomeGate(day(-9000), rel([3, -9000]), NOW).unreleased).toBe(false); // an old film without a listed home release
-    expect(tmdbHomeGate(day(-10), undefined, NOW).unreleased).toBe(true); // nothing but a recent date: as likely the cinema date
-    expect(tmdbHomeGate(day(-200), undefined, NOW).unreleased).toBe(false);
-    expect(tmdbHomeGate(day(10), undefined, NOW).unreleased).toBe(true);
-  });
-  it('a file, or a missing row is never unreleased', () => {
+  it('isAvailable=true, a file, or a missing row is never unreleased', () => {
+    expect(movieGate({ isAvailable: true, digitalRelease: day(20) }, NOW).unreleased).toBe(false);
     expect(movieGate({ isAvailable: false, hasFile: true }, NOW).unreleased).toBe(false);
     expect(movieGate(undefined, NOW).unreleased).toBe(false);
   });
-  it('without isAvailable the dates decide', () => {
+  it('without isAvailable the dates decide, by minimumAvailability', () => {
     expect(movieGate({ minimumAvailability: 'released', inCinemas: day(-10) }, NOW)).toMatchObject({ unreleased: true }); // cinema-only: web release is ~90 days after
     expect(movieGate({ minimumAvailability: 'released', inCinemas: day(-100) }, NOW).unreleased).toBe(false);
     expect(movieGate({ minimumAvailability: 'released', digitalRelease: day(-1) }, NOW).unreleased).toBe(false);
+    expect(movieGate({ minimumAvailability: 'announced', inCinemas: day(60) }, NOW).unreleased).toBe(false);
     expect(movieGate({ minimumAvailability: 'inCinemas', inCinemas: day(3) }, NOW).unreleased).toBe(true);
   });
   it('episodes: a future airDateUtc without a file', () => {

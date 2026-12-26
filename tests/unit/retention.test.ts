@@ -41,7 +41,6 @@ describe('evict -> re-request -> resumes at the saved position', () => {
     const fetchImpl = (async (url: string, init?: { method?: string; body?: string }) => {
       const u = new URL(url);
       const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
-      if (u.pathname.startsWith('/api/v3/movie/')) return ok({ id: 11, monitored: true, hasFile: false });
       if (u.pathname === '/api/v3/blocklist') return ok({ records: [] });
       if (u.pathname === '/api/v3/history/movie') return ok([]);
       if (u.pathname === '/api/v3/history') return ok({ records: [] });
@@ -86,7 +85,6 @@ describe('evict -> re-request -> resumes at the saved position', () => {
       const u = new URL(url);
       calls.push({ method: init?.method ?? 'GET', path: u.pathname });
       const ok = (j: unknown) => new Response(JSON.stringify(j), { status: 200 });
-      if (u.pathname.startsWith('/api/v3/movie/')) return ok({ id: 11, monitored: true, hasFile: false });
       if (u.pathname === '/api/v3/blocklist') return ok({ records: [] });
       if (u.pathname === '/api/v3/history/movie') return ok([{ id: 1, eventType: 'grabbed', movieId: 11, sourceTitle: 'Quiet.Harbor.2025.2160p.WEB-DL-NTb', data: { downloadUrl: 'https://nzb/get?apikey=S', publishedDate: '2026-11-04T00:00:00Z' } }]);
       if (u.pathname === '/api/v3/history') return ok({ records: [] });

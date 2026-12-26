@@ -3,7 +3,7 @@
 // Endpoints and query parameters as in contracts/radarr-openapi.json / sonarr-openapi.json (tests/contract/arr.test.ts).
 //
 // Config: RADARR_URL / RADARR_API_KEY and SONARR_URL / SONARR_API_KEY (the same as the keep tag).
-import { unreleasedFrom, type RadarrMovieDates, type SonarrEpisodeDates } from '../../../shared/release-gate';
+import type { RadarrMovieDates, SonarrEpisodeDates } from '../../../shared/release-gate';
 import { sharedReleaseBook } from './release-book';
 import type { ArrCommand, ArrHealth, ArrHistoryItem, ArrQueueItem, ArrSnapshot } from '../../../shared/prepare-stage';
 
@@ -121,7 +121,7 @@ export class ArrStatus {
       ]);
       const search = latest(cmds.filter((c) => SEARCH_CMDS.has(c.name ?? '') && ids(c.body?.movieIds).includes(m.id)));
       const gate = sharedReleaseBook().film(m.tmdbId, m, this.now());
-      return { app: 'radarr', known: true, hasFile: m.hasFile, queue, history, search, unreleased: gate.unreleased ? { date: gate.guess ? undefined : gate.date, label: unreleasedFrom(gate)!.label } : undefined, health: await health, now: this.now() };
+      return { app: 'radarr', known: true, hasFile: m.hasFile, queue, history, search, unreleased: gate.unreleased ? { date: gate.date } : undefined, health: await health, now: this.now() };
     }
     // Sonarr: series by TMDB id (v4 has tmdbId on SeriesResource; the list is cached for a minute)
     const all = await this.get<{ id: number; tmdbId?: number; tvdbId?: number }[]>(e, '/api/v3/series', {}, 60_000);

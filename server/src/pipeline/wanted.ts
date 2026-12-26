@@ -216,6 +216,7 @@ export class WantedSweeper {
           if (!m || m.hasFile || !m.monitored) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
           await sharedReleaseBook().refresh(e.tmdbId);
           const g = sharedReleaseBook().film(e.tmdbId, m, this.now());
+          if (g.unreleased) sharedReleaseBook().refused(e.key, 'sweep', g);
           unreleased = g.unreleased;
           date = g.date;
           wanted = true;

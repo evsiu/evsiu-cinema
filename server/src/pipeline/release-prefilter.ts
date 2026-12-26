@@ -14,7 +14,6 @@
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes, theatreCopy } from './release-rank';
-import { homeGateOf } from '../arr/home-release';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -601,18 +600,9 @@ export class ReleasePrefilter {
     await this.arrAutoSearch(req);
   }
 
-  /** a film that is not out for home viewing: nothing is searched, pushed or grabbed for it, whoever asks (every install, any Radarr setting) */
-  private async notOutYet(req: PrefilterRequest): Promise<boolean> {
-    if (req.kind !== 'radarr') return false;
-    const g = await homeGateOf(this.fetchImpl, req.e, req.itemId, this.now());
-    if (g.unreleased) this.audit('release.prefilter.not-released', req.label, true, { app: req.app, rule: g.rule, sources: g.sources, ...(g.date ? { date: g.date } : {}) });
-    return g.unreleased;
-  }
-
   /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
   private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
     if (req.stillWanted && !(await req.stillWanted())) return;
-    if (await this.notOutYet(req)) return;
     const body = req.kind === 'sonarr' ? { name: 'EpisodeSearch', episodeIds: [req.itemId] } : { name: 'MoviesSearch', movieIds: [req.itemId] };
     await arrCall<unknown>(this.fetchImpl, req.e, 'POST', '/api/v3/command', {}, body, 10_000);
     this.audit('release.prefilter.arr-search', req.label, true, { app: req.app, why: 'ladder found nothing in its window; the arr keeps searching' });
@@ -871,7 +861,6 @@ export class ReleasePrefilter {
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
     const r0 = { ...req, consumer: req.consumer ?? 'heal', noRetryMark: true } as PrefilterRequest;
     try {
-      if (await this.notOutYet(req)) return { handled: true, via: 'none', reason: 'not released yet' };
       if (tri) {
         const blocklisted = await this.refresh(r0, true).catch(() => new Set<string>());
         const cands = tri.book.get(itemKey).filter((c) => !blocklisted.has(c.title.toLowerCase()) && !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && tri.verdictOf(c.sig)?.verdict !== 'dead');
@@ -924,7 +913,6 @@ export class ReleasePrefilter {
     };
     if (!this.enabled) return { handled: false, action: 'skipped', reason: 'RELEASE_PREFILTER=off' };
     try {
-      if (await this.notOutYet(req)) return { ...skip('skipped', 'not released yet'), handled: true };
       const blocklisted = await this.refresh(req);
       const scope = this.scopeOf(req);
       const ledger = this.d.ledger?.enabled ? this.d.ledger : undefined;
