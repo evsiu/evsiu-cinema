@@ -45,11 +45,13 @@ const SIZES = [
   { name: 'phone', w: 390, h: 844, layout: 'web', lines: 2, must: ['4K', 'Dolby Vision'] },
 ];
 
-for (const s of SIZES) {
-  test(`title page at its busiest: ${s.name}`, async ({ page }) => {
+// one sign-in per test, not per size: the server allows a few a minute, for all the specs that share it
+test('title page at its busiest, on every size of screen', async ({ page }) => {
+  test.setTimeout(180_000);
+  await busiest(page);
+  await signIn(page, 'web');
+  for (const s of SIZES) await test.step(s.name, async () => {
     await page.setViewportSize({ width: s.w, height: s.h });
-    await busiest(page);
-    await signIn(page, s.layout);
     for (const path of ['/title/show/tmdb-tv-900101', '/title/movie/tmdb-movie-900001']) {
       await page.goto(`${path}?layout=${s.layout}`);
       await expect(page.getByTestId('title-page')).toBeVisible();
@@ -83,19 +85,19 @@ for (const s of SIZES) {
       if (s.w > 760) expect(got.whenLines, 'next episode and "leaves" share a line').toBe(1);
     }
   });
-}
+});
 
-for (const s of SIZES.filter((x) => x.layout === 'tv')) {
-  test(`TV app: a waiting update sits in the top bar and covers nothing: ${s.name}`, async ({ page }) => {
+test('TV app: a waiting update sits in the top bar and covers nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { evsiuNative: unknown; __upd: string[] };
+    w.__upd = [];
+    w.evsiuNative = { capabilities: () => '{}', play: () => false, version: () => '0.18.8 (58)', features: () => 'update:1,updbar:1', checkForUpdates: () => w.__upd.push('open'), updateInBar: (on: boolean) => w.__upd.push(`bar:${on}`) };
+  });
+  await page.route('**/api/app/android/latest*', (r) => r.fulfill({ json: { versionCode: 999, versionName: '0.18.9-411', package: 'com.evsiu.cinema.tv' } }));
+  await busiest(page);
+  await signIn(page, 'tv');
+  for (const s of SIZES.filter((x) => x.layout === 'tv')) await test.step(s.name, async () => {
     await page.setViewportSize({ width: s.w, height: s.h });
-    await page.addInitScript(() => {
-      const w = window as unknown as { evsiuNative: unknown; __upd: string[] };
-      w.__upd = [];
-      w.evsiuNative = { capabilities: () => '{}', play: () => false, version: () => '0.18.8 (58)', features: () => 'update:1,updbar:1', checkForUpdates: () => w.__upd.push('open'), updateInBar: (on: boolean) => w.__upd.push(`bar:${on}`) };
-    });
-    await page.route('**/api/app/android/latest*', (r) => r.fulfill({ json: { versionCode: 999, versionName: '0.18.9-411', package: 'com.evsiu.cinema.tv' } }));
-    await busiest(page);
-    await signIn(page, 'tv');
     await page.goto('/title/show/tmdb-tv-900101?layout=tv');
     await expect(page.getByTestId('title-page')).toBeVisible();
     // the app is told to keep its own capsule away
@@ -120,4 +122,4 @@ for (const s of SIZES.filter((x) => x.layout === 'tv')) {
       await expect(page.locator('.dot-update')).toBeVisible();
     }
   });
-}
+});
