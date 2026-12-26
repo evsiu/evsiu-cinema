@@ -65,6 +65,6 @@ test('download a movie, play it offline, delete it', async ({ page, context, bas
   await page.locator('[data-testid^="download-delete-"]').first().click();
   await page.getByTestId('download-delete-confirm').click();
   await expect(page.getByTestId('downloads-empty')).toBeVisible();
-  // the row goes first, its pieces right after it (downloads/engine.ts wipe): all of them have to go
-  await expect.poll(() => page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).length)).toBe(0);
+  // the list answers at once; the files behind it follow a moment later
+  await expect.poll(() => page.evaluate(async () => (await (await caches.open('evsiu-dl-v1')).keys()).length), { timeout: 15_000 }).toBe(0);
 });

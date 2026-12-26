@@ -23,6 +23,15 @@ function Install-EvsiuMedia {
   function Note($t) { Write-Host '  !   ' -ForegroundColor Yellow -NoNewline; Write-Host $t }
   # wsl.exe, quietly: its exit code in $script:wslExit, its words returned
   function Wsl-Quiet { $ErrorActionPreference = 'Continue'; $o = (& wsl.exe @args 2>&1 | Out-String); $script:wslExit = $LASTEXITCODE; $o }
+  # wsl.exe, but not for ever: $false when it is still busy after that many seconds (a Linux that hangs never answers)
+  function Wsl-Within($secs, $line) {
+    $i = New-Object Diagnostics.ProcessStartInfo 'wsl.exe', $line
+    $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+    $p = [Diagnostics.Process]::Start($i)
+    if ($p.WaitForExit($secs * 1000)) { return $true }
+    try { $p.Kill() } catch { }
+    $false
+  }
 
   # the drives it can live on: built-in or USB disks in Windows' own format (Linux's disk is one big file on it)
   function Get-Drives {
@@ -80,8 +89,12 @@ function Install-EvsiuMedia {
     Write-Host '  This can take a while. Keep this window open and the PC awake.'
     Stop-ScheduledTask -TaskName $task_ -ErrorAction SilentlyContinue   # it would start Linux again
     Start-Sleep 3
-    $null = Wsl-Quiet -d $name -u root --exec sh -c 'systemctl stop docker.socket docker; sync'
-    $null = Wsl-Quiet --terminate $name
+    # the server may be hanging, or its drive full: it gets a moment to stop by itself, then Linux is stopped from outside
+    $null = Wsl-Within 150 "-d $name -u root --exec timeout 120 systemctl stop docker.socket docker"
+    $null = Wsl-Within 30 "-d $name -u root --exec sync"
+    if (-not (Wsl-Within 60 "--terminate $name") -and -not (Wsl-Within 90 '--shutdown')) {
+      throw "Linux on this PC isn't answering, so it wasn't moved. Nothing was changed. Restart Windows, then paste the line again."
+    }
     Start-Sleep 5
     $o = Wsl-Quiet --manage $name --move $to
     if ($script:wslExit -ne 0) {
@@ -144,6 +157,7 @@ function Install-EvsiuMedia {
     Say 'Restart Windows now, then paste the same line again. It goes on from here.'
     return
   }
+  if (-not (Wsl-Within 60 '--list --quiet')) { throw "Linux on this PC isn't answering. Nothing was changed. Restart Windows, then paste the line again." }
   $have = (Wsl-Quiet --list --quiet) -split "`r?`n" | ForEach-Object { $_.Trim() }
   if ($have -notcontains $name) {
     $fit = @($drives | Where-Object { $_.Free -ge 25 })
@@ -168,6 +182,7 @@ function Install-EvsiuMedia {
     $letter = Read-Drive $fit $place.Letter "It is on $($place.Letter): and takes $($place.Size) GB. Enter keeps it there, another letter moves it"
     if ($letter -ne $place.Letter) { Move-Linux $letter $place; $moved = $true }
   }
+  if (-not (Wsl-Within 300 "-d $name -u root --exec true")) { throw "Linux on this PC doesn't answer. Nothing is lost. Restart Windows, then paste the line again." }
   $o = Wsl-Quiet -d $name -u root --exec uname -r
   if ($script:wslExit -ne 0) { throw "Linux doesn't start on this PC: $($o.Trim())`nRestart Windows, then paste the line again." }
   $place = Get-Place
