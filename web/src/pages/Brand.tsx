@@ -17,7 +17,7 @@ import { CatalogActions } from '../components/CatalogActions';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { CatalogSkeleton, CatalogView } from './Home';
-import { usePageState } from '../nav/restore';
+import { keepForBack, keptForBack, usePageState } from '../nav/restore';
 import { arrivingRows, readRow } from './tileRows';
 
 interface BrandPageData {
@@ -52,19 +52,29 @@ function collectionReads(source: ReturnType<typeof useApp>['source'], ids: strin
   return ids.map((id) => readRow(() => source.getCuratedCollection!(id, { limit: 100, date })));
 }
 
+/** a tile's page younger than this is not asked for again when somebody comes back to it */
+const REFRESH_MS = 10 * 60_000;
+
 const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
 
 function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef | undefined) {
   const { source, profile } = useApp();
   const { override } = useCollectionsDate();
-  const [state, setState] = useState<{ data?: BrandPageData; error?: Error }>({});
+  // Back from a title: the rows that were left are there at once. The page used to be put together again from the start, which on a slow
+  // server took longer than the place was waited for: Back landed on the banner (26 Dec 2026)
+  const [was] = useState(() => (id ? keptForBack<{ data: BrandPageData; at: number }>(`brand:${id}`) : undefined));
+  const [state, setState] = useState<{ data?: BrandPageData; error?: Error }>(() => (was ? { data: was.data } : {}));
+  const back = useRef(was);
   const [attempt, setAttempt] = useState(0);
   const seasonPage = isSeasonId(id);
   const cols = seasonPage ? tile?.collections ?? [] : brand?.collections ?? [];
   const live = !seasonPage || !!tile?.live;
   useEffect(() => {
     let alive = true;
-    setState({});
+    const had = back.current;
+    if (id) back.current = undefined;
+    if (had && Date.now() - had.at < REFRESH_MS) return;
+    if (!had) setState({});
     (async () => {
       const lead: Row[] = [];
       let service: Row[] = [];
@@ -95,13 +105,14 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
       const rows = await arrivingRows({
         lead, own, series,
         show: (now) => {
-          if (!alive) return;
+          if (!alive || had) return; // (what was left is still up: only a finished answer replaces it)
           if (!hero.length) hero = heroFrom(now);
           setState({ data: { home: { hero, rows: now } } });
+          if (id) keepForBack(`brand:${id}`, { data: { home: { hero, rows: now } }, at: 0 }); // (left before it was finished: finished on the way back)
         },
       });
       if (late && asked && rows.length) {
-        if (alive) setState({ data: { home: { hero: hero.length ? hero : (hero = heroFrom(rows)), rows: [...rows] } } });
+        if (alive && !had) setState({ data: { home: { hero: hero.length ? hero : (hero = heroFrom(rows)), rows: [...rows] } } });
         rows.push(...await asked.then(take, () => []));
       } else if (late && asked) {
         const svc = await asked; // nothing else to show: the service is the page after all
@@ -121,8 +132,12 @@ function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef 
         else if (brand || unread) note = `We couldn't load ${brand ? `${brand.label}'s` : 'these'} titles just now. Try again in a moment.`;
         else note = 'Not enough titles to show here right now.';
       }
-      if (alive) setState({ data: { home: { hero, rows }, note } });
-    })().catch((e: Error) => alive && setState({ error: e }));
+      // (a finished answer with fewer rows than what is up means a list did not answer this time)
+      if (!alive || (had && rows.length < had.data.home.rows.length)) return;
+      const data = { home: { hero, rows }, note };
+      if (id && rows.length) keepForBack(`brand:${id}`, { data, at: Date.now() });
+      setState({ data });
+    })().catch((e: Error) => alive && !had && setState({ error: e }));
     return () => {
       alive = false;
     };

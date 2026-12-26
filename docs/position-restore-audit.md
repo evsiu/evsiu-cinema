@@ -11,7 +11,7 @@ Tests: `e2e/r43-position-restore.spec.ts` (every path below, run against the moc
 2. Now: every page visit has a snapshot (page scroll, scrolled rails and lists, the D-pad key, the page's own selections) that is saved
    cheaply while you move and restored on history Back / Forward and the in-app Back key. A new page, and any page opened by a tab
    press (15 Dec 2026), starts fresh.
-3. It is bounded (24 snapshots, 30 minutes), never restores into content that is gone (nearest valid key, clamped offsets) and gives way
+3. It is bounded (60 snapshots, 12 hours), never restores into content that is gone (nearest valid key, clamped offsets) and gives way
    the moment you press a key.
 
 ## 1. How focus and scroll were saved before (inventory)
@@ -71,7 +71,7 @@ mini player over the restored page).
 ## 3. The mechanism
 
 ```
- leave a page ........ pushState / popstate / scroll+focus (debounced) ........ exact capture ----> PosStore (24 x 30 min, sessionStorage)
+ leave a page ........ pushState / popstate / scroll+focus (debounced) ........ exact capture ----> PosStore (60 x 12 h, sessionStorage)
  enter a page ........ prepareRoute (render) -> commitRoute (layout effect) -> poll <= 2 s: scroll offsets, then focus
 ```
 
@@ -98,7 +98,7 @@ mini player over the restored page).
   (`applyRemembered`), which also fixes a row resetting after scrolling away and back *within* a page.
 * **Page selections**: `usePageState(name, init)` is `useState` that is remembered with the visit (Title season; League / Team / Player /
   Game tab; Sports directory filter; Live favourites / group / find; `FindBand` text; Live guide row and time).
-* **Bounds / staleness**: 24 snapshots (LRU), 30 min TTL, cleared when another profile signs in; a snapshot is used only for the same
+* **Bounds / staleness**: 60 snapshots (LRU), 12 h TTL (30 min forgot the place during a film), cleared when another profile signs in; a snapshot is used only for the same
   `pathname`; `history.scrollRestoration = 'manual'` so the browser does not fight the restore.
 * **Coexistence with `flip.ts`**: the reverse poster zoom and its focus return still run for `/title` -> non-title Back; the restore has
   already put the scroll and the cursor there, so the zoom lands on a card that is on screen.
@@ -126,7 +126,7 @@ mini player over the restored page).
   instead of being cancelled (this was a real bug found by #10).
 * **Never restoring into stale content.** Offsets are applied only when the content is long enough and are clamped at the deadline; a
   missing cursor key falls back to the same list's nearest existing key (`nearestSibling`), else the page's own initial focus; a snapshot
-  is used only for the same `pathname`, only within 30 minutes, and only for the same profile.
+  is used only for the same `pathname`, only within 12 hours, and only for the same profile.
 * **User wins.** Arrow / Enter / wheel / touch / mouse-down during a restore ends it at once (`useInitialFocus` then proceeds as before).
 
 ## 5. What only a device can confirm
@@ -145,3 +145,20 @@ mini player over the restored page).
 * webOS/Tizen Back keycodes (10009 / 461) reach `isBackKey` -> `nav(-1)` unchanged; the restore itself does not depend on them.
 * The real catalogue: rows and lanes with live data load slower than the mock; lanes that arrive after 2 s (the "Meridian Cycle" style
   lazy collection lanes) can miss the window, in which case the cursor lands on the page's initial focus but the scroll is still restored.
+
+## 26 Dec 2026: "Back takes me to the top, and the lists are all scrolled randomly"
+
+A friend's report from a TV. The plain cases above worked; these did not, and are now covered by `e2e/back-place.spec.ts` and
+`e2e/back-place.live.spec.ts`:
+
+* **A film longer than 30 minutes**: the snapshot had expired. It is kept 12 hours.
+* **A slow server**: the restore's clock ran out while the page still showed its spinner, so the page stayed at its top and only some rows took
+  their sideways offsets. The clock now starts when the page has something to show (`RESTORE_LOADING_MS`, 30 s at most), and a restore that never
+  reached the page's scroll forgets the row offsets it has not applied (`giveUp`). Pages that fetch their own lists keep the answer for Back
+  (`keepForBack` / `keptForBack`).
+* **A press right after Back on a slow TV** ended the restore. Arrows wait (`holdPress`, from the moment of Back) and are made from the remembered
+  title; OK is dropped, since nothing was under the ring yet. After `RESTORE_HOLD_MS` without a place the presses go through from wherever the ring is.
+* **The list changed meanwhile**: a snapshot also holds the title (`item`) and its height on the screen (`top`). Keys are positions in a row, so the
+  title is looked up (`followItem`), and until the first press `keepOnScreen` keeps the ring on it and at that height when rows arrive above.
+* **Filters, sorting and "Show more"** of the search, theme, person, collection and service pages are page state (`usePageState`).
+* **A page that links to another of its own kind** (collection to collection) is mounted anew per address (`Own` in `App.tsx`).

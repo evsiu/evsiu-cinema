@@ -16,11 +16,17 @@ export interface PosSnapshot {
   focus: string | null;
   /** the page's own selections (season, tab, filter text…) set through usePageState, and row chunk sizes */
   ui: Record<string, string | number | boolean | null>;
+  /** what the cursor was on (the control's data-testid, `card-<id>` for a title): its position in the list may have changed since */
+  item?: string;
+  /** how far down the screen it was: rows that came in above it since must not push it away */
+  top?: number;
 }
 
-export const POS_MAX_ENTRIES = 24;
-/** a snapshot older than this is never restored: the content has most likely moved on */
-export const POS_TTL_MS = 30 * 60 * 1000;
+export const POS_MAX_ENTRIES = 60;
+/** A snapshot older than this is not restored. It was 30 minutes, so Back after a film found nothing and opened the page behind it at its top
+ *  (a friend's report, 26 Dec 2026): it has to outlast the longest thing that can be watched. Content that moved on since is handled when the
+ *  place is put back (the same title wherever it is now, else its nearest neighbour). */
+export const POS_TTL_MS = 12 * 60 * 60 * 1000;
 export const POS_VERSION = 1;
 
 /** insertion-ordered LRU with expiry; `now` is injectable for tests */
@@ -171,6 +177,14 @@ export function nearestSibling(key: string, siblings: readonly string[]): string
   return above !== Infinity ? `${prefix}${above}` : null;
 }
 
+/** where the remembered item is now: its own key when it still sits there (or nothing is known about it), the key it moved to, or, when it is
+ *  not in the list any more, the remembered position. `list` = the keys of the same list with what each shows. */
+export function followItem(key: string, item: string | undefined, list: readonly { key: string; item: string | null }[]): string {
+  if (!item) return key;
+  if (list.some((x) => x.key === key && x.item === item)) return key;
+  return list.find((x) => x.item === item)?.key ?? key;
+}
+
 /** the first of `key` and its fallbacks that `exists` accepts */
 export function resolveFocus(key: string, exists: (k: string) => boolean): string | null {
   if (exists(key)) return key;
@@ -197,7 +211,7 @@ export function isContentKey(key: string | null | undefined): key is string {
 
 /** compare two snapshots' substance (for skipping a write that changes nothing) */
 export function sameSnapshot(a: PosSnapshot, b: PosSnapshot): boolean {
-  if (a.y !== b.y || a.focus !== b.focus || a.path !== b.path) return false;
+  if (a.y !== b.y || a.focus !== b.focus || a.path !== b.path || a.item !== b.item) return false;
   const ka = Object.keys(a.scrollers);
   if (ka.length !== Object.keys(b.scrollers).length) return false;
   for (const k of ka) {
@@ -217,6 +231,10 @@ export function sameSnapshot(a: PosSnapshot, b: PosSnapshot): boolean {
 export const RESTORE_FINAL_MS = 2000;
 /** while the page is still growing / mounting lanes (probe.busy) the restore keeps trying, but never longer than this */
 export const RESTORE_HARD_MS = 6000;
+/** a page that has nothing to show yet (its server is slow) is waited for this long, on top of the times above */
+export const RESTORE_LOADING_MS = 30_000;
+/** arrow presses made before the place is back wait for it, but not longer than this once the page has content */
+export const RESTORE_HOLD_MS = 2500;
 /** a page that is still too short for the remembered scroll after this long is scrolled to its end (lazy lanes mount near the viewport, and grow the page) */
 export const RESTORE_NUDGE_MS = 500;
 /** a focus target that still does not exist after this long is replaced by its nearest existing neighbour */
