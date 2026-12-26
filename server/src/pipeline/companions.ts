@@ -169,6 +169,11 @@ export function wantedLanguages(settingsJson: string[]): string[] {
   return [...out];
 }
 
+/** the search or the storage did not answer: says nothing about any copy, so nothing is marked as tried */
+class NotAnswering extends Error {}
+export const SEARCH_DOWN = 'the search is not answering';
+export const STORAGE_DOWN = 'the storage is not answering';
+
 export interface CompanionDeps {
   fetchImpl: typeof fetch;
   kvAll: () => { key: string; value: string }[];
@@ -231,11 +236,11 @@ export class Companions {
   }
 
   /** where a title's language stands: on its way (queued / working), ready, failed (why, and whether another try is left), or none */
-  status(itemId: string, lang: string): { status: CompanionRecord['status'] | 'queued' | 'none'; why?: string; canRetry?: boolean } {
+  status(itemId: string, lang: string): { status: CompanionRecord['status'] | 'queued' | 'none'; why?: string; canRetry?: boolean; down?: boolean } {
     const r = this.recs.get(`${itemId}|${lang}`);
     if (r?.status === 'working' || r?.status === 'ready') return { status: r.status };
     if (this.queue.some((q) => q.t.itemId === itemId && q.lang === lang)) return { status: 'queued' };
-    if (r) return { status: 'failed', ...(r.why ? { why: r.why } : {}), canRetry: r.tries < this.cfg.maxTries };
+    if (r) return { status: 'failed', ...(r.why ? { why: r.why } : {}), canRetry: r.tries < this.cfg.maxTries, ...(r.why === SEARCH_DOWN || r.why === STORAGE_DOWN ? { down: true } : {}) };
     return { status: 'none' };
   }
 
@@ -256,7 +261,12 @@ export class Companions {
           this.queue.unshift(job);
           break;
         }
-        await this.run(job.t, job.lang).catch((e: Error) => this.d.log?.('companion failed', { item: job.t.itemId, lang: job.lang, why: e.message }));
+        await this.run(job.t, job.lang).catch((e: Error) => {
+          this.d.log?.('companion failed', { item: job.t.itemId, lang: job.lang, why: e.message });
+          // the request ends here: left as "working" it was "on its way" until the next restart, and could not be asked for again
+          const r = this.recs.get(`${job.t.itemId}|${job.lang}`);
+          if (r?.status === 'working') this.save({ ...r, status: 'failed', why: e.message });
+        });
       }
     } finally {
       this.busy = false;
@@ -267,10 +277,10 @@ export class Companions {
   async run(t: CompanionTarget, lang: string): Promise<CompanionRecord> {
     const prev = this.recs.get(`${t.itemId}|${lang}`);
     let tries = prev?.tries ?? 0;
-    const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, at: (this.d.now ?? Date.now)(), ...x });
+    const rec = (x: Partial<CompanionRecord>): CompanionRecord => ({ itemId: t.itemId, lang, status: 'working', tries, ...(prev?.tried ? { tried: prev.tried } : {}), at: (this.d.now ?? Date.now)(), ...x });
     this.save(rec({}));
     const tried = new Set([...(prev?.tried ?? []), ...(prev?.release ? [prev.release] : [])]);
-    let found = await this.search(t);
+    let found = await this.search(t).catch(() => Promise.reject(new NotAnswering(SEARCH_DOWN)));
     // a language no name in the first page says (most results of a popular title are English or MULTi): ask again WITH the language's
     // name ("Spider-Man Into the Spider-Verse 2018 Hindi"), which reaches the dubbed uploads further down
     const base = lang.split('-')[0]!;
@@ -324,6 +334,11 @@ export class Companions {
         const same = ref?.lang && ref.lang !== 'und' ? tracks.find((x) => x !== track && lang3(x.lang) === lang3(ref!.lang) && !/comment|descri|\bAD\b|narrat|isolated|score/i.test(x.title ?? '')) : undefined;
         short.push({ c, file, track, via: same?.stream });
       } catch (e) {
+        if (e instanceof NotAnswering) {
+          tried.delete(c.title);
+          this.save(rec({ tried: [...tried].slice(-40) }));
+          throw e;
+        }
         if (!/not ready/.test((e as Error).message)) broken++;
         miss(c, (e as Error).message);
       }
@@ -368,7 +383,7 @@ export class Companions {
     const key = `${kind}|${query.toLowerCase()}`;
     const hit = this.foundCache.get(key);
     if (hit && now - hit.at < 86_400_000) return hit.langs;
-    const langs = this.search({ itemId: '', query, kind, file: '', stream: '', durationSec: 0, has: [], ...(year ? { year } : {}) })
+    const langs: Promise<string[]> = this.search({ itemId: '', query, kind, file: '', stream: '', durationSec: 0, has: [], ...(year ? { year } : {}) })
       .then((list) => {
         const out = new Map<string, number>();
         for (const c of list) {
@@ -378,7 +393,11 @@ export class Companions {
         // most copies first
         return [...out.entries()].sort((a, b) => b[1] - a[1]).map(([l]) => l);
       })
-      .catch(() => [] as string[]);
+      .catch(() => {
+        // a search that failed is asked again next time, not remembered as "none" for the day
+        if (this.foundCache.get(key)?.langs === langs) this.foundCache.delete(key);
+        return [] as string[];
+      });
     this.foundCache.set(key, { at: now, langs });
     if (this.foundCache.size > 500) for (const k of [...this.foundCache.keys()].slice(0, 100)) this.foundCache.delete(k);
     return langs;
@@ -399,7 +418,8 @@ export class Companions {
     const form = new FormData();
     form.append('name', new Blob([nzb], { type: 'application/x-nzb' }), `${name}.nzb`);
     const qs = new URLSearchParams({ mode: 'addfile', apikey: a.apiKey, cat: 'Default', nzbname: name, output: 'json' });
-    const r = await this.d.fetchImpl(`${a.url}/sabnzbd/api?${qs}`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) });
+    const r = await this.d.fetchImpl(`${a.url}/sabnzbd/api?${qs}`, { method: 'POST', body: form, signal: AbortSignal.timeout(60_000) }).catch(() => null);
+    if (!r || r.status === 502 || r.status === 503 || r.status === 504) throw new NotAnswering(STORAGE_DOWN);
     if (!r.ok) throw new Error(`altmount add ${r.status}`);
   }
 
@@ -407,8 +427,10 @@ export class Companions {
   private async waitFile(name: string): Promise<string> {
     const a = this.cfg.altmount!;
     const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    let answered = false;
     for (let i = 0; i < 120; i++) {
       const r = await this.d.fetchImpl(`${a.url}/sabnzbd/api?${new URLSearchParams({ mode: 'history', apikey: a.apiKey, output: 'json', limit: '50' })}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      if (r?.ok) answered = true;
       const slots = r?.ok ? (((await r.json()) as { history?: { slots?: { name?: string; nzb_name?: string; status?: string; fail_message?: string }[] } }).history?.slots ?? []) : [];
       const s = slots.find((x) => x.name === name || (x.nzb_name ?? '').replace(/\.nzb$/i, '') === name);
       if (s?.status === 'Failed') throw new Error(`altmount: ${s.fail_message || 'failed'}`);
@@ -419,6 +441,7 @@ export class Companions {
       }
       await sleep(5000);
     }
+    if (!answered) throw new NotAnswering(STORAGE_DOWN);
     throw new Error('altmount: not ready after 10 min');
   }
 }
@@ -437,13 +460,16 @@ async function biggestVideo(dir: string): Promise<string | null> {
 /** the audio streams of a file with their languages ('a:0' = the file's first audio stream), codec and channel count */
 export type AudioStreamInfo = { stream: string; lang: string; codec?: string; channels?: number; title?: string };
 
+/** reading a file's header takes seconds; one that never answers is given up (one job runs at a time: it held every later one) */
+const PROBE_MS = 120_000;
+
 /**
  * ffprobe when the image has it; else `ffmpeg -i` (the app image ships ffmpeg only: live check 14 Dec, `command -v ffprobe` empty, so the
  * companion's language check could never pass there).
  */
 export function ffprobeAudio(file: string, bin = process.env.FFPROBE ?? 'ffprobe', ffmpegBin = process.env.FFMPEG ?? 'ffmpeg'): Promise<AudioStreamInfo[]> {
   return new Promise((res) => {
-    const p = spawn(bin, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name,channels:stream_tags=language,title', '-of', 'json', file], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(bin, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name,channels:stream_tags=language,title', '-of', 'json', file], { stdio: ['ignore', 'pipe', 'ignore'], timeout: PROBE_MS, killSignal: 'SIGKILL' });
     let o = '';
     let failed = false;
     p.stdout.on('data', (c: Buffer) => (o += c.toString()));
@@ -466,7 +492,7 @@ export function ffprobeAudio(file: string, bin = process.env.FFPROBE ?? 'ffprobe
 /** the same from `ffmpeg -hide_banner -i <file>` (its stream list on stderr) */
 export function ffmpegAudio(file: string, bin = 'ffmpeg'): Promise<AudioStreamInfo[]> {
   return new Promise((res) => {
-    const p = spawn(bin, ['-hide_banner', '-nostdin', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const p = spawn(bin, ['-hide_banner', '-nostdin', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'], timeout: PROBE_MS, killSignal: 'SIGKILL' });
     let e = '';
     p.stderr.on('data', (c: Buffer) => (e += c.toString()));
     p.on('error', () => res([]));

@@ -219,8 +219,10 @@ export class CollectionsService {
   }
 
   readonly backend: CollectionBackend<SeerrMedia> = {
-    discover: (q) =>
-      this.cache.getAligned(`col:discover:${JSON.stringify(q)}`, COLLECTION_TTL.discover, async () => {
+    discover: async (q) => {
+      const key = `col:discover:${JSON.stringify(q)}`;
+      let half = false;
+      const list = await this.cache.getAligned(key, COLLECTION_TTL.discover, async () => {
         this.lookups++;
         // two pages (40 titles): a collection or brand shelf that filters by language / votes still has a full row afterwards
         const tm = this.tmdb;
@@ -232,9 +234,13 @@ export class CollectionsService {
         // the planner's page n is TMDB's pages 2n-1 and 2n (page 2 used to read pages 1-2 again: a deeper read added nothing)
         const p1 = 2 * Math.max(1, q.page ?? 1) - 1;
         const first = await get(p1);
-        const second = (first.results?.length ?? 0) >= 20 && (first.totalPages ?? p1 + 1) > p1 ? await get(p1 + 1).catch(() => null) : null;
+        const second = (first.results?.length ?? 0) >= 20 && (first.totalPages ?? p1 + 1) > p1 ? await get(p1 + 1).catch(() => ((half = true), null)) : null;
         return [...(first.results ?? []), ...(second?.results ?? [])].map((r) => candidateFromSeerr({ ...r, mediaType: q.kind } as SeerrMedia));
-      }),
+      });
+      // half a list (the second page failed) serves this once; it is not the list for the next six hours
+      if (half) this.cache.renewSoon(key, COLLECTION_TTL.discover);
+      return list;
+    },
     trending: () => this.merged?.backend.trending() ?? Promise.resolve([]),
     netflix: async () => null,
     keyword: (name) => this.searchByName('keyword', name),

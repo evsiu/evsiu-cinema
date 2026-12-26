@@ -106,11 +106,12 @@ export function menuLangs(t: { audioLangCodes?: string[]; subtitleLangCodes?: st
 }
 
 /** the line under the Audio column while a language is being added */
-export function audioRequestNote(lang: string, st: { status: string; why?: string } | undefined): string | undefined {
+export function audioRequestNote(lang: string, st: { status: string; why?: string; down?: boolean } | undefined): string | undefined {
   if (!st) return undefined;
   const name = langLabel(lang);
   if (st.status === 'queued' || st.status === 'working') return `Adding ${name} audio from another copy. It lines up with this one, picture unchanged.`;
   if (st.status === 'ready') return `${name} audio is ready. Play uses it.`;
+  if (st.status === 'failed' && st.down) return `${name} audio can’t be looked for right now: the search isn’t answering. Try again in a moment.`;
   if (st.status === 'failed') return /line|probes|points|cut/.test(st.why ?? '') ? `No copy with ${name} audio lined up perfectly with this one, so none was added.` : `No copy with ${name} audio at full quality was found.`;
   return undefined;
 }
@@ -142,11 +143,12 @@ export function pickerLists(o: { have?: string[]; found?: string[]; original?: s
 }
 
 /** the line under the picker while a subtitle language is being looked for */
-export function subtitleRequestNote(lang: string, st: { status: string; why?: string; has?: boolean } | undefined): string | undefined {
+export function subtitleRequestNote(lang: string, st: { status: string; why?: string; has?: boolean; down?: boolean } | undefined): string | undefined {
   if (!st) return undefined;
   const name = langLabel(lang);
   if (st.status === 'working' || st.status === 'queued') return `Looking for ${name} subtitles on subtitle sites. Until one is found, Play shows a translated track.`;
   if (st.status === 'ready') return `${name} subtitles are ready. Play uses them.`;
+  if (st.status === 'failed' && st.down) return `The subtitle sites aren’t answering right now. Play shows a translated track; try again in a moment.`;
   if (st.status === 'failed') return `No subtitle site has ${name} for this title yet. Play shows a translated track.`;
   return undefined;
 }

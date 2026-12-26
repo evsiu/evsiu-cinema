@@ -2074,12 +2074,14 @@ export class LiveCatalog {
   }
 
   /** the related titles with their scores and reasons; cached an hour */
-  private relatedHits(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<RelatedHit<SeerrMedia>[]> {
-    return this.cache.get(`related:v3:${kind}:${tmdbId}`, 60 * 60_000, async (): Promise<RelatedHit<SeerrMedia>[]> => {
+  private async relatedHits(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<RelatedHit<SeerrMedia>[]> {
+    const key = `related:v3:${kind}:${tmdbId}`;
+    let missing = false;
+    const hits = await this.cache.get(key, 60 * 60_000, async (): Promise<RelatedHit<SeerrMedia>[]> => {
       const cs = this.cs!;
       const capped = <T>(p: Promise<T>): Promise<T | null> => {
         let t: ReturnType<typeof setTimeout> | undefined;
-        return Promise.race([p.catch(() => null), new Promise<null>((res) => (t = setTimeout(() => res(null), 4000)))]).finally(() => clearTimeout(t));
+        return Promise.race([p.catch(() => ((missing = true), null)), new Promise<null>((res) => (t = setTimeout(() => ((missing = true), res(null)), 4000)))]).finally(() => clearTimeout(t));
       };
       const asMedia = (rs: readonly unknown[] | undefined): SeerrMedia[] => ((rs ?? []) as SeerrMedia[]).map((r) => ({ ...r, mediaType: kind }) as SeerrMedia);
       const cands = (rs: readonly unknown[] | undefined) => asMedia(rs).map(candidateFromSeerr);
@@ -2123,6 +2125,9 @@ export class LiveCatalog {
         sameLanguage: cands(lang?.results),
       }).filter((h) => !!h.c.data);
     });
+    // a list that failed or was slow leaves the row thin (or empty): shown now, read again in a minute instead of kept for the hour
+    if (missing) this.cache.renewSoon(key, 60 * 60_000);
+    return hits;
   }
 
   // ---------- Home > Picked for you ----------

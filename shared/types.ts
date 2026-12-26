@@ -1711,6 +1711,8 @@ export interface AudioRequestState {
   status: 'queued' | 'working' | 'ready' | 'failed' | 'none';
   why?: string;
   canRetry?: boolean;
+  /** failed because a service did not answer, not because nothing was found */
+  down?: boolean;
   /** the copy already had it */
   has?: boolean;
 }

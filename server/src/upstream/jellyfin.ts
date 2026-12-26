@@ -356,13 +356,9 @@ export class JellyfinAdapter {
 
   /** intro / credits segments (cached 10 min per item: they only change when the segment provider re-scans) */
   segments(token: string, itemId: string): Promise<MediaSegmentDto[]> {
-    return this.cached(`segments:${itemId}`, 10 * 60_000, async () => {
-      try {
-        return (await getMediaSegmentApi(this.api(token)).getItemSegments({ itemId })).data.Items ?? [];
-      } catch {
-        return []; // no segment provider installed (intro-skipper plugin) → no skip buttons
-      }
-    });
+    // no segment provider installed (intro-skipper plugin), or no answer: no skip buttons this time. Never remembered: one missed answer
+    // took Skip Intro away for ten minutes
+    return this.cached(`segments:${itemId}`, 10 * 60_000, async () => (await getMediaSegmentApi(this.api(token)).getItemSegments({ itemId })).data.Items ?? []).catch(() => []);
   }
 
   async report(token: string, event: 'start' | 'progress' | 'pause' | 'stop', p: { itemId: string; mediaSourceId: string; playSessionId: string; positionSec: number; audioIndex?: number; subtitleIndex?: number }): Promise<void> {
