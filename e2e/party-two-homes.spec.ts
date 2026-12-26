@@ -294,6 +294,10 @@ test('a TV joins without typing: it shows a code, a phone sends the party, and t
   // the phone: the QR code's link, with the party link pasted
   await phone.goto(`/together/pair?c=${code}`);
   await phone.getByTestId('party-pair-link').fill(link);
+  // the link filled the code in: another one typed after it takes its place (the old one stayed, and was sent)
+  await phone.getByTestId('party-pair-code').press('End');
+  await phone.keyboard.insertText('YYYYYY');
+  await expect(phone.getByTestId('party-pair-code')).toHaveValue('YYYYYY');
   // a wrong code is refused and says so
   await phone.getByTestId('party-pair-code').fill('ZZZZZZ');
   await phone.getByTestId('party-pair-send').click();

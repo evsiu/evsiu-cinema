@@ -15,6 +15,7 @@ import { usePartyView } from '../party/usePartyView';
 import { ChatLineView, Composer } from '../party/ChatBits';
 import { panelKey } from '../party/keys';
 import { longPartyLink, openShortLink, partyHub, shortPartyLink } from '../party/session';
+import { typedCode } from '../party/typedCode';
 import { linkCodeOf } from '../../../shared/partyLink';
 import { PartyScene, PartyTitleMark, usePartyArt } from '../party/PartyScene';
 import { Art } from '../components/art';
@@ -253,7 +254,7 @@ export function PartyPairPage() {
         }}
       >
         <p className="party-note">Enter the code the TV shows (Join a party on the TV)</p>
-        <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 6))} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
+        <input value={code} onChange={(e) => setCode(typedCode(code, e.target.value))} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
         <button type="submit" className="btn btn-pill" disabled={code.length !== 6 || (!!shortCode && opened?.link !== link)} data-testid="party-pair-send">
           Send to TV
         </button>
