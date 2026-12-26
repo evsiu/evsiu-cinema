@@ -108,7 +108,7 @@ test('the storage guard refuses a download that would not leave the reserve free
   await signIn(page);
   await page.goto('/title/movie/m-glasshouse');
   await page.getByTestId('title-download').click();
-  await expect(page.getByTestId('dl-refuse')).toContainText(/Not enough space\. This needs about .* is available/);
+  await expect(page.getByTestId('dl-refuse')).toContainText(/Not enough space on this device\. This needs about .* is available/);
   await expect(page.getByTestId('dl-start')).toHaveClass(/disabled/);
   await page.getByTestId('dl-start').click({ force: true });
   await expect(page.getByTestId('dl-ring')).toHaveCount(0);
@@ -178,4 +178,45 @@ test('a season goes on after the app was closed half-way, and a waiting episode 
   await shot(page, 'downloads-waiting');
   await expect(waiting).toHaveCount(0, { timeout: 40_000 });
   await expect(page.locator('.dl-item').first()).toContainText(/Watch within 1\d days/);
+});
+
+test('out of space half-way: the button opens Resume and Remove, says it is this device, and Remove clears it', async ({ page }) => {
+  await disk(page, 5e9, 500e9);
+  await page.addInitScript(() => {
+    const put = Cache.prototype.put;
+    Cache.prototype.put = function (...a: Parameters<Cache['put']>) {
+      return String((a[0] as Request).url ?? a[0]).includes('/_dl/') && sessionStorage.getItem('full') ? Promise.reject(new DOMException('full', 'QuotaExceededError')) : put.apply(this, a);
+    };
+  });
+  await signIn(page);
+  await page.evaluate(() => sessionStorage.setItem('full', '1'));
+  await page.goto('/title/movie/m-glasshouse');
+  const btn = page.getByTestId('title-download');
+  await btn.click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(btn).toContainText('Paused', { timeout: 20_000 });
+  await btn.click();
+  await expect(page.getByTestId('dl-manage-note')).toContainText(/This (device|phone|TV) is out of space/);
+  await expect(page.getByTestId('dl-resume')).toBeVisible();
+  await expect(page.locator('.dl-panel')).toHaveCSS('opacity', '1');
+  await shot(page, 'space-panel');
+  await page.getByTestId('dl-cancel').click();
+  // (inside the app: the mock server forgets its copies when the page loads anew)
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await expect(page.locator('[data-testid^="download-delete-"]').first()).toContainText('Remove');
+  await shot(page, 'space-downloads');
+  await page.goBack();
+  await btn.click();
+  await page.getByTestId('dl-remove').click();
+  await expect(btn).toContainText(/^\s*Download\s*$/);
+  // room again: Resume is one press away and finishes it
+  await btn.click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(btn).toContainText('Paused', { timeout: 20_000 });
+  await page.evaluate(() => sessionStorage.removeItem('full'));
+  await btn.click();
+  await page.getByTestId('dl-resume').click();
+  await expect(btn).toContainText('Downloaded', { timeout: 20_000 });
 });
