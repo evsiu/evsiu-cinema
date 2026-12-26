@@ -4,6 +4,7 @@
 import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
+import { reload } from './support/reload';
 
 const LIVE_PORT = Number(process.env.E2E_LIVE_PORT ?? 4321);
 
@@ -108,13 +109,16 @@ test.describe('with the saved copy', () => {
     });
     test.skip(!saved, 'this browser keeps no saved copy here');
     // the second visit goes through the worker, which keeps the page and its files
-    await page.reload();
+    await reload(page);
     await expect(picker(page)).toBeVisible();
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-    await page.reload();
+    await reload(page);
     await expect(picker(page)).toBeVisible();
     hangs = () => true;
-    await page.reload({ waitUntil: 'commit' });
+    // (by an empty page first, as support/reload.ts: Playwright's Firefox loses touch with a page reloaded under a worker)
+    const here = page.url();
+    await page.goto('about:blank');
+    await page.goto(here, { waitUntil: 'commit' });
     await expect(page.getByTestId('boot-reconnecting')).toBeVisible({ timeout: 30_000 });
     await restart(3000);
     await expect(picker(page)).toBeVisible({ timeout: 40_000 });
