@@ -197,11 +197,17 @@ test('out of space half-way: the button opens Resume and Remove, says it is this
   await page.getByTestId('dl-start').click();
   await expect(btn).toContainText('Paused', { timeout: 20_000 });
   await btn.click();
-  await expect(page.getByTestId('dl-manage-note')).toContainText(/This (device|phone|TV) is out of space/);
+  await expect(page.getByTestId('dl-manage-note')).toContainText('This device’s storage is full, not the server’s');
   await expect(page.getByTestId('dl-resume')).toBeVisible();
   await expect(page.locator('.dl-panel')).toHaveCSS('opacity', '1');
   await shot(page, 'space-panel');
-  await page.getByTestId('dl-cancel').click();
+  await expect(page.getByTestId('dl-play')).toBeVisible();
+  // on a phone every button is on the screen
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('dl-remove')).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize(size);
+  await page.keyboard.press('Escape');
   // (inside the app: the mock server forgets its copies when the page loads anew)
   await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.locator('[data-testid^="download-delete-"]').first()).toContainText('Remove');
@@ -219,4 +225,58 @@ test('out of space half-way: the button opens Resume and Remove, says it is this
   await btn.click();
   await page.getByTestId('dl-resume').click();
   await expect(btn).toContainText('Downloaded', { timeout: 20_000 });
+});
+
+test('a TV: Download is in the "..." menu, says it saves to this TV and its size; the button comes back once there is a copy', async ({ page }) => {
+  await disk(page, 5e9, 500e9);
+  await signIn(page, 'edison', '&layout=tv');
+  await page.goto('/title/movie/m-glasshouse?layout=tv');
+  await expect(page.getByTestId('title-play')).toBeVisible();
+  await expect(page.getByTestId('title-download')).toHaveCount(0);
+  await page.getByTestId('title-actions-more').click();
+  const row = page.getByTestId('menu-download');
+  await expect(row).toContainText(/Saves to this TV · \d+(\.\d)? (GB|MB)/);
+  await page.waitForTimeout(500);
+  await shot(page, 'tv-menu');
+  await row.click();
+  await expect(page.getByTestId('dl-where')).toContainText('Saves a copy on this TV');
+  await page.waitForTimeout(500);
+  await shot(page, 'tv-confirm');
+  // Back gives the highlight back to the "..." button
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-fk="TITLE-more-actions"]')).toHaveAttribute('data-focused', 'true');
+  await page.getByTestId('title-actions-more').click();
+  await row.click();
+  await page.getByTestId('dl-q-small').click();
+  await page.getByTestId('dl-start').click();
+  await expect(page.getByTestId('title-download')).toContainText('Downloaded', { timeout: 20_000 });
+  // removed: the button goes, and the highlight is not lost with it
+  await page.getByTestId('title-download').click();
+  await page.getByTestId('dl-remove').click();
+  await expect(page.getByTestId('title-download')).toHaveCount(0);
+  await expect(page.locator('[data-testid="title-page"] [data-focused="true"]')).toHaveCount(1);
+  // a show: its seasons open as a sheet
+  await page.goto('/title/show/s-lowtide?layout=tv');
+  await expect(page.getByTestId('title-play')).toBeVisible();
+  await expect(page.getByTestId('dl-menu')).toHaveCount(0);
+  await page.getByTestId('title-actions-more').click();
+  await row.click();
+  await expect(page.getByTestId('dl-menu-season-1')).toBeVisible();
+  await page.waitForTimeout(500);
+  await shot(page, 'tv-show-sheet');
+  await page.getByTestId('dl-menu-season-1').click();
+  await expect(page.getByTestId('dl-count')).toContainText(/episode/);
+});
+
+test('no room for a film: the panel names this device and offers Play', async ({ page }) => {
+  await disk(page, 1e9, 3e9);
+  await signIn(page, 'edison', '&layout=tv');
+  await page.goto('/title/movie/m-glasshouse?layout=tv');
+  await page.getByTestId('title-actions-more').click();
+  await page.getByTestId('menu-download').click();
+  await expect(page.getByTestId('dl-refuse')).toContainText('Not enough space on this TV');
+  await page.waitForTimeout(500);
+  await shot(page, 'tv-no-room');
+  await page.getByTestId('dl-play').click();
+  await expect(page).toHaveURL(/\/play\//);
 });
