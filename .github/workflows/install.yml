@@ -202,9 +202,12 @@ jobs:
           netsh interface portproxy set v4tov4 listenaddress=0.0.0.0 listenport=8095 connectaddress=10.99.99.99 connectport=8095
           Start-Sleep 150
           & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
+          # (the freeze above can have left the same line: only a new one counts)
+          $lines = { @(Select-String -Path $log -Pattern 'answers again' -ErrorAction SilentlyContinue).Count }
+          $before = & $lines
           wsl -d evsiu -u root --exec docker exec evsiu-cinema sh -c 'kill -STOP $(pidof node)'
           $until = (Get-Date).AddMinutes(16)
-          do { Start-Sleep 30; $done = (Test-Path $log) -and (Select-String -Quiet -Path $log -Pattern 'answers again') } until ($done -or (Get-Date) -gt $until)
+          do { Start-Sleep 30; $done = (& $lines) -gt $before } until ($done -or (Get-Date) -gt $until)
           Start-Sleep 60
           if (Test-Path $log) { Get-Content $log } else { 'no log'; $bad = 1 }
           & tests/install-e2e/windows.ps1; if ($LASTEXITCODE) { $bad = 1 }
