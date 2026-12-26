@@ -181,11 +181,13 @@ export function useApp(): AppCtx {
  * With a `cacheKey` (round 9) the page shares the page-data cache (data/pages.ts): a page seen within the last minute
  * renders at once without a request, an older one renders at once and refreshes in the background, and changing the
  * key never shows the previous key's data (Movies → TV Shows used to flash the movie rows under the TV Shows route).
+ * `onError`: what to show when the read failed and there is nothing from before. Give it here, never in a `.catch` inside `fn`: that
+ * answer went into the shared cache, over the last good one, and other pages then said there was nothing.
  */
 /** how long an open page waits before it quietly asks again */
 const REVALIDATE_MS = 10 * 60_000;
 
-export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
+export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string, onError?: T): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
   const { version } = useApp();
   const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean; key?: string }>(() => {
     const hit = cacheKey ? peekPage<T>(cacheKey) : undefined;
@@ -252,5 +254,5 @@ export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: str
     const hit = peekPage<T>(cacheKey);
     return { data: hit?.data, error: undefined, loading: !hit?.fresh, reload };
   }
-  return { data: state.data, error: state.error, loading: state.loading, reload };
+  return { data: state.data === undefined && state.error ? onError : state.data, error: state.error, loading: state.loading, reload };
 }

@@ -273,6 +273,58 @@ describe('Cancel a whole show (no episode id): everything the request created, n
   });
 });
 
+describe('Cancel while the library can’t be read', () => {
+  const tryCancel = (payload: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/prepare/cancel', headers: H(), payload });
+  /** Jellyfin fails this many times when asked for a show's episodes */
+  const failing = async (times: number, run: () => Promise<void>) => {
+    const real = catalog.jf.episodes;
+    let left = times;
+    catalog.jf.episodes = async (...a: Parameters<typeof real>) => {
+      if (left-- > 0) throw new Error('Jellyfin is starting');
+      return real.apply(catalog.jf, a);
+    };
+    try { await run(); } finally { catalog.jf.episodes = real; }
+  };
+
+  it('a show or an episode: says so and touches nothing (it used to take every episode for the request’s own)', async () => {
+    reset();
+    const a = arrCalls.length;
+    await failing(99, async () => {
+      for (const p of [{ titleId: 'tmdb-tv-900101' }, { titleId: 'tmdb-tv-900101', episodeId: 'tmdbep-900101-1-2' }]) {
+        const r = await tryCancel(p);
+        expect(r.statusCode).toBe(503);
+        expect(r.json().error).toMatch(/nothing was cancelled/);
+      }
+    });
+    expect(writes(a)).toEqual([]);
+  });
+
+  it('one missed answer is asked again', async () => {
+    reset();
+    await failing(1, async () => { expect(await cancel({ titleId: 'tmdb-tv-900101' })).toMatchObject({ keptInLibrary: 3 }); });
+  });
+
+  it('Jellyfin gone quiet right after an import: the library is what it was, not empty', async () => {
+    const before = (await catalog.tmdbIndex(true)).map.size;
+    expect(before).toBeGreaterThan(0);
+    await catalog.triggerScan('movie', 0);
+    const read = catalog.jf.tmdbIndex;
+    catalog.jf.tmdbIndex = async () => { throw new Error('Jellyfin is busy'); };
+    try { expect((await catalog.tmdbIndex()).map.size).toBe(before); } finally { catalog.jf.tmdbIndex = read; }
+  });
+
+  it('a film, before the library was ever read: its file stays', async () => {
+    reset();
+    const c = catalog as unknown as { index: unknown; lastIdx: unknown };
+    const [index, last, read] = [c.index, c.lastIdx, catalog.jf.tmdbIndex];
+    c.index = c.lastIdx = undefined;
+    catalog.jf.tmdbIndex = async () => { throw new Error('Jellyfin is starting'); };
+    const a = arrCalls.length;
+    try { expect((await tryCancel({ titleId: 'tmdb-movie-900002' })).statusCode).toBe(503); } finally { c.index = index; c.lastIdx = last; catalog.jf.tmdbIndex = read; }
+    expect(writes(a)).toEqual([]);
+  });
+});
+
 describe('Cancel one episode and a film (unchanged behaviour, now with the Seerr request withdrawn for films)', () => {
   it('one episode that is not in the library: its search, queue row and monitoring go; the others stay', async () => {
     reset();

@@ -916,6 +916,9 @@ export class LiveCatalog {
   }
 
   // ---------- TMDB ↔ Jellyfin ----------
+  /** the library as it was last read; undefined = not once since the start, so nothing is known about what it holds */
+  private lastIdx?: TmdbIndex;
+
   async tmdbIndex(force = false): Promise<TmdbIndex> {
     const fresh = this.index && Date.now() - this.index.at < (force ? 5_000 : 60_000);
     if (fresh) return this.index!.idx;
@@ -944,6 +947,7 @@ export class LiveCatalog {
           // titles that left the NAS (Maintainerr): Seerr's cached details still say "available"
           if (prev) for (const k of prev.keys()) if (!map.has(k)) this.cache.invalidate(`seerr:${k.startsWith('tv:') ? 'tv' : 'movie'}:[${k.split(':')[1]},`);
           this.index = { at: Date.now(), idx };
+          this.lastIdx = idx;
           this.indexStats = { ms: Date.now() - t0, items: [...map.values()].reduce((n, x) => n + x.length, 0), statMs, at: Date.now() };
           if (this.indexStats.ms >= 1500) console.info(`[library] TMDB index rebuilt in ${this.indexStats.ms} ms (jellyfin ${tJf} ms, disk check ${statMs} ms, ${this.indexStats.items} items)`);
           this.logos.backfill([...map.keys()]);
@@ -958,7 +962,8 @@ export class LiveCatalog {
           this.indexSync = this.progress.onIndexChange(prev, map).catch(() => 0);
           return idx;
         })
-        .catch(() => this.index?.idx ?? new TmdbIndex(new Map()))
+        // Jellyfin can't be read: what the library held last time, never "it holds nothing" (triggerScan drops `index` on every import)
+        .catch(() => this.index?.idx ?? this.lastIdx ?? new TmdbIndex(new Map()))
         .finally(() => (this.indexing = null));
     }
     if (stale) {
@@ -2691,8 +2696,11 @@ export class LiveCatalog {
     return new Set((await this.watchlist(s)).map((w) => `${watchlistKind(w)}:${w.tmdbId}`));
   }
 
+  /** each profile's last good watchlist: Seerr missing a beat must not make titles vanish from My List */
+  private lastWatchlist = new Map<string, SeerrWatchlistItem[]>();
+
   private async loadMyList(s: Session): Promise<TitleSummary[]> {
-    const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).catch(() => [] as SeerrWatchlistItem[])]);
+    const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).then((l) => (this.lastWatchlist.set(s.userId, l), l), () => this.lastWatchlist.get(s.userId) ?? [])]);
     const favs = this.nasTruth(favItems.map(fromJellyfin), 'mark');
     const seen = new Set(favs.map((f) => f.id));
     const todo = wlRaw.filter((w) => !seen.has(tmdbTitleId(watchlistKind(w), w.tmdbId)));
@@ -3150,7 +3158,7 @@ export class LiveCatalog {
       // look again with a fresh read before believing a cached "stopped"
       const fresh = await this.truth.index(true).catch(() => null);
       if (this.truth.correct(fresh, pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays) === seerrSays) availability = seerrSays;
-      else if (heal && (await this.healStale(s, pid, d?.mediaInfo as SeerrMediaInfo | undefined))) {
+      else if (heal && this.lastIdx && (await this.healStale(s, pid, d?.mediaInfo as SeerrMediaInfo | undefined))) {
         // Seerr kept a stale "available / processing" record for something that is not on the NAS and not in the arr: it was reset and asked for again
         return { titleId, availability: { state: 'preparing', progress: 0.1 }, event: { step: 'searching', progress: 0.18, message: `Asking ${arrName} again` }, jellyfinId: undefined };
       }
@@ -3748,7 +3756,10 @@ export class LiveCatalog {
     const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
     this.requestOnce.forget(`req|${s.userId}|${titleId}||${episodeId ?? ''}`);
     const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
-    if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, jfId, opts.season);
+    // a cancel deletes what it takes for this request's own files: never on a guess about what the library already had
+    const had = pid.kind === 'tv' && jfId ? await this.libraryEpisodes(s, jfId) : [];
+    if (!this.lastIdx || !had) throw new HttpError(503, 'Your library isn’t answering right now, so nothing was cancelled. Try again in a moment.');
+    if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, had, opts.season);
     if (episodeId) {
       // an episode the library lists is the library's, not a request's
       if (episodeId.startsWith('jfep-')) return { ...none, kept: true };
@@ -3785,14 +3796,20 @@ export class LiveCatalog {
     return { ...r, clientRemoved };
   }
 
+  /** the episodes the library has of a show, or null when it can't say (asked twice) */
+  private async libraryEpisodes(s: Session, jfId: string): Promise<BaseItemDto[] | null> {
+    const ask = () => this.jf.episodes(s.token, s.userId, jfId);
+    return ask().catch(ask).catch(() => null);
+  }
+
   /**
    * Cancel for a show (no single episode): every episode of the request that the library does not have, or only one `season`. The library's
    * own episodes (what the person had before) are listed from Jellyfin and left exactly as they are; sweeps repeat the cancel for ~48 s
    * because Sonarr re-searches by itself.
    */
-  private async cancelShow(s: Session, tmdbId: number, jfId: string | undefined, season?: number): Promise<PrepareCancelResult> {
+  private async cancelShow(s: Session, tmdbId: number, had: BaseItemDto[], season?: number): Promise<PrepareCancelResult> {
     const have = new Set<string>();
-    if (jfId) for (const e of await this.jf.episodes(s.token, s.userId, jfId).catch(() => [])) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
+    for (const e of had) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
     const keep = (sn: number, ep: number): boolean => have.has(`${sn}:${ep}`);
     const tvdb = await this.tvdbFor(s, tmdbId);
     const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { season, keep, deleteFiles: true }).then((x) => this.purgeClient(x)) : undefined;
