@@ -114,7 +114,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { directHosts, egressFetch, reachable, restreamGuard, splitFetch, VpnCheck } from './live/egress';
+import { directHosts, egressFetch, outsideViaVpn, reachable, restreamGuard, splitFetch, VpnCheck } from './live/egress';
 import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { capMaster, pruneDominated } from './live/streamrank';
@@ -233,6 +233,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const fetchImpl = deps.fetchImpl ?? fetch;
   // third-party streaming hosts are reached only through the VPN proxy (EGRESS_PROXY); unset = direct (dev / tests)
   const rawEgress = egressFetch(deps.fetchImpl ? undefined : process.env.EGRESS_PROXY, fetchImpl);
+  // NZB downloads and the binsearch lookup: our own services directly, the indexer sites only through the VPN when there is one
+  const indexerFetch = outsideViaVpn(rawEgress, fetchImpl, [process.env.PROWLARR_URL, process.env.ALTMOUNT_URL, process.env.SONARR_URL, process.env.RADARR_URL]);
   // Pluto TV channels sit in the lineup under our own address (server/src/live/pluto.ts); this fetch swaps it for Pluto's stitcher
   let pluto: { session: PlutoSession; selfHost: string } | undefined;
   // re-streams of paid channels (ESPN, the live CNN) are fetched only while a VPN is really up (server/src/live/egress.ts VpnCheck)
@@ -342,7 +344,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
       cat.companions = new Companions(compCfg, {
-        fetchImpl,
+        fetchImpl: indexerFetch,
         kvAll: () => cat.state.kvAll('companion'),
         kvPut: (k, v) => cat.state.kvPut('companion', k, v),
         log: (msg, d) => app.log.info({ ...d }, `[companion] ${msg}`),
@@ -523,7 +525,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       }
     }
     imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
-    previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
+    previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify, indexerFetch);
   } else {
     // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
     registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
@@ -596,7 +598,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   return { app, catalog };
 }
 
-function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl, alexaVerify?: AlexaDeps['verify']): PreviewService {
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl, alexaVerify?: AlexaDeps['verify'], indexerFetch: typeof fetch = fetchImpl): PreviewService {
   const guard = new LoginGuard();
   const sseTokens = new TokenStore<string>(60_000);
   const limiter = new RateLimiter();
@@ -1665,7 +1667,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       app.addHook('onClose', async () => triNntp.close());
       const triage = new ReleaseTriage(triCfg, {
         src: triNntp,
-        fetchImpl,
+        fetchImpl: indexerFetch,
         prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined,
         store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
         audit: cat.state.audit,
@@ -1849,7 +1851,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       };
       const gaps = new GapBook({
         probe,
-        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, fetchImpl),
+        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, indexerFetch),
         sources: async () => {
           if (!prowlarr) return undefined;
           const res = await fetchImpl(`${prowlarr.url}/api/v1/indexer`, { headers: { 'X-Api-Key': prowlarr.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
@@ -1935,7 +1937,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
     }
     const nntpProber = nntp
-      ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
+      ? new NntpArticleProber({ src: nntp, fetchImpl: indexerFetch, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
       : undefined;
     const auditor = new BlocklistAuditor(blocklistRetryConfigFromEnv(), {
       instances: arrs,

@@ -68,6 +68,8 @@ The ledger is persisted (state DB kv `indexer-budget`), so a restart does not ha
 
 Only indexers named in the arr's health messages are tested; each test costs one `keeper` request from the shared budget.
 
+With `EGRESS_PROXY` set, the app's own NZB downloads (Prowlarr answers them with a redirect to the indexer) and its binsearch lookups go through the VPN too, with no direct fallback (`outsideViaVpn` in `live/egress.ts`).
+
 ## Mount sentinel (`mount-guard.ts`)
 
 | Variable | Default | Effect |

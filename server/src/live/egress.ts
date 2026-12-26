@@ -3,6 +3,7 @@
 // CLOSED: if the tunnel or the proxy is down, those fetches simply error: there is no direct fallback, so the NAS's
 // real IP is never shown to a channel host. LAN calls (Jellyfin, the arrs) keep using the plain fetch.
 import { ProxyAgent, fetch as ufetch } from 'undici';
+import { isPrivateHost } from './livehls';
 
 export function egressFetch(proxyUrl: string | undefined, base: typeof fetch = fetch): typeof fetch {
   const p = (proxyUrl ?? '').trim();
@@ -37,6 +38,22 @@ export function splitFetch(viaVpn: typeof fetch, direct: typeof fetch, hosts: st
     } catch { return false; }
   };
   return ((input: unknown, init?: unknown) => (isDirect(input) ? direct : viaVpn)(input as never, init as never)) as typeof fetch;
+}
+
+/**
+ * For what talks to both our own services and the indexers: ours stay on the home network, every other host goes through the VPN, with no
+ * direct fallback. Prowlarr answers an NZB download with a redirect to the indexer itself (it refuses to turn that off for Usenet), so
+ * following it from here showed the indexer the home address even with Prowlarr behind the VPN (26 Dec 2026). `own` = our services' addresses,
+ * for one that is set up under a public name.
+ */
+export function outsideViaVpn(viaVpn: typeof fetch, direct: typeof fetch, own: (string | undefined)[] = []): typeof fetch {
+  if (viaVpn === direct) return direct;
+  const host = (u: string): string => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
+  const ours = new Set(own.map((u) => host(u ?? '')).filter(Boolean));
+  return ((input: unknown, init?: unknown) => {
+    const h = host(input instanceof URL ? input.href : typeof input === 'string' ? input : (input as Request).url);
+    return (h && (ours.has(h) || isPrivateHost(h)) ? direct : viaVpn)(input as never, init as never);
+  }) as typeof fetch;
 }
 
 /**
