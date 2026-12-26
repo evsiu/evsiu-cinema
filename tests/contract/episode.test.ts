@@ -69,7 +69,7 @@ function template(app: 'radarr' | 'sonarr', method: string, path: string): { tpl
 }
 
 // ---------- fake Sonarr / Radarr ----------
-interface Ep { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title: string; monitored: boolean; hasFile: boolean; airDateUtc: string }
+interface Ep { id: number; seriesId: number; seasonNumber: number; episodeNumber: number; title: string; monitored: boolean; hasFile: boolean; airDateUtc: string; absoluteEpisodeNumber?: number }
 const arrCalls: { app: 'radarr' | 'sonarr'; method: string; path: string; query: Record<string, string[]>; body: unknown; key?: string }[] = [];
 const problems: string[] = [];
 const st = {
@@ -85,6 +85,11 @@ const fillEpisodes = () => {
   for (const n of [1, 2]) for (let e = 1; e <= 6; e++) st.episodes.push({ id: 5000 + n * 100 + e, seriesId: 41, seasonNumber: n, episodeNumber: e, title: `Tide ${n}.${e}`, monitored: false, hasFile: n === 1 && e <= 3, airDateUtc: '2025-01-01T00:00:00Z' });
 };
 const LOOKUP = { title: 'Low Tide', tvdbId: 990101, tmdbId: 900101, year: 2024, seasons: [{ seasonNumber: 1, monitored: true }, { seasonNumber: 2, monitored: true }], images: [], titleSlug: 'low-tide', monitored: false };
+let runsOn = false;
+const longAnime = () => {
+  st.series.push({ id: 50, title: 'Show 900500', tvdbId: 990500, tmdbId: 900500, monitored: true, seasons: [], ...{ seriesType: 'anime' } });
+  for (let n = 1; n <= 5; n++) for (let e = 1; e <= 3; e++) st.episodes.push({ id: 6000 + n * 100 + e, seriesId: 50, seasonNumber: n, episodeNumber: e, title: `Part ${(n - 1) * 3 + e}`, monitored: false, hasFile: false, airDateUtc: '2007-02-15T00:00:00Z', absoluteEpisodeNumber: (n - 1) * 3 + e });
+};
 const statsFor = (id: number) => {
   const eps = st.episodes.filter((e) => e.seriesId === id);
   return { episodeCount: eps.filter((e) => e.monitored).length, episodeFileCount: eps.filter((e) => e.hasFile).length, totalEpisodeCount: eps.length };
@@ -172,6 +177,11 @@ beforeAll(async () => {
       '/api/v1/movie/900404': movieDetail(900404, 7),
       '/api/v1/movie/900406': movieDetail(900406, 6),
       '/api/v1/tv/900303': tvDetail(900303, 3),
+      // Low Tide season 2: E1-6, or E7-12 while `runsOn` is set (TMDB counting on across seasons)
+      '/api/v1/tv/900101/season/2': () => ({ id: 7002, seasonNumber: 2, name: 'Season 2', airDate: '2025-01-01', episodes: Array.from({ length: 6 }, (_, i) => ({ id: 70201 + i, seasonNumber: 2, episodeNumber: (runsOn ? 7 : 1) + i, name: `Tide 2.${i + 1}`, overview: '', airDate: `2025-01-0${i + 1}`, stillPath: null })) }),
+      // a long anime whose TMDB numbers run on: S1 E1-3, S2 E4-6 ... S5 E13-15
+      '/api/v1/tv/900500': { ...tvDetail(900500, 3), seasons: [1, 2, 3, 4, 5].map((n) => ({ id: 9500 + n, seasonNumber: n, episodeCount: 3, name: `Season ${n}`, airDate: '2007-02-15', overview: '', posterPath: null })) },
+      ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`/api/v1/tv/900500/season/${n}`, { id: 9500 + n, seasonNumber: n, name: `Season ${n}`, airDate: '2007-02-15', episodes: [1, 2, 3].map((i) => ({ id: 95000 + n * 10 + i, seasonNumber: n, episodeNumber: (n - 1) * 3 + i, name: `Part ${(n - 1) * 3 + i}`, airDate: '2007-02-15', overview: '', stillPath: null })) }])),
     },
   });
   const cfg = loadConfig({
@@ -245,6 +255,99 @@ describe('one episode at a time (Sonarr)', () => {
     st.episodes.find((e) => e.id === 5105)!.monitored = false;
     const st3 = (await app.inject({ method: 'GET', url: '/api/status/tmdb-tv-900101?episode=tmdbep-900101-1-5', headers: H() })).json() as StatusResponse;
     expect(st3.availability).toEqual({ state: 'ondemand' });
+  });
+
+  it('a status read of an episode on its way watches the download again (a restart in the middle of a fetch forgets who asked)', async () => {
+    const woke: [string, number | undefined][] = [];
+    const had = catalog.watcher;
+    catalog.watcher = { activate: (k: string, ms?: number) => void woke.push([k, ms]) } as never;
+    try {
+      await app.inject({ method: 'GET', url: '/api/status/tmdb-tv-900101?episode=tmdbep-900101-2-3', headers: H() }); // its file is in, not listed yet
+      expect(woke).toEqual([['tv:900101', 30_000]]);
+      await app.inject({ method: 'GET', url: '/api/status/tmdb-tv-900101?episode=tmdbep-900101-2-6', headers: H() }); // nobody asked for this one
+      expect(woke).toHaveLength(1);
+    } finally {
+      catalog.watcher = had;
+    }
+  });
+
+  it('a long anime (TMDB S3E8 = S3E2 in the library, as Naruto Shippuden S4E74 = S4E3): the right episode is fetched, seen arriving and Ready', async () => {
+    longAnime();
+    const id = { titleId: 'tmdb-tv-900500', episodeId: 'tmdbep-900500-3-8' };
+    const status = async () => (await app.inject({ method: 'GET', url: `/api/status/${id.titleId}?episode=${id.episodeId}`, headers: H() })).json() as StatusResponse;
+    const a = arrCalls.length;
+    const r = await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: id });
+    expect(r.statusCode, r.body).toBe(200);
+    // (it used to be 6502: the 8 was added to the six episodes before the season, the 14th of the show)
+    expect(arrCalls.slice(a).filter((c) => c.method === 'PUT' && c.path === '/api/v3/episode/monitor').map((c) => c.body)).toEqual([{ episodeIds: [6302], monitored: true }]);
+    expect((await status()).event.step).toBe('searching');
+    st.episodes.find((e) => e.id === 6302)!.hasFile = true;
+    expect((await status()).event.step).toBe('library');
+    // Jellyfin lists it under the file's numbers
+    const item = { Id: 'jf-anime-302', Type: 'Episode', ParentIndexNumber: 3, IndexNumber: 2, Name: 'Part 8' };
+    const real = catalog.jf.episodes.bind(catalog.jf);
+    const spy = vi.spyOn(catalog.jf, 'episodes').mockImplementation(async (tok, user, series, o) => (series === 'jf-anime' ? [item] as never : real(tok, user, series, o)));
+    const idx = await catalog.tmdbIndex();
+    idx.map.set('tv:900500', [{ id: 'jf-anime' }]);
+    const spyIdx = vi.spyOn(catalog, 'tmdbIndex').mockResolvedValue(idx);
+    try {
+      expect(await status()).toMatchObject({ availability: { state: 'ready' }, event: { step: 'ready' }, jellyfinId: 'jf-anime' });
+      // marked watched: written under the library's numbers, as a play of the file is; what comes next is TMDB's E9, not S3E3 or E3
+      await vi.waitFor(() => expect(catalog.order.toLibrary(900500, { season: 5, episode: 15 })).toEqual({ season: 5, episode: 3 }));
+      expect((await app.inject({ method: 'POST', url: '/api/watched', headers: H(), payload: { ...id, watched: true } })).statusCode).toBe(200);
+      expect(catalog.state.ledger.byTitle('ep:tmdb:900500').map((x) => [x.season, x.episode, x.played])).toEqual([[3, 2, true]]);
+      const b = arrCalls.length;
+      expect((await app.inject({ method: 'POST', url: '/api/request', headers: H(), payload: { titleId: id.titleId } })).statusCode).toBe(200);
+      expect(arrCalls.slice(b).filter((c) => c.method === 'PUT' && c.path === '/api/v3/episode/monitor').map((c) => c.body)).toEqual([{ episodeIds: [6303], monitored: true }]);
+      expect(catalog.state.audit.list({ limit: 20 }).find((x) => x.action === 'request.show-as-episode')).toMatchObject({ target: 'tmdbep-900500-3-9' });
+      // Cancel stops that one, by the same numbers
+      await app.inject({ method: 'POST', url: '/api/prepare/cancel', headers: H(), payload: { titleId: id.titleId, episodeId: 'tmdbep-900500-3-9' } });
+      expect(st.episodes.filter((e) => e.seriesId === 50 && e.monitored).map((e) => e.id)).toEqual([6302]);
+      // another episode of the same season is not Ready because of it
+      expect(((await app.inject({ method: 'GET', url: `/api/status/${id.titleId}?episode=tmdbep-900500-3-7`, headers: H() })).json() as StatusResponse).event.step).not.toBe('ready');
+    } finally {
+      spy.mockRestore();
+      spyIdx.mockRestore();
+      idx.map.delete('tv:900500');
+      st.series = st.series.filter((s) => s.id !== 50);
+      st.episodes = st.episodes.filter((e) => e.seriesId !== 50);
+    }
+  });
+
+  it('the title page of such a show lists each episode once, under TMDB’s number, and it is Ready', async () => {
+    runsOn = true;
+    const cache = (catalog as unknown as { cache: { invalidate(k: string): void } }).cache;
+    const fresh = () => { cache.invalidate(''); catalog.jf.invalidate(); };
+    fresh();
+    const real = catalog.jf.episodes.bind(catalog.jf);
+    let first = '';
+    // the library holds S2E1 as well (TMDB's S2E7)
+    const spy = vi.spyOn(catalog.jf, 'episodes').mockImplementation(async (tok, user, series, o) => {
+      const eps = await real(tok, user, series, o);
+      if (series !== IDS.lowtide || !eps.length || o?.limit) return eps;
+      first = eps[0]!.Id!;
+      return [...eps, { ...eps[0]!, Id: 'lowtide-201', SeasonId: 'lowtide-s2', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Tide 2.1', UserData: undefined }] as never;
+    });
+    const realSeasons = catalog.jf.seasons.bind(catalog.jf);
+    const spySeasons = vi.spyOn(catalog.jf, 'seasons').mockImplementation(async (tok, user, series) => [...(await realSeasons(tok, user, series)).filter((x) => x.IndexNumber !== 2), { Id: 'lowtide-s2', IndexNumber: 2, Name: 'Season 2' }] as never);
+    const file = st.episodes.find((e) => e.id === 5201)!;
+    file.hasFile = true;
+    try {
+      const t = (await app.inject({ method: 'GET', url: `/api/title/show/jf-${IDS.lowtide}`, headers: H() })).json() as TitleDetail;
+      expect(first).not.toBe('');
+      expect(t.seasons!.find((q) => q.number === 2)!.episodes.map((e) => `${e.number} ${e.id}`)).toEqual(['7 jfep-lowtide-201', ...[8, 9, 10, 11, 12].map((n) => `${n} tmdbep-900101-2-${n}`)]);
+      expect(t.seasons!.find((q) => q.number === 1)!.episodes.map((e) => e.number)).toEqual([1, 2, 3, 4, 5, 6]);
+      const r = (await app.inject({ method: 'GET', url: '/api/status/tmdb-tv-900101?episode=tmdbep-900101-2-7', headers: H() })).json() as StatusResponse;
+      expect(r).toMatchObject({ event: { step: 'ready' } });
+      expect(catalog.order.toLibrary(900101, { season: 2, episode: 7 })).toEqual({ season: 2, episode: 1 });
+    } finally {
+      spy.mockRestore();
+      spySeasons.mockRestore();
+      file.hasFile = false;
+      runsOn = false;
+      catalog.order.learn(900101, [1, 2, 3, 4, 5, 6].map((n) => ({ tmdb: { season: 2, episode: n + 6 }, library: { season: 2, episode: n + 6 } })));
+      fresh();
+    }
   });
 
   it('a season request is ONE episode (its first), never the season: no Seerr request (Edison, 8 Dec: no whole-show fetch)', async () => {

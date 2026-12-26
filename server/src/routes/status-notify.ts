@@ -31,6 +31,7 @@ import { HttpError } from '../errors';
 import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from '../catalog/catalog-audit';
 import { MaintainerrClient } from '../upstream/maintainerr';
 import { fromJellyfin, parseTitleId } from '../catalog/map';
+import { parseCutId } from '../../../shared/cuts';
 import { PrepareTracker } from '../pipeline/prepare-track';
 import { PrepareTimings, attemptsFromHistory } from '../pipeline/prepare-timings';
 import { prepareGate, type PrepareGate } from '../pipeline/prepare-gate';
@@ -221,15 +222,20 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
 
   // transient arr failures hold the last good state instead of resetting or failing (arr-degraded.ts)
   const degraded = new ArrDegraded(degradedOptionsFromEnv(env));
+  /** the episode's numbers in Sonarr: what its queue, history and file are looked up by */
+  const arrEpisode = (episodeId: string | undefined) => {
+    const ep = parseTmdbEpisode(episodeId);
+    return ep ? catalog.order.toLibrary(ep.tmdb, { season: ep.season, episode: ep.episode }) : undefined;
+  };
   const overlay = async (r: StatusResponse, titleId: string, episodeId?: string): Promise<StatusResponse> => {
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
-    const ep = parseTmdbEpisode(episodeId);
+    const ep = arrEpisode(episodeId);
     const key = trackKey(titleId, episodeId);
     if (!degraded.due(key)) return degraded.hold(key, r);
     let snap: Awaited<ReturnType<typeof arr.snapshot>>;
     try {
-      snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep ? { season: ep.season, episode: ep.episode } : undefined);
+      snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep);
     } catch (e) {
       degraded.fail(key, e instanceof ArrReadError ? e.app : pid.kind === 'movie' ? 'Radarr' : 'Sonarr', e instanceof ArrReadError ? e.reason : 'it did not answer');
       return degraded.hold(key, r);
@@ -302,9 +308,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       // the arr's own history says which releases were tried, for how long and why each one failed
       const { titleId, episodeId } = keyParts(key);
       const pid = parseTitleId(titleId);
-      const ep = parseTmdbEpisode(episodeId);
+      const ep = arrEpisode(episodeId);
       if (!pid || pid.src !== 'tmdb' || !arr.enabled) return;
-      void arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep ? { season: ep.season, episode: ep.episode } : undefined)
+      void arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep)
         .then((snap) => { if (snap) timings.setAttempts(rec, attemptsFromHistory(snap.history)); })
         .catch(() => undefined);
     },
@@ -332,7 +338,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!tracker.pendingReady(key)) return r; // already there when asked: nothing was waited for
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') return r;
-    const ep = parseTmdbEpisode(episodeId);
+    const ep = arrEpisode(episodeId);
     const v = await readyGate.verdict(key, { kind: pid.kind === 'movie' ? 'movie' : 'tv', tmdbId: pid.tmdbId, season: ep?.season, episode: ep?.episode });
     if (!v) { readyGate.verifyingServed++; return verifyingStatus(r); }
     if (v.verdict !== 'bad') return r;
@@ -372,6 +378,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message, ...(searchDown ? { stage: 'indexers-down' as const } : {}) }, notFound: { since: nf.since, tried: nf.tries, message, ...(searchDown ? { searchDown } : {}) } };
   };
   const status = async (s: Session, titleId: string, heal = false): Promise<StatusResponse> => {
+    // another version of a film never goes through the arrs: its own state is all there is (pipeline/cuts.ts)
+    if (parseCutId(titleId)) {
+      const c = await catalog.status(s, titleId, heal);
+      if (c.event.step === 'ready' || c.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);
+      return c;
+    }
     const r = withNotFound(await probed(await overlay(await catalog.status(s, titleId, heal), titleId), titleId), trackKey(titleId));
     observe(titleId, r);
     if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);
