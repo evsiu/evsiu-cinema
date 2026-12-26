@@ -386,6 +386,14 @@ sync_profiles() {
   fi
 }
 
+# Radarr and Sonarr connect to the app itself for some things, and refuse to while it doesn't answer or hasn't got the new key yet:
+# setup leaves the file app-waits then. Once the app runs with what setup wrote, it connects those.
+app_links() {
+  docker compose up -d app > /dev/null 2>&1 || true
+  [ -f "$STATUS_DIR/app-waits" ] || return 0
+  healthy && docker compose --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k >> "$STATUS_DIR/setup.log" 2>&1 < /dev/null
+}
+
 switch_over() {
   progress update 4 6 "Switching over"
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
@@ -397,7 +405,7 @@ switch_over() {
     sync_profiles
     if watch_run update 6 6 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
     # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
-    docker compose up -d app > /dev/null 2>&1 || true
+    app_links || log "Radarr and Sonarr aren't connected to the app yet: trying again later"
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
     unmark
@@ -475,7 +483,7 @@ new_dirs() {
 post_update() {
   v=$(envget EVSIU_VERSION)
   [ -n "$v" ] || return 0
-  if [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && profiles_done; then return 0; fi
+  if [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && profiles_done && [ ! -f "$STATUS_DIR/app-waits" ]; then return 0; fi
   [ -n "$(docker compose ps -q app 2>/dev/null)" ] || return 0
   bad=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$1 != "setup" && $1 != "apk-fetch" && ($2 != "running" || $3 == "unhealthy" || $3 == "starting") {print $1}')
   [ -z "$bad" ] || return 0
@@ -489,7 +497,7 @@ post_update() {
   sync_profiles
   if watch_run finish 1 1 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then
     progress_done finish
-    docker compose up -d app > /dev/null 2>&1 || true
+    app_links || log "Radarr and Sonarr aren't connected to the app yet: trying again later"
     echo "$v" > "$STATUS_DIR/setup-done"
     log "$v: services connected"
   else

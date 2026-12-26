@@ -6,6 +6,7 @@ import { get } from '../env.js';
 import { settle } from '../choices.js';
 import { TRASH_NAMING } from './trash-naming.js';
 import { backend } from '../backend.js';
+import { appPassesNzbs, appTakesEvents, putOff } from '../app-link.js';
 
 interface Resource {
   id?: number;
@@ -78,7 +79,17 @@ export function servarrService(inst: ArrInstance): Service {
         }));
       }
       const viaApp = tune.viaApp && be.name === 'altmount';
-      const sab = viaApp ? { host: app.host, port: app.port, urlBase: '/api/hooks/sab' } : { host: be.host, port: be.port, urlBase: be.urlBase };
+      let throughApp = viaApp;
+      if (viaApp) {
+        ctx.state.waitsForApp ??= [];
+        const now = clients.find((x) => x.name === be.label);
+        const already = now?.fields?.some((f) => f.name === 'urlBase' && f.value === '/api/hooks/sab');
+        if (!already && !(await appPassesNzbs(ctx, envOrThrow(ctx, be.apiKeyEnv)))) {
+          throughApp = false;
+          putOff(ctx, svc, 'downloads through the app');
+        }
+      }
+      const sab = throughApp ? { host: app.host, port: app.port, urlBase: '/api/hooks/sab' } : { host: be.host, port: be.port, urlBase: be.urlBase };
       const wanted: { name: string; implementation: string; priority: number; fields: Record<string, unknown> }[] = [
         {
           name: be.label,
@@ -254,7 +265,10 @@ export function servarrService(inst: ArrInstance): Service {
         const wantFields = { url: `${ctx.desired.evsiu.url}/api/hooks/arr`, method: 1, headers: [{ key: 'X-Evsiu-Hook', value: token }] };
         const wantEvents = APP_EVENTS[inst.kind];
         const have = notifications.find((n) => n.name === APP_WEBHOOK);
-        if (!have) {
+        const same = have && !fieldsDiff(have.fields, wantFields).length;
+        if (!same && !(await appTakesEvents(ctx, token))) {
+          putOff(ctx, svc, 'telling the app about new files');
+        } else if (!have) {
           changes.push(change(svc, `connect ${APP_WEBHOOK}`, 'create', ['implementation: Webhook', `url: ${wantFields.url}`, 'header X-Evsiu-Hook: ‹secret›'], async () => {
             const tpl = (await c.get<Resource[]>('/api/v3/notification/schema')).body.find((s) => s.implementation === 'Webhook');
             if (!tpl) throw new Error(`${svc}: Webhook connection type missing`);

@@ -771,6 +771,11 @@ fi
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
+# what Radarr and Sonarr connect to in the app itself had to wait until it runs (deploy/setup/src/app-link.ts)
+if [ -f "$DATA/config/evsiu/updater/app-waits" ]; then
+  dc --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k </dev/null >/dev/null 2>&1 || true
+  if [ -f "$DATA/config/evsiu/updater/app-waits" ]; then echo "  Radarr and Sonarr: connected to AltMount; the updater connects them to the app later"; else ok "Radarr and Sonarr work with the app"; fi
+fi
 report_health
 
 away_from_home

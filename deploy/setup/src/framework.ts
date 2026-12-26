@@ -35,6 +35,8 @@ export interface SharedState {
   };
   arrQualityProfiles: Record<string, { id: number; name: string }[]>;
   arrTags: Record<string, Record<string, number>>;
+  /** connections put off because the app doesn't answer yet (app-link.ts); undefined = no Radarr or Sonarr in this run */
+  waitsForApp?: string[];
 }
 
 export interface Ctx {

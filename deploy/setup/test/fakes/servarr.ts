@@ -75,6 +75,15 @@ function mergeFields(stored: Field[] | undefined, incoming: Field[] | undefined)
   return (incoming ?? []).map((x) => (x.value === '********' && prev.has(x.name) ? { ...x, value: prev.get(x.name)!.value } : x));
 }
 
+/** what goes to the app is tried while it is saved, forceSave or not, as Radarr and Sonarr do (Install workflow, 26 Dec 2026) */
+async function connects(r: Res): Promise<void> {
+  const f = Object.fromEntries((r.fields ?? []).map((x) => [x.name, x.value])) as Record<string, any>;
+  let res: Promise<Response> | undefined;
+  if (r.implementation === 'Sabnzbd' && f.urlBase === '/api/hooks/sab') res = fetch(`http://${f.host}:${f.port}${f.urlBase}/api?mode=version`);
+  if (r.implementation === 'Webhook') res = fetch(f.url, { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries((f.headers ?? []).map((h: { key: string; value: string }) => [h.key, h.value])) }, body: '{"eventType":"Test"}' });
+  if (res && !(await res.catch(() => null))?.ok) throw new HttpStatus(400, [{ isWarning: false, errorMessage: 'Unable to connect' }]);
+}
+
 export interface ServarrFake {
   server: FakeServer;
   state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; titles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res; ix: Res };
@@ -109,16 +118,18 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
 
   const collection = (path: string, list: Res[], o: { maskFields?: boolean; schema?: () => Res[] | Record<string, unknown>[] } = {}) => {
     s.on('GET', `${v}/${path}`, () => ({ json: list.map((x) => (o.maskFields ? mask(x) : x)) }));
-    s.on('POST', `${v}/${path}`, (r) => {
+    s.on('POST', `${v}/${path}`, async (r) => {
       const item = { ...r.json, id: id() } as Res;
+      await connects(item);
       if (path === 'tag' && list.some((t) => t.label === item.label)) throw new HttpStatus(400, [{ errorMessage: 'tag exists' }]);
       list.push(item);
       return { json: o.maskFields ? mask(item) : item };
     });
     if (spec.ops.some((x) => x.key === `PUT ${v}/${path}/{id}`)) {
-      s.on('PUT', `${v}/${path}/{id}`, (r) => {
+      s.on('PUT', `${v}/${path}/{id}`, async (r) => {
         const i = list.findIndex((x) => String(x.id) === r.params.id);
         if (i < 0) throw new HttpStatus(404);
+        await connects(r.json as Res);
         const next = { ...r.json, id: list[i]!.id } as Res;
         if (next.fields) next.fields = mergeFields(list[i]!.fields, next.fields);
         list[i] = next;

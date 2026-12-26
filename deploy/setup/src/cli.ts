@@ -18,6 +18,7 @@ import { out, redact } from './log.js';
 import { backend, profileMismatch } from './backend.js';
 import { note } from './framework.js';
 import { homeDesired, homeKeys, isHome } from './home.js';
+import { markWaits } from './app-link.js';
 import { Choices } from './choices.js';
 import { fetchApkMain } from './fetch-apk.js';
 import { monitorsMain } from './monitors.js';
@@ -134,6 +135,7 @@ export async function main(argv: string[]): Promise<number> {
   if (args.skip.length) services = services.filter((s) => !args.skip.includes(s.name));
   out(`${args.cmd} — ${services.length} services`);
   const reports: ServiceReport[] = await runAll(ctx, services);
+  if (home && args.cmd === 'apply') markWaits(ctx);
   printNotes(ctx);
   if (args.json) out(redact(JSON.stringify({ reports, notes: ctx.notes }, null, 2)));
   const failed = reports.some((r) => r.outcome === 'failed' || r.outcome === 'blocked');

@@ -1,7 +1,7 @@
 // The home stack (EVSIU_STACK=home, deploy/home): what a friend's server gets on a new install and when an older one updates,
 // and that a setting the owner changed is left alone (src/choices.ts).
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startStack, setEnvLine, type Stack } from './harness.js';
 import { main } from '../src/cli.js';
@@ -158,6 +158,32 @@ describe('a friend\'s server', () => {
     const r = await cli(stack, 'apply');
     expect(r.code, r.out).toBe(0);
     expectHome(stack);
+  });
+
+  it('the app does not run yet on a new install: downloads work without it, and are moved over once it runs', async () => {
+    const waits = join(stack.appdata, 'evsiu/updater/app-waits');
+    stack.app.state.running = false;
+    const first = await cli(stack, 'apply');
+    expect(first.code, first.out).toBe(0);
+    expect(fields(stack.arr.radarr.state.downloadclients[0]).urlBase).toBe('/sabnzbd');
+    expect(stack.arr.radarr.state.notifications.map((n) => n.name)).toEqual(['Jellyfin']);
+    expect(readFileSync(waits, 'utf8').trim().split('\n')).toHaveLength(6);
+
+    // running, but started before the webhook token was made (an update)
+    stack.app.state.running = true;
+    stack.app.state.token = 'an older one';
+    expect((await cli(stack, 'apply')).code).toBe(0);
+    expect(fields(stack.arr.radarr.state.downloadclients[0]).urlBase).toBe('/api/hooks/sab');
+    expect(existsSync(waits)).toBe(true);
+
+    stack.app.state.token = token(stack);
+    expect((await cli(stack, 'apply')).code).toBe(0);
+    expect(existsSync(waits)).toBe(false);
+    expectHome(stack);
+
+    // it being down for a moment later changes nothing back
+    stack.app.state.running = false;
+    expect((await cli(stack, 'plan')).changes).toEqual([]);
   });
 
   it('an owner who lets Seerr search again (MOVIE_SEARCH_OWNER=seerr) gets that in Seerr too', async () => {

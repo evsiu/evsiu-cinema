@@ -250,8 +250,12 @@ export function cleanuparrFake(spec: SpecValidator) {
 
 export function evsiuFake(spec: SpecValidator) {
   const s = new FakeServer('evsiu-cinema', spec);
+  /** running: false = not started yet; token: the ARR_WEBHOOK_TOKEN it was started with */
+  const state = { running: true, token: undefined as string | undefined };
   s.on('GET', '/healthz', () => ({ json: { ok: true, mode: 'live' } }));
-  return { server: s };
+  s.on('GET', '/api/hooks/sab/api', () => (state.running ? { json: { version: '4.5.0' } } : { status: 502, json: {} }));
+  s.on('POST', '/api/hooks/arr', (r) => (state.running && (state.token === undefined || r.headers['x-evsiu-hook'] === state.token) ? { json: { ok: true, test: true } } : { status: 401, json: { error: 'bad token' } }));
+  return { server: s, state };
 }
 
 // AltMount v0.3.2: /api/* against its published OpenAPI document, /live + /sabnzbd/api against the derived one.

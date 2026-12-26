@@ -257,7 +257,11 @@ out('cleanuparr', {
 // ---------------------------------------------------------------- evsiu Media BFF
 out('evsiu', {
   openapi: '3.0.3',
-  info: info('evsiu Media BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz)'),
-  paths: { '/healthz': { get: { responses: ok() } } },
+  info: info('evsiu Media BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz, the arr hooks)'),
+  paths: {
+    '/healthz': { get: { responses: ok() } },
+    '/api/hooks/sab/api': { get: { parameters: ['mode', 'output', 'apikey'].map((name) => ({ name, in: 'query', schema: str })), responses: ok() } },
+    '/api/hooks/arr': { post: { requestBody: json({ type: 'object', properties: { eventType: str } }), responses: ok() } },
+  },
 });
 console.log('derived specs written');
