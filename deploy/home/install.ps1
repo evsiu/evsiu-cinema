@@ -167,7 +167,15 @@ function Install-EvsiuMedia {
     Write-Host "  Downloading a small Ubuntu for it, onto ${letter}:..."
     $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where
     if ($script:wslExit -ne 0) { $null = Wsl-Quiet --update; $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where }
-    if ($script:wslExit -ne 0) { throw "Couldn't add Linux: $($o.Trim())`nRestart Windows, then paste the line again." }
+    # the place it downloads from can be busy for a moment: that passes, and restarting Windows doesn't help it
+    $net = 'HTTP_E_|WININET|WINHTTP|Failed to fetch'
+    foreach ($wait in 20, 60, 120) {
+      if ($script:wslExit -eq 0 -or $o -notmatch $net) { break }
+      Note "Its download doesn't answer. Trying again in $wait seconds..."
+      Start-Sleep $wait
+      $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where
+    }
+    if ($script:wslExit -ne 0) { throw "Couldn't add Linux: $($o.Trim())`n$(if ($o -match $net) { 'Check that this PC is online, then paste the line again in a few minutes.' } else { 'Restart Windows, then paste the line again.' })" }
   } elseif ($place) {
     # already here: it can move to another drive that has the room, with everything in it
     $fit = @($drives | Where-Object { $_.Letter -eq $place.Letter -or $_.Free -ge $place.Size + 10 })
@@ -188,19 +196,106 @@ function Install-EvsiuMedia {
   Say 'Letting your devices at home reach it'
   New-Item -ItemType Directory -Force $home_ | Out-Null
   @'
-# evsiu Media: keeps its Linux running and points this PC's port at it (made by install.ps1; runs from sign-in on)
+# evsiu Media: keeps its Linux running, points this PC's port at it, and gets it going again when it hangs (made by install.ps1;
+# runs from sign-in on). What it did is in keep-running.log beside it.
 $env:WSL_UTF8 = '1'
 $name = 'evsiu'
-while ($true) {
-  $mode = (& wsl.exe -d $name -u root --exec wslinfo --networking-mode 2>$null | Out-String).Trim()
-  $port = (& wsl.exe -d $name -u root --exec sh -c 'grep -s ^APP_PORT= /opt/evsiu/deploy/home/.env | cut -d= -f2' 2>$null | Out-String).Trim()
-  if ($port -notmatch '^\d+$') { $port = '8095' }
+$log = Join-Path $PSScriptRoot 'keep-running.log'
+$script:port = '8095'
+$script:mode = ''
+
+function Log($t) {
+  try {
+    $old = @(Get-Content -LiteralPath $log -Tail 300 -ErrorAction SilentlyContinue)
+    ($old + "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $t") | Set-Content -LiteralPath $log -Encoding ASCII
+  } catch { }
+}
+function Start-Wsl($arguments) {
+  $i = New-Object Diagnostics.ProcessStartInfo 'wsl.exe', $arguments
+  $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $i.RedirectStandardOutput = $true
+  [Diagnostics.Process]::Start($i)
+}
+# what wsl.exe says, or $null when it doesn't finish in time (a hung Linux never answers)
+function Ask($secs, $arguments) {
+  $p = Start-Wsl $arguments
+  $out = $p.StandardOutput.ReadToEndAsync()
+  if (-not $p.WaitForExit($secs * 1000)) { try { $p.Kill() } catch { }; return $null }
+  if ($out.Wait(2000)) { "$($out.Result)".Trim() } else { '' }
+}
+function Ask-Linux($secs, $command) { Ask $secs "-d $name -u root --exec sh -c `"$command`"" }
+
+# Linux gets a new inside address at every start: pass this PC's port on to it
+function Set-Port {
+  $script:mode = Ask 60 "-d $name -u root --exec wslinfo --networking-mode"
+  $p = Ask-Linux 30 'grep -s ^APP_PORT= /opt/evsiu/deploy/home/.env | cut -d= -f2'
+  if ($p -match '^\d+$') { $script:port = $p }
   # "mirrored" Linux already shares this PC's address; the usual kind (NAT) needs the port passed on
-  if ($mode -ne 'mirrored') {
-    $ip = (& wsl.exe -d $name -u root --exec sh -c 'ip -4 -o addr show eth0 | tr -s / \  | cut -d\  -f4' 2>$null | Out-String).Trim()
-    if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { netsh interface portproxy set v4tov4 listenaddress=0.0.0.0 listenport=$port connectaddress=$ip connectport=$port | Out-Null }
+  if ($script:mode -eq 'mirrored') { return }
+  $ip = Ask-Linux 30 'ip -4 -o addr show eth0 | tr -s / \  | cut -d\  -f4'
+  if ($ip -match '^\d+\.\d+\.\d+\.\d+$') { netsh interface portproxy set v4tov4 listenaddress=0.0.0.0 listenport=$script:port connectaddress=$ip connectport=$script:port | Out-Null }
+}
+
+# does the app answer, here and for the other devices? (127.0.0.1 can be Windows' own shortcut into Linux; 127.0.0.2 always takes
+# the way the TVs take)
+function Test-App {
+  foreach ($a in $(if ($script:mode -eq 'mirrored') { '127.0.0.1' } else { '127.0.0.2', '127.0.0.1' })) {
+    try {
+      $r = [Net.WebRequest]::Create("http://${a}:$($script:port)/healthz")
+      $r.Timeout = 10000; $r.ReadWriteTimeout = 10000; $r.Proxy = $null; $r.KeepAlive = $false
+      $r.GetResponse().Close()
+    } catch {
+      $e = $_.Exception
+      while ($e -and $e -isnot [Net.WebException]) { $e = $e.InnerException }
+      if (-not $e -or -not $e.Response) { return $false }
+      $code = [int]$e.Response.StatusCode; $e.Response.Close()
+      if ($code -ge 500) { return $false }
+    }
   }
-  & wsl.exe -d $name -u root --exec sleep infinity   # returns only when Linux stops (an update of WSL, wsl --shutdown)
+  $true
+}
+
+# It has not answered for minutes: the app alone first, then its whole Linux. Never while it installs or updates, or when it was
+# stopped on purpose. Returns whether something was restarted.
+function Repair($again) {
+  $s = Ask-Linux 60 "pgrep -f [e]vsiu-install.sh >/dev/null && echo busy; f=`$(sed -n s/^EVSIU_DATA=//p /opt/evsiu/deploy/home/.env | tr -d \'); test -e `$f/config/evsiu/updater/installing && echo busy; docker inspect -f {{.State.Status}} evsiu-cinema"
+  if ($null -ne $s) {
+    if ($s -match 'busy' -or $s -notmatch 'running') { return $false }
+    if (-not $again) {
+      Log 'the app does not answer: restarting it'
+      if ($null -ne (Ask-Linux 120 'docker restart evsiu-cinema')) { return $true }
+    }
+  }
+  Log "Linux $(if ($null -eq $s) { 'does not answer' } else { 'still gives no app' }): restarting it ($([math]::Round((Get-PSDrive $env:SystemDrive[0]).Free / 1GB)) GB free on $env:SystemDrive)"
+  if ($null -eq (Ask 60 "--terminate $name")) { $null = Ask 60 '--shutdown' }
+  $true
+}
+
+$repairs = 0
+$fixing = $false
+$next = Get-Date
+while ($true) {
+  Set-Port
+  $hold = Start-Wsl "-d $name -u root --exec sleep infinity"   # ends only when Linux stops (an update of WSL, wsl --shutdown)
+  $bad = 0
+  while (-not $hold.WaitForExit($(if ($bad) { 30000 } else { 60000 }))) {
+    if (Test-App) {
+      if ($bad -ge 3 -or $fixing) { Log 'the app answers again' }
+      $fixing = $false
+      $bad = 0
+      if ((Get-Date) -gt $next) { $repairs = 0 }
+      continue
+    }
+    $bad++
+    Set-Port
+    if ($bad -lt 8 -or (Get-Date) -lt $next) { continue }
+    if (Repair ($repairs -gt 0)) {
+      # a repair that didn't help is tried again later and later: 10 minutes, 20, ... 2.5 hours
+      $next = (Get-Date).AddMinutes(10 * [math]::Pow(2, [math]::Min($repairs, 4)))
+      $repairs++
+      $fixing = $true
+    }
+    $bad = 0
+  }
   Start-Sleep 5
 }
 '@ | Set-Content -Encoding ASCII (Join-Path $home_ 'keep-running.ps1')

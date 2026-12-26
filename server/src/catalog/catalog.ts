@@ -4540,7 +4540,7 @@ export class LiveCatalog {
   /** channel name → its own HLS URL (set by app.ts when the iptv-org playlist is on) */
   liveDirect?: (name: string) => string | undefined;
   /** re-streams that play only through a VPN (server/src/live/egress.ts VpnCheck + iptvorg.ts vpnOnly) */
-  liveVpn?: { only(name: string): boolean; up(): boolean; ensure(maxAgeMs?: number): Promise<boolean>; version: number };
+  liveVpn?: { only(name: string): boolean; up(): boolean; ensure(maxAgeMs?: number): Promise<boolean>; version: number; /** only when a VPN is set up */ check?: () => Promise<{ up: boolean; why: string }> };
   liveBad?: (name: string) => void;
   liveAvc?: (name: string, budgetMs?: number) => Promise<string | undefined>;
   /** the channel's 4K HEVC source, when it has one (iptvorg.ts uhdUrlFor) */
