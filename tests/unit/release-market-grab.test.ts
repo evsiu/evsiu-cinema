@@ -38,8 +38,8 @@ describe('a French copy leads the list, the viewer reads English', () => {
     w.add(103, { title: FR });
     w.add(103, { title: EN });
     const ledger = new ReleaseLedger(ledgerConfigFromEnv({}));
-    ledger.markGood('sonarr', 'tmdb:31910', 's1e1', FR, { src: 'verify', verified: true });
-    ledger.markGood('sonarr', 'tmdb:31910', 's1e2', FR.replace('E01', 'E02'), { src: 'verify', verified: true });
+    ledger.markGood('sonarr', 'tmdb:31910', 'S01E01', FR, { src: 'verify', verified: true });
+    ledger.markGood('sonarr', 'tmdb:31910', 'S01E02', FR.replace('E01', 'E02'), { src: 'verify', verified: true });
     expect(await got(REQ, { ledger })).toBe(EN);
   });
   it('ours was taken down: the French one, never nothing', async () => {

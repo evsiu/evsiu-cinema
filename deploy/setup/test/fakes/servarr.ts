@@ -71,7 +71,7 @@ function mergeFields(stored: Field[] | undefined, incoming: Field[] | undefined)
 
 export interface ServarrFake {
   server: FakeServer;
-  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res };
+  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; titles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res };
 }
 
 export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKey: string, opts: { qualityProfiles?: string[] } = {}): ServarrFake {
@@ -84,6 +84,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     notifications: [],
     delayprofiles: [{ id: 1, enableUsenet: true, enableTorrent: true, preferredProtocol: 'usenet', usenetDelay: 0, torrentDelay: 0, bypassIfHighestQuality: true, bypassIfAboveCustomFormatScore: false, minimumCustomFormatScore: 0, order: 2147483647, tags: [] }],
     qualityprofiles: [{ id: 1, name: 'Any' }, ...(opts.qualityProfiles ?? []).map((n) => ({ id: id(), name: n }))],
+    titles: [],
     applications: [],
     indexerproxies: [],
     indexers: [],
@@ -171,5 +172,12 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
   singleton('config/naming', 'naming');
   singleton('config/downloadclient', 'dcc');
   s.on('GET', `${v}/qualityprofile`, () => ({ json: state.qualityprofiles }));
+  const titles = kind === 'radarr' ? 'movie' : 'series';
+  s.on('GET', `${v}/${titles}`, () => ({ json: state.titles }));
+  s.on('PUT', `${v}/${titles}/editor`, (r) => {
+    const ids = (kind === 'radarr' ? r.json.movieIds : r.json.seriesIds) as number[];
+    for (const t of state.titles) if (ids.includes(t.id)) t.qualityProfileId = r.json.qualityProfileId;
+    return { json: state.titles.filter((t) => ids.includes(t.id)) };
+  });
   return { server: s, state };
 }

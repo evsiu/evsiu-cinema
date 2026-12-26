@@ -127,7 +127,7 @@ describe('evsiu-setup end to end against spec-validated fakes', () => {
     expect(j.keys.map((k) => k.AppName).sort()).toEqual(['arr-connect', 'evsiu-cinema', 'maintainerr', 'seerr']);
     const sr = stack.seerr.state;
     expect(sr.initialized).toBe(true);
-    expect(sr.radarr.map((x) => [x.name, x.is4k, x.isDefault, x.activeProfileName])).toEqual([['Radarr', false, true, 'Play now (WEB 2160p)'], ['Radarr 4K', true, true, 'Best quality (Remux 2160p)']]);
+    expect(sr.radarr.map((x) => [x.name, x.is4k, x.isDefault, x.activeProfileName])).toEqual([['Radarr', false, true, 'Best available (4K first)'], ['Radarr 4K', true, true, 'Best quality (Remux 2160p)']]);
     expect(sr.jellyfin.libraries.every((l: any) => l.enabled)).toBe(true);
     const guest = sr.users.find((u) => u.jellyfinUsername === 'Guest')!;
     expect(guest.permissions).toBe(32 | 2097152 | 4194304);
@@ -209,10 +209,33 @@ describe('ordering guards', () => {
     const stack = await startStack({ recyclarrRan: false });
     try {
       const r = await cli(stack, 'apply');
-      expect(r.out).toContain('quality profile "Play now (WEB 2160p)" missing');
+      expect(r.out).toContain('quality profile "Best available (4K first)" missing');
       expect(stack.seerr.state.radarr).toEqual([]);
       const bad = stack.calls().filter((c) => !c.operation || c.requestErrors.length);
       expect(bad).toEqual([]);
+    } finally {
+      await stack.close();
+    }
+  }, 120_000);
+});
+
+describe('titles added before the quality profiles existed', () => {
+  // 26 Dec 2026: a friend's Sonarr still used its stock HD-1080p, which took a French TV rip of a Japanese show
+  it('move from a stock profile to Best available (anime to its own); one the owner made stays; nothing is searched', async () => {
+    const stack = await startStack();
+    try {
+      const { sonarr, radarr } = stack.arr;
+      for (const a of [sonarr, radarr]) a.state.qualityprofiles.push({ id: 6, name: 'HD-1080p' }, { id: 77, name: 'My own' });
+      sonarr.state.titles.push({ id: 1, seriesType: 'anime', qualityProfileId: 6 }, { id: 2, seriesType: 'standard', qualityProfileId: 6 }, { id: 3, seriesType: 'anime', qualityProfileId: 77 });
+      radarr.state.titles.push({ id: 4, qualityProfileId: 1 }, { id: 5, qualityProfileId: 77 });
+      expect((await cli(stack, 'apply')).code).toBe(0);
+      const on = (a: typeof sonarr) => a.state.titles.map((t) => a.state.qualityprofiles.find((p) => p.id === t.qualityProfileId)!.name);
+      expect(on(sonarr)).toEqual(['Best available (anime)', 'Best available (4K first)', 'My own']);
+      expect(on(radarr)).toEqual(['Best available (4K first)', 'My own']);
+      expect(stack.seerr.state.sonarr[0]).toMatchObject({ activeProfileName: 'Best available (4K first)', activeAnimeProfileName: 'Best available (anime)' });
+      expect(stack.calls().filter((c) => c.path.includes('/command'))).toEqual([]);
+      expect(stack.calls().filter((c) => !c.operation || c.requestErrors.length)).toEqual([]);
+      expect((await cli(stack, 'plan')).out).not.toContain('titles on');
     } finally {
       await stack.close();
     }
