@@ -35,6 +35,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import type { SubtileCtxMap } from '../components/subtileRegistry';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
+import { SlideRow } from '../components/SlideRow';
 /** the same play page, opening with a watch party across homes (Player: wp=1) */
 const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
 /** a TV hosts from its lobby (pages/PartyTv.tsx): the QR for phones shows there, before the picture takes the screen */
@@ -671,6 +672,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         )}
         {t.extras.length > 0 && (
           <TitleSection title="Trailers & Extras" id="extras">
+            <SlideRow className="of-land">
             <FocusSection focusKey="EXTRAS" className="row-track flat" row>
               {t.extras.map((x, i) => (
                 <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
@@ -687,10 +689,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 </Focusable>
               ))}
             </FocusSection>
+            </SlideRow>
           </TitleSection>
         )}
         {t.videos && t.videos.length > 0 && (
           <TitleSection title="Teasers, Clips & More" id="videos">
+            <SlideRow className="of-land">
             <FocusSection focusKey="VIDEOS" className="row-track flat" row testId="videos">
               {t.videos.map((v, i) => (
                 <Focusable key={v.key} as="div" focusKey={`VIDEOS-${i}`} className="card land-card fx video-card" onEnter={() => setVideo({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
@@ -705,6 +709,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 </Focusable>
               ))}
             </FocusSection>
+            </SlideRow>
           </TitleSection>
         )}
         {t.cast.length + t.crew.length > 0 && (
@@ -783,6 +788,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
   return (
     <div className="episodes">
       <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
+      <SlideRow className="of-land">
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
           // not aired yet: the server's field (with its date), else the air date alone (a stale cached page / a Jellyfin-listed episode)
@@ -833,6 +839,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
           );
         })}
       </FocusSection>
+      </SlideRow>
     </div>
   );
 }
@@ -857,6 +864,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
       )}
       <div key={g.key} className="cast-group" data-testid={`cast-group-${g.key}`}>
         {groups.length === 1 && <h3 className="cast-group-h">{g.heading}</h3>}
+        <SlideRow className="of-people">
         <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
           {g.items.map((c, i) => (
             <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
@@ -868,6 +876,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
             </Focusable>
           ))}
         </FocusSection>
+        </SlideRow>
       </div>
     </div>
   );
@@ -875,11 +884,13 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
 
 export function Shelf({ items, focusKey }: { items: TitleSummary[]; focusKey: string }) {
   return (
+    <SlideRow className="of-posters">
     <FocusSection focusKey={focusKey} className="row-track flat" row>
       {items.map((x, i) => (
         <PosterCard key={x.id} t={x} focusKey={`${focusKey}-${i}`} />
       ))}
     </FocusSection>
+    </SlideRow>
   );
 }
 
