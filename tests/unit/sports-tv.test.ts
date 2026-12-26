@@ -21,7 +21,8 @@ describe('sports on TV', () => {
   it('matches a game to the channel that carries it', () => {
     const ch = [{ id: 'a', name: 'ABC' }, { id: 'e', name: 'ESPN 2 HD' }, { id: 'n', name: 'NBC Sports' }];
     expect(channelForBroadcast('ESPN2', ch)?.id).toBe('e');
-    expect(channelForBroadcast('TNT, ESPN', ch)?.id).toBe('e');
+    expect(channelForBroadcast('TNT, ESPN2', ch)?.id).toBe('e'); // the first network that is on the list
+    expect(channelForBroadcast('TNT, ESPN', ch)).toBeUndefined(); // ESPN 2 is another channel
     expect(channelForBroadcast('Peacock', ch)).toBeUndefined();
     expect(channelForBroadcast(undefined, ch)).toBeUndefined();
   });

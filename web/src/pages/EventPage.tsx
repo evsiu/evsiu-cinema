@@ -28,6 +28,7 @@ import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
 import { WatchReplay } from './WatchReplay';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
@@ -96,7 +97,7 @@ export function EventPage() {
           </Focusable>
           {g.state === 'post' && <WatchReplay req={{ league: league.id, id: g.id, start: g.start, name: g.name }} />}
           <div className="lm-title">
-            <small className="lg-kicker">{[g.detail && g.state !== 'pre' ? g.detail : when(g), g.venue].filter(Boolean).join(' · ')}</small>
+            <small className="lg-kicker">{[g.detail && g.state !== 'pre' ? g.detail : when(g), g.venue, airsOn(g) && `On ${airsOn(g)}`].filter(Boolean).join(' · ')}</small>
             <h1>{g.name}</h1>
           </div>
           <div className="lm-tools">

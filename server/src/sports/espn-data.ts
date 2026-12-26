@@ -4,6 +4,7 @@
 // is left out (a module without data is not drawn).
 import type { League, SportGame, StandingColumn, Standings } from '../../../shared/sports';
 import type { BroadcastInfo, CareerRow, CareerTable, DepthFormation, DepthPosition, GameLogRow, GameLogType, InjuryItem, LeagueTeamStats, PlayerCareer, PlayerGameLog, PlayerSplits, SplitGroup, StatCell, TeamResults, TeamStatGroup, VenueInfo } from '../../../shared/sports-data';
+import { networkName } from '../../../shared/networks';
 import { opsOfficial } from '../../../shared/box-stats';
 import { arr, str, espnCdn, type J } from './json-read';
 
@@ -328,13 +329,13 @@ export function withExtraColumns(st: Standings, raw: J, league: Pick<League, 'sp
 export function broadcastsOf(comp: J): BroadcastInfo[] {
   const out: BroadcastInfo[] = [];
   for (const b of arr(comp.broadcasts)) {
-    const names = arr(b.names).length ? (b.names as unknown[]).map(String) : str(b.media?.shortName) ? [String(b.media.shortName)] : [];
+    const names = (arr(b.names).length ? (b.names as unknown[]).map(String) : str(b.media?.shortName) ? [String(b.media.shortName)] : []).map(networkName);
     if (names.length) out.push({ ...(str(b.market?.type ?? b.market) ? { market: String(b.market?.type ?? b.market).toLowerCase() } : {}), names });
   }
   if (!out.length) {
     for (const b of arr(comp.geoBroadcasts)) {
       const n = str(b.media?.shortName);
-      if (n) out.push({ ...(str(b.market?.type) ? { market: String(b.market.type).toLowerCase() } : {}), names: [n] });
+      if (n) out.push({ ...(str(b.market?.type) ? { market: String(b.market.type).toLowerCase() } : {}), names: [networkName(n)] });
     }
   }
   return out.sort((a, b) => (a.market === 'national' ? 0 : 1) - (b.market === 'national' ? 0 : 1));

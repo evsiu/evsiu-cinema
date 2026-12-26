@@ -203,6 +203,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-teams { display: flex; flex-wrap: wrap; gap: 6px 18px; min-width: 0; }
 .tm-t { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; opacity: .8; } .tm-t.me { opacity: 1; font-weight: 400; } .tm-t b { font-variant-numeric: tabular-nums; margin-left: 2px; }
 .tm-res { font-weight: 400; padding: 4px 14px; border-radius: 999px; background: rgba(255, 255, 255, .1); font-size: var(--fs-xs); white-space: nowrap; text-align: center; min-width: 3.4rem; }
+.tm-on { align-self: center; font-size: var(--fs-xs); font-weight: 400; opacity: .7; }
 .tm-res.r-W { background: rgba(63, 207, 130, .25); color: #86f0b4; } .tm-res.r-L { background: rgba(255, 107, 95, .22); color: #ffaaa2; } .tm-res.r-T { background: rgba(255, 194, 74, .22); color: #ffd98a; }
 .tm-res.r-pre { background: rgba(90, 169, 255, .18); color: #bcdcff; }
 
