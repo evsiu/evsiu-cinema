@@ -62,6 +62,8 @@ Commands that start with `sudo` go in the server's terminal. On a Windows server
 | You see | Do this |
 |---|---|
 | The TV app can't find the server | Type the whole address with `:8095` at the end. The TV has to be on the same network, or on Tailscale |
+| The page or the TV app loads forever, or says the server isn't answering | Wait 5 minutes: from the version after 0.18.9 the app notices it is stuck, restarts itself and writes down why. Still stuck? `sudo docker restart evsiu-cinema` |
+| The same, on a Windows server | Wait 10 minutes: Windows checks it too. Still stuck? In PowerShell as administrator: `wsl --shutdown; Stop-ScheduledTask 'evsiu Media'; Start-ScheduledTask 'evsiu Media'`. That also restarts other Linux or Docker on the PC. Installed before 27 Dec 2026? Paste the install line again once, so Windows does this by itself |
 | A title is found but never starts | No good copy right now. Try later. A second indexer helps |
 | A TV, phone or computer says it's **out of space** | That's the device you watch on, not the server. **Download** saves a copy on it. Open **Downloads** and press **Remove**. **Play** needs no space |
 | The server's drive is full | On the admin profile: **Settings › Storage › Manage storage**. On Windows you can also [move it to another drive](running.md#move-it-to-another-drive) |

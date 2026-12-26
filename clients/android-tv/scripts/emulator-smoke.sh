@@ -270,6 +270,23 @@ else
   note "warn: this machine has no firewall to stop the server with: $(head -c 200 "$OUT/iptables.txt")"
 fi
 
+# the server takes the connection but never answers (a friend's PC, 26 Dec 2026: the TV stayed black): a stopped process does just that
+hung=$(ss -ltnpH 'sport = :4319' | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+adb shell am force-stop $PKG
+if [ -n "$hung" ] && kill -STOP "$hung"; then
+  adb logcat -c || true
+  adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 22
+  shot 7f-server-hung; away=$(screen_text)
+  kill -CONT "$hung"
+  sleep 36
+  shot 7g-server-answers
+  log=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(server is (back|silent)|check: .*|rescue: .*)' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+  case "$away" in *"reach your evsiu Media server"*) note "ok: the app says that a hung server doesn't answer";; *) note "FAIL: a hung server left the screen without a word: $away | $log"; fail=1;; esac
+  case "$log" in *"check: fine"*"server is back"*) note "ok: the page opened by itself once the hung server answered: $log";; *) note "FAIL: the app did not come back from a hung server: $log | $(screen_text)"; fail=1;; esac
+else
+  note "warn: could not find the server's process to stop it"
+fi
+
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)
 if adb shell am start -W -a android.settings.MANAGE_UNKNOWN_APP_SOURCES -d "package:$PKG" 2>&1 | grep -q "Error"; then
   note "warn: this image has no per-app Install-unknown-apps screen (the updater falls back to Security / Settings)"
