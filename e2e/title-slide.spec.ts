@@ -9,12 +9,17 @@ async function signIn(page: Page, q = '') {
   await expect(page.getByTestId('home')).toBeVisible();
 }
 
-/** how far the button's middle is from the middle of the row's first picture */
-const offMiddle = (page: Page, section: string, pic: string) =>
-  page.getByTestId(section).evaluate((el, sel) => {
-    const mid = (e: Element) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
-    return Math.abs(mid(el.querySelector('[data-testid="slide-right"]')!) - mid(el.querySelector(sel)!));
-  }, pic);
+/** the button's middle is level with the middle of the row's first picture, at rest (a card under the pointer lifts by 6 px, so the pointer leaves first) */
+async function level(page: Page, section: string, pic: string) {
+  await page.mouse.move(2, 2);
+  await expect
+    .poll(() =>
+      page.getByTestId(section).evaluate((el, sel) => {
+        const mid = (e: Element) => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+        return Math.abs(mid(el.querySelector('[data-testid="slide-right"]')!) - mid(el.querySelector(sel)!));
+      }, pic), { timeout: 5000 })
+    .toBeLessThan(1);
+}
 
 test('the arrows page the episodes, stop at both ends and start over with a new season', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -27,7 +32,7 @@ test('the arrows page the episodes, stop at both ends and start over with a new 
   await rail.scrollIntoViewIfNeeded();
   await expect(right).toBeEnabled();
   await expect(left).toBeDisabled();
-  expect(await offMiddle(page, 'section-episodes', '.card-art')).toBeLessThan(3);
+  await level(page, 'section-episodes', '.card-art');
   await right.click();
   await expect.poll(() => rail.evaluate((e) => e.scrollLeft)).toBeGreaterThan(200);
   await expect(left).toBeEnabled();
@@ -49,8 +54,8 @@ test('cast and more-like-this have them too, level with the pictures', async ({ 
   await page.goto('/title/show/s-ceiling');
   await page.getByTestId('section-more').scrollIntoViewIfNeeded();
   await expect(page.getByTestId('section-more').locator('.card-art').first()).toBeVisible();
-  expect(await offMiddle(page, 'section-more', '.card-art')).toBeLessThan(3);
-  expect(await offMiddle(page, 'section-cast', '.person-photo')).toBeLessThan(3);
+  await level(page, 'section-more', '.card-art');
+  await level(page, 'section-cast', '.person-photo');
   await page.getByTestId('cast-tabs').locator('.rail-chip').last().click({ timeout: 5000 }); // the row under the tabs does not cover them
 });
 
