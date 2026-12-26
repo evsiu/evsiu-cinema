@@ -1,7 +1,7 @@
 // A service that was down for a moment must not leave its mark for a day or a week (Edison, 26 Dec 2026: "every feature needs to work").
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -69,6 +69,21 @@ describe('extra audio while a service is down', () => {
     await vi.waitFor(() => expect(c.status(target.itemId, 'fr').status).toBe('ready'));
   });
 
+  it('a request cut short by a restart says "try again", not "no copy was found"', () => {
+    const cfg: CompanionConfig = { enabled: true, prowlarr: { url: 'http://p', apiKey: 'k' }, altmount: { url: 'http://a', apiKey: 'k' }, mount: '/none', maxTries: 3, perDay: 20 };
+    const c = new Companions(cfg, { fetchImpl: fetch, kvAll: () => [{ key: 'x|fr', value: JSON.stringify({ itemId: 'x', lang: 'fr', status: 'working', tries: 0, at: 1 }) }], kvPut: () => {} });
+    expect(audioRequestNote('fr', c.status('x', 'fr') as never)).toMatch(/Try again/);
+  });
+
+  it('lining up a copy whose read never comes back is given up (one job at a time: it held every later one)', async () => {
+    const { ffmpegDecode } = await import('../../server/src/playback/audiosync');
+    const bin = join(mkdtempSync(join(tmpdir(), 'ff-')), 'ffmpeg');
+    writeFileSync(bin, '#!/bin/sh\nexec sleep 60\n');
+    chmodSync(bin, 0o755);
+    const r = await Promise.race([ffmpegDecode(bin, 200)('/f', 'a:0', 0, 10, 1).then(() => 'read', () => 'given up'), new Promise((x) => setTimeout(() => x('still waiting'), 3000))]);
+    expect(r).toBe('given up');
+  });
+
   it('the languages found are asked again after a failed search', async () => {
     const { c, down } = rig();
     down.prowlarr = true;
@@ -115,7 +130,7 @@ describe('subtitles while the subtitle downloader is down', () => {
     const st = sr.status('jf1', 'sw');
     expect(st.why).not.toBe('no subtitle site has it');
     expect(subtitleRequestNote('sw', st)).toContain('aren’t answering');
-    expect(audioRequestNote('sw', { status: 'failed', down: true })).toContain('isn’t answering');
+    expect(audioRequestNote('sw', { status: 'failed', down: true })).toContain('Try again');
     s.offersDown = false;
     sr.request(t, 'sw');
     await vi.waitFor(() => expect(sr.status('jf1', 'sw').status).toBe('ready'));

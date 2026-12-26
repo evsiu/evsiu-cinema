@@ -111,7 +111,7 @@ export function audioRequestNote(lang: string, st: { status: string; why?: strin
   const name = langLabel(lang);
   if (st.status === 'queued' || st.status === 'working') return `Adding ${name} audio from another copy. It lines up with this one, picture unchanged.`;
   if (st.status === 'ready') return `${name} audio is ready. Play uses it.`;
-  if (st.status === 'failed' && st.down) return `${name} audio can’t be looked for right now: the search isn’t answering. Try again in a moment.`;
+  if (st.status === 'failed' && st.down) return `${name} audio couldn’t be looked for just now. Try again in a moment.`;
   if (st.status === 'failed') return /line|probes|points|cut/.test(st.why ?? '') ? `No copy with ${name} audio lined up perfectly with this one, so none was added.` : `No copy with ${name} audio at full quality was found.`;
   return undefined;
 }

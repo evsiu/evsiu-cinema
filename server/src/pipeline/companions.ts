@@ -240,7 +240,7 @@ export class Companions {
     const r = this.recs.get(`${itemId}|${lang}`);
     if (r?.status === 'working' || r?.status === 'ready') return { status: r.status };
     if (this.queue.some((q) => q.t.itemId === itemId && q.lang === lang)) return { status: 'queued' };
-    if (r) return { status: 'failed', ...(r.why ? { why: r.why } : {}), canRetry: r.tries < this.cfg.maxTries, ...(r.why === SEARCH_DOWN || r.why === STORAGE_DOWN ? { down: true } : {}) };
+    if (r) return { status: 'failed', ...(r.why ? { why: r.why } : {}), canRetry: r.tries < this.cfg.maxTries, ...(r.why === SEARCH_DOWN || r.why === STORAGE_DOWN || r.why === 'interrupted' ? { down: true } : {}) };
     return { status: 'none' };
   }
 
