@@ -93,6 +93,9 @@ test('a connection that carries the converted film: it starts, once, with no que
   await plays(page);
   await expect(page.getByTestId('smart-start')).toHaveCount(0);
   expect(await starts(page)).toEqual([null]);
+  // the lock screen's picture is fetched while the film's first pieces load: never the original file (1.5 MB, twice)
+  const art = await page.evaluate(() => navigator.mediaSession?.metadata?.artwork?.map((x) => x.src) ?? []);
+  for (const src of art) expect(src).toMatch(/[?&]w=1280/);
 });
 
 test('a slower connection: it starts at a rate that fits, with no question', async ({ page }) => {
