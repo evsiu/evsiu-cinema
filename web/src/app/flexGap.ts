@@ -11,7 +11,8 @@ import { hasFlexGap } from './flexGapDetect';
 //   wrap (row): margin-right + margin-bottom on every in-flow child, then the lines are measured: the item ending each line
 //   (data-fge) drops its right margin and the last line (data-fgb) its bottom margin
 // The margin goes on the item BEFORE the gap, so `margin-left: auto` (push-right) on the next item keeps working. A child's own
-// margin on that side is read once (--fgm*) and added, as native gap adds to margins; a child with an auto margin is skipped.
+// margin on that side is read once (--fgm*) and added, as native gap adds to margins. An auto margin on that very side is left alone
+// (data-fgk names a child's auto sides): the next item then carries the gap on its leading side.
 // data-fgx marks children that take no gap: absolutely/fixed positioned, display:none, and the last in-flow child.
 // Text runs are flex items too: an element right after one carries data-fgt (gap on its leading side).
 
@@ -19,17 +20,17 @@ const MODES = ['r', 'rr', 'c', 'cr', 'w'] as const;
 type Mode = (typeof MODES)[number];
 
 const CSS = `
-html.no-flexgap [data-fg=r]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
-html.no-flexgap [data-fg=rr]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-left:calc(var(--fgpc) + var(--fgml,0px))!important}
-html.no-flexgap [data-fg=c]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
-html.no-flexgap [data-fg=cr]>[data-fgp]:not([data-fgx]):not([data-fgk]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
-html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk]):not([data-fge]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
-html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk]):not([data-fgb]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
+html.no-flexgap [data-fg=r]>[data-fgp]:not([data-fgx]):not([data-fgk~=right]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
+html.no-flexgap [data-fg=rr]>[data-fgp]:not([data-fgx]):not([data-fgk~=left]){margin-left:calc(var(--fgpc) + var(--fgml,0px))!important}
+html.no-flexgap [data-fg=c]>[data-fgp]:not([data-fgx]):not([data-fgk~=bottom]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
+html.no-flexgap [data-fg=cr]>[data-fgp]:not([data-fgx]):not([data-fgk~=top]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
+html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk~=right]):not([data-fge]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
+html.no-flexgap [data-fg=w]>[data-fgp]:not([data-fgx]):not([data-fgk~=bottom]):not([data-fgb]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
 html.no-flexgap [data-fg=w][data-fgpb]::before,html.no-flexgap [data-fg=w][data-fgpa]::after{margin-bottom:var(--fgself-r)!important}
-html.no-flexgap [data-fg=r]>[data-fgp][data-fgt]:not([data-fgk]),html.no-flexgap [data-fg=w]>[data-fgp][data-fgt]:not([data-fgk]){margin-left:calc(var(--fgpc) + var(--fgml,0px))!important}
-html.no-flexgap [data-fg=rr]>[data-fgp][data-fgt]:not([data-fgk]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
-html.no-flexgap [data-fg=c]>[data-fgp][data-fgt]:not([data-fgk]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
-html.no-flexgap [data-fg=cr]>[data-fgp][data-fgt]:not([data-fgk]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
+html.no-flexgap [data-fg=r]>[data-fgp][data-fgt]:not([data-fgk~=left]),html.no-flexgap [data-fg=w]>[data-fgp][data-fgt]:not([data-fgk~=left]){margin-left:calc(var(--fgpc) + var(--fgml,0px))!important}
+html.no-flexgap [data-fg=rr]>[data-fgp][data-fgt]:not([data-fgk~=right]){margin-right:calc(var(--fgpc) + var(--fgmr,0px))!important}
+html.no-flexgap [data-fg=c]>[data-fgp][data-fgt]:not([data-fgk~=top]){margin-top:calc(var(--fgpr) + var(--fgmt,0px))!important}
+html.no-flexgap [data-fg=cr]>[data-fgp][data-fgt]:not([data-fgk~=bottom]){margin-bottom:calc(var(--fgpr) + var(--fgmb,0px))!important}
 `;
 // ?flexgap=sim on a modern engine: turn native flex gap off on the containers this module handles and run the fallback,
 // so its layout can be compared against the native one (tests/e2e flexgap check).
@@ -70,10 +71,16 @@ function px(v: string): number {
 }
 
 let selector = '';
-let autoSelector = '';
+/** the sides of an item that the stylesheets can make auto (`margin-left: auto` pushes it to the far side), each as a selector list */
+const SIDES = { top: ['margin-top', 'margin-block-start'], right: ['margin-right', 'margin-inline-end'], bottom: ['margin-bottom', 'margin-block-end'], left: ['margin-left', 'margin-inline-start'] } as const;
+type Side = keyof typeof SIDES;
+const sideNames = Object.keys(SIDES) as Side[];
+const autoSelector: Record<Side, string> = { top: '', right: '', bottom: '', left: '' };
+/** where the gap goes on the item before it, and on the item after it when that one can't take it */
+const TRAIL: Record<Mode, Side> = { r: 'right', rr: 'left', c: 'bottom', cr: 'top', w: 'right' };
 let harvested = -1;
 
-function collect(rules: CSSRuleList, into: Set<string>, auto: Set<string>): void {
+function collect(rules: CSSRuleList, into: Set<string>, auto: Record<Side, Set<string>>): void {
   for (let i = 0; i < rules.length; i++) {
     const r = rules[i];
     if (r.type === 1) {
@@ -82,8 +89,8 @@ function collect(rules: CSSRuleList, into: Set<string>, auto: Set<string>): void
       if (s.getPropertyValue('column-gap') || s.getPropertyValue('row-gap') || s.getPropertyValue('gap')) {
         for (const part of splitSelectors(sr.selectorText)) if (!part.includes('::')) into.add(part);
       }
-      if (['margin-top', 'margin-right', 'margin-bottom', 'margin-left'].some((m) => s.getPropertyValue(m) === 'auto')) {
-        for (const part of splitSelectors(sr.selectorText)) if (!part.includes('::')) auto.add(part);
+      for (const side of sideNames) if (SIDES[side].some((m) => s.getPropertyValue(m) === 'auto')) {
+        for (const part of splitSelectors(sr.selectorText)) if (!part.includes('::')) auto[side].add(part);
       }
     } else if ('cssRules' in r) {
       try { collect((r as CSSGroupingRule).cssRules, into, auto); } catch { /* cross-origin or odd rule */ }
@@ -97,7 +104,7 @@ function harvest(): void {
   if (sheets.length === harvested) return;
   harvested = sheets.length;
   const found = new Set<string>();
-  const auto = new Set<string>();
+  const auto = { top: new Set<string>(), right: new Set<string>(), bottom: new Set<string>(), left: new Set<string>() };
   for (let i = 0; i < sheets.length; i++) {
     try { collect(sheets[i].cssRules, found, auto); } catch { /* cross-origin sheet */ }
   }
@@ -109,7 +116,12 @@ function harvest(): void {
     return seed.join(',');
   };
   selector = valid(found, ['[style*="gap"]']);
-  autoSelector = valid(auto, ['[style*="auto"]']);
+  for (const side of sideNames) autoSelector[side] = valid(auto[side], []);
+}
+
+/** the sides on which this item has an auto margin (which computes as a used length, so it is told from the rules) */
+function autoSides(c: HTMLElement | SVGElement): Side[] {
+  return sideNames.filter((side) => c.style.getPropertyValue(`margin-${side}`) === 'auto' || (autoSelector[side] && c.matches(autoSelector[side])));
 }
 
 function clear(el: HTMLElement): void {
@@ -141,7 +153,7 @@ function fix(el: Element): void {
   let lastEl: Element | null = null;
   let tailText = false;
   let prevText = false;
-  let prevKeep = false; // an auto-margin child takes no gap itself, so the item after it carries it on its leading side
+  let prevKeep = false; // a child whose margin on the gap's side is auto takes no gap itself, so the item after it carries it on its leading side
   for (let n = el.firstChild; n; n = n.nextSibling) {
     if (n.nodeType === 3) {
       if (n.textContent && n.textContent.trim()) { prevText = true; tailText = true; prevKeep = false; }
@@ -151,18 +163,19 @@ function fix(el: Element): void {
     const c = n as Element;
     // the sizes go on each child (custom properties inherit, so a child that is itself a container would hide ours)
     if (c instanceof HTMLElement || c instanceof SVGElement) {
-      if (!c.hasAttribute('data-fgp')) {
-        // first sight: our rules only match children marked data-fgp, so this reads the child's own margins. An auto margin
-        // (push to the far side) computes as a used length: such a child is left alone (data-fgk), its free space already
-        // sits where the gap would go.
-        if (autoSelector && c.matches(autoSelector)) c.setAttribute('data-fgk', '');
-        else {
-          const m = getComputedStyle(c);
-          c.style.setProperty('--fgmt', px(m.marginTop) ? m.marginTop : '0px'); // always set: custom properties inherit
-          c.style.setProperty('--fgmr', px(m.marginRight) ? m.marginRight : '0px'); // always set: custom properties inherit
-          c.style.setProperty('--fgmb', px(m.marginBottom) ? m.marginBottom : '0px'); // always set: custom properties inherit
-          c.style.setProperty('--fgml', px(m.marginLeft) ? m.marginLeft : '0px'); // always set: custom properties inherit
-        }
+      const first = !c.hasAttribute('data-fgp');
+      // (looked at again on every pass for the few that have one: `:last-child { margin-right: auto }` moves on when an item is added)
+      const autos = first || c.hasAttribute('data-fgk') ? autoSides(c) : [];
+      if (autos.length) c.setAttribute('data-fgk', autos.join(' '));
+      else c.removeAttribute('data-fgk');
+      if (first) {
+        // first sight: our rules only match children marked data-fgp, so this reads the child's own margins
+        const m = getComputedStyle(c);
+        const own = (side: Side, v: string) => (px(v) && !autos.includes(side) ? v : '0px'); // always set: custom properties inherit
+        c.style.setProperty('--fgmt', own('top', m.marginTop));
+        c.style.setProperty('--fgmr', own('right', m.marginRight));
+        c.style.setProperty('--fgmb', own('bottom', m.marginBottom));
+        c.style.setProperty('--fgml', own('left', m.marginLeft));
         c.setAttribute('data-fgp', '');
       }
       if (c.style.getPropertyValue('--fgpc') !== cg) c.style.setProperty('--fgpc', cg);
@@ -171,8 +184,8 @@ function fix(el: Element): void {
     const ccs = getComputedStyle(c);
     const out = ccs.display === 'none' || ccs.position === 'absolute' || ccs.position === 'fixed';
     toggle(c, 'data-fgx', out);
-    const keep = c.hasAttribute('data-fgk');
-    toggle(c, 'data-fgt', !out && !keep && (prevText || prevKeep));
+    toggle(c, 'data-fgt', !out && (prevText || prevKeep));
+    const keep = (c.getAttribute('data-fgk') ?? '').split(' ').includes(TRAIL[mode]);
     if (!out) { lastEl = c; prevText = false; tailText = false; prevKeep = keep; }
   }
   if (lastEl && mode !== 'w' && !tailText) lastEl.setAttribute('data-fgx', '');
