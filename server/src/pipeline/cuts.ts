@@ -1,7 +1,7 @@
 // The other versions of a film: extended, director's ... (Edison, 26 Dec 2026: one page per film, the theatrical cut first).
 //
 // Radarr keeps ONE file per film, so a second version never goes through it: like an extra audio language (companions.ts) it goes straight
-// into AltMount's "Default" category (<mount>/complete/<name>/<video>), and a Jellyfin library of its own ("Film versions", hidden from the
+// into AltMount's "Default" category (<mount>/complete/<name>/<video>), and a small Jellyfin library of its own ("Film version <name>", hidden from the
 // catalogue: jellyfin.ts isNonCatalogFolder) makes it playable. The film's library file is never touched.
 //
 // Which versions exist comes from the release names a search already returned when the film's page was opened (resolve-ahead.ts `onHits`); a
@@ -59,8 +59,8 @@ export interface CutsDeps {
   triage?: () => Pick<ReleaseTriage, 'enabled' | 'select' | 'freshNzb' | 'holdForGrab'> | undefined;
   /** make Jellyfin list the file in this folder of `root`; its item id and length */
   listItem: (root: string, folder: string) => Promise<{ itemId: string; runtimeSec?: number } | undefined>;
-  /** have Jellyfin forget what is gone */
-  refresh?: (root: string) => Promise<void>;
+  /** have Jellyfin forget these folders, or every version's folder but those */
+  unlist?: (o: { folders: string[] } | { keep: string[] }) => Promise<void>;
   /** last play of an item, and whether someone is playing it */
   playing?: (itemId: string) => Promise<{ now: boolean; last: number | null }>;
   now?: () => number;
@@ -317,6 +317,7 @@ export class Cuts {
 
   /** the way Radarr and Sonarr tell their download client to delete a download and its files */
   private async erase(name: string, nzoId: string | undefined): Promise<void> {
+    await this.d.unlist?.({ folders: [name] }).catch((e: Error) => this.d.log?.('version still listed', { name, why: e.message }));
     if (!nzoId) return;
     for (const mode of ['queue', 'history']) await this.sab({ mode, name: 'delete', value: nzoId, del_files: '1' }).catch(() => undefined);
     this.d.log?.('version removed', { name });
@@ -338,7 +339,8 @@ export class Cuts {
       await this.erase(c.name!, c.nzoId);
       this.drop(k);
     }
-    if (out.length && !o.dry) await this.d.refresh?.(join(this.cfg.mount, 'complete')).catch(() => undefined);
+    // (also what a restart in the middle of a fetch left behind)
+    if (!o.dry && !this.running.size) await this.d.unlist?.({ keep: [...this.copies.values()].flatMap((c) => c.name ?? []) }).catch(() => undefined);
     return out;
   }
 
