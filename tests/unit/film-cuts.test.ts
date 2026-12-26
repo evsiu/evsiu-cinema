@@ -68,6 +68,7 @@ function rig(o: { hits?: string[]; broken?: RegExp; runtime?: (release: string) 
   const sent: string[] = [];
   const slots: { name: string; status: string; release: string }[] = [];
   const deleted: string[] = [];
+  const unlisted: ({ folders: string[] } | { keep: string[] })[] = [];
   let searches = 0;
   let last = '';
   let playing = { now: false, last: null as number | null };
@@ -100,10 +101,11 @@ function rig(o: { hits?: string[]; broken?: RegExp; runtime?: (release: string) 
     hedge: { search: async () => (searches++, { hits: (o.hits ?? []).map((t) => hit(t)), complete: true, perIndexer: [], ms: 1, late: Promise.resolve([]) }) } as unknown as CutsDeps['hedge'],
     listItem: async (_root, folder) => { const s = slots.find((x) => x.name === folder)!; return { itemId: `item-${folder}`, runtimeSec: (o.runtime?.(s.release) ?? 228) * 60 }; },
     playing: async () => playing,
+    unlist: async (x) => void unlisted.push(x),
   };
   const make = () => new Cuts({ enabled: true, prowlarr: { url: 'http://prowlarr', apiKey: 'k' }, altmount: { url: 'http://alt', apiKey: 'k' }, mount }, d);
   const settle = async (c: Cuts, cut: string) => { for (let i = 0; i < 200 && c.copy(120, cut)?.status === 'working'; i++) await new Promise((r) => setTimeout(r, 5)); };
-  return { cuts: make(), make, mount, sent, deleted, known, copies, settle, searches: () => searches, advance: (ms: number) => (now += ms), play: (p: typeof playing) => (playing = p) };
+  return { cuts: make(), make, mount, sent, deleted, unlisted, known, copies, settle, searches: () => searches, advance: (ms: number) => (now += ms), play: (p: typeof playing) => (playing = p) };
 }
 const LOTR = ['Film.2001.1080p.BluRay-A', 'Film.2001.EXTENDED.2160p.BluRay-B', 'Film.2001.EXTENDED.1080p.BluRay-C', 'Film.2001.UNRATED.720p-D'];
 
@@ -161,6 +163,7 @@ describe('Play on another version', () => {
     await r.settle(r.cuts, 'extended');
     expect(r.sent).toEqual(['Film.2001.EXTENDED.2160p.BluRay-B', 'Film.2001.EXTENDED.1080p.BluRay-C']);
     expect(r.deleted).toContain('history:nzo-1');
+    expect(r.unlisted, 'only the broken copy leaves Jellyfin').toHaveLength(1);
     expect(r.cuts.copy(120, 'extended')?.status).toBe('ready');
   });
 
@@ -197,12 +200,15 @@ describe('Play on another version', () => {
     const o = { idleDays: 0.5, unstartedDays: 1 };
     expect(await r.cuts.clean(o)).toHaveLength(0);
     r.advance(2 * 86_400_000);
+    expect(r.unlisted.at(-1), 'the copy that is here stays listed').toEqual({ keep: [r.cuts.copy(120, 'extended')!.name] });
     r.play({ now: true, last: null });
     expect(await r.cuts.clean(o)).toHaveLength(0);
     r.play({ now: false, last: null });
     expect(await r.cuts.clean({ ...o, dry: true })).toHaveLength(1);
     expect(r.cuts.copy(120, 'extended')).toBeTruthy();
+    const { name } = r.cuts.copy(120, 'extended')!;
     expect(await r.cuts.clean(o)).toHaveLength(1);
+    expect(r.unlisted.slice(-2)).toEqual([{ folders: [name] }, { keep: [] }]);
     expect(r.cuts.copy(120, 'extended')).toBeUndefined();
     expect(r.deleted).toContain('history:nzo-1');
   });

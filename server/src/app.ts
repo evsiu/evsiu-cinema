@@ -364,7 +364,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         known: table('cuts-known'),
         copies: table('cuts-copy'),
         listItem: (root, folder) => cat.jf.listVersion(root, folder),
-        refresh: (root) => cat.jf.refreshVersions(root),
+        unlist: (o) => cat.jf.unlistVersions(o),
         playing: (id) => cat.jf.lastPlay(id),
         log: (msg, d) => app.log.info({ ...d }, `[versions] ${msg}`),
       });
