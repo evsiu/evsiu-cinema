@@ -1,10 +1,12 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { SearchState } from '../../../../shared/search-state';
 import { isSlow, Lane } from './slowLane';
 import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
+import { watched } from '../../app/reach';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
 import { API, GUEST_HEADER, SESSION_HEADER, VIEWER_LANG_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
@@ -191,8 +193,8 @@ export class LiveSource implements CinemaSource {
       try {
         const e = early;
         early = undefined;
-        const ask = () => fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
-        res = e ? await e : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
+        const ask = () => watched((signal) => fetch(url, { ...(signal ? { signal } : {}), ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } }), this.base, get);
+        res = e ? await watched(() => e, this.base, get) : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
@@ -676,6 +678,10 @@ export class LiveSource implements CinemaSource {
   }
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
+  }
+  /** is search itself down (nothing new can be found or fetched)? */
+  searchState(): Promise<SearchState> {
+    return this.call(API.searchState, { background: true });
   }
   /** the real state of every service, and what needs the admin's attention (server/src/setup/health.ts) */
   setupHealth(): Promise<import('../../pages/useSetupHealth').SetupHealth> {

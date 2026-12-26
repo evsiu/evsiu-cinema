@@ -173,7 +173,9 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const endedRef = useRef(ended);
   endedRef.current = ended;
   useEffect(() => () => void (endedRef.current && clearPrepareStart(startKey)), [startKey]);
-  const kicker = cancelling ? 'Cancelling…' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Adding it to the library' : notice === 'try-another' ? 'That copy didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
+  // nothing was looked for: search itself is down, and the server tries again by itself
+  const searchDown = (live ?? last)?.stage === 'indexers-down';
+  const kicker = cancelling ? 'Cancelling…' : searchDown ? 'Waiting for search' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Adding it to the library' : notice === 'try-another' ? 'That copy didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
   // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
   // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
@@ -187,9 +189,9 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
   const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
-  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another copy' : modelStage ?? steps[activeIdx]!.stage;
+  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : searchDown ? 'Search is down' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another copy' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
-  const hint = cancelling || failed || noRelease ? null : pe?.degraded ? 'Reconnecting to your services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
+  const hint = cancelling || failed || noRelease || searchDown ? null : pe?.degraded ? 'Reconnecting to your services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
   const src = pe?.source;
   const bits: string[] = [];
@@ -203,7 +205,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (m.measured) bits.push(`${fmtBytes(m.doneBytes!)} of ${fmtBytes(m.sizeBytes!)}`, ...(m.speedBps ? [fmtSpeed(m.speedBps)] : []));
   const sourceLine = bits.join(' · ');
   // everyone reads the same plain line; the server's own words only when something is in the way (they say what)
-  const trouble = failed || noRelease || view.stalled || !!pe?.degraded;
+  const trouble = failed || searchDown || noRelease || view.stalled || !!pe?.degraded;
   const line = cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : trouble && last?.message ? last.message : 'It plays by itself when it’s ready.';
   const ready = last?.step === 'ready';
   const rankOfId = (id: string) => LEDGER.findIndex((r) => r.ids.includes(id));
@@ -301,12 +303,12 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
               The copy that was found can’t be used. Another one is already being tried; you can also ask for a different one right now.
             </p>
           )}
-          {verdict.state === 'slow' && !noRelease && (
+          {verdict.state === 'slow' && !noRelease && !searchDown && (
             <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
               {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
             </p>
           )}
-          {verdict.state === 'stuck' && !noRelease && (
+          {verdict.state === 'stuck' && !noRelease && !searchDown && (
             <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
               This won’t start on its own soon. Leave it with us: it keeps trying and we’ll tell you the moment it’s ready.
             </p>

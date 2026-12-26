@@ -92,6 +92,15 @@ export class IndexerKeeper {
     return this.tick();
   }
 
+  /** the indexers answer Prowlarr again (prowlarr-keeper.ts): test them now, whatever the spacing had grown to meanwhile */
+  async wake(): Promise<KeeperResult[]> {
+    if (!this.cfg.enabled) return [];
+    await this.running;
+    this.last.clear();
+    this.fails.clear();
+    return this.tick();
+  }
+
   tick(): Promise<KeeperResult[]> {
     if (this.running) return this.running;
     this.running = (async () => {

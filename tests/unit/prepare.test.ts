@@ -141,7 +141,7 @@ describe('indexers-down when health lags', () => {
   it('a completed search with 0 active indexers is indexers-down, not no-releases', () => {
     const r = stageFromArr(snap({ search: { status: 'completed', message: 'Completed search for 1 movies. 0 active indexers, 0 reports downloaded.' } }));
     expect(r).toMatchObject({ stage: 'indexers-down', stalled: true });
-    expect(r!.message).toMatch(/not a missing title/);
+    expect(r!.message).toMatch(/^Search is down/);
   });
   it('a completed search with active indexers and 0 reports is still no-releases', () => {
     expect(stageFromArr(snap({ search: { status: 'completed', message: 'Completed search for 1 movies. 3 active indexers, 0 reports downloaded.' } }))!.stage).toBe('no-releases');

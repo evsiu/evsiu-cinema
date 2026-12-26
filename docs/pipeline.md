@@ -61,12 +61,14 @@ The ledger is persisted (state DB kv `indexer-budget`), so a restart does not ha
 
 | Variable | Default | Effect |
 |---|---|---|
-| `INDEXER_KEEPER` | `on` | `off` disables it |
+| `INDEXER_KEEPER` | `on` | `off` disables it, and the Prowlarr keeper (`prowlarr-keeper.ts`: ends Prowlarr's own pause of an indexer as soon as it can be reached again; reads Prowlarr's status every minute) |
 | `KEEPER_EVERY_SEC` | `180` | periodic pass |
 | `KEEPER_MIN_GAP_SEC` | `90` | minimum spacing between tests of one indexer (grows x3 per failed test, capped at 30 min) |
 | `KEEPER_LONGTERM_GAP_MIN` | `60` | spacing for an indexer failing > 6 h (`IndexerLongTermStatusCheck`) |
 
 Only indexers named in the arr's health messages are tested; each test costs one `keeper` request from the shared budget.
+
+With `EGRESS_PROXY` set, the app's own NZB downloads (Prowlarr answers them with a redirect to the indexer) and its binsearch lookups go through the VPN too, with no direct fallback (`outsideViaVpn` in `live/egress.ts`).
 
 ## Mount sentinel (`mount-guard.ts`)
 
