@@ -2726,6 +2726,7 @@ html.layout-tv .row-link[data-focused='true'] { outline-width: 3px; }
 
 /* "You're offline" (components/OfflineLine.tsx): a pill under the top bar */
 .offline-line { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 4.6rem); display: flex; align-items: center; gap: 0.9rem; width: max-content; padding: 0.35rem 0.4rem 0.35rem 1.1rem; border-radius: 99px; font-size: max(14px, 0.95rem); color: var(--ink); white-space: nowrap; }
+.offline-line-say { padding: 0.6rem 1.1rem; }
 .offline-line-btn { min-height: 36px; padding: 0 1rem; border: 0; border-radius: 99px; background: rgba(255, 255, 255, 0.18); color: inherit; font: inherit; cursor: pointer; }
 html.kbd .offline-line-btn.is-focused { background: #fff; color: #0b0d12; }
 html.layout-tv .offline-line { font-size: var(--tv-lab, 22px); top: 6.2rem; }

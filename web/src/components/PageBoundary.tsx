@@ -4,9 +4,24 @@
 import { Component, type ReactNode } from 'react';
 import { EmptyState } from './ui';
 import { report } from '../app/diag';
+import { useSilent } from '../app/reach';
 
 interface Props { children: ReactNode; route: string }
 interface State { failed: boolean; tries: number }
+
+/** a page whose script couldn't be fetched because the server is away is not a broken page: it opens once the server is back (app/updateCheck.ts) */
+function CrashNote({ again }: { again: () => void }) {
+  const silent = useSilent();
+  return (
+    <EmptyState
+      title={silent ? 'Reconnecting to evsiu…' : 'This page hit a problem.'}
+      body={silent ? 'Your server isn’t answering yet. This page opens by itself once it does.' : undefined}
+      scene="error"
+      testId="page-crash"
+      primary={{ label: 'Try again', onEnter: again, testId: 'page-crash-retry' }}
+    />
+  );
+}
 
 export class PageBoundary extends Component<Props, State> {
   state: State = { failed: false, tries: 0 };
@@ -25,13 +40,6 @@ export class PageBoundary extends Component<Props, State> {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return (
-      <EmptyState
-        title="This page hit a problem."
-        scene="error"
-        testId="page-crash"
-        primary={{ label: 'Try again', onEnter: () => this.setState((s) => ({ failed: false, tries: s.tries + 1 })), testId: 'page-crash-retry' }}
-      />
-    );
+    return <CrashNote again={() => this.setState((s) => ({ failed: false, tries: s.tries + 1 }))} />;
   }
 }

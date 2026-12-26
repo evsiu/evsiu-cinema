@@ -11,6 +11,7 @@ import { comingBadge, isUnreleased, type UnreleasedInfo } from '../../../shared/
 import { useApp } from '../app/context';
 import { preparingHere } from '../data/store';
 import { friendlyError } from '../app/errors';
+import { useSilent, whenServerAnswers } from '../app/reach';
 
 export { friendlyError };
 import { setToastAction, TOAST_KEY, toastActionKey, toastCameFrom } from '../nav/toastKey';
@@ -205,6 +206,16 @@ export function ErrorNote({ error, retry }: { error: Error; retry?: () => void }
   const canRetry = retry && f.kind !== 'blocked' && f.kind !== 'missing' && f.kind !== 'session';
   // round 10: a session that really ended (the inline sign-in was declined) still leads somewhere: Who's watching
   const session = f.kind === 'session' ? { label: 'Choose profile', onEnter: () => (source.logout(), setProfile(null)), testId: 'error-profiles' } : undefined;
+  // the server was away and is back: the page loads by itself, nobody has to press Try again
+  const silent = useSilent();
+  const wasSilent = useRef(false);
+  useEffect(() => {
+    if (f.kind === 'offline') void whenServerAnswers();
+  }, [f.kind]);
+  useEffect(() => {
+    if (wasSilent.current && !silent && canRetry) retry();
+    wasSilent.current = silent;
+  }, [silent]); // eslint-disable-line react-hooks/exhaustive-deps
   // said once as a small notice; the compact card below only keeps the way out (Try again / Back / Home)
   const { toast } = useApp();
   useEffect(() => {
