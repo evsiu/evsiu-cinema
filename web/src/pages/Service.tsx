@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { usePageState } from '../nav/restore';
 import { matchesAll, PageFind } from '../components/PageFind';
 // A service page (sidebar → Services): that service's hero, its Top 10, what's new on it and its categories —
 // everything still playable here through the NAS (Ready / On demand). Plain-text service name, monogram tile, no logos.
@@ -19,7 +20,7 @@ export function ServicePageView() {
   const svc = serviceById(id);
   useInitialFocus(data ? (data.hero.length ? 'HERO-svc-play' : 'SVC-empty-0') : null, [id, data === undefined]);
   const skel = useSkeleton(!data && !error);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   // this page's search narrows its own rows (Enter still opens the full Search when nothing here matches)
   const q = find.trim();
   const shown = useMemo(() => (data && q ? { ...data, rows: data.rows.map((r) => ({ ...r, items: r.items.filter((i) => matchesAll(q, i.title.title)) })).filter((r) => r.items.length) } : data), [data, q]);
