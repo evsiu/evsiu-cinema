@@ -121,6 +121,9 @@ export function PartyPairPage() {
   const tg = source.watchTogether();
   const view = usePartyView();
   const [code, setCode] = useState(() => (new URLSearchParams(loc.search).get('c') ?? '').toUpperCase());
+  // read on the way down as well (onInputCapture): when the pasted link opens in the very moment of typing, the page redraws between the two
+  // halves of the event, the field is put back to the old code, and onChange is never told: the party then went to that old code's TV
+  const typeCode = (v: string) => setCode((was) => typedCode(was, v));
   const [link, setLink] = useState('');
   const [tvs, setTvs] = useState<{ code: string; name: string }[]>([]);
   const [err, setErr] = useState('');
@@ -254,7 +257,7 @@ export function PartyPairPage() {
         }}
       >
         <p className="party-note">Enter the code the TV shows (Join a party on the TV)</p>
-        <input value={code} onChange={(e) => setCode(typedCode(code, e.target.value))} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
+        <input value={code} onInputCapture={(e) => typeCode(e.currentTarget.value)} onChange={(e) => typeCode(e.target.value)} aria-label="TV code" placeholder="ABCDEF" autoCapitalize="characters" data-testid="party-pair-code" />
         <button type="submit" className="btn btn-pill" disabled={code.length !== 6 || (!!shortCode && opened?.link !== link)} data-testid="party-pair-send">
           Send to TV
         </button>

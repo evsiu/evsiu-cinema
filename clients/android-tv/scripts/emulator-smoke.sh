@@ -249,6 +249,23 @@ case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
 sleep 2
 curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=0" > /dev/null
 
+# the next episode's sound may only open once the last one's is closed (26 Dec 2026, core/SoundStreams.kt): HDMI carries one Dolby stream
+adb logcat -c || true
+sounds() { adb logcat -d -s EvsiuPlayer:I 2>/dev/null | tr -d '\r' | grep -oE 'sound: opened, [0-9]+ of another player'; }
+adb shell am start -a android.intent.action.VIEW -d "evsiu://play?q=low%20tide%20season%201%20episode%201" $PKG > /dev/null
+for i in $(seq 1 40); do [ -n "$(sounds)" ] && break; sleep 1; done
+sleep 5
+before=$(sounds | wc -l)
+adb shell input keyevent 87
+for i in $(seq 1 40); do [ "$(sounds | wc -l)" -gt "$before" ] && break; sleep 1; done
+sleep 2; shot 7d-next-episode
+if [ "$before" -eq 0 ] || [ "$(sounds | wc -l)" -le "$before" ]; then note "FAIL: no next episode with sound to look at ($(sounds | tr '\n' '|')): $(top_activity) | $(screen_text)"; fail=1
+elif sounds | grep -qv ', 0 of'; then note "FAIL: the next episode's sound opened over the last one's: $(sounds | tr '\n' '|')"; fail=1
+else note "ok: the next episode's sound opened after the last one's had closed"; fi
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 2
+
 # audio and subtitle switching in the native player, with a two-language film
 bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
 

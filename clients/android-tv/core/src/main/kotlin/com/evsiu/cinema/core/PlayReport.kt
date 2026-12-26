@@ -23,6 +23,8 @@ class PlayReport(private val openedAtMs: Long) {
     var firstFrameMs: Long? = null
     var rebuffers = 0
     var underruns = 0
+    /** sound streams of an earlier player still open when this one's opened; anything but 0 is a fault (SoundStreams.kt) */
+    var soundOverlap = 0
     var droppedFrames = 0L
     /** display-mode (frame rate) switches the app asked for: one per play is right; two = the box switched too */
     var modeSwitches = 0
@@ -62,6 +64,7 @@ class PlayReport(private val openedAtMs: Long) {
         "openSec" to ((nowMs - openedAtMs) / 1000).coerceAtLeast(0),
         "rebuffers" to rebuffers,
         "underruns" to underruns,
+        "soundOverlap" to soundOverlap,
         "droppedFrames" to droppedFrames,
         "modeSwitches" to modeSwitches,
         "fps" to fps,

@@ -47,6 +47,8 @@ async function enter(page: Page): Promise<void> {
   await page.goto('/profiles?layout=tv&mockSpeed=6');
   await page.getByTestId('profile-edison').click();
   await expect(page.locator('html')).toHaveClass(/layout-tv/);
+  // signed in for real: a page opened before that lands on "Who's watching?", and every check below would look at that page instead
+  await expect(page).not.toHaveURL(/\/profiles/);
 }
 
 for (const [i, pages] of groups.entries()) {
@@ -62,6 +64,7 @@ for (const [i, pages] of groups.entries()) {
       await page.waitForTimeout(800);
       // the page's own crash note (components/PageBoundary.tsx) catches a render error before it becomes a script error
       if (await page.getByTestId('page-crash').count()) errors.push(`${p}: the page crashed`);
+      if (!p.startsWith('/profiles') && new URL(page.url()).pathname.startsWith('/profiles')) errors.push(`${p}: "Who's watching?" opened instead`);
       if (!(await page.locator('#main').innerText()).trim()) errors.push(`${p}: the page is empty`);
       for (const m of await gapMisses(page)) misses.push(`${p} ${m}`);
     }
@@ -73,10 +76,14 @@ for (const [i, pages] of groups.entries()) {
 test('the D-pad moves the focus on this engine', async ({ page, browserName }) => {
   await enter(page);
   await page.goto('/');
+  // the ring is somewhere once the page is drawn (a busy machine needs more than a fixed wait: keys pressed before that go nowhere)
+  const ring = () => page.evaluateHandle(() => (document.activeElement === document.body ? null : document.activeElement));
+  await expect.poll(async () => (await ring()).evaluate((e) => !!e), `the ring is on something on ${browserName}`).toBe(true);
   await page.waitForTimeout(800);
+  const from = await ring();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');
-  expect(await page.evaluate(() => document.activeElement && document.activeElement !== document.body), `focus after D-pad on ${browserName}`).toBe(true);
+  await expect.poll(() => from.evaluate((was) => !!document.activeElement && document.activeElement !== document.body && document.activeElement !== was), `focus moved with the D-pad on ${browserName}`).toBe(true);
 });
 
 test('a row whose ends are pushed in by auto margins keeps its gap (two tiles in the season row)', async ({ page }) => {
