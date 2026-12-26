@@ -3,6 +3,7 @@
 // CLOSED: if the tunnel or the proxy is down, those fetches simply error: there is no direct fallback, so the NAS's
 // real IP is never shown to a channel host. LAN calls (Jellyfin, the arrs) keep using the plain fetch.
 import { ProxyAgent, fetch as ufetch } from 'undici';
+import { isPrivateHost } from './livehls';
 
 export function egressFetch(proxyUrl: string | undefined, base: typeof fetch = fetch): typeof fetch {
   const p = (proxyUrl ?? '').trim();
@@ -40,6 +41,22 @@ export function splitFetch(viaVpn: typeof fetch, direct: typeof fetch, hosts: st
 }
 
 /**
+ * For what talks to both our own services and the indexers: ours stay on the home network, every other host goes through the VPN, with no
+ * direct fallback. Prowlarr answers an NZB download with a redirect to the indexer itself (it refuses to turn that off for Usenet), so
+ * following it from here showed the indexer the home address even with Prowlarr behind the VPN (26 Dec 2026). `own` = our services' addresses,
+ * for one that is set up under a public name.
+ */
+export function outsideViaVpn(viaVpn: typeof fetch, direct: typeof fetch, own: (string | undefined)[] = []): typeof fetch {
+  if (viaVpn === direct) return direct;
+  const host = (u: string): string => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
+  const ours = new Set(own.map((u) => host(u ?? '')).filter(Boolean));
+  return ((input: unknown, init?: unknown) => {
+    const h = host(input instanceof URL ? input.href : typeof input === 'string' ? input : (input as Request).url);
+    return (h && (ours.has(h) || isPrivateHost(h)) ? direct : viaVpn)(input as never, init as never);
+  }) as typeof fetch;
+}
+
+/**
  * Is a VPN really in front of the live requests? Some free channels are re-streams of paid ones (server/src/live/iptvorg.ts isRestream);
  * Edison (12 Dec 2026): those play only through a VPN, and the app checks for it before streaming. EGRESS_PROXY must be set, and the
  * address the world sees through it must differ from the server's own (a plain proxy with no tunnel shows the same address). gluetun's
@@ -51,6 +68,7 @@ export class VpnCheck {
   private timer?: ReturnType<typeof setInterval>;
   version = 0;
   constructor(private o: { configured: boolean; viaVpn: typeof fetch; direct: typeof fetch; traceUrl?: string; now?: () => number; log?: (m: string) => void }) {}
+  get configured(): boolean { return this.o.configured; }
   private now(): number { return (this.o.now ?? Date.now)(); }
   private async ip(f: typeof fetch): Promise<string> {
     let last: unknown;
@@ -91,9 +109,13 @@ export class VpnCheck {
     if (this.state.at && this.now() - this.state.at < maxAgeMs && this.state.up) return Promise.resolve(true);
     return (this.busy ??= this.run().finally(() => { this.busy = undefined; }));
   }
-  start(everyMs = 5 * 60_000): void {
+  /** every 5 min while it is up; every 30 s while it is down, so the channels that need it are back soon after it is */
+  start(everyMs = 5 * 60_000, downMs = 30_000): void {
     void this.ensure(0);
-    this.timer = setInterval(() => void this.ensure(0), everyMs);
+    this.timer = setInterval(() => {
+      if (!this.o.configured && this.state.at) return;
+      if (!this.state.up || this.now() - this.state.at >= everyMs) void this.ensure(0);
+    }, downMs);
     this.timer.unref?.();
   }
   stop(): void { if (this.timer) clearInterval(this.timer); }
