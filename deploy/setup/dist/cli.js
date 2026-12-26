@@ -17,6 +17,8 @@ import { seed } from './seed.js';
 import { out, redact } from './log.js';
 import { backend, profileMismatch } from './backend.js';
 import { note } from './framework.js';
+import { homeDesired, homeKeys, isHome } from './home.js';
+import { Choices } from './choices.js';
 import { fetchApkMain } from './fetch-apk.js';
 import { monitorsMain } from './monitors.js';
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -96,7 +98,12 @@ export async function main(argv) {
         return 1;
     }
     const env = loadEnv(args.env);
-    const desired = loadDesired(existsSync(args.config) ? args.config : null);
+    const base = loadDesired(existsSync(args.config) ? args.config : null);
+    const home = isHome();
+    const desired = home ? homeDesired(base) : base;
+    if (home && args.cmd !== 'plan')
+        for (const k of homeKeys(env))
+            out(`  + ${k} generated (stored in .env, mode 600)`);
     if (args.cmd === 'seed') {
         out(`seed (${args.env})`);
         seed(env, args.appdata, { savePath: desired.qbittorrent.savePath, iface: desired.qbittorrent.interface, desired });
@@ -112,6 +119,7 @@ export async function main(argv) {
         mode: args.cmd,
         forceSecrets: args.forceSecrets,
         skipped: args.skip,
+        choices: home ? Choices.in(args.appdata) : undefined,
         state: newState(),
         notes: [],
         appdataDir: args.appdata,

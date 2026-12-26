@@ -216,7 +216,7 @@ out('bazarr', {
       post: {
         requestBody: form({
           type: 'object', minProperties: 1, additionalProperties: false,
-          patternProperties: { '^settings-(general|radarr|sonarr|opensubtitlescom|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$': { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] } },
+          patternProperties: { '^settings-(general|radarr|sonarr|opensubtitlescom|subf2m|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$': { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] } },
           properties: { 'languages-enabled': { type: 'array', items: { type: 'string', pattern: '^[a-z]{2,3}$' } }, 'languages-profiles': { type: 'string', 'x-json-content': bazarrProfile }, 'notifications-providers': { type: 'array', items: str } },
         }),
         responses: { 204: { description: 'saved' } },

@@ -244,8 +244,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: [...(process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean), ...(cfg.guestUrl ? [cfg.guestUrl] : [])] });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
-    // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
-    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
+    // the arrs call these from their containers, by the app's own container name, and each call carries a secret (the webhook token, or
+    // AltMount's key, which AltMount checks): the host check does not apply to them
+    if (/^\/api\/hooks\/sab\/api(\?|$)/.test(req.url)) return;
+    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb(-fresh|-spot)?\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
     if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
     if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
   });

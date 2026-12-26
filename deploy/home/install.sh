@@ -683,7 +683,7 @@ ok "$DATA"
 
 # ---------------------------------------------------------------- 4. keys and passwords
 say "4/6 Generating passwords and keys"
-seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
+seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata -e EVSIU_STACK=home \
   "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed)
 printf '%s\n' "$seed_out" | sed 's/^/  /'
 case $seed_out in *"wrote /appdata/altmount/config.yaml"*) AM_CONF_CHANGED=1 ;; esac

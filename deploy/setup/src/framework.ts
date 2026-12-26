@@ -5,6 +5,7 @@ import type { EnvFile } from './env.js';
 import { get, MissingEnvError } from './env.js';
 import type { Desired } from './desired.js';
 import { Client } from './http.js';
+import type { Choices } from './choices.js';
 import { describeDiffs, type FieldDiff } from './diff.js';
 
 export type Action = 'create' | 'update' | 'delete' | 'call' | 'write-env';
@@ -43,6 +44,8 @@ export interface Ctx {
   forceSecrets: boolean;
   /** services left out with --skip (the home stack has no qBittorrent or Sportarr): others don't wire to them */
   skipped?: readonly string[];
+  /** the owner's own changes are kept (the home stack); without it every setting goes back to the desired one */
+  choices?: Choices;
   state: SharedState;
   notes: Note[];
   /** directory where the services' appdata is visible (read-only) for API keys that only live in config files */

@@ -160,7 +160,7 @@ export function maintainerrFake(spec: SpecValidator) {
 export function bazarrFake(spec: SpecValidator, apiKey: string) {
   const s = new FakeServer('bazarr', spec);
   const state = {
-    settings: { general: { use_radarr: false, use_sonarr: false, serie_default_enabled: false, serie_default_profile: '', movie_default_enabled: false, movie_default_profile: '', enabled_providers: [] as string[] }, radarr: { ip: '127.0.0.1', port: 7878, base_url: '/', ssl: false, apikey: '' }, sonarr: { ip: '127.0.0.1', port: 8989, base_url: '/', ssl: false, apikey: '' } } as Record<string, Record<string, unknown>>,
+    settings: { general: { use_radarr: false, use_sonarr: false, serie_default_enabled: false, serie_default_profile: '', movie_default_enabled: false, movie_default_profile: '', enabled_providers: [] as string[], adaptive_searching: true }, radarr: { ip: '127.0.0.1', port: 7878, base_url: '/', ssl: false, apikey: '' }, sonarr: { ip: '127.0.0.1', port: 8989, base_url: '/', ssl: false, apikey: '' } } as Record<string, Record<string, unknown>>,
     profiles: [] as any[],
     enabled: [] as string[],
   };

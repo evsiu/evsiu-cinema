@@ -29,7 +29,13 @@ const notificationSchema = () => [
     implementation: 'MediaBrowser', implementationName: 'Emby / Jellyfin', configContract: 'MediaBrowserSettings', tags: [], presets: [],
     fields: [f(0, 'host', ''), f(1, 'port', 8096), f(2, 'useSsl', false, 'normal', 'checkbox'), f(3, 'urlBase', ''), f(4, 'apiKey', '', 'apiKey'), f(5, 'notify', false, 'normal', 'checkbox'), f(6, 'updateLibrary', false, 'normal', 'checkbox'), f(7, 'mapFrom', ''), f(8, 'mapTo', '')],
   },
+  webhookSchema(),
 ];
+
+const webhookSchema = () => ({
+  implementation: 'Webhook', implementationName: 'Webhook', configContract: 'WebhookSettings', tags: [], presets: [],
+  fields: [f(0, 'url', ''), f(1, 'method', 1, 'normal', 'select'), f(2, 'username', '', 'userName'), f(3, 'password', '', 'password', 'password'), f(4, 'headers', [], 'normal', 'keyValueList')],
+});
 
 const appSchema = () => [
   { implementation: 'Radarr', implementationName: 'Radarr', configContract: 'RadarrSettings', syncLevel: 'fullSync', tags: [], presets: [], fields: [f(0, 'prowlarrUrl', 'http://localhost:9696'), f(1, 'baseUrl', 'http://localhost:7878'), f(2, 'apiKey', '', 'apiKey'), f(5, 'syncCategories', [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080, 2090], 'normal', 'select'), f(6, 'syncRejectBlocklistedTorrentHashesWhileGrabbing', false, 'normal', 'checkbox')] },
@@ -71,7 +77,7 @@ function mergeFields(stored: Field[] | undefined, incoming: Field[] | undefined)
 
 export interface ServarrFake {
   server: FakeServer;
-  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res };
+  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res; ix: Res };
 }
 
 export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKey: string, opts: { qualityProfiles?: string[] } = {}): ServarrFake {
@@ -95,6 +101,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
       kind === 'radarr'
         ? { id: 1, renameMovies: false, replaceIllegalCharacters: true, colonReplacementFormat: 'delete', standardMovieFormat: '{Movie Title} ({Release Year}) {Quality Full}', movieFolderFormat: '{Movie Title} ({Release Year})' }
         : { id: 1, renameEpisodes: false, replaceIllegalCharacters: true, colonReplacementFormat: 0, customColonReplacementFormat: '', multiEpisodeStyle: 0, standardEpisodeFormat: '{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}', dailyEpisodeFormat: '{Series Title} - {Air-Date} - {Episode Title} {Quality Full}', animeEpisodeFormat: '{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}', seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {season}', specialsFolderFormat: 'Specials' },
+    ix: { id: 1, minimumAge: 0, maximumSize: 0, retention: 0, rssSyncInterval: kind === 'radarr' ? 30 : 15 },
     dcc: kind === 'radarr' ? { id: 1, downloadClientWorkingFolders: '_UNPACK_|_FAILED_', enableCompletedDownloadHandling: true, checkForFinishedDownloadInterval: 1, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true } : { id: 1, downloadClientWorkingFolders: '_UNPACK_|_FAILED_', enableCompletedDownloadHandling: true, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true },
   };
   s.auth = (r: FakeReq) => r.headers['x-api-key'] === apiKey;
@@ -160,7 +167,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     state.delayprofiles[i] = { ...r.json, id: state.delayprofiles[i]!.id };
     return { json: state.delayprofiles[i] };
   });
-  const singleton = (path: string, key: 'mm' | 'naming' | 'dcc') => {
+  const singleton = (path: string, key: 'mm' | 'naming' | 'dcc' | 'ix') => {
     s.on('GET', `${v}/${path}`, () => ({ json: state[key] }));
     s.on('PUT', `${v}/${path}/{id}`, (r) => {
       state[key] = { ...state[key], ...r.json, id: state[key].id };
@@ -170,6 +177,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
   singleton('config/mediamanagement', 'mm');
   singleton('config/naming', 'naming');
   singleton('config/downloadclient', 'dcc');
+  singleton('config/indexer', 'ix');
   s.on('GET', `${v}/qualityprofile`, () => ({ json: state.qualityprofiles }));
   return { server: s, state };
 }

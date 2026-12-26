@@ -3,6 +3,7 @@
 import { type Ctx, type Change, type Service, change, note, envOrThrow, hostPort } from '../framework.js';
 import { subsetDiff } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
+import { settle } from '../choices.js';
 import type { Client } from '../http.js';
 import type { SeerrRole } from '../desired.js';
 
@@ -84,7 +85,7 @@ export const seerrService: Service = {
       changes.push(change('seerr', 'API key', 'write-env', ['SEERR_API_KEY ← Seerr Settings → General'], async () => setAndPersist(ctx.env, 'SEERR_API_KEY', apiKey)));
     }
     const wantMain = {
-      applicationTitle: 'evsiu requests',
+      applicationTitle: s.applicationTitle,
       applicationUrl: s.applicationUrl,
       defaultPermissions: ROLE_PERMISSIONS[s.defaultRole],
       defaultQuotas: { movie: { quotaLimit: s.quotas.movie.limit, quotaDays: s.quotas.movie.days }, tv: { quotaLimit: s.quotas.tv.limit, quotaDays: s.quotas.tv.days } },
@@ -97,9 +98,18 @@ export const seerrService: Service = {
       streamingRegion: s.region,
       cacheImages: false,
     };
-    const mDiff = subsetDiff(main, wantMain);
+    const { want: setMain, diffs: mDiff } = settle(ctx, 'seerr', 'main settings', main, wantMain, {
+      configured: pub.initialized,
+      was: {
+        applicationTitle: ['evsiu requests'],
+        applicationUrl: ['https://requests.evsiu.com'],
+        defaultQuotas: [{ movie: { quotaLimit: 10, quotaDays: 7 }, tv: { quotaLimit: 4, quotaDays: 7 } }],
+        discoverRegion: ['US'],
+        streamingRegion: ['US'],
+      },
+    });
     if (mDiff.length) changes.push(change('seerr', 'main settings', 'update', mDiff, async () => {
-      await c.post('/api/v1/settings/main', { json: wantMain });
+      await c.post('/api/v1/settings/main', { json: setMain });
     }));
 
     // Jellyfin connection (API key instead of the admin's password session)
@@ -134,6 +144,8 @@ export const seerrService: Service = {
     }
 
     // Radarr / Sonarr servers: regular = Play now (default), 4K = Best quality
+    // the app starts every film search itself, with its checked pick first (MOVIE_SEARCH_OWNER, deploy/home/compose.yml): Seerr only adds the film
+    const appSearches = ctx.desired.arrTuning.viaApp && get(ctx.env, 'MOVIE_SEARCH_OWNER', 'app').toLowerCase() === 'app';
     for (const kind of ['radarr', 'sonarr'] as const) {
       const existing = (await c.get<DvrSettings[]>(`/api/v1/settings/${kind}`)).body;
       for (const inst of ctx.desired.arr.filter((a) => a.kind === kind)) {
@@ -160,8 +172,8 @@ export const seerrService: Service = {
           is4k: inst.is4k,
           isDefault: true,
           externalUrl: '',
-          syncEnabled: true,
-          preventSearch: false,
+          syncEnabled: s.syncEnabled,
+          preventSearch: appSearches && kind === 'radarr' && !inst.is4k,
           tagRequests: false,
           tags: [],
         };
@@ -194,7 +206,7 @@ export const seerrService: Service = {
       const name = u.jellyfinUsername ?? u.displayName ?? '';
       const role = s.roles[name] ?? s.defaultRole;
       const want = ROLE_PERMISSIONS[role];
-      if (u.permissions !== want) {
+      if (settle(ctx, 'seerr', 'permissions', { [name]: u.permissions }, { [name]: want }, { configured: pub.initialized, was: { [name]: [P.REQUEST] } }).diffs.length) {
         changes.push(change('seerr', `permissions ${name}`, 'update', [`role ${role}: ${u.permissions} → ${want}`], async () => {
           await c.post(`/api/v1/user/${u.id}/settings/permissions`, { json: { permissions: want } });
         }));

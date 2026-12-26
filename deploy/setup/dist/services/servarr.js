@@ -1,9 +1,16 @@
 import { change, note, envOrThrow, hostPort } from '../framework.js';
 import { subsetDiff, fieldsDiff, applyFields } from '../diff.js';
 import { get } from '../env.js';
+import { settle } from '../choices.js';
 import { TRASH_NAMING } from './trash-naming.js';
 import { backend } from '../backend.js';
 const KEEP_TAGS = ['prewarm', 'evsiu-keep'];
+/** the arrs' webhook in the app (server/src/routes/status-notify.ts): what they tell it, as on Edison's server */
+export const APP_WEBHOOK = 'evsiu-media';
+export const APP_EVENTS = {
+    radarr: { onGrab: true, onDownload: true, onUpgrade: true, onHealthIssue: true, onManualInteractionRequired: true, onMovieAdded: true, onMovieFileDelete: true, onMovieDelete: false, onMovieFileDeleteForUpgrade: false, onRename: false, onHealthRestored: false },
+    sonarr: { onGrab: true, onDownload: true, onUpgrade: true, onHealthIssue: true, onManualInteractionRequired: true, onSeriesAdd: true, onEpisodeFileDelete: true, onImportComplete: false, onSeriesDelete: false, onEpisodeFileDeleteForUpgrade: false, onRename: false, onHealthRestored: false },
+};
 export function nzbdavHost(ctx) {
     return get(ctx.env, 'NZBDAV_HOST', 'nzbdav');
 }
@@ -15,6 +22,8 @@ export function servarrService(inst) {
         async plan(ctx) {
             const apiKey = envOrThrow(ctx, inst.apiKeyEnv);
             const c = ctx.clientFactory(svc, inst.url, { 'X-Api-Key': apiKey });
+            const tune = ctx.desired.arrTuning;
+            const app = hostPort(ctx.desired.evsiu.url);
             const changes = [];
             await c.get('/api/v3/system/status');
             // tags
@@ -42,18 +51,21 @@ export function servarrService(inst) {
             const catField = isRadarr ? 'movieCategory' : 'tvCategory';
             const be = backend(ctx.env, ctx.desired);
             const qb = hostPort(ctx.desired.qbittorrent.url);
+            const configured = clients.some((x) => x.name === be.label);
             const stale = clients.find((x) => x.name === be.otherLabel);
             if (stale) {
                 changes.push(change(svc, `download client ${be.otherLabel}`, 'delete', [`USENET_BACKEND=${be.name}: ${be.otherLabel} is no longer used`], async () => {
                     await c.delete(`/api/v3/downloadclient/${stale.id}`);
                 }));
             }
+            const viaApp = tune.viaApp && be.name === 'altmount';
+            const sab = viaApp ? { host: app.host, port: app.port, urlBase: '/api/hooks/sab' } : { host: be.host, port: be.port, urlBase: be.urlBase };
             const wanted = [
                 {
                     name: be.label,
                     implementation: 'Sabnzbd',
                     priority: 1,
-                    fields: { host: be.host, port: be.port, useSsl: false, urlBase: be.urlBase, apiKey: envOrThrow(ctx, be.apiKeyEnv), [catField]: inst.category },
+                    fields: { ...sab, useSsl: false, apiKey: envOrThrow(ctx, be.apiKeyEnv), [catField]: inst.category },
                 },
                 {
                     name: 'qBittorrent (Mullvad)',
@@ -116,10 +128,10 @@ export function servarrService(inst) {
                 bypassIfAboveCustomFormatScore: false,
             };
             if (def) {
-                const diffs = subsetDiff(def, wantDelay);
+                const { want, diffs } = settle(ctx, svc, 'delay profile', def, wantDelay, { configured });
                 if (diffs.length)
                     changes.push(change(svc, 'delay profile (default)', 'update', diffs, async () => {
-                        await c.put(`/api/v3/delayprofile/${def.id}`, { json: { ...def, ...wantDelay } });
+                        await c.put(`/api/v3/delayprofile/${def.id}`, { json: { ...def, ...want } });
                     }));
             }
             // media management
@@ -127,8 +139,8 @@ export function servarrService(inst) {
             const wantMm = {
                 copyUsingHardlinks: true,
                 downloadPropersAndRepacks: 'preferAndUpgrade',
-                enableMediaInfo: true,
-                importExtraFiles: true,
+                enableMediaInfo: tune.mediaInfo,
+                importExtraFiles: tune.extraFiles,
                 extraFileExtensions: 'srt,ass,ssa,sub,idx,sup',
                 deleteEmptyFolders: true,
                 recycleBin: '',
@@ -140,10 +152,10 @@ export function servarrService(inst) {
                 [isRadarr ? 'autoUnmonitorPreviouslyDownloadedMovies' : 'autoUnmonitorPreviouslyDownloadedEpisodes']: false,
                 [isRadarr ? 'createEmptyMovieFolders' : 'createEmptySeriesFolders']: false,
             };
-            const mmDiff = subsetDiff(mm, wantMm);
+            const { want: setMm, diffs: mmDiff } = settle(ctx, svc, 'media management', mm, wantMm, { configured, was: { enableMediaInfo: [true], importExtraFiles: [true] } });
             if (mmDiff.length)
                 changes.push(change(svc, 'media management', 'update', mmDiff, async () => {
-                    await c.put(`/api/v3/config/mediamanagement/${mm.id}`, { json: { ...mm, ...wantMm } });
+                    await c.put(`/api/v3/config/mediamanagement/${mm.id}`, { json: { ...mm, ...setMm } });
                 }));
             // naming (TRaSH, Jellyfin variants)
             const naming = (await c.get('/api/v3/config/naming')).body;
@@ -160,21 +172,34 @@ export function servarrService(inst) {
                     seriesFolderFormat: TRASH_NAMING.sonarr.series,
                     seasonFolderFormat: TRASH_NAMING.sonarr.season,
                 };
-            const nDiff = subsetDiff(naming, wantNaming);
+            const { want: setNaming, diffs: nDiff } = settle(ctx, svc, 'naming', naming, wantNaming, { configured });
             if (nDiff.length)
                 changes.push(change(svc, 'naming', 'update', nDiff, async () => {
-                    await c.put(`/api/v3/config/naming/${naming.id}`, { json: { ...naming, ...wantNaming } });
+                    await c.put(`/api/v3/config/naming/${naming.id}`, { json: { ...naming, ...setNaming } });
                 }));
             // completed download handling
             const dcc = (await c.get('/api/v3/config/downloadclient')).body;
-            const wantDcc = { enableCompletedDownloadHandling: true, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true };
+            const wantDcc = { enableCompletedDownloadHandling: true, autoRedownloadFailed: tune.redownloadFailed, autoRedownloadFailedFromInteractiveSearch: tune.redownloadFailed };
             if (isRadarr)
                 wantDcc.checkForFinishedDownloadInterval = 1;
-            const dDiff = subsetDiff(dcc, wantDcc);
+            const { want: setDcc, diffs: dDiff } = settle(ctx, svc, 'completed download handling', dcc, wantDcc, {
+                configured,
+                was: { autoRedownloadFailed: [true], autoRedownloadFailedFromInteractiveSearch: [true] },
+                always: ['enableCompletedDownloadHandling'],
+            });
             if (dDiff.length)
                 changes.push(change(svc, 'completed download handling', 'update', dDiff, async () => {
-                    await c.put(`/api/v3/config/downloadclient/${dcc.id}`, { json: { ...dcc, ...wantDcc } });
+                    await c.put(`/api/v3/config/downloadclient/${dcc.id}`, { json: { ...dcc, ...setDcc } });
                 }));
+            // the RSS feeds
+            if (tune.rssSyncMinutes !== null) {
+                const ix = (await c.get('/api/v3/config/indexer')).body;
+                const { want, diffs } = settle(ctx, svc, 'indexer options', ix, { rssSyncInterval: tune.rssSyncMinutes }, { configured, was: { rssSyncInterval: [15, 30, 60] } });
+                if (diffs.length)
+                    changes.push(change(svc, 'indexer options', 'update', diffs, async () => {
+                        await c.put(`/api/v3/config/indexer/${ix.id}`, { json: { ...ix, ...want } });
+                    }));
+            }
             // Connect → Jellyfin library refresh
             const jfKey = get(ctx.env, 'JELLYFIN_API_KEY_ARR');
             const notifications = (await c.get('/api/v3/notification')).body;
@@ -211,6 +236,31 @@ export function servarrService(inst) {
                     changes.push(change(svc, 'connect Jellyfin', 'update', diffs, async () => {
                         await c.put(`/api/v3/notification/${existingJf.id}`, { json: { ...existingJf, ...events, fields: applyFields(existingJf.fields ?? [], want) }, query: { forceSave: true } });
                     }));
+            }
+            // Connect → the app: it hears of every grab and import at once instead of asking for them. Only the pair the app reads.
+            if (viaApp && !inst.is4k) {
+                const token = envOrThrow(ctx, 'ARR_WEBHOOK_TOKEN');
+                const wantFields = { url: `${ctx.desired.evsiu.url}/api/hooks/arr`, method: 1, headers: [{ key: 'X-Evsiu-Hook', value: token }] };
+                const wantEvents = APP_EVENTS[inst.kind];
+                const have = notifications.find((n) => n.name === APP_WEBHOOK);
+                if (!have) {
+                    changes.push(change(svc, `connect ${APP_WEBHOOK}`, 'create', ['implementation: Webhook', `url: ${wantFields.url}`, 'header X-Evsiu-Hook: ‹secret›'], async () => {
+                        const tpl = (await c.get('/api/v3/notification/schema')).body.find((s) => s.implementation === 'Webhook');
+                        if (!tpl)
+                            throw new Error(`${svc}: Webhook connection type missing`);
+                        const body = { ...tpl, ...wantEvents, name: APP_WEBHOOK, tags: [], fields: applyFields(tpl.fields ?? [], wantFields) };
+                        delete body.id;
+                        delete body.presets;
+                        await c.post('/api/v3/notification', { json: body, query: { forceSave: true } });
+                    }));
+                }
+                else {
+                    const diffs = [...subsetDiff(have, wantEvents), ...fieldsDiff(have.fields, wantFields).map((d) => ({ ...d, secret: d.secret || d.path === 'fields.headers' }))];
+                    if (diffs.length)
+                        changes.push(change(svc, `connect ${APP_WEBHOOK}`, 'update', diffs, async () => {
+                            await c.put(`/api/v3/notification/${have.id}`, { json: { ...have, ...wantEvents, fields: applyFields(have.fields ?? [], wantFields) }, query: { forceSave: true } });
+                        }));
+                }
             }
             // quality profiles come from Recyclarr; Seerr needs them by name
             const profiles = (await c.get('/api/v3/qualityprofile')).body;
