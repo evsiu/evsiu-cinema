@@ -1,5 +1,6 @@
 // LiveCatalog: the BFF's brain. Merges Jellyfin (what is on the NAS, users, playback) with Seerr (all of TMDB,
 // discovery, requests) into the evsiu domain model, so the browser never talks to either directly.
+import { readableSoon } from '../playback/mountio';
 import { LandingScan } from '../pipeline/landing-scan';
 import type { TrackEdit } from '../playback/fmp4';
 import { rankRelatedScored, RELATED_VOTE_FLOOR, type RelatedHit } from '../../../shared/catalog/related';
@@ -100,7 +101,7 @@ import { isJapaneseAnime } from '../pipeline/release-rank';
 import { WantedList } from '../pipeline/wanted';
 import { pathTail } from '../pipeline/verify';
 import type { ProvenStore } from '../pipeline/proven';
-import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
@@ -920,6 +921,9 @@ export class LiveCatalog {
   }
 
   // ---------- TMDB ↔ Jellyfin ----------
+  /** the library as it was last read; undefined = not once since the start, so nothing is known about what it holds */
+  private lastIdx?: TmdbIndex;
+
   async tmdbIndex(force = false): Promise<TmdbIndex> {
     const fresh = this.index && Date.now() - this.index.at < (force ? 5_000 : 60_000);
     if (fresh) return this.index!.idx;
@@ -948,6 +952,7 @@ export class LiveCatalog {
           // titles that left the NAS (Maintainerr): Seerr's cached details still say "available"
           if (prev) for (const k of prev.keys()) if (!map.has(k)) this.cache.invalidate(`seerr:${k.startsWith('tv:') ? 'tv' : 'movie'}:[${k.split(':')[1]},`);
           this.index = { at: Date.now(), idx };
+          this.lastIdx = idx;
           this.indexStats = { ms: Date.now() - t0, items: [...map.values()].reduce((n, x) => n + x.length, 0), statMs, at: Date.now() };
           if (this.indexStats.ms >= 1500) console.info(`[library] TMDB index rebuilt in ${this.indexStats.ms} ms (jellyfin ${tJf} ms, disk check ${statMs} ms, ${this.indexStats.items} items)`);
           this.logos.backfill([...map.keys()]);
@@ -962,7 +967,8 @@ export class LiveCatalog {
           this.indexSync = this.progress.onIndexChange(prev, map).catch(() => 0);
           return idx;
         })
-        .catch(() => this.index?.idx ?? new TmdbIndex(new Map()))
+        // Jellyfin can't be read: what the library held last time, never "it holds nothing" (triggerScan drops `index` on every import)
+        .catch(() => this.index?.idx ?? this.lastIdx ?? new TmdbIndex(new Map()))
         .finally(() => (this.indexing = null));
     }
     if (stale) {
@@ -2086,12 +2092,14 @@ export class LiveCatalog {
   }
 
   /** the related titles with their scores and reasons; cached an hour */
-  private relatedHits(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<RelatedHit<SeerrMedia>[]> {
-    return this.cache.get(`related:v3:${kind}:${tmdbId}`, 60 * 60_000, async (): Promise<RelatedHit<SeerrMedia>[]> => {
+  private async relatedHits(kind: 'movie' | 'tv', tmdbId: number, uid?: number): Promise<RelatedHit<SeerrMedia>[]> {
+    const key = `related:v3:${kind}:${tmdbId}`;
+    let missing = false;
+    const hits = await this.cache.get(key, 60 * 60_000, async (): Promise<RelatedHit<SeerrMedia>[]> => {
       const cs = this.cs!;
       const capped = <T>(p: Promise<T>): Promise<T | null> => {
         let t: ReturnType<typeof setTimeout> | undefined;
-        return Promise.race([p.catch(() => null), new Promise<null>((res) => (t = setTimeout(() => res(null), 4000)))]).finally(() => clearTimeout(t));
+        return Promise.race([p.catch(() => ((missing = true), null)), new Promise<null>((res) => (t = setTimeout(() => ((missing = true), res(null)), 4000)))]).finally(() => clearTimeout(t));
       };
       const asMedia = (rs: readonly unknown[] | undefined): SeerrMedia[] => ((rs ?? []) as SeerrMedia[]).map((r) => ({ ...r, mediaType: kind }) as SeerrMedia);
       const cands = (rs: readonly unknown[] | undefined) => asMedia(rs).map(candidateFromSeerr);
@@ -2135,6 +2143,9 @@ export class LiveCatalog {
         sameLanguage: cands(lang?.results),
       }).filter((h) => !!h.c.data);
     });
+    // a list that failed or was slow leaves the row thin (or empty): shown now, read again in a minute instead of kept for the hour
+    if (missing) this.cache.renewSoon(key, 60 * 60_000);
+    return hits;
   }
 
   // ---------- Home > Picked for you ----------
@@ -2708,8 +2719,11 @@ export class LiveCatalog {
     return new Set((await this.watchlist(s)).map((w) => `${watchlistKind(w)}:${w.tmdbId}`));
   }
 
+  /** each profile's last good watchlist: Seerr missing a beat must not make titles vanish from My List */
+  private lastWatchlist = new Map<string, SeerrWatchlistItem[]>();
+
   private async loadMyList(s: Session): Promise<TitleSummary[]> {
-    const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).catch(() => [] as SeerrWatchlistItem[])]);
+    const [favItems, wlRaw] = await Promise.all([this.jf.favorites(s.token, s.userId), this.watchlist(s).then((l) => (this.lastWatchlist.set(s.userId, l), l), () => this.lastWatchlist.get(s.userId) ?? [])]);
     const favs = this.nasTruth(favItems.map(fromJellyfin), 'mark');
     const seen = new Set(favs.map((f) => f.id));
     const todo = wlRaw.filter((w) => !seen.has(tmdbTitleId(watchlistKind(w), w.tmdbId)));
@@ -3184,7 +3198,7 @@ export class LiveCatalog {
       // look again with a fresh read before believing a cached "stopped"
       const fresh = await this.truth.index(true).catch(() => null);
       if (this.truth.correct(fresh, pid.kind === 'tv' ? 'tv' : 'movie', pid.tmdbId, seerrSays) === seerrSays) availability = seerrSays;
-      else if (heal && (await this.healStale(s, pid, d?.mediaInfo as SeerrMediaInfo | undefined))) {
+      else if (heal && this.lastIdx && (await this.healStale(s, pid, d?.mediaInfo as SeerrMediaInfo | undefined))) {
         // Seerr kept a stale "available / processing" record for something that is not on the NAS and not in the arr: it was reset and asked for again
         return { titleId, availability: { state: 'preparing', progress: 0.1 }, event: { step: 'searching', progress: 0.18, message: `Asking ${arrName} again` }, jellyfinId: undefined };
       }
@@ -3791,7 +3805,10 @@ export class LiveCatalog {
     const none: PrepareCancelResult = { ok: true, queueRemoved: 0, fileDeleted: false, unmonitored: false };
     this.requestOnce.forget(`req|${s.userId}|${titleId}||${episodeId ?? ''}`);
     const jfId = (await this.tmdbIndex(true)).get(`${pid.kind}:${pid.tmdbId}`);
-    if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, jfId, opts.season);
+    // a cancel deletes what it takes for this request's own files: never on a guess about what the library already had
+    const had = pid.kind === 'tv' && jfId ? await this.libraryEpisodes(s, jfId) : [];
+    if (!this.lastIdx || !had) throw new HttpError(503, 'Your library isn’t answering right now, so nothing was cancelled. Try again in a moment.');
+    if (pid.kind === 'tv' && !episodeId) return this.cancelShow(s, pid.tmdbId, had, opts.season);
     if (episodeId) {
       // an episode the library lists is the library's, not a request's
       if (episodeId.startsWith('jfep-')) return { ...none, kept: true };
@@ -3828,14 +3845,20 @@ export class LiveCatalog {
     return { ...r, clientRemoved };
   }
 
+  /** the episodes the library has of a show, or null when it can't say (asked twice) */
+  private async libraryEpisodes(s: Session, jfId: string): Promise<BaseItemDto[] | null> {
+    const ask = () => this.jf.episodes(s.token, s.userId, jfId);
+    return ask().catch(ask).catch(() => null);
+  }
+
   /**
    * Cancel for a show (no single episode): every episode of the request that the library does not have, or only one `season`. The library's
    * own episodes (what the person had before) are listed from Jellyfin and left exactly as they are; sweeps repeat the cancel for ~48 s
    * because Sonarr re-searches by itself.
    */
-  private async cancelShow(s: Session, tmdbId: number, jfId: string | undefined, season?: number): Promise<PrepareCancelResult> {
+  private async cancelShow(s: Session, tmdbId: number, had: BaseItemDto[], season?: number): Promise<PrepareCancelResult> {
     const have = new Set<string>();
-    if (jfId) for (const e of await this.jf.episodes(s.token, s.userId, jfId).catch(() => [])) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
+    for (const e of had) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
     const keep = (sn: number, ep: number): boolean => have.has(`${sn}:${ep}`);
     const tvdb = await this.tvdbFor(s, tmdbId);
     const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { season, keep, deleteFiles: true }).then((x) => this.purgeClient(x)) : undefined;
@@ -4335,7 +4358,7 @@ export class LiveCatalog {
     // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
     // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
     // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
-    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await access(src.Path).then(() => true, () => false))) {
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await readableSoon(src.Path))) {
       const ptok = this.playTokens.get(token);
       const map: Record<number, string> = {};
       for (const t of tracks.subs) {
@@ -4359,7 +4382,7 @@ export class LiveCatalog {
       if (plan && ptok) {
         const st = streams.find((x) => x.Type === 'Subtitle' && x.Index === plan.source.index);
         const extPath = st?.IsExternal && st.Path ? st.Path : undefined;
-        const readable = extPath ? await access(extPath).then(() => true, () => false) : false;
+        const readable = extPath ? await readableSoon(extPath) : false;
         ptok.trans = {
           from: plan.source.index,
           fromLang: plan.source.variant ?? plan.source.language,
@@ -4387,7 +4410,7 @@ export class LiveCatalog {
       const m = /^([^?]*master\.m3u8)\?(.*)$/i.exec(mUrl.replace(/^\/?/, '/'));
       const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
-      if (ptok && m && dur > 0 && (await access(mPath).then(() => true, () => false))) {
+      if (ptok && m && dur > 0 && (await readableSoon(mPath))) {
         const inFile = tracks.audio.filter((a) => fileAudioSpec(streams, a.index));
         const streamOf = (index: number) => streams.find((x) => x.Type === 'Audio' && x.Index === index);
         // which languages are copied out of the file as they are, and what the others are made into (playback/renditionplan.ts)
@@ -5532,7 +5555,7 @@ export class LiveCatalog {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
-      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) return undefined;
       const j = (await r.json()) as { results?: TrailerVideo[] };
       return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));

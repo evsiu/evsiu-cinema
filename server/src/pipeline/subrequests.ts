@@ -28,6 +28,8 @@ export interface SubTarget {
 export interface SubReqState {
   status: 'none' | 'working' | 'ready' | 'failed';
   why?: string;
+  /** failed because a service did not answer (not because nobody has the subtitles): asking again searches again */
+  down?: boolean;
 }
 
 interface Deps {
@@ -66,7 +68,7 @@ export class SubtitleRequests {
 
   status(itemId: string, lang: string): SubReqState {
     const s = this.state.get(`${itemId}|${lang}`);
-    return s ? { status: s.status, ...(s.why ? { why: s.why } : {}) } : { status: 'none' };
+    return s ? { status: s.status, ...(s.why ? { why: s.why } : {}), ...(s.down ? { down: true } : {}) } : { status: 'none' };
   }
 
   /** ask Bazarr for a real track in `lang` (2-letter code); answers at once, the search runs on (Bazarr takes 10-40 s) */
@@ -75,14 +77,14 @@ export class SubtitleRequests {
     const cur = this.state.get(key);
     const now = (this.d.now ?? Date.now)();
     // one search a day per language and file: a provider that had nothing today rarely has it an hour later
-    if (cur && (cur.status === 'working' || cur.status === 'ready' || now - cur.at < DAY)) return this.status(t.itemId, lang);
+    if (cur && (cur.status === 'working' || cur.status === 'ready' || (!cur.down && now - cur.at < DAY))) return this.status(t.itemId, lang);
     if (!this.enabled) return { status: 'failed', why: 'no subtitle downloader' };
     this.state.set(key, { status: 'working', at: now });
     void this.run(t, lang).then(
       (ok) => this.state.set(key, ok ? { status: 'ready', at: (this.d.now ?? Date.now)() } : { status: 'failed', why: 'no subtitle site has it', at: (this.d.now ?? Date.now)() }),
       (e: Error) => {
         this.d.log?.('subtitle request failed', { item: t.itemId, lang, why: e.message });
-        this.state.set(key, { status: 'failed', why: e.message, at: (this.d.now ?? Date.now)() });
+        this.state.set(key, { status: 'failed', why: e.message, down: true, at: (this.d.now ?? Date.now)() });
       },
     );
     return { status: 'working' };
@@ -90,11 +92,11 @@ export class SubtitleRequests {
 
   /** the subtitle languages Bazarr's providers hold for this file (2-letter codes), cached a day; [] when it can't tell */
   async languagesFound(t: SubTarget): Promise<string[]> {
-    const rows = await this.offers(t);
+    const rows = await this.offers(t).catch(() => [] as Offer[]);
     return [...new Set(rows.map((x) => x.lang))];
   }
 
-  /** every subtitle the providers offer for the file (Bazarr's manual search, 20-40 s), cached a day */
+  /** every subtitle the providers offer for the file (Bazarr's manual search, 20-40 s), cached a day; throws when it did not answer (never remembered) */
   private offers(t: SubTarget): Promise<Offer[]> {
     if (!this.enabled) return Promise.resolve([]);
     const now = (this.d.now ?? Date.now)();
@@ -116,7 +118,10 @@ export class SubtitleRequests {
           score: Number(x.score_without_hash ?? x.score ?? 0) || 0,
         }))
         .filter((x) => /^[a-z]{2}$/.test(x.lang));
-    })().catch(() => [] as Offer[]);
+    })();
+    rows.catch(() => {
+      if (this.found.get(t.itemId)?.rows === rows) this.found.delete(t.itemId);
+    });
     this.found.set(t.itemId, { at: now, rows });
     if (this.found.size > 500) for (const k of [...this.found.keys()].slice(0, 100)) this.found.delete(k);
     return rows;

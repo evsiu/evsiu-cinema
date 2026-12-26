@@ -1022,7 +1022,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Querystring: { league?: string } }>(API.sportsNews, async (req) => {
     const l = String(req.query.league ?? '');
     if (!leagueById(l)) throw new HttpError(400, 'Unknown league');
-    return sportsOk(req) ? espn.news(l).catch(() => []) : [];
+    return sportsOk(req) ? espn.news(l).catch(() => { throw new HttpError(502, 'Headlines are unavailable right now'); }) : [];
   });
   app.get<{ Querystring: { league?: string; settled?: string } }>(API.sportsClips, async (req) => {
     const l = String(req.query.league ?? '');

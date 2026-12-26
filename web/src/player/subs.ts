@@ -172,7 +172,9 @@ function parseVtt(src: string): VttCue[] {
  * the page draws the subtitles on top).
  */
 export async function attachVttOverlay(media: { currentTime: number }, host: HTMLElement, url: string): Promise<Dispose> {
-  const cues = parseVtt(await (await fetch(url)).text());
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`the server answered ${res.status}`);
+  const cues = parseVtt(await res.text());
   return drawText(media, host, () => cues);
 }
 

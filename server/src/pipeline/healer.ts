@@ -18,7 +18,7 @@
 // AltMount's API) its verdict is merged into the same flow: such a file is "broken" with reason `degraded:<n> missing`, healed by the
 // same recovery (blocklist, delete, search again) and audited with detail.degraded = true. Recent files go first. If every other copy
 // is blocklisted, the title honestly ends up unavailable — better than a corrupt file. HEAL_DEGRADED=dry reports only, off ignores.
-import { lstat, open, realpath, stat } from 'node:fs/promises';
+import { mountFs, type MountFile } from '../playback/mountio';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { classifyHealReason, type HealNoteStore } from './blocklist-audit';
@@ -27,6 +27,8 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import { MountDownError, type MountSentinel } from './mount-guard';
 import type { AuditSink } from '../state';
 import { envPathMap } from '../envparse';
+
+const { lstat, open, realpath, stat } = mountFs('background');
 
 export interface HealArr {
   name: string;
@@ -304,7 +306,7 @@ export class Healer {
         }
       }
     }
-    let fh;
+    let fh: MountFile | undefined;
     try {
       fh = await open(local, 'r');
       const size = (await fh.stat()).size;

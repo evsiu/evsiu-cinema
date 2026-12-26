@@ -115,7 +115,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
   // the other days of the window (today comes from the page)
   const days = useMemo(() => Array.from({ length: win.back + win.ahead + 1 }, (_, i) => i - win.back).filter((k) => k !== 0).map((k) => ymd(addDays(k))), [win.back, win.ahead]);
   const boards = useData(() => Promise.all(days.map((d) => source.getScoreboard(league.id, d).then((b) => b.games, () => undefined))), [league.id, profile?.id, days.join()], `lgg:${league.id}:${days[0]}`);
-  const dvr = useData(() => source.getRecordings().catch(() => undefined), [], 'live:recordings:games');
+  const dvr = useData(() => source.getRecordings(), [], 'live:recordings:games');
   // the minute is enough for the day labels and "in 20 min"
   const minute = Math.floor(now / 60_000);
   const list = useMemo(() => buildGameList([...(boards.data ?? []), today], dvr.data, minute * 60_000, [...days, ymd(addDays(0))], guide), [boards.data, today, dvr.data, minute, days, guide]);

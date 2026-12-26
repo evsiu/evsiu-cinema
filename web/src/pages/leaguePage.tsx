@@ -14,8 +14,8 @@ import { EmptyState, ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { LeagueGames } from './leagueGames';
 import { LeagueStats, type StatsRep } from './leagueStats';
-import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportNewsItem, type SportSide } from '../../../shared/sports';
-import type { LiveChannel, RecordingsData } from '../../../shared/types';
+import { channelsForLeague, hasTable, leagueById, rankingKind, leagueTheme, teamKey, type League, type LeagueLeaders, type SportGame, type SportSide } from '../../../shared/sports';
+import type { LiveChannel } from '../../../shared/types';
 import { DEFAULT_SPORTS_VIEW } from '../../../shared/types';
 import { leagueMark, margin } from '../../../shared/sports-live';
 import { LeagueLogo } from '../components/sportsArt';
@@ -37,6 +37,7 @@ import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
 import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
+import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
 type Tab = 'scores' | 'standings' | 'leaders' | 'news';
@@ -139,13 +140,13 @@ function LeagueBody({ league }: { league: League }) {
   const sb = useData(() => source.getScoreboard(league.id, date), [league.id, date, profile?.id], `sb:${league.id}:${date}`);
   usePageTitle(league.name);
   const todayBoard = useData(() => (date === today ? Promise.resolve(undefined) : source.getScoreboard(league.id, today)), [league.id, date, today, profile?.id], date === today ? undefined : `sb:${league.id}:${today}`);
-  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [], 'live:guide:sports', NO_CHANNELS);
   // the DVR list is only for the Watch rail, which only the overview shows
   const wantRec = !v2 && tab === 'scores' && offset === 0 && shown('timeline');
-  const rec = useData(() => (wantRec ? source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData) : Promise.resolve(undefined)), [wantRec], wantRec ? 'live:recordings' : undefined);
+  const rec = useData(() => (wantRec ? source.getRecordings() : Promise.resolve(undefined)), [wantRec], wantRec ? 'live:recordings' : undefined, NO_RECORDINGS);
   const st = useData(() => (hasTable(league) ? source.getStandings(league.id) : Promise.resolve(undefined)), [league.id, profile?.id], hasTable(league) ? `st:${league.id}` : undefined);
-  const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id).catch(() => undefined), [league.id, profile?.id], `ld:${league.id}`);
-  const news = useData(() => source.getSportsNews(league.id).catch(() => [] as SportNewsItem[]), [league.id, profile?.id], `news:${league.id}`);
+  const leaders = useData<LeagueLeaders | undefined>(() => source.getSportsLeaders(league.id), [league.id, profile?.id], `ld:${league.id}`);
+  const news = useData(() => source.getSportsNews(league.id), [league.id, profile?.id], `news:${league.id}`);
   const games = useMemo(() => sb.data?.games ?? [], [sb.data]);
   // a tournament league (a game carries a round note) gets a Bracket view; its rounds are read from the days around today, only when it is opened
   const dayBracket = useMemo(() => buildBracket([...games, ...(todayBoard.data?.games ?? [])]), [games, todayBoard.data]);
@@ -366,7 +367,7 @@ function LeagueBody({ league }: { league: League }) {
           );
         })()}
         {tab === 'leaders' && boards.length > 0 && leadersEl}
-        {tab === 'news' && (news.data?.length ? <NewsBlock items={news.data} prefix="NEWS" variant="full" /> : <p className="empty lg-empty">No headlines right now.</p>)}
+        {tab === 'news' && (news.data?.length ? <NewsBlock items={news.data} prefix="NEWS" variant="full" /> : <p className="empty lg-empty">{news.error && !news.data ? 'Headlines aren’t loading right now. Try again in a moment.' : news.data ? 'No headlines right now.' : 'Loading headlines…'}</p>)}
       </div>
       <Detail g={game} league={league} hide={hide} favs={favs} toggle={toggle} onClose={() => setGame(null)} />
     </div>

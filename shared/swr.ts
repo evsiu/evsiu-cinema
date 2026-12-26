@@ -87,6 +87,12 @@ export class SwrCache {
     return p;
   }
 
+  /** the stored copy is incomplete (a part of it did not answer): it stays the answer, but only for `forMs` more, not its whole `ttlMs` */
+  renewSoon(key: string, ttlMs: number, forMs = 60_000): void {
+    const e = this.store.get(key);
+    if (e) e.at = Math.min(e.at, this.now() - ttlMs + forMs);
+  }
+
   /** put a value in as if it had been loaded at `at` (persisted snapshots after a restart) */
   seed<T>(key: string, value: T, at: number): void {
     const e = this.store.get(key);

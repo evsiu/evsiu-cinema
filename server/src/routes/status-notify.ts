@@ -73,6 +73,8 @@ export interface Watch {
   seerrUser?: number;
   createdAt: number;
   notifiedAt?: number;
+  /** when this profile was told that it could not be prepared; the watch goes on, since the app keeps looking */
+  failedAt?: number;
 }
 
 /** a timer callback that skips its turn while the previous run of `fn` is still going (errors are swallowed: the next turn tries again) */
@@ -108,6 +110,7 @@ export class Live8Store {
     for (const table of ['c8_watch', 'c8_notifications']) {
       const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as Rec[]).map((c) => String(c.name));
       if (!cols.includes('kind')) db.exec(`ALTER TABLE ${table} ADD COLUMN kind TEXT`);
+      if (table === 'c8_watch' && !cols.includes('failed_at')) db.exec('ALTER TABLE c8_watch ADD COLUMN failed_at INTEGER');
     }
   }
   rating(profile: string, titleId: string): Rating | undefined {
@@ -118,18 +121,22 @@ export class Live8Store {
     if (rating) this.db.prepare('INSERT INTO c8_ratings (profile, title_id, rating, at) VALUES (?,?,?,?) ON CONFLICT(profile, title_id) DO UPDATE SET rating = excluded.rating, at = excluded.at').run(profile, titleId, rating, at);
     else this.db.prepare('DELETE FROM c8_ratings WHERE profile = ? AND title_id = ?').run(profile, titleId);
   }
+  /** one watch for the title and one for each episode asked about (`lane` keeps them apart) */
   addWatch(w: Watch): void {
+    this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ? AND episode_id IS ?').run(w.profile, w.titleId, w.episodeId ?? null);
     this.db
-      .prepare('INSERT INTO c8_watch (profile, title_id, lane, season, episode_id, name, seerr_user, created_at, notified_at, kind) VALUES (?,?,?,?,?,?,?,?,NULL,?) ON CONFLICT(profile, title_id, lane) DO UPDATE SET season = excluded.season, episode_id = excluded.episode_id, name = excluded.name, seerr_user = excluded.seerr_user, created_at = excluded.created_at, notified_at = NULL, kind = excluded.kind')
-      .run(w.profile, w.titleId, 'now', w.season ?? null, w.episodeId ?? null, w.name ?? null, w.seerrUser ?? null, w.createdAt, w.kind ?? null);
+      .prepare('INSERT INTO c8_watch (profile, title_id, lane, season, episode_id, name, seerr_user, created_at, notified_at, kind) VALUES (?,?,?,?,?,?,?,?,NULL,?)')
+      .run(w.profile, w.titleId, w.episodeId ? `ep:${w.episodeId}` : 'title', w.season ?? null, w.episodeId ?? null, w.name ?? null, w.seerrUser ?? null, w.createdAt, w.kind ?? null);
   }
-  removeWatch(profile: string, titleId: string): void {
-    this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ?').run(profile, titleId);
+  /** with an episode: its own watch and the title's, never another episode's */
+  removeWatch(profile: string, titleId: string, episodeId?: string): void {
+    if (episodeId) this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ? AND (episode_id IS NULL OR episode_id = ?)').run(profile, titleId, episodeId);
+    else this.db.prepare('DELETE FROM c8_watch WHERE profile = ? AND title_id = ?').run(profile, titleId);
   }
   pendingWatches(): Watch[] {
     return (this.db.prepare('SELECT * FROM c8_watch WHERE notified_at IS NULL ORDER BY created_at').all() as Rec[]).map((r) => ({
       profile: String(r.profile), titleId: String(r.title_id), season: r.season == null ? undefined : Number(r.season), episodeId: r.episode_id == null ? undefined : String(r.episode_id),
-      name: r.name == null ? undefined : String(r.name), seerrUser: r.seerr_user == null ? undefined : Number(r.seerr_user), createdAt: Number(r.created_at),
+      name: r.name == null ? undefined : String(r.name), seerrUser: r.seerr_user == null ? undefined : Number(r.seerr_user), createdAt: Number(r.created_at), failedAt: r.failed_at == null ? undefined : Number(r.failed_at),
       kind: r.kind === 'movie' || r.kind === 'show' ? r.kind : undefined,
     }));
   }
@@ -137,7 +144,10 @@ export class Live8Store {
     return !!this.db.prepare('SELECT 1 FROM c8_watch WHERE profile = ? AND title_id = ? AND notified_at IS NULL').get(profile, titleId);
   }
   markNotified(w: Watch, at = Date.now()): void {
-    this.db.prepare('UPDATE c8_watch SET notified_at = ? WHERE profile = ? AND title_id = ?').run(at, w.profile, w.titleId);
+    this.db.prepare('UPDATE c8_watch SET notified_at = ? WHERE profile = ? AND title_id = ? AND episode_id IS ?').run(at, w.profile, w.titleId, w.episodeId ?? null);
+  }
+  markFailed(w: Watch, at = Date.now()): void {
+    this.db.prepare('UPDATE c8_watch SET failed_at = ? WHERE profile = ? AND title_id = ? AND episode_id IS ?').run(at, w.profile, w.titleId, w.episodeId ?? null);
   }
   /** drop finished watches after 30 days and unfinished ones after 60 */
   prune(now = Date.now()): void {
@@ -389,10 +399,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     await (d.fetchImpl ?? fetch)(`${ntfyUrl}/${encodeURIComponent(ntfyTopic)}`, { method: 'POST', headers, body: message, signal: AbortSignal.timeout(8000) }).catch(() => undefined);
   };
 
+  /** said once; the watch stays open, because the app goes on looking and promises word when it is ready */
   const notifyFailed = async (w: Watch): Promise<void> => {
+    if (w.failedAt) return;
     const name = w.name || 'Your title';
     store.addNotification(w.profile, w.titleId, `${name} couldn’t be prepared — open it to try again`, Date.now(), kindFor(w.titleId, w.kind));
-    store.markNotified(w);
+    store.markFailed(w);
     catalog.state.audit.add({ actor: w.profile, action: 'notify.failed', target: w.titleId, ok: false });
     await ntfy('Download failed', `${name} couldn’t be prepared. Open it to try again.`, 'warning', '4');
   };
@@ -760,7 +772,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       gate.end(k);
       if (timings.isOpen(k)) timings.finish(k, 'cancelled');
       tracker.forget(k);
-      store.removeWatch(profile, titleId);
+      store.removeWatch(profile, titleId, episodeId);
     },
     async rate(s, titleId, rating) {
       // Jellyfin keeps the rating of anything on the NAS (likes); everything else — and a copy of everything — lives here
