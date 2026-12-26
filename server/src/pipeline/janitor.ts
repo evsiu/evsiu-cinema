@@ -130,6 +130,8 @@ export interface JanitorDeps {
   cacheSizes?: () => Promise<{ label: string; bytes: number; note: string }[]>;
   /** sports replays on the NAS (server/src/sports/replay-store.ts); absent when Sportarr isn't set up */
   replays?: { list(): Promise<ReplayCopy[]>; remove(c: ReplayCopy): Promise<{ sportarr: boolean; jellyfinItems: string[] }> };
+  /** the other versions of films (pipeline/cuts.ts), on the replays' clock */
+  versions?: { clean(o: { idleDays: number; unstartedDays: number; dry?: boolean }): Promise<{ tmdbId: number; cut: string; release?: string }[]> };
   fetchImpl?: typeof fetch;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
 }
@@ -386,6 +388,11 @@ export class Janitor {
     const dry = mode === 'dry' || !!out.held;
     await this.execute(plan.due, dry, out, who, trigger, { prefix: 'janitor', guard: true });
     await this.cleanReplays(dry, out, who, trigger);
+    try {
+      for (const v of (await this.d.versions?.clean({ idleDays: this.cfg.idleDays, unstartedDays: this.cfg.unstartedDays, dry })) ?? []) this.d.audit.add({ ...who, action: 'janitor.delete-version', target: `movie:${v.tmdbId}~${v.cut}`, ok: true, detail: { release: v.release, trigger, ...(dry ? { dryRun: true } : {}) } });
+    } catch (e) {
+      out.errors.push(`Film versions couldn't be read: ${(e as Error).message.slice(0, 200)}`);
+    }
     await this.cleanDeadRequests(dry, out, who, trigger);
     this.finish(out, who, trigger);
     return out;

@@ -10,7 +10,7 @@
 @keyframes ap-stand { from { opacity: 0; transform: translateY(40px) scale(.96); } to { opacity: 1; transform: none; } }
 
 .athlete-page, .team-page { --fs: 1rem; --fs-s: .86rem; --fs-xs: .74rem; --pad-x: 70px; --amber: #ffc24a; }
-html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 1.2rem; --fs-xs: 1.05rem; --pad-x: 88px; }
+html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: max(1.12rem, var(--tv-lab)); --fs-s: var(--tv-lab); --fs-xs: var(--tv-lab); --pad-x: max(3.92rem, 5vw); }
 
 /* ---------- heroes (player and team share the wash) ---------- */
 .athlete-page, .team-page { --gx: max(var(--pad-x), calc((100% - 1480px) / 2)); }
@@ -303,4 +303,4 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 }
 /* Wikimedia photo credit (soccer players without an ESPN photo): one quiet line, at the label floor on each layout */
 .pp-credit { margin: 8px 0 0; font-size: max(14px, .85rem); font-weight: 300; color: rgba(255, 255, 255, .55); line-height: 1.4; }
-html.layout-tv .pp-credit { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .pp-credit { font-size: max(1rem, var(--tv-lab)); }

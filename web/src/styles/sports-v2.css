@@ -13,6 +13,7 @@
 
 /* TV safe zone: the content keeps 96px at the sides and 54px at the bottom; washes and art still bleed to the edge */
 html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
+@media (min-width: 1101px) { html.layout-tv .sx2 { --gutter: 5vw; } }
 
 /* score card B: team wash split left/right, team slivers on the edges, lead bar under the sides */
 .sx2 .sg-card.g4.has-sides { background: var(--sx-g2); box-shadow: inset 6px 0 0 var(--ta), inset -6px 0 0 var(--tb); }
@@ -59,7 +60,7 @@ html.layout-tv .sx2 .lm-head { padding-top: calc(var(--tab-h) + 2.4rem); }
 .gx-t:not(.win) b { opacity: .8; }
 .gx-mid { display: inline-flex; align-items: center; gap: .5rem; font-size: .95rem; font-weight: 400; color: var(--sx-mute); white-space: nowrap; }
 .gx-mid.live { color: var(--sx-live); }
-html.layout-tv .gx-t { font-size: 1.5rem; } html.layout-tv .gx-t b { font-size: 2.4rem; } html.layout-tv .gx-mid { font-size: 1.3rem; }
+html.layout-tv .gx-t { font-size: var(--tv-lab, 22px); } html.layout-tv .gx-t b { font-size: 1.71rem; } html.layout-tv .gx-mid { font-size: var(--tv-lab, 22px); }
 /* ONE box table, 8 stat columns at most, no horizontal scroll */
 .game-page.sx2 .gm-bx-scroll { overflow: visible; }
 .game-page.sx2 .gm-bx { min-width: 0; }
@@ -305,7 +306,7 @@ html.layout-tv .sx2 .sg-bouts li,
 html.layout-tv .sx2 .oly-game small,
 html.layout-tv .sx2 .s4-chan small,
 html.layout-tv .sx2 .lg-empty,
-html.layout-tv .sx2 .empty { font-size: max(1.375rem, var(--tv-lab, 22px)); }
+html.layout-tv .sx2 .empty { font-size: max(0.98rem, var(--tv-lab, 22px)); }
 html.layout-tv .sx2 .st-name,
 html.layout-tv .sx2 .st-rank,
 html.layout-tv .sx2 .st-row strong,
@@ -318,7 +319,7 @@ html.layout-tv .sx2 .bk-side b,
 html.layout-tv .sx2 .bk-side em,
 html.layout-tv .sx2 .s4-ld-rest > li,
 html.layout-tv .sx2 .lg-mini-row span,
-html.layout-tv .sx2 .s4-ld-who span { font-size: max(1.75rem, var(--tv-dat, 28px)); }
+html.layout-tv .sx2 .s4-ld-who span { font-size: max(1.25rem, var(--tv-dat, 28px)); }
 html.layout-tv .sx2 .bk-round { flex-basis: 22rem; min-width: 22rem; }
 html.layout-tv .sx2 .ev-tr { grid-template-columns: 6rem minmax(0, 1fr) 9rem; }
 html.layout-tv .sx2 .ev-bouts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -339,9 +340,9 @@ html.layout-tv .sx2 .ev-bouts { grid-template-columns: repeat(2, minmax(0, 1fr))
 .mk-tbl td:first-child { text-align: left; }
 .mk-move, .mk-foot { margin: 0; font-size: .85rem; color: var(--sx-mute); }
 .mk-stale { color: #ffd166; font-weight: 400; }
-html.layout-tv .mk-label, html.layout-tv .mk-info, html.layout-tv .mk-tbl th, html.layout-tv .mk-move, html.layout-tv .mk-foot, html.layout-tv .mk-names small { font-size: max(1.375rem, var(--tv-lab, 22px)); }
-html.layout-tv .mk-tbl td, html.layout-tv .mk-names { font-size: max(1.75rem, var(--tv-dat, 28px)); }
-html.layout-tv .mk-nums { font-size: 3.4rem; }
+html.layout-tv .mk-label, html.layout-tv .mk-info, html.layout-tv .mk-tbl th, html.layout-tv .mk-move, html.layout-tv .mk-foot, html.layout-tv .mk-names small { font-size: max(0.98rem, var(--tv-lab, 22px)); }
+html.layout-tv .mk-tbl td, html.layout-tv .mk-names { font-size: max(1.25rem, var(--tv-dat, 28px)); }
+html.layout-tv .mk-nums { font-size: 2.43rem; }
 @media (max-width: 760px) { .mk-nums { font-size: 1.8rem; } .mk-names small { display: none; } }
 
 /* sports audit (Dec 2026): a leaderboard row that opens the player page */
@@ -351,4 +352,9 @@ html.layout-tv .mk-nums { font-size: 3.4rem; }
 .mk-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
 .mk-runs li { display: flex; justify-content: space-between; gap: 1rem; font-weight: 400; }
 .mk-runs li span { color: var(--sx-mute); }
-html.layout-tv .mk-runs li { font-size: max(1.75rem, var(--tv-dat, 28px)); }
+html.layout-tv .mk-runs li { font-size: max(1.25rem, var(--tv-dat, 28px)); }
+/* the big jersey numbers behind a player keep the size the picture has on a TV: they must not reach the club line under it */
+@media (min-width: 1101px) {
+  html.layout-tv .sx2 .pp-stage .pp-bignum { font-size: 16.7vw; }
+  html.layout-tv .sx2 .tm-card-no { font-size: 6.2vw; }
+}

@@ -107,8 +107,8 @@ html.layout-tv .state-scene { width: 7rem; height: 7rem; }
 .search-none .state-title { font-size: 1.7rem; }
 .dl-empty .state-actions { justify-content: center; margin-top: 1rem; }
 .dl-empty h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 1.7rem; color: var(--ink); }
-html.layout-tv .dl-empty h2, html.layout-tv .search-none .state-title { font-size: 2.4rem; }
-html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout-tv .state-actions .btn { font-size: 1.375rem; }
+html.layout-tv .dl-empty h2, html.layout-tv .search-none .state-title { font-size: 1.71rem; }
+html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout-tv .state-actions .btn { font-size: var(--tv-lab, 22px); }
 
 /* ---- phone: the fixed Back arrow (and the top bar) own the first 3.6rem; headings start to its right, cards below it ---- */
 @media (max-width: 760px) {
@@ -119,4 +119,4 @@ html.layout-tv .dl-empty p, html.layout-tv .search-none .state-body, html.layout
 }
 
 /* ---- title page on a TV: the "Leaves the NAS" note meets the 22 px floor; the wash sits under the scrims ---- */
-html.layout-tv .title-page .leaving { font-size: 1.375rem; }
+html.layout-tv .title-page .leaving { font-size: var(--tv-lab, 22px); }

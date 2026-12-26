@@ -56,7 +56,9 @@ test('title page: audio / subtitles are per title; the profile plays everything 
   await page.getByTestId('title-actions-more').click();
   await expect(page.getByTestId('title-audioLang-orig')).toHaveClass(/on/);
   await expect(page.getByTestId('title-subtitleLang-off')).toHaveClass(/on/);
-  await page.getByTestId('title-audioLang-es').click();
+  // this film has twenty languages: the menu shows the first eight, Spanish is under More (26 Dec 2026)
+  await page.getByTestId('audio-more').click();
+  await page.getByTestId('lang-picker-infile').getByTestId('lang-pick-es').click();
   await page.getByTestId('title-subtitleLang-en').click();
   await expect(page.getByTestId('title-audioLang-es')).toHaveClass(/on/);
   await expect(page.getByTestId('pref-reset')).toBeVisible();

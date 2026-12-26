@@ -15,7 +15,7 @@ const lib = (path: string, o: Partial<LibFile> = {}): LibFile => ({ app: 'sonarr
 describe('config', () => {
   it('defaults: dry, 5 min, one worker, nice, 3 windows of 6 s', () => {
     const c = verifyConfigFromEnv({});
-    expect([c.mode, c.intervalMin, c.concurrency, c.nice, c.windows, c.windowSec, c.graceMin, c.runtimeTolerance]).toEqual(['dry', 5, 1, true, 3, 6, 15, 0.1]);
+    expect([c.mode, c.intervalMin, c.concurrency, c.nice, c.windows, c.windowSec, c.graceMin, c.runtimeTolerance]).toEqual(['dry', 5, 1, true, 3, 6, 15, 0.55]);
     const d = verifyConfigFromEnv({ VERIFY_MODE: 'on', VERIFY_CONCURRENCY: '9', VERIFY_NICE: 'off', VERIFY_WINDOWS: '2' });
     expect([d.mode, d.concurrency, d.nice, d.windows]).toEqual(['on', 2, false, 2]);
     expect(verifyConfigFromEnv({ VERIFY_MODE: 'off' }).mode).toBe('off');
@@ -68,6 +68,12 @@ describe('ffprobe verdicts', () => {
   it('runtime within 10 % passes, no expected runtime is only a warning', () => {
     expect(checkInfo(info({ durationSec: 20 * 60 }), size, rule, { minKbps: 150 }).ok).toBe(true);
     expect(checkInfo(info(), size, { tolerance: 0.1 }, { minKbps: 150 })).toEqual({ ok: true, warnings: ['no expected runtime'] });
+  });
+  it('a longer or a somewhat shorter cut of a film passes; a part of it does not', () => {
+    const film = { expectedMin: 120, tolerance: verifyConfigFromEnv({}).runtimeTolerance };
+    const run = (min: number) => checkInfo(info({ durationSec: min * 60, bitRate: 4_000_000 }), (4_000_000 * min * 60) / 8, film, { minKbps: 150 });
+    for (const min of [120, 150, 250, 96, 60]) expect(run(min), `${min} min`).toEqual({ ok: true, warnings: [] });
+    expect(run(50)).toMatchObject({ ok: false, reason: 'runtime 50 min vs expected 120 min (58% too short)' });
   });
   it('parses ffprobe JSON and skips cover art', () => {
     const p = parseFfprobe(JSON.stringify({ format: { format_name: 'matroska,webm', duration: '1362.5', bit_rate: '2000000' }, streams: [{ codec_type: 'video', codec_name: 'mjpeg', width: 600, height: 600, disposition: { attached_pic: 1 } }, { codec_type: 'video', codec_name: 'hevc', width: 1920, height: 800 }, { codec_type: 'audio', codec_name: 'eac3' }] }));

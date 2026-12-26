@@ -17,7 +17,7 @@ body .sx2 .gm-hero { background: none; overflow: visible; }
 body .sx2 .gm-bar, body .sx2 .gm-board { position: relative; z-index: 2; }
 body .sx2 .gm-wm { opacity: 0.05; }
 body .sx2 .gm-score { font-size: 8.6rem; text-shadow: 0 6px 30px rgba(0, 0, 0, 0.6); }
-html.layout-tv body .sx2 .gm-score { font-size: 9rem; }
+html.layout-tv body .sx2 .gm-score { font-size: 6.43rem; }
 body .sx2 .gm-clockline.big, body .sx2 .gm-count { text-transform: uppercase; letter-spacing: 0.06em; }
 body .sx2 .gm-state { font-weight: 500 !important; letter-spacing: 0.08em; }
 body .sx2 .gm-state.live { background: linear-gradient(180deg, #ff7377, #e0393e); color: #fff; }
@@ -42,15 +42,37 @@ body .sx2 .bar { border-radius: 6px; }
 body .sx2 .pp-hero h1, body .sx2 .pp-who h1, body .sx2 .pp-hero h1 *, body .sx2 .pp-who h1 * { font-family: var(--font-display) !important; font-weight: 300 !important; text-transform: uppercase; }
 body .sx2.lm .lg-back { background: none !important; border: 0 !important; box-shadow: none !important; width: auto; }
 body .sx2 .lm-title h1 { white-space: normal; font-size: 4rem; }
-html.layout-tv body .sx2 .lm-title h1 { font-size: 4.4rem; }
+html.layout-tv body .sx2 .lm-title h1 { font-size: 3.14rem; }
 
 /* gate: digit-only band counts and live states hold the TV data floor; the stage kicker keeps its own tracking and never clips */
-html.layout-tv body .sx2 .b3-ct b, html.layout-tv body .sx2 .b3-st.live { font-size: max(1.4rem, var(--tv-dat)); }
+html.layout-tv body .sx2 .b3-ct b, html.layout-tv body .sx2 .b3-st.live { font-size: max(1rem, var(--tv-dat)); }
 body .sx2 .s4-kick { letter-spacing: 0.06em; }
-html.layout-tv body .sx2 .s4-days .sg-day b { font-size: max(1.4rem, var(--tv-dat)); }
+html.layout-tv body .sx2 .s4-days .sg-day b { font-size: max(1rem, var(--tv-dat)); }
 body .sx2.lm .lg-back { min-height: 44px; }
 body .sx2 .gm-wm.l { left: 0; } body .sx2 .gm-wm.r { right: 0; }
 body .sx2 .lm-title { min-width: 0; padding-right: 1rem; box-sizing: border-box; }
 body .sx2 .lm-title h1 { overflow-wrap: anywhere; }
 /* phones: the longest word of a league's name ("Association") fits beside its logo, so none is cut in the middle */
 @media (max-width: 760px) { body .sx2 .lm-title h1 { font-size: min(4rem, 9.5vw); } }
+
+/* ---- TV: names and pictures by share of the screen, so they keep clear of each other on a 960, 1280 and 1920 px page alike (26 Dec 2026) ---- */
+html.layout-tv body .sx2 .tm-who h1 { font-size: 3.7rem; }
+html.layout-tv body .sx2 .pp-who h1 { font-size: min(4.3rem, calc(27vw / (var(--nm, 8) * 0.7))); } /* the longest word of the name fits its column: "FERRANTE" broke in two on a Fire TV */
+html.layout-tv body .sx2 .pp-main { grid-template-columns: minmax(0, 1fr) 30.7vw minmax(0, 14vw); }
+html.layout-tv body .sx2 .lm-title h1 { overflow-wrap: normal; }
+html.layout-tv body .sx2 .pp-nx-opp { font-size: 1.35rem; overflow-wrap: break-word; } /* "Armadillos" broke in two */
+html.layout-tv body .sx2 .pp-stage { margin-top: 1rem; } /* clear of the games line above it */
+@media (max-width: 1100px) {
+  html.layout-tv body .sx2 .pp-main { grid-template-columns: minmax(0, 1fr) 38vw; }
+  html.layout-tv body .sx2.lm-v2 .lm-title h1, html.layout-tv body .sx2.lm-v2.lm .lm-title h1 { font-size: 2.1rem; }
+  html.layout-tv body .sx2 .b3-card-h .b3-st:not(.live) { font-size: var(--tv-lab); }
+  html.layout-tv body .sx2 .b3-card-h .b3-k svg, html.layout-tv body .sx2 .b3-card-h .b3-k img, html.layout-tv body .sx2 .b3-card-h .b3-k > * { max-width: 1.7rem; max-height: 1.7rem; }
+}
+html.layout-tv body .sx2 .tm-hero, html.layout-tv body .sx2 .pp-hero { padding-top: calc(var(--tab-h) + 0.2rem); } /* the Back button starts under the bar, not behind it */
+html.layout-tv body .sx2 .sp-tools .page-find { flex: 1 1 15rem; max-width: 22rem; font-size: var(--tv-lab); padding: 0.5rem 0.9rem; }
+html.layout-tv body .sx2 .b4-inj-row { grid-template-columns: 10rem minmax(0, 1fr) minmax(0, 1.2fr); }
+/* an upright tablet has the top bar too: the Back button starts under it (it stood 4px behind it) */
+@media (min-width: 761px) and (max-width: 900px) {
+  html:not(.layout-tv) body .sx2 .tm-hero, html:not(.layout-tv) body .sx2 .pp-hero { padding-top: 84px; }
+  html:not(.layout-tv) body .sx2 .gm-back { margin-top: 20px; }
+}

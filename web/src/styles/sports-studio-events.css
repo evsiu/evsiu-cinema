@@ -21,7 +21,7 @@ body .sx2.ev.ev-golf::before { background: radial-gradient(1100px 520px at 18% 6
 body .sx2.ev.ev-tennis::before { background: radial-gradient(1100px 520px at 50% 4%, rgba(142, 193, 255, 0.28), transparent 70%); }
 body .sx2.ev.ev-mma::before { background: radial-gradient(900px 560px at 22% 6%, rgba(216, 52, 74, 0.42), transparent 70%), radial-gradient(900px 560px at 78% 6%, rgba(59, 111, 224, 0.42), transparent 70%); }
 body .sx2.ev .lm-title h1 { font-size: 5.4rem; line-height: 0.95; }
-html.layout-tv body .sx2.ev .lm-title h1 { font-size: 5.6rem; }
+html.layout-tv body .sx2.ev .lm-title h1 { font-size: 4rem; }
 body .sx2.ev .lm-title .lg-kicker { font-size: max(var(--tv-lab, 14px), 1.2rem); } /* TV label floor via the token (22 / 15 px) */
 
 /* ---------- golf + F1: the table is the left plate, the podium becomes the right column (leader cutout, then the next two) ---------- */
@@ -81,7 +81,7 @@ body .sx2.ev .ev-fo-sets small { font-family: var(--font-ui); font-size: max(14p
 body .sx2.ev .ev-fo-name b { font-family: var(--font-display); font-weight: 300; font-size: 2.6rem; }
 body .sx2.ev .ev-fo-mid { font-size: 2.6rem; }
 body .sx2.ev .ev-fo-side .ap-cutout { height: 22rem; }
-html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
+html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2rem; }
 
 /* the 3-column face-off (14rem middle) kept its columns under sports-b5's 2-column phone layout: long names ran into each other */
 @media (max-width: 860px) { body .sx2.ev .ev-fo { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
@@ -99,12 +99,12 @@ html.layout-tv body .sx2.ev .ev-fo-name b { font-size: 2.8rem; }
 /* ---------- Olympics: the Games hero is two plates (countdown left, calendar right), digits in Barlow, medal table a lit plate ---------- */
 body .sx2.olympics::before { background: radial-gradient(800px 480px at 15% 4%, rgba(59, 111, 224, 0.4), transparent 70%), radial-gradient(800px 480px at 50% 4%, rgba(224, 168, 46, 0.28), transparent 70%), radial-gradient(800px 480px at 88% 4%, rgba(216, 52, 74, 0.4), transparent 70%); }
 body .sx2.olympics .lm-title h1 { font-size: 5.4rem; }
-html.layout-tv body .sx2.olympics .lm-title h1 { font-size: 5.6rem; }
+html.layout-tv body .sx2.olympics .lm-title h1 { font-size: 4rem; }
 body .sx2.olympics .oly-hero { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
 body .sx2.olympics .oly-hero h2 { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4.4rem; line-height: 0.95; letter-spacing: 0.01em; }
 body .sx2.olympics .oly-count > div { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
 body .sx2.olympics .oly-count strong { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4.6rem; line-height: 0.95; }
-html.layout-tv body .sx2.olympics .oly-count strong { font-size: 5rem; }
+html.layout-tv body .sx2.olympics .oly-count strong { font-size: 3.57rem; }
 body .sx2.olympics .oly-game { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); border-left: 4px solid transparent; }
 body .sx2.olympics .oly-game.on { background: rgba(255, 255, 255, 0.14); border-left-color: var(--st-accent); }
 body .sx2.olympics .oly-game b { font-weight: 300; }
@@ -121,7 +121,7 @@ body .sx2 .oly-tags span { background: linear-gradient(180deg, rgba(255, 255, 25
 /* ---------- Cricket: live cards are the Studio live card (red wash, crest, Barlow scores), upcoming and finished sit side by side ---------- */
 body .sx2.cricket-page::before { background: radial-gradient(1100px 520px at 16% 4%, rgba(46, 158, 106, 0.34), transparent 70%), radial-gradient(900px 520px at 88% 6%, rgba(232, 197, 71, 0.14), transparent 70%); }
 body .sx2.cricket-page .lm-title h1 { font-size: 5.4rem; }
-html.layout-tv body .sx2.cricket-page .lm-title h1 { font-size: 5.6rem; }
+html.layout-tv body .sx2.cricket-page .lm-title h1 { font-size: 4rem; }
 body .sx2 .ck-card { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); border-radius: 24px; padding: 1.2rem 1.5rem; }
 body .sx2 .ck-card.ck-live-card.k-in { background: linear-gradient(135deg, rgba(255, 90, 95, 0.26), rgba(18, 24, 34, 0.9) 62%); border-color: rgba(255, 90, 95, 0.7); }
 body .sx2 .ck-state { letter-spacing: 0.08em; }
@@ -143,15 +143,15 @@ body .sx2.f1p .f1h::after { display: none; }
 body .sx2.f1p .f1h-mark { opacity: 0.5; }
 body .sx2.f1p .f1h-row::before { content: ''; order: -1; flex: 0 0 100%; height: 0; }
 body .sx2.f1p .f1h .f1h-back { order: -2; flex: 0 0 auto; background: none; border: 0; box-shadow: none; padding: 0.4rem 1rem; margin-left: -1rem; min-height: 44px; font-size: max(14px, 1.2rem); letter-spacing: 0.14em; color: var(--sx-mute, #a3afc0); }
-html.layout-tv body .sx2.f1p .f1h .f1h-back { font-size: max(1.2rem, var(--tv-lab)); }
+html.layout-tv body .sx2.f1p .f1h .f1h-back { font-size: max(0.86rem, var(--tv-lab)); }
 body .sx2.f1p .f1h-title h1 { font-size: 5.4rem; line-height: 0.95; }
-html.layout-tv body .sx2.f1p .f1h-title h1 { font-size: 5.6rem; }
+html.layout-tv body .sx2.f1p .f1h-title h1 { font-size: 4rem; }
 body .sx2.f1p .f1h-title .s4-kick { color: var(--st-accent); letter-spacing: 0.22em; }
 body .sx2.f1p .f1h-card, body .sx2.f1p .gp-panel { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 14px 34px rgba(0, 0, 0, 0.4); }
 body .sx2.f1p .f1h-card h2 { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 3rem; line-height: 0.95; }
-html.layout-tv body .sx2.f1p .f1h-card h2 { font-size: 3.2rem; }
+html.layout-tv body .sx2.f1p .f1h-card h2 { font-size: 2.29rem; }
 body .sx2.f1p .f1h-count strong { font-family: var(--font-display) !important; font-weight: 300 !important; font-size: 4rem; }
-html.layout-tv body .sx2.f1p .f1h-count strong { font-size: 4.4rem; }
+html.layout-tv body .sx2.f1p .f1h-count strong { font-size: 3.14rem; }
 body .sx2.f1p .f1h-count > div { background: rgba(255, 255, 255, 0.07); border: 1px solid var(--sx-line); }
 body .sx2.f1p .f1-sess li.race { background: rgba(255, 90, 95, 0.16); }
 @media (max-width: 960px) { body .sx2.f1p .f1h-title h1, body .sx2.olympics .lm-title h1, body .sx2.cricket-page .lm-title h1 { font-size: 3rem; } body .sx2.olympics .oly-hero h2 { font-size: 2.8rem; } body .sx2.olympics .oly-count strong { font-size: 2.6rem; } body .sx2.f1p .f1h-card h2 { font-size: 2.2rem; } }

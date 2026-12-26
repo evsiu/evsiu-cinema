@@ -67,6 +67,7 @@ html.layout-tv .b5-rm b, html.layout-tv .b5-rail-axis span, html.layout-tv .b5-r
 html.layout-tv .b5-mv-w, html.layout-tv .b5-mv-l, html.layout-tv .b5-mv-open, html.layout-tv .b5-mv-d, html.layout-tv .ck-meta, html.layout-tv .ck-inn small, html.layout-tv .ck-credit, html.layout-tv .ck-res, html.layout-tv .ck-inn span { font-size: var(--tv-lab, 22px); }
 html.layout-tv .b5-mv-now, html.layout-tv .ck-inn b { font-size: var(--tv-dat, 28px); }
 html.layout-tv .b5-mv-row { grid-template-columns: minmax(8rem, .9fr) 5rem minmax(6rem, 2fr) 5rem 8.5rem; }
+@media (min-width: 1101px) { html.layout-tv .b5-mv-row { grid-template-columns: minmax(5.2rem, .9fr) 3.8rem minmax(2.5rem, 2fr) 3.8rem 6rem; } }
 @media (max-width: 560px) {
   .b5-mv-row { grid-template-columns: minmax(0, 1fr) 3rem 3rem; grid-template-areas: "l o n" "t t t" "w w d"; }
   .b5-rm { width: 3.4rem; margin-left: -1.7rem; }
@@ -102,14 +103,14 @@ html.layout-tv .ev-fo-name, html.layout-tv .ev-pod-name, html.layout-tv .ev-pod-
 }
 
 /* the team / player back chip sat against the header logo on the TV: one chip-height lower */
-html.layout-tv .sx2 .pp-hero .gp-back, html.layout-tv .sx2 .tm-hero .gp-back { margin-top: 28px; }
+html.layout-tv .sx2 .pp-hero .gp-back, html.layout-tv .sx2 .tm-hero .gp-back { margin-top: 1.25rem; }
 
 /* ---------- TV text floors found by the batch 13 audit (22px labels, 28px figures; 15 / 19px at a 1280px TV through --tv-lab / --tv-dat) ---------- */
-html.layout-tv body .sx2 :is(.sm-count > div, .tm-group > h3, .tm-card-name > b, .tm-card-st, .gm-wp-tag, .gm-wp-n) { font-size: max(1.4rem, var(--tv-lab)); }
-html.layout-tv body .sx2 :is(.b4-yr, .ev-pod-c .sm-par, .b4-qb-l, .b5-rm b, .b5-rail-axis span, .b5-mv-open, .b5-mv-now, .b5-mv-d) { font-size: max(1.75rem, var(--tv-dat)); }
+html.layout-tv body .sx2 :is(.sm-count > div, .tm-group > h3, .tm-card-name > b, .tm-card-st, .gm-wp-tag, .gm-wp-n) { font-size: max(1rem, var(--tv-lab)); }
+html.layout-tv body .sx2 :is(.b4-yr, .ev-pod-c .sm-par, .b4-qb-l, .b5-rm b, .b5-rail-axis span, .b5-mv-open, .b5-mv-now, .b5-mv-d) { font-size: max(1.25rem, var(--tv-dat)); }
 .tm-card.nopic .tm-card-no { display: none; } /* a card with no picture shows initials in a circle: the watermark number would sit under them (the number is in the text line too) */
-html.layout-tv body .sx2 .chip.sm.b4-yr { font-size: max(1.75rem, var(--tv-dat)) !important; }
-html.layout-tv body .sx2 .pp-h3r { float: none; display: block; margin-top: .2rem; font-size: max(1.75rem, var(--tv-dat)) !important; }
+html.layout-tv body .sx2 .chip.sm.b4-yr { font-size: max(1.25rem, var(--tv-dat)) !important; }
+html.layout-tv body .sx2 .pp-h3r { float: none; display: block; margin-top: .2rem; font-size: max(1.25rem, var(--tv-dat)) !important; }
 html.layout-tv .b5-rm { --b5-lane: 3.4rem; }
 html.layout-tv .b5-rail { height: 21rem; }
 html:not(.layout-tv) body .sx2 :is(.div > span, .tm-group > h3, .tm-card-name > b, .tm-card-st, .mk-label, .mk-info, .mk-move, .mk-foot, .mk-foot span, .tr > th, .gm-wp-tag, .gm-wp-n) { font-size: max(14px, .875rem); }

@@ -1,7 +1,7 @@
 // The title page "..." menu: one glass sheet that opens next to its button (safe box, no-scroll type scale), language rows, no quality UI, and My List is never greyed.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { audioRows, langOpts, menuLangs, nextScale, placeMenu, scrollToFit, subtitleRows } from '../../web/src/components/titleMenuLogic';
+import { audioRows, langOpts, menuLangs, nextScale, placeMenu, scrollToFit, shortRows, subtitleRows } from '../../web/src/components/titleMenuLogic';
 import { ORIGINAL_AUDIO } from '../../shared/title-prefs';
 
 describe('safeBox / nextScale (the sheet never scrolls and never leaves the safe area)', () => {
@@ -133,5 +133,24 @@ describe('menuLangs: only languages we can actually get', () => {
     const l = menuLangs({ facts: { originalLang: 'ja' } }, undefined, mine);
     expect(audioRows(l.audio, ORIGINAL_AUDIO, 'ja').map((r) => r.v)).toEqual(['en', 'ja', ORIGINAL_AUDIO]);
     expect(subtitleRows(l.subtitle, 'off').map((r) => r.v)).toEqual(['off', 'en']);
+  });
+});
+
+describe('a long language list stops before the menu has to shrink (26 Dec 2026)', () => {
+  const many = ['en', 'ar', 'zh', 'da', 'nl', 'fi', 'fr', 'de', 'it', 'ja', 'ko', 'no', 'pl', 'pt', 'ru', 'es', 'sv', 'tr'];
+  it('a short list is left whole', () => {
+    const rows = subtitleRows(['en', 'es', 'fr'], 'off');
+    expect(shortRows(rows)).toEqual({ shown: rows, rest: [] });
+  });
+  it('Off, English, yours and the one in use always stay, in the list order; the rest go under More', () => {
+    const { shown, rest } = shortRows(subtitleRows(many, 'tr'), 'sv');
+    expect(shown).toHaveLength(8);
+    expect(shown.map((r) => r.v)).toEqual(expect.arrayContaining(['off', 'en', 'sv', 'tr']));
+    expect(shown.filter((r) => r.on).map((r) => r.v)).toEqual(['tr']);
+    expect([...shown, ...rest].map((r) => r.v).sort()).toEqual(['off', ...many].sort());
+  });
+  it('audio keeps Original', () => {
+    const { shown } = shortRows(audioRows(many, 'en', 'ko'));
+    expect(shown.at(-1)?.label).toBe('Original (Korean)');
   });
 });

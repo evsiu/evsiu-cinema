@@ -28,24 +28,25 @@ test.describe('D-pad geometry (TV layout)', () => {
     await signIn(page);
     await page.goto('/movies?mockSpeed=6&layout=tv');
     await expect(page.getByTestId('kind-page').or(page.locator('[data-fk="ROW-trending-0"]')).first()).toBeVisible();
-    await expect(page.locator('[data-fk="ROW-cat-action-4"]')).toBeAttached();
-    await focus(page, 'ROW-trending-4');
-    await expect.poll(() => key(page)).toBe('ROW-trending-4');
+    await expect(page.locator('[data-fk="ROW-cat-action-3"]')).toBeAttached();
+    // the third and fourth card: both show without the rail sliding (a TV shows five or six posters since 26 Dec, it showed nine)
+    await focus(page, 'ROW-trending-2');
+    await expect.poll(() => key(page)).toBe('ROW-trending-2');
     await page.waitForTimeout(300);
     await press(page, 'ArrowDown');
-    expect(await key(page)).toBe('ROW-cat-action-4'); // the audit's old result: ROW-cat-action-0
+    expect(await key(page)).toBe('ROW-cat-action-2'); // the audit's old result: ROW-cat-action-0
     await press(page, 'ArrowRight');
-    expect(await key(page)).toBe('ROW-cat-action-5');
+    expect(await key(page)).toBe('ROW-cat-action-3');
     await press(page, 'ArrowUp');
-    expect(await key(page)).toBe('ROW-trending-5');
+    expect(await key(page)).toBe('ROW-trending-3');
     await press(page, 'ArrowLeft');
-    expect(await key(page)).toBe('ROW-trending-4');
+    expect(await key(page)).toBe('ROW-trending-2');
     // straight back along the way you came
     await press(page, 'ArrowDown');
     const below = await key(page);
     await press(page, 'ArrowUp');
-    expect(await key(page)).toBe('ROW-trending-4');
-    expect(below).toBe('ROW-cat-action-4');
+    expect(await key(page)).toBe('ROW-trending-2');
+    expect(below).toBe('ROW-cat-action-2');
   });
 
   test('Movies: Right along a rail visits every card in order (none skipped) and Left comes back', async ({ page }) => {

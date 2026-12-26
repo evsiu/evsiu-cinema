@@ -115,19 +115,19 @@
 .f1p .f1-chips .f1-chip { font-size: 1rem; }
 
 /* ---------- TV ---------- */
-html.layout-tv .f1h-card h2 { font-size: 2.1rem; }
-html.layout-tv .f1h-count strong { font-size: 3.2rem; }
+html.layout-tv .f1h-card h2 { font-size: 1.5rem; }
+html.layout-tv .f1h-count strong { font-size: 2.29rem; }
 html.layout-tv .f1h-count > div { min-width: 6.2rem; }
-html.layout-tv .f1h-title h1 { font-size: 3.4rem; }
-html.layout-tv .f1h-sub, html.layout-tv .f1h-nextsess { font-size: 1.2rem; }
-html.layout-tv .f1h-podium li { font-size: 1.4rem; }
+html.layout-tv .f1h-title h1 { font-size: 2.43rem; }
+html.layout-tv .f1h-sub, html.layout-tv .f1h-nextsess { font-size: var(--tv-lab, 22px); }
+html.layout-tv .f1h-podium li { font-size: 1rem; }
 html.layout-tv .f1p .gp-panel h3 { font-size: 1.1rem; }
-html.layout-tv .f1-sess li, html.layout-tv .f1-trow, html.layout-tv .f1p .f1-row, html.layout-tv .f1p .f1-team, html.layout-tv .f1p .f1-round { font-size: 1.3rem; }
+html.layout-tv .f1-sess li, html.layout-tv .f1-trow, html.layout-tv .f1p .f1-row, html.layout-tv .f1p .f1-team, html.layout-tv .f1p .f1-round { font-size: var(--tv-lab, 22px); }
 html.layout-tv .f1-sess-day, html.layout-tv .f1-twins, html.layout-tv .f1-tgap, html.layout-tv .f1-move, html.layout-tv .f1-tz { font-size: 1.05rem; }
-html.layout-tv .f1-tpts { font-size: 1.45rem; }
-html.layout-tv .f1-circuit strong { font-size: 1.8rem; }
-html.layout-tv .f1-circuit dd, html.layout-tv .f1-circuit dt { font-size: 1.2rem; }
-html.layout-tv .f1-slot { font-size: 1.25rem; }
+html.layout-tv .f1-tpts { font-size: var(--tv-lab, 22px); }
+html.layout-tv .f1-circuit strong { font-size: 1.29rem; }
+html.layout-tv .f1-circuit dd, html.layout-tv .f1-circuit dt { font-size: var(--tv-lab, 22px); }
+html.layout-tv .f1-slot { font-size: var(--tv-lab, 22px); }
 
 /* ---------- phone ---------- */
 @media (max-width: 760px) {

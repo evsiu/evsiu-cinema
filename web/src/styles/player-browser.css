@@ -7,18 +7,17 @@
    Type: the app's own faces (no new family), weights <= 500. Chromium 85: plain selectors only (no :is / :where / :has / gap-on-flex
    beyond what app.css already relies on). The 1280 x 720 TV gets the same rules at the smaller floors (no fixed px here). */
 /* one scale for the whole bar: 1 at a 1080p TV, 0.8 at 720p (the root font is the same 16 px at both, so rem alone would make the 720p bar a third of the screen) */
-html.layout-tv { --tvs: 1; }
-@media (max-width: 1500px) { html.layout-tv { --tvs: 0.8; } }
+html.layout-tv { --tvs: 0.8; }
 html.layout-tv .vp-bottom {
   bottom: calc(3.4rem * var(--tvs, 1));
   padding: calc(1.5rem * var(--tvs, 1)) calc(2.4rem * var(--tvs, 1)) calc(1.2rem * var(--tvs, 1));
   border-radius: 34px;
 }
 html.layout-tv .vp-ttl { gap: calc(1.2rem * var(--tvs, 1)); margin-bottom: calc(0.9rem * var(--tvs, 1)); }
-html.layout-tv .vp-ttl-title { font-size: calc(1.9rem * var(--tvs, 1)); font-weight: 500; }
-html.layout-tv .vp-ttl-sub { font-size: max(var(--tv-lab, 22px), calc(1.2rem * var(--tvs, 1))); font-weight: 400; }
+html.layout-tv .vp-ttl-title { font-size: calc(1.36rem * var(--tvs, 1)); font-weight: 500; }
+html.layout-tv .vp-ttl-sub { font-size: max(var(--tv-lab, 22px), calc(0.86rem * var(--tvs, 1))); font-weight: 400; }
 html.layout-tv .vp-scrubber { padding: calc(1rem * var(--tvs, 1)) 0; border-radius: 12px; }
-html.layout-tv .vp-track { height: 8px; border-radius: 4px; }
+html.layout-tv .vp-track { height: 0.36rem; border-radius: 4px; }
 html.layout-tv .vp-fill { border-radius: 4px; }
 html.layout-tv .vp-times { margin: calc(0.8rem * var(--tvs, 1)) 0 calc(0.8rem * var(--tvs, 1)); }
 html.layout-tv .vp-times > span { font-weight: 400; }
@@ -32,11 +31,11 @@ html.layout-tv .vp-more-row { margin-top: calc(0.7rem * var(--tvs, 1)); gap: cal
 html.layout-tv .vp-more-row .vp-btn { width: auto; min-width: calc(3.9rem * var(--tvs, 1)); padding: 0 calc(1rem * var(--tvs, 1)); gap: calc(0.6rem * var(--tvs, 1)); }
 html.layout-tv .vp-more-row .vp-btn::after { font-size: max(var(--tv-lab, 22px), calc(1rem * var(--tvs, 1))); letter-spacing: 0.01em; }
 /* the scrub head and its time bubble: the same glass pill, one step larger */
-html.layout-tv .vp .vp-head { width: calc(12px * var(--tvs, 1)); height: calc(44px * var(--tvs, 1)); border-radius: 6px; }
+html.layout-tv .vp .vp-head { width: calc(0.53rem * var(--tvs, 1)); height: calc(1.96rem * var(--tvs, 1)); border-radius: 6px; }
 html.layout-tv .vp .vp-trick-chap { font-size: var(--tv-lab, 22px); padding: 0.15rem 0.9rem; }
 /* the tab strip (Info / InSight / Episodes / Subtitles / Audio) and its panel, same pill, bigger tabs, inside the top safe edge */
 html.layout-tv .vp-strip { top: calc(3.4rem * var(--tvs, 1)); padding: calc(0.5rem * var(--tvs, 1)); }
-html.layout-tv .vp-strip-tab { height: calc(3.6rem * var(--tvs, 1)); padding: 0 calc(1.8rem * var(--tvs, 1)); font-size: max(var(--tv-lab, 22px), calc(1.2rem * var(--tvs, 1))); font-weight: 400; }
+html.layout-tv .vp-strip-tab { height: calc(3.6rem * var(--tvs, 1)); padding: 0 calc(1.8rem * var(--tvs, 1)); font-size: max(var(--tv-lab, 22px), calc(0.86rem * var(--tvs, 1))); font-weight: 400; }
 html.layout-tv .vp.strip-open .vp-panel { top: calc(8.6rem * var(--tvs, 1)); }
 /* the back chip (a pointer / touch target; the remote's Back key leaves the player) sits inside the safe corner */
 html.layout-tv .vp-top { padding-top: calc(3.4rem * var(--tvs, 1)); padding-left: var(--gutter); }
@@ -45,10 +44,10 @@ html.layout-tv .vp-back { width: calc(3.6rem * var(--tvs, 1)); height: calc(3.6r
 html.layout-tv .vp.is-live .vp-bottom { padding: calc(1.4rem * var(--tvs, 1)) calc(2.4rem * var(--tvs, 1)) calc(1.1rem * var(--tvs, 1)); bottom: calc(3.4rem * var(--tvs, 1)); border-radius: 30px; }
 html.layout-tv .vp-bottom .live-bar.live-inline { padding: 0 0 calc(0.9rem * var(--tvs, 1)); margin: 0 0 calc(0.7rem * var(--tvs, 1)); column-gap: calc(2rem * var(--tvs, 1)); }
 html.layout-tv .live-inline .live-chan { padding-right: calc(2rem * var(--tvs, 1)); }
-html.layout-tv .live-inline .live-num { font-size: max(var(--tv-lab, 22px), calc(1.3rem * var(--tvs, 1))); }
+html.layout-tv .live-inline .live-num { font-size: max(var(--tv-lab, 22px), calc(0.93rem * var(--tvs, 1))); }
 html.layout-tv .live-inline .live-pill { font-size: var(--tv-lab, 22px); }
-html.layout-tv .live-inline .live-name { font-size: calc(2rem * var(--tvs, 1)); font-weight: 500; max-width: calc(20rem * var(--tvs, 1)); }
-html.layout-tv .live-inline .live-title { font-size: max(var(--tv-lab, 22px), calc(1.5rem * var(--tvs, 1))); font-weight: 500; }
+html.layout-tv .live-inline .live-name { font-size: calc(1.43rem * var(--tvs, 1)); font-weight: 500; max-width: calc(20rem * var(--tvs, 1)); }
+html.layout-tv .live-inline .live-title { font-size: max(var(--tv-lab, 22px), calc(1.07rem * var(--tvs, 1))); font-weight: 500; }
 html.layout-tv .live-inline .live-time,
 html.layout-tv .live-inline .live-next { font-size: max(var(--tv-lab, 22px), calc(1.1rem * var(--tvs, 1))); font-weight: 400; }
 html.layout-tv .live-inline .live-actions .vp-btn { width: calc(3.4rem * var(--tvs, 1)); height: calc(3.4rem * var(--tvs, 1)); }

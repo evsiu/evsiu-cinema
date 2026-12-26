@@ -107,6 +107,17 @@ test('LG launcher: connect, framed web app, Back exits, change server, Pause key
   await appFrame(page);
   await expect(page.locator('#screen')).toBeHidden();
 
+  // relaunch while the server hangs (it takes the connection and never answers): the same, not a black screen
+  let hung = true;
+  await page.route(`${SERVER}/api/config`, (r) => (hung ? undefined : r.continue()));
+  await page.reload();
+  await expect(page.locator('#title')).toContainText('reach your evsiu Media server', { timeout: 15_000 });
+  await expect(page.locator('#retry')).toBeFocused();
+  hung = false;
+  await appFrame(page);
+  await expect(page.locator('#screen')).toBeHidden();
+  await page.unroute(`${SERVER}/api/config`);
+
   // relaunch while the server restarts: the launcher says so, then opens the app by itself once the server answers
   await page.route(`${SERVER}/api/config`, (r) => r.abort('connectionrefused'));
   await page.reload();
