@@ -56,6 +56,7 @@ export function focusKick(el: HTMLElement | null): void {
 }
 
 let raf = 0;
+let rafFor: HTMLElement | null = null;
 /** pointer over a card: tilt follows it (one style write per frame) */
 export function pointerTilt(e: { currentTarget: EventTarget; clientX: number; clientY: number; pointerType?: string }): void {
   const el = e.currentTarget as HTMLElement;
@@ -63,6 +64,7 @@ export function pointerTilt(e: { currentTarget: EventTarget; clientX: number; cl
   const x = e.clientX;
   const y = e.clientY;
   if (raf) cancelAnimationFrame(raf);
+  rafFor = el;
   raf = requestAnimationFrame(() => {
     raf = 0;
     const r = el.getBoundingClientRect();
@@ -75,6 +77,11 @@ export function pointerTilt(e: { currentTarget: EventTarget; clientX: number; cl
 
 export function pointerLeave(e: { currentTarget: EventTarget }): void {
   const el = e.currentTarget as HTMLElement;
+  // a lean still waiting for its frame would land after this and leave the card crooked
+  if (raf && rafFor === el) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
   el.classList.add('fx-relax');
   setTilt(el, 0, 0);
 }

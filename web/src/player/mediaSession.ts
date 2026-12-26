@@ -3,6 +3,7 @@
 // installed web apps dim and lock the screen after the idle timeout unless a Screen Wake Lock is held or the page counts as
 // "playing media"; the wake lock is re-acquired after every tab switch, because the browser releases it when the page hides.
 import { useEffect, useRef } from 'react';
+import { sizedUrl } from '../components/art';
 
 interface WakeLockSentinelLike { release(): Promise<void>; addEventListener(t: 'release', cb: () => void): void }
 type WakeNav = Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinelLike> } };
@@ -53,7 +54,8 @@ export function useMediaSession(info: MediaSessionInfo, playing: boolean, contro
         title: info.title,
         artist: info.subtitle ?? (info.live ? 'Live TV' : 'evsiu Media'),
         album: 'evsiu Media',
-        artwork: info.artwork ? [{ src: info.artwork, sizes: '512x512' }] : [],
+        // a copy of 1280 px, never the original: a browser fetches it (Chrome twice) just as the film's first pieces need the line
+        artwork: info.artwork ? [{ src: sizedUrl(info.artwork, 1280), sizes: '1280x720' }] : [],
       });
     } catch { /* an unsupported artwork type must not break playback */ }
   }, [info.title, info.subtitle, info.artwork, info.live]);

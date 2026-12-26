@@ -961,10 +961,11 @@ export class LiveSource implements CinemaSource {
   private lineTry: Promise<void> | null = null;
   private lineFailedAt = 0;
   /** Counted as away from home, a play is limited to a small bitrate: the line is measured once (≤ 1 s, ≤ 4 MB) so that a TV on
-   *  another network of the same house is not (shared/quality/away.ts). At home nothing is measured. The title page asks for it when it
-   *  opens (measureLine), so that Play finds it done. A line that gave no answer is left alone for a few minutes. */
+   *  another network of the same house is not (shared/quality/away.ts). At home it tells a play whether a converted film fits this
+   *  device's Wi-Fi. The title page asks for it when it opens, so that Play finds it done. A line that gave no answer is left alone
+   *  for a few minutes. */
   measureLine(): Promise<void> {
-    if (!countedAway() || !this.session || linkSampler.lineMbps !== null || Date.now() - this.lineFailedAt < LINE_RETRY_MS) return Promise.resolve();
+    if (!this.session || (countedAway() ? linkSampler.lineMbps !== null : linkSampler.lineIsRecent) || Date.now() - this.lineFailedAt < LINE_RETRY_MS) return Promise.resolve();
     return (this.lineTry ??= this.clientLinkMbps({ probe: true, force: true })
       .catch(() => null)
       .then(() => {
@@ -1059,9 +1060,9 @@ export class LiveSource implements CinemaSource {
 
   /** Throughput: the BFF's rolling estimate from real playback; otherwise a 2 s probe (cached 10 min). */
   /** Passive estimate from real traffic; a small (≤ 1 s, ≤ 4 MB) probe only when asked and nothing is known. */
-  async clientLinkMbps(opts: { probe?: boolean; force?: boolean } = {}): Promise<number | null> {
+  async clientLinkMbps(opts: { probe?: boolean; force?: boolean; measured?: boolean } = {}): Promise<number | null> {
     linkSampler.start();
-    const known = linkSampler.mbps;
+    const known = opts.measured ? linkSampler.justMeasured : linkSampler.mbps;
     const cap = this.caps().networkCapMbps ?? Infinity;
     if ((known !== null && !opts.force) || !opts.probe || !this.session) return known === null ? null : Math.min(known, cap);
     const r = await linkSampler.probe(`${this.base}${API.probe}?ms=1000`, { [SESSION_HEADER]: this.session });
