@@ -1,0 +1,49 @@
+/* ---------- the floating bars: top bar, its round buttons, Back, the phone's bottom bar ----------
+   26 Dec 2026, Edison: "we should have the blur just be behind the bar not a blur top bar right? It feels weird to have it be inconsistent across devices".
+   One frosted glass on every device, at any scroll position: the same tint, light and edge. Where a live blur is affordable it sits inside the
+   shape only, under a tint so deep that the page is a trace of colour. TVs, the Zidoo and weak devices (html.glass-lite) cannot blur every frame: the tint is a
+   little deeper there, so no word reads through. The soft shade around each shape lets words fade out as they reach it instead of being cut. */
+:root {
+  --bar-rgb: 23, 24, 30;
+  --bar-a: 0.89;
+  --bar-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0.025) 62%);
+  --bar-edge: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --bar-shade: 0 0 20px 9px rgba(0, 0, 0, 0.5), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+}
+:root.glass-lite { --bar-a: 0.98; }
+:root[data-theme='day'] {
+  --bar-rgb: 246, 247, 250;
+  --bar-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 50%);
+  --bar-edge: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(20, 22, 30, 0.08);
+  --bar-shade: 0 0 18px 7px rgba(246, 247, 250, 0.26), 0 10px 30px -14px rgba(20, 22, 30, 0.35);
+}
+/* (:not(#x) and !important: the older rounds' glass rules for these shapes are long and !important too) */
+/* (with a remote or arrow keys, html.kbd, the focused button lights up instead: glass-lit.css. A mouse never changes the glass) */
+:root:not(#x) :is(.tabbar, .phonebar, .route-back:not(.is-focused), .tabbar-wrap .icon-btn:not(.is-focused)),
+:root:not(#x):not(.kbd) :is(.route-back, .tabbar-wrap .icon-btn).is-focused {
+  border: 0 !important;
+  background: var(--bar-sheen), rgba(var(--bar-rgb), var(--bar-a)) !important;
+  box-shadow: var(--bar-edge), var(--bar-shade) !important;
+}
+:root:not(#x):not(.glass-lite) :is(.tabbar, .phonebar, .route-back, .tabbar-wrap .icon-btn) {
+  -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+  backdrop-filter: blur(22px) saturate(150%) !important;
+}
+/* an iPhone's own clock and battery sit on the page when the app is on the home screen: that row alone (0 px everywhere else) stays dark enough to read them */
+.tabbar-wrap::before {
+  content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); pointer-events: none;
+  background: linear-gradient(rgba(var(--scrim), 0.8) 55%, rgba(var(--scrim), 0)); opacity: 0; transition: opacity 260ms var(--ease);
+}
+.tabbar-wrap.scrolled::before { opacity: 1; }
+/* while the page is scrolled, Back stands in the bar's own row: a round arrow in the page's margin, where no text passes. A phone has no such margin: there it
+   takes the logo's place in the row of buttons */
+@keyframes back-in-bar { from { opacity: 0; } }
+html.page-scrolled .route-back { animation: back-in-bar 220ms var(--ease); }
+html.page-scrolled .route-back { top: calc((var(--tab-h) + 1.6rem - 3.1rem) / 2 + env(safe-area-inset-top, 0px)); }
+@media (min-width: 1101px) {
+  html.page-scrolled .route-back { left: max(0.5rem, calc((var(--gutter) - 3.1rem) / 2), env(safe-area-inset-left, 0px)); min-width: 44px; padding: 0; }
+  html.page-scrolled .route-back-label { display: none; }
+}
+@media (max-width: 760px) { html.page-scrolled .route-back { top: calc(0.3rem + env(safe-area-inset-top, 0px)); } }
+@media (prefers-reduced-motion: reduce) { html.page-scrolled .route-back { animation: none; } }
+@media (prefers-reduced-transparency: reduce) { :root { --bar-a: 1; } }

@@ -36,5 +36,3 @@ html.glass-lite:not([data-theme='day']) {
   --atv-ctl: linear-gradient(165deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.14));
   --atv-plate-hi: linear-gradient(165deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.28));
 }
-/* the top bar sits on artwork: a little more tint keeps its words readable without a blur */
-html.glass-lite:not([data-theme='day']) :is(.tabbar, .phonebar) { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.58); }

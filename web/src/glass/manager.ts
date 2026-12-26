@@ -14,16 +14,14 @@
 import { detectTier, dispUrl, specUrl, toneTable, type GlassTier } from './lens';
 
 const GROUPS: string[] = [
-  // the app's top / phone bar first: it is on screen all the time, so it must never lose its lens slot to whatever scrolls by or pops up
-  // (it flipped between the clear lens and the frosted look when it did)
-  '.tabbar, .phonebar',
+  // (the top bar, the phone bar and Back are not here: they look the same on every device, styles/top-bar.css)
   // overlays: sheets, menus, modals, toasts
   // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
   '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu, .ta-pop',
   // player chrome
   '.vp-panel, .vp-bottom, .vp-strip, .vp-back, .mv-audio, .vol-track-wrap',
   // floating buttons
-  '.route-back, .icon-btn.glass, .page-find.glass, .search-box.glass, .metal-pill .btn',
+  '.icon-btn.glass, .page-find.glass, .search-box.glass, .metal-pill .btn',
   // segmented controls
   '.sg-rail, .sg-seg, .gp-seg, .glass-seg, .set-rail',
   // chips and buttons on cards
@@ -250,6 +248,7 @@ function schedule(r: Rec, soon: boolean) {
 }
 
 function attach(el: HTMLElement) {
+  if (el.closest('.tabbar-wrap')) return; // the top bar's round buttons wear the bar's own glass (styles/top-bar.css)
   if (recs.has(el)) return;
   const r: Rec = { el, prio: priorityOf(el), W: 0, H: 0, R: 0, B: 0, key: '', vis: true, nested: false, timer: 0, mode: '', id: '' };
   recs.set(el, r);

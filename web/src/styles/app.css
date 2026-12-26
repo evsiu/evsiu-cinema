@@ -137,50 +137,14 @@ p {
   align-items: center;
   padding: 0 var(--gutter);
   pointer-events: none;
-  transition: background var(--t-focus) var(--ease);
 }
 .tabbar-wrap > * {
   pointer-events: auto;
 }
-/* scroll edge (10 Dec 2026, Edison: "when we scroll why does a black bar follow the top?"). Once the page scrolls, the strip under the bar used
-   to turn near-solid black across the whole width. Now it is Apple's Liquid Glass scroll edge: the page softly blurs and dims under the bar and
-   fades to nothing below it, so there is no band and no edge, yet a heading passing under the logo is too soft to clash with it.
-   It lives on ::before, never on the bar itself: a backdrop-filter on .tabbar-wrap would make it the backdrop root of the glass pills inside it,
-   and they would stop seeing the page. Only opacity changes on scroll (compositor only). */
-.tabbar-wrap::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(100% + 1.4rem);
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 260ms var(--ease);
-  background: linear-gradient(rgba(var(--scrim), 0.34) 0%, rgba(var(--scrim), 0.16) 55%, rgba(var(--scrim), 0) 100%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-mask-image: linear-gradient(#000 0%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
-  mask-image: linear-gradient(#000 0%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
-}
-.tabbar-wrap.scrolled::before {
-  opacity: 1;
-}
-/* glass-lite (TVs, Fire TV, reduced transparency, and any computer whose first frames measured slow: app/glass.ts can switch a desktop to
-   lite a few seconds after load, mid-scroll): no backdrop blur, so a light eased tint only. It must stay as light as the blurred edge:
-   a 94 % tint here read as the same black bar coming back after scrolling up and down again (Edison, 10 Dec). */
-html.glass-lite .tabbar-wrap::before {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  -webkit-mask-image: none;
-  mask-image: none;
-  height: calc(100% + 2rem);
-  background: linear-gradient(rgba(var(--scrim), 0.5) 0%, rgba(var(--scrim), 0.38) 40%, rgba(var(--scrim), 0.18) 68%, rgba(var(--scrim), 0.05) 88%, rgba(var(--scrim), 0) 100%);
-}
-/* (lite: with no blur the page's words ran through the logo as they passed under it: the logo steps aside while the page is scrolled) */
-html.glass-lite .tabbar-wrap .brand { transition: opacity 220ms var(--ease); }
-html.glass-lite .tabbar-wrap.scrolled .brand { opacity: 0; pointer-events: none; }
+/* no strip across the screen (26 Dec 2026, Edison: "we should have the blur just be behind the bar"): the bar and the buttons carry their own ground
+   (styles/top-bar.css). The logo has none, so it steps aside while the page is scrolled; the Back button takes its place. */
+.tabbar-wrap .brand { transition: opacity 220ms var(--ease); }
+.tabbar-wrap.scrolled .brand:not(:focus-visible):not(.is-focused) { opacity: 0; pointer-events: none; }
 /* large text: the bar scrolls sideways instead of running off the screen */
 @media (min-width: 761px) {
   .tabbar-wrap { grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(min-content, 1fr); }
