@@ -296,7 +296,9 @@ html.layout-tv body .sx2 .lm-title .lg-kicker { white-space: normal; overflow-wr
 
 /* ---- Dec 2026 e2e repair: newer pieces the layout audits (b5-app-layout, r45-phone-tablet, r16-spacing) found under the floors ---- */
 /* TV: a row's item count is a figure (28 px; 19 px at 1280x720) */
-html.layout-tv .row-title .count, html.layout-tv .cast-tabs .count { font-size: var(--tv-dat) !important; }
+html.layout-tv .cast-tabs .count { font-size: var(--tv-dat) !important; }
+/* the count beside a row's name is part of that line: never bigger than the name, and it never makes the row taller */
+html.layout-tv .row-title .count { font-size: 1em !important; line-height: 1; }
 /* phone / tablet / desktop: the person page's links, tags and timeline, the search tiles' blurb, the seasonal "soon" line and the Preparing ledger's figure */
 html:not(.layout-tv) .person-links > a,
 html:not(.layout-tv) .psn-tag,

@@ -156,3 +156,20 @@ test('a team page on a TV: the player picture stands clear of the facts, the tab
     expect(hits, `${s.name}: ${hits.join(' | ')}`).toEqual([]);
   }
 });
+
+test('every row name on a TV has one size, with or without an arrow, and its count is never bigger', async ({ page }) => {
+  for (const s of SCREENS.slice(0, 3)) {
+    await enter(page, s);
+    for (const path of ['/', '/movies', '/shows', '/search']) {
+      await page.goto(`${path}?layout=tv&mockSpeed=6`);
+      await page.waitForTimeout(1500);
+      const sizes = await page.evaluate(() => {
+        const px = (e: Element) => Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10;
+        const names = [...document.querySelectorAll('.page .row-head .row-title')];
+        return { names: [...new Set(names.map((n) => px(n.querySelector('.row-title-link') ?? n)))], counts: [...document.querySelectorAll('.page .row-title .count')].map(px) };
+      });
+      expect(sizes.names.length, `${s.name} ${path}: ${sizes.names.join(', ')}`).toBeLessThanOrEqual(1);
+      if (sizes.names.length) expect(Math.max(0, ...sizes.counts), `${s.name} ${path}`).toBeLessThanOrEqual(sizes.names[0]! + 0.5);
+    }
+  }
+});
