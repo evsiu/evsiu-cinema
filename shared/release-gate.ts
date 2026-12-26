@@ -52,36 +52,125 @@ export function formatReleaseDate(iso?: string): string {
 /** the message the Prepare screen shows */
 export const notReleasedMessage = (date?: string): string => (date ? `Not released yet — ${formatReleaseDate(date)}` : 'Not released yet');
 
-/** the day a film is out for home viewing: its first digital / disc release, else 90 days after cinemas (undefined: no date known) */
-function homeReleaseAt(home: number[], cinema: number): number | undefined {
-  const known = home.filter(Boolean);
-  if (known.length) return Math.min(...known);
-  return cinema ? cinema + NINETY_DAYS : undefined;
+// ---------- films: one verdict from every source ----------
+// No single source is trusted (Edison, 26 Dec 2026: "the dates cannot always be trusted"). Radarr's dates, TMDB's release list and the streaming
+// services that carry the film are read side by side. One of them showing a home release is enough to count as out, whatever a later or missing
+// date elsewhere says. A copy turning up on an indexer is never evidence: that is how a cinema recording got in.
+
+/** which rule decided (kept with every refusal, so a wrong one can be explained later) */
+export type FilmRule =
+  | 'has-file' | 'home-date-passed' | 'on-streaming' | 'marked-out' | 'long-after-cinemas' | 'no-answer' | 'nothing-ahead' // out
+  | 'only-in-cinemas' | 'before-cinemas' // not out, and every source agrees: cannot be marked as out
+  | 'cinema-dates-disagree' | 'home-date-ahead' | 'date-unclear' | 'radarr-says-not-out' | 'no-date'; // not out, but the dates may be wrong
+
+/** what TMDB says about a film's release (tmdbFacts) */
+export interface TmdbFacts {
+  /** first digital, disc or TV date */
+  home?: string;
+  /** first cinema date (a festival premiere only when there is nothing else) */
+  cinema?: string;
+  /** a release date that does not say what kind it is (no release list) */
+  bare?: string;
+  /** services that stream it now, as part of a subscription */
+  streaming?: string[];
+}
+/** one source's answer, as kept with a refusal */
+export interface SourceAnswer {
+  source: 'Radarr' | 'TMDB' | 'Streaming services';
+  home?: string;
+  cinema?: string;
+  note?: string;
+}
+export interface FilmVerdict extends ReleaseGate {
+  rule: FilmRule;
+  sources: SourceAnswer[];
+  /** `date` is only the 90-day guess, not a date any source gave */
+  guess?: boolean;
+  /** not out, but the dates are missing, wrong or in conflict: a person may say it is already out */
+  canMark?: boolean;
 }
 
-export function movieGate(m: RadarrMovieDates | undefined, now: number): ReleaseGate {
-  if (!m || m.hasFile) return { unreleased: false };
-  const at = homeReleaseAt([ms(m.digitalRelease), ms(m.physicalRelease)], ms(m.inCinemas));
-  if (at !== undefined && at > now) return { unreleased: true, date: isoDay(at) };
-  // no date says "still ahead", but Radarr does (isAvailable false): believed. Its "available" is not proof (see the top of this file)
-  if (m.isAvailable === false) return { unreleased: true, date: undefined };
-  // no date at all, and Radarr knows the film is not out
-  if (at === undefined && /^(tba|announced|inCinemas)$/i.test(m.status ?? '')) return { unreleased: true, date: undefined };
-  return { unreleased: false };
-}
-
-/** TMDB's release list of a film (Seerr's movie detail carries it): type 1-3 cinemas, 4 digital, 5 disc, 6 TV */
+/** TMDB's release list of a film (Seerr's movie detail carries it): type 1 premiere, 2-3 cinemas, 4 digital, 5 disc, 6 TV */
 export type TmdbReleases = { results?: { release_dates?: { type?: number; release_date?: string }[] }[] };
+/** Seerr's watchProviders (TMDB / JustWatch). `buy` is not read: a store lists a pre-order there before the film is out */
+export type WatchProviders = { iso_3166_1?: string; flatrate?: { name?: string }[] }[];
 
-/** the same rule from TMDB's dates, for a film Radarr does not know yet. Only a bare date and no list: that date decides */
-export function tmdbHomeGate(releaseDate: string | undefined | null, releases: TmdbReleases | undefined, now: number): ReleaseGate {
+export function tmdbFacts(releaseDate: string | undefined | null, releases?: TmdbReleases, providers?: WatchProviders): TmdbFacts {
   const rows = (releases?.results ?? []).flatMap((r) => r.release_dates ?? []).filter((x) => ms(x.release_date));
-  if (!rows.length) return tmdbDateGate(releaseDate, now);
-  const of = (min: number, max: number) => rows.filter((x) => (x.type ?? 0) >= min && (x.type ?? 0) <= max).map((x) => ms(x.release_date));
-  const cinemas = of(1, 3);
-  const at = homeReleaseAt(of(4, 6), cinemas.length ? Math.min(...cinemas) : ms(releaseDate));
-  return at !== undefined && at > now ? { unreleased: true, date: isoDay(at) } : { unreleased: false };
+  const first = (...types: number[]) => {
+    const at = rows.filter((x) => types.includes(x.type ?? 0)).map((x) => ms(x.release_date));
+    return at.length ? isoDay(Math.min(...at)) : undefined;
+  };
+  const home = first(4, 5, 6);
+  const listed = first(2, 3) ?? first(1);
+  const day = ms(releaseDate) ? isoDay(ms(releaseDate)) : undefined;
+  const cinema = listed ?? (rows.length && !home ? day : undefined);
+  const streaming = [...new Set((Array.isArray(providers) ? providers : []).flatMap((p) => p.flatrate ?? []).map((x) => x.name ?? '').filter(Boolean))].slice(0, 5);
+  return { ...(home ? { home } : {}), ...(cinema ? { cinema } : {}), ...(!rows.length && day ? { bare: day } : {}), ...(streaming.length ? { streaming } : {}) };
 }
+
+/** is this film out for home viewing, by everything known about it? `marked`: a person said it is (counts only where the dates may be wrong) */
+export function filmVerdict(r: RadarrMovieDates | undefined | null, t: TmdbFacts | undefined | null, marked: boolean, now: number): FilmVerdict {
+  const radarrHome = [ms(r?.digitalRelease), ms(r?.physicalRelease)].filter(Boolean);
+  const sources: SourceAnswer[] = [];
+  if (r) sources.push({ source: 'Radarr', ...(radarrHome.length ? { home: isoDay(Math.min(...radarrHome)) } : {}), ...(ms(r.inCinemas) ? { cinema: isoDay(ms(r.inCinemas)) } : {}), note: [r.status ? `status ${r.status}` : '', r.isAvailable === undefined ? '' : r.isAvailable ? 'available' : 'not available'].filter(Boolean).join(', ') || undefined });
+  if (t) sources.push({ source: 'TMDB', ...(t.home ? { home: t.home } : {}), ...(t.cinema ? { cinema: t.cinema } : {}), ...(t.bare ? { note: `${t.bare}, kind of release not given` } : {}) });
+  if (t) sources.push({ source: 'Streaming services', note: t.streaming?.length ? t.streaming.join(', ') : 'none' });
+  const out = (rule: FilmRule): FilmVerdict => ({ unreleased: false, rule, sources });
+  if (r?.hasFile) return out('has-file');
+
+  const homes = [...radarrHome, ms(t?.home)].filter(Boolean);
+  const home = homes.length ? Math.min(...homes) : 0;
+  if (home && home <= now) return out('home-date-passed');
+  if (t?.streaming?.length) return out('on-streaming');
+
+  const no = (rule: FilmRule, canMark: boolean, at = home, guess = false): FilmVerdict =>
+    canMark && marked ? out('marked-out') : { unreleased: true, date: at ? isoDay(at) : undefined, rule, sources, ...(guess ? { guess } : {}), ...(canMark ? { canMark } : {}) };
+  const cinemas = [ms(r?.inCinemas), ms(t?.cinema)].filter(Boolean);
+  const recent = cinemas.filter((x) => x + NINETY_DAYS > now);
+  const guessed = recent.length ? Math.max(...recent) + NINETY_DAYS : 0;
+  if (recent.length) {
+    if (recent.length < cinemas.length) return no('cinema-dates-disagree', true, home || guessed, !home);
+    return no(Math.min(...recent) > now ? 'before-cinemas' : 'only-in-cinemas', false, home || guessed, !home);
+  }
+  if (!cinemas.length && /^inCinemas$/i.test(r?.status ?? '')) return no('only-in-cinemas', false);
+  if (home) return no('home-date-ahead', true);
+  // Radarr's "not available" is believed when no date explains it. Its "available" is not proof (see the top of this file)
+  if (r?.isAvailable === false) return no('radarr-says-not-out', true);
+  if (cinemas.length) return out('long-after-cinemas');
+  if (/^(tba|announced)$/i.test(r?.status ?? '')) return no('no-date', true);
+  const bare = ms(t?.bare);
+  if (bare > now) return no('home-date-ahead', true, bare);
+  // a bare date of the last weeks is as likely the cinema date
+  if (bare && bare + NINETY_DAYS > now) return no('date-unclear', true, bare + NINETY_DAYS, true);
+  return out(r || bare ? 'nothing-ahead' : 'no-answer');
+}
+
+const gateOf = (v: FilmVerdict): ReleaseGate => (v.unreleased ? { unreleased: true, date: v.date } : { unreleased: false });
+
+/** the verdict from Radarr's dates alone */
+export const movieGate = (m: RadarrMovieDates | undefined, now: number): ReleaseGate => gateOf(filmVerdict(m, undefined, false, now));
+
+/** the verdict from TMDB alone, for a film Radarr does not know yet */
+export const tmdbHomeGate = (releaseDate: string | undefined | null, releases: TmdbReleases | undefined, now: number): ReleaseGate => gateOf(filmVerdict(undefined, tmdbFacts(releaseDate, releases), false, now));
+
+const RULE_TEXT: Record<FilmRule, string> = {
+  'has-file': 'It is already here.',
+  'home-date-passed': 'A source lists a digital, disc or TV release that has passed.',
+  'on-streaming': 'A streaming service has it now.',
+  'marked-out': 'Someone marked it as already out.',
+  'long-after-cinemas': 'It left cinemas more than 90 days ago.',
+  'no-answer': 'No source answered.',
+  'nothing-ahead': 'No source says it is still ahead.',
+  'only-in-cinemas': 'Every source that has a date says it is still only in cinemas.',
+  'before-cinemas': 'It has not reached cinemas yet.',
+  'cinema-dates-disagree': 'The sources disagree about its cinema date.',
+  'home-date-ahead': 'Its first listed home release is still ahead.',
+  'date-unclear': 'Its only date is recent and does not say if it was for cinemas or home.',
+  'radarr-says-not-out': 'Radarr says it is not out and no date explains it.',
+  'no-date': 'No source has a release date.',
+};
+export const ruleText = (rule: FilmRule): string => RULE_TEXT[rule];
 
 export function episodeGate(e: SonarrEpisodeDates | undefined, now: number): ReleaseGate {
   if (!e || e.hasFile) return { unreleased: false };
@@ -103,11 +192,19 @@ export function tmdbDateGate(releaseDate: string | undefined | null, now: number
 export interface UnreleasedInfo {
   until?: string;
   label: string;
+  /** still only in cinemas (every source agrees): said plainly, and it cannot be marked as out */
+  cinemas?: boolean;
+  /** the date may be wrong: a person may say it is already out */
+  canMark?: boolean;
 }
 
-/** a gate that says "not out" → the DTO field (undefined when the title is out) */
-export function unreleasedFrom(g: ReleaseGate): UnreleasedInfo | undefined {
-  return g.unreleased ? { ...(g.date ? { until: g.date } : {}), label: notReleasedMessage(g.date) } : undefined;
+/** a gate that says "not out" → the DTO field (undefined when the title is out). A guessed date is never shown */
+export function unreleasedFrom(g: ReleaseGate & Partial<Pick<FilmVerdict, 'rule' | 'guess' | 'canMark'>>): UnreleasedInfo | undefined {
+  if (!g.unreleased) return undefined;
+  const date = g.guess ? undefined : g.date;
+  const cinemas = g.rule === 'only-in-cinemas';
+  const label = cinemas ? `Still only in cinemas${date ? `. Home release ${formatReleaseDate(date)}` : ''}` : notReleasedMessage(date);
+  return { ...(date ? { until: date } : {}), label, ...(cinemas ? { cinemas } : {}), ...(g.canMark ? { canMark: true } : {}) };
 }
 
 /**
@@ -130,12 +227,12 @@ export function unreleasedLabel(x: { unreleased?: UnreleasedInfo } | undefined |
 /** short badge text for a tile: "Coming Nov 20" (from the date), "Coming soon" without one */
 export function comingBadge(x: { unreleased?: UnreleasedInfo } | undefined | null, now: number = Date.now()): string {
   if (!isUnreleased(x, now)) return '';
-  return soonLabel(x!.unreleased!.until, new Date(now)) ?? 'Coming soon';
+  return soonLabel(x!.unreleased!.until, new Date(now)) ?? (x!.unreleased!.cinemas ? 'In cinemas' : 'Coming soon');
 }
 
 /**
  * The gate for something offered to play / get that is not on the NAS: a movie's TMDB date (future = not out), an episode's air
- * date. `onNas` (ready / partial) items are never gated. Radarr's own verdict (arrtruth movieGates) overrides this where known.
+ * date. `onNas` (ready / partial) items are never gated. The full verdict (filmVerdict) overrides this where more is known.
  */
 export function tmdbUnreleased(date: string | undefined | null, onNas: boolean, now: number): UnreleasedInfo | undefined {
   if (onNas) return undefined;

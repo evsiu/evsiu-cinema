@@ -605,7 +605,7 @@ export class ReleasePrefilter {
   private async notOutYet(req: PrefilterRequest): Promise<boolean> {
     if (req.kind !== 'radarr') return false;
     const g = await homeGateOf(this.fetchImpl, req.e, req.itemId, this.now());
-    if (g.unreleased) this.audit('release.prefilter.not-released', req.label, true, { app: req.app, ...(g.date ? { date: g.date } : {}) });
+    if (g.unreleased) this.audit('release.prefilter.not-released', req.label, true, { app: req.app, rule: g.rule, sources: g.sources, ...(g.date ? { date: g.date } : {}) });
     return g.unreleased;
   }
 

@@ -34,7 +34,8 @@ describe('release gate', () => {
     expect(tmdbHomeGate(day(-10), rel([3, -10], [4, -1]), NOW).unreleased).toBe(false);
     expect(tmdbHomeGate(day(-2), rel([6, -2]), NOW).unreleased).toBe(false); // a TV film
     expect(tmdbHomeGate(day(-9000), rel([3, -9000]), NOW).unreleased).toBe(false); // an old film without a listed home release
-    expect(tmdbHomeGate(day(-10), undefined, NOW).unreleased).toBe(false); // nothing but a date: Radarr is asked again before any search
+    expect(tmdbHomeGate(day(-10), undefined, NOW).unreleased).toBe(true); // nothing but a recent date: as likely the cinema date
+    expect(tmdbHomeGate(day(-200), undefined, NOW).unreleased).toBe(false);
     expect(tmdbHomeGate(day(10), undefined, NOW).unreleased).toBe(true);
   });
   it('a file, or a missing row is never unreleased', () => {

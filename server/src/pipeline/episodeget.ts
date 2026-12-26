@@ -14,7 +14,8 @@
 // not monitored → "Get".
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
-import { airsLaterToday, episodeGate } from '../../../shared/release-gate';
+import { airsLaterToday } from '../../../shared/release-gate';
+import { sharedReleaseBook } from '../arr/release-book';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
 import { isJapaneseAnime } from './release-rank';
 
@@ -184,7 +185,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string; out?: boolean } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
     if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
@@ -211,7 +212,9 @@ export class EpisodeGetter {
     // episode is wanted. Read fresh: the add's own answer predates that refresh.
     await this.ensureSeriesMonitored(e, seriesId).catch(() => undefined);
     // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
-    const gate = episodeGate(ep, Date.now());
+    // (`out`: a person marked it as out, or TMDB's air day has come: remembered under Sonarr's id for the re-searches)
+    if (opts.out) sharedReleaseBook().mark(`ep:${ep.id}`);
+    const gate = sharedReleaseBook().episode(ep);
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
     // already on its way (a whole-show / season request or an earlier Get grabbed it): a second search would only spend indexer queries and,
     // when every result is the release already grabbed, end in a false "not found". The queue row is the arr's own truth; any read error
@@ -250,7 +253,7 @@ export class EpisodeGetter {
     const noteKey = keyFor?.(s.tmdbId, ep.seasonNumber, ep.episodeNumber);
     const at = { tmdbId: s.tmdbId, season: ep.seasonNumber, episode: ep.episodeNumber, ...(noteKey ? { noteKey } : {}) };
     if (ep.hasFile || ep.monitored === false) return { searched: false, ...at, reason: ep.hasFile ? 'has its file' : 'not wanted' };
-    if (episodeGate(ep, Date.now()).unreleased) return { searched: false, ...at, reason: 'not aired yet' };
+    if (sharedReleaseBook().episode(ep).unreleased) return { searched: false, ...at, reason: 'not aired yet' };
     if (await this.inFlight(e, seriesId, ep.id).catch(() => false)) return { searched: false, ...at, reason: 'a copy is on its way' };
     const pre = await this.checkedSearch(e, s, ep, s.tvdbId ?? 0, ep.seasonNumber, ep.episodeNumber, { noteKey });
     return { searched: true, ...at, ...(pre ? { prefilter: pre } : {}) };

@@ -108,8 +108,18 @@ export type Rating = 'down' | 'up' | 'love';
 export interface Unreleased {
   /** the day it can exist (ISO YYYY-MM-DD), when known; the UI stops honouring it once that day has come (stale cached pages) */
   until?: string;
-  /** "Not released yet — Nov 20, 2026" / "Not released yet" */
+  /** "Not released yet — Nov 20, 2026" / "Not released yet" / "Still only in cinemas" */
   label: string;
+  /** every source says it is still only in cinemas */
+  cinemas?: boolean;
+  /** the date may be wrong: the page offers "It’s already out" */
+  canMark?: boolean;
+}
+
+/** POST /api/mark-out: `out` = the title counts as out now and its fetch has started; else why not */
+export interface MarkOutResult {
+  out: boolean;
+  message?: string;
 }
 
 export interface TitleSummary {
@@ -1599,6 +1609,8 @@ export interface CinemaSource {
 
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
+  /** "It’s already out": the listed date is wrong. Refused (with the reason) for a film the sources show is still only in cinemas */
+  markOut?(title: TitleSummary, episodeId?: string): Promise<MarkOutResult>;
   /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
   cancelPrepare?(title: TitleSummary, opts?: { episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
   notifyWhenReady?(title: TitleSummary, opts?: { season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;

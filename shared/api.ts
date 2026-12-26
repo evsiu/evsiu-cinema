@@ -69,6 +69,8 @@ export const API = {
   rate: '/api/rate',
   continueItem: (titleId: string) => `/api/continue/${encodeURIComponent(titleId)}`,
   request: '/api/request',
+  /** "It’s already out" on a title or episode whose listed date is wrong */
+  markOut: '/api/mark-out',
   status: (titleId: string) => `/api/status/${encodeURIComponent(titleId)}`,
   play: (titleId: string) => `/api/play/${encodeURIComponent(titleId)}`,
   report: '/api/playback/report',
@@ -143,6 +145,8 @@ export const API = {
   adminProtected: '/api/admin/protected',
   adminProtectedSync: '/api/admin/protected/sync',
   adminAudit: '/api/admin/audit',
+  /** every refused title: the sources read, the date each gave and the rule that stopped it */
+  adminReleaseChecks: '/api/admin/release-checks',
   adminHeadStore: '/api/admin/headstore',
   adminBackup: '/api/admin/backup',
   /** ephemeral library (server/src/pipeline/janitor.ts): what is on the NAS, when it leaves, and a manual clean-up */

@@ -3,6 +3,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { ReleaseBook } from '../../server/src/arr/release-book';
 import { ArrTruth } from '../../server/src/arr/arrtruth';
 import { fromSeerr } from '../../server/src/catalog/map';
 import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
@@ -41,6 +42,12 @@ describe('shared helpers', () => {
     expect(isUnreleased(undefined, NOW)).toBe(false);
     expect(unreleasedLabel({ unreleased: u }, NOW)).toBe('x');
     expect(unreleasedLabel({ unreleased: u }, Date.parse('2027-01-01T00:00:00Z'))).toBe('');
+  });
+  it('still only in cinemas is said plainly, and a guessed date is never shown', () => {
+    expect(unreleasedFrom({ unreleased: true, date: '2026-12-25', rule: 'only-in-cinemas' })).toEqual({ until: '2026-12-25', label: 'Still only in cinemas. Home release Dec 25, 2026', cinemas: true });
+    const guess = unreleasedFrom({ unreleased: true, date: '2026-12-25', guess: true, rule: 'only-in-cinemas' })!;
+    expect(guess).toEqual({ label: 'Still only in cinemas', cinemas: true });
+    expect(comingBadge({ unreleased: guess }, NOW)).toBe('In cinemas');
   });
   it('comingBadge / tmdbUnreleased', () => {
     expect(comingBadge({ unreleased: { label: 'x' } }, NOW)).toBe('Coming soon');
@@ -85,9 +92,10 @@ describe('BFF mapping', () => {
     }) as unknown as typeof fetch;
     const truth = new ArrTruth({ radarr: { url: 'http://r', apiKey: 'k' } }, fetchImpl, 30_000, () => NOW);
     const idx = await truth.index();
-    expect(truth.releaseGate(idx, 100)).toEqual({ unreleased: true, date: dayStr(20) });
-    expect(truth.releaseGate(idx, 101)?.unreleased).toBe(false);
-    expect(truth.releaseGate(idx, 999)).toBeUndefined();
+    const book = new ReleaseBook(() => NOW);
+    expect(book.film(100, truth.releaseDates(idx, 100))).toMatchObject({ unreleased: true, date: dayStr(20) });
+    expect(book.film(101, truth.releaseDates(idx, 101)).unreleased).toBe(false);
+    expect(truth.releaseDates(idx, 999)).toBeUndefined();
     expect(calls.filter((c) => c.includes('/api/v3/movie')).length).toBe(1);
   });
 });

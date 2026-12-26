@@ -17,7 +17,8 @@ import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { pipelineDown, type ArrHealth } from '../../../shared/prepare-stage';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
-import { episodeGate, movieGate, type RadarrMovieDates, type ReleaseGate, type SonarrEpisodeDates } from '../../../shared/release-gate';
+import type { RadarrMovieDates, ReleaseGate, SonarrEpisodeDates } from '../../../shared/release-gate';
+import { sharedReleaseBook } from '../arr/release-book';
 import type { WantedList } from './wanted';
 
 export interface ResearchConfig {
@@ -174,6 +175,11 @@ export class Researcher {
     this.unreleased.set(key, { at: this.now(), date: g.date });
     try { this.wanted?.note({ ...entry, date: g.date }); } catch { /* best effort */ }
     return 'not-released';
+  }
+
+  /** a person marked something as out: nothing waits out the 5 minutes */
+  forgetUnreleased(): void {
+    this.unreleased.clear();
   }
 
   private recentlyUnreleased(key: string): boolean {
@@ -348,7 +354,8 @@ export class Researcher {
       if (!m) return 'unknown';
       if (!m.monitored || m.hasFile) return 'not-wanted';
       // not released yet: no try, no budget, no blocklist; the wanted sweeper searches it once it can exist
-      const g = movieGate(m, this.now());
+      await sharedReleaseBook().refresh(tmdbId);
+      const g = sharedReleaseBook().film(tmdbId, m, this.now());
       if (g.unreleased) return this.noteUnreleased(key, g, { key, kind: 'movie', tmdbId, arrId: m.id });
       this.unreleased.delete(key);
       const { live } = await this.cleanQueue(e, { movieIds: m.id }, (r) => r.movieId === m.id);
@@ -384,10 +391,10 @@ export class Researcher {
     try {
       // episodes that have not aired yet cannot be found: drop them from the search; when none is left, no try and no budget are spent
       const rows = await this.call<({ id: number; monitored?: boolean } & SonarrEpisodeDates)[]>(e, 'GET', `/api/v3/episode?${ids.map((i) => `episodeIds=${i}`).join('&')}`);
-      const future = (Array.isArray(rows) ? rows : []).filter((x) => episodeGate(x, this.now()).unreleased);
+      const future = (Array.isArray(rows) ? rows : []).filter((x) => sharedReleaseBook().episode(x, this.now()).unreleased);
       if (future.length) {
-        const first = future.map((x) => episodeGate(x, this.now())).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))[0]!;
-        for (const x of future) try { this.wanted?.note({ key: `ep:${x.id}`, kind: 'episode', seriesId, arrId: x.id, date: episodeGate(x, this.now()).date }); } catch { /* best effort */ }
+        const first = future.map((x) => sharedReleaseBook().episode(x, this.now())).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''))[0]!;
+        for (const x of future) try { this.wanted?.note({ key: `ep:${x.id}`, kind: 'episode', seriesId, arrId: x.id, date: sharedReleaseBook().episode(x, this.now()).date }); } catch { /* best effort */ }
         const futureIds = new Set(future.map((x) => x.id));
         ids.splice(0, ids.length, ...ids.filter((i) => !futureIds.has(i)));
         if (!ids.length) return this.noteUnreleased(key, first, { key: `ep:${future[0]!.id}`, kind: 'episode', seriesId, arrId: future[0]!.id });
@@ -429,8 +436,8 @@ export class Researcher {
       if (!s || s.monitored === false) return 'unknown';
       const eps = await this.call<({ id: number; monitored?: boolean; hasFile?: boolean } & SonarrEpisodeDates)[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
       const t = this.now();
-      const wanted = eps.filter((x) => x.monitored && !x.hasFile && !episodeGate(x, t).unreleased).map((x) => x.id);
-      if (!wanted.length && eps.some((x) => x.monitored && episodeGate(x, t).unreleased)) return 'not-released';
+      const wanted = eps.filter((x) => x.monitored && !x.hasFile && !sharedReleaseBook().episode(x, t).unreleased).map((x) => x.id);
+      if (!wanted.length && eps.some((x) => x.monitored && sharedReleaseBook().episode(x, t).unreleased)) return 'not-released';
       return await this.episodes(s.id, wanted);
     } catch {
       return 'error';

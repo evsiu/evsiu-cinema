@@ -18,6 +18,7 @@ import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
+import { useMarkOut } from '../components/useMarkOut';
 import { comingLine, money } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
 import '../styles/people.css';
@@ -245,6 +246,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(t).state === 'preparing' || preparingHere(t.id));
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
+  const markOut = useMarkOut(t)(isUnreleased(nextEp) ? nextEp : undefined);
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
   // Play / Resume / Watch again: the label, wheel and time left come from one rule (shared/resume.ts playCta)
   const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? t.user?.played : undefined, runtimeSec });
@@ -473,7 +475,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             {coming}
           </p>
         )}
-        <FocusSection focusKey="TITLE-actions" className={`title-actions${resumable && !gate.label ? ' has-restart' : ''}`} row top>
+        <FocusSection focusKey="TITLE-actions" className={`title-actions${(resumable && !gate.label) || (isUnreleased(t) && markOut) ? ' has-restart' : ''}`} row top>
           <MetalPill><Focusable
             className="btn btn-capsule btn-play-wide"
             focusKey="TITLE-play"
@@ -498,7 +500,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             }}
           >
             <span className="play-main">
-              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
+              {gate.label ? <span className="play-word">{comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon'}</span> : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
               {resumable && cta.left && !gate.label && !onWay ? (
                 <span className="play-progress" data-testid="play-left">
@@ -508,7 +510,13 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               ) : null}
             </span>
           </Focusable></MetalPill>
-          <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {/* with the correction button the row says it once: the line above and Play carry the date already */}
+          {!(markOut && isUnreleased(t)) && <UnreleasedNote label={gate.label} testId="title-unreleased" />}
+          {gate.label && markOut && (
+            <Focusable className="btn btn-pill" label="It’s already out" title="The date is wrong: get it now" focusKey="TITLE-markout" onEnter={markOut} testId="title-mark-out">
+              It’s already out
+            </Focusable>
+          )}
           {resumable && !gate.label && (
             <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
               <Icon name="restart" size={20} />
@@ -770,6 +778,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
   const hue = useArtHue(titleColourArt(t)); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
   const { toast, profile } = useApp();
+  const markOutOf = useMarkOut(t);
   const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
   const seasonCount = t.seasons!.length;
   const seasonSeen = useRef(season);
@@ -789,11 +798,13 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
           const notOut = isUnreleased(e) || (!e.unreleased && !isOut(e.airDate));
           const out = !notOut;
           const why = notOut ? (isUnreleased(e) ? e.unreleased!.label : `Not released yet — ${outAt}`) : '';
-          const gated = gateProps(why, toast);
+          const markOut = notOut ? markOutOf(e) : undefined;
+          // a remote has no button beside the tile: the press says where the correction is
+          const gated = gateProps(markOut && isTvLayout() ? `${why}. Hold OK if it’s already out` : why, toast);
           const ecta = playCta({ progress: e.user?.progress, played: e.user?.played, runtimeSec: (e.runtimeMin ?? 0) * 60 });
           return (
             <div key={e.id} className="ep-cell">
-            <EpHold name={`${t.title}, ${e.title}`} ctx={{ t, ep: e, mark: (on) => mark([e], on, `Episode ${e.number}`) }}>{(hold) => (
+            <EpHold name={`${t.title}, ${e.title}`} ctx={{ t, ep: e, mark: (on) => mark([e], on, `Episode ${e.number}`), markOut }}>{(hold) => (
             <Focusable as="div" extraProps={hold} focusKey={`EP-${s.number}-${i}`} onArrow={(dir) => (dir === 'up' && seasonCount > 1 ? (setFocus('SEASONS-btn'), false) : true)} className="card episode-tile" onEnter={() => nav(playPath(t, e.id))} {...gated} testId={`episode-${e.season}-${e.number}`} label={`Episode ${e.number}, ${e.title}`}>
               <div className="card-art land">
                 <Art image={e.still} />
@@ -820,6 +831,11 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
             )}</EpHold>
             <span className="ep-tools">
               <DlEpisodeButton e={e} gated={notOut} />
+              {markOut && !isTvLayout() && (
+                <Focusable className="btn btn-pill ep-mark-out" onEnter={markOut} testId={`ep-mark-out-${e.season}-${e.number}`} label={`Episode ${e.number} is already out`} title="The date is wrong: get it now">
+                  Already out?
+                </Focusable>
+              )}
               {/* a mouse or a finger: the mark in sight (a remote holds OK on the tile) */}
               {out && !profile?.isKids && !isTvLayout() && (
                 <Focusable className={`btn btn-circle dl-ep ep-seen${e.user?.played ? ' on' : ''}`} onEnter={() => void mark([e], !e.user?.played, `Episode ${e.number}`)} selected={!!e.user?.played} testId={`ep-watched-${e.season}-${e.number}`} label={`Mark episode ${e.number} as ${e.user?.played ? 'unwatched' : 'watched'}`} title={`Mark as ${e.user?.played ? 'unwatched' : 'watched'}`}>

@@ -64,7 +64,7 @@ export interface SubtileCtxMap {
   poster: { t: TitleSummary; /** Recently played: take this title out of the list */ onRemove?: () => void; removeLabel?: string };
   top10: { t: TitleSummary; rank: number };
   continue: { t: TitleSummary; ep?: Episode; removable?: boolean; onRemoved?: () => void };
-  episode: { t: TitleSummary; ep: Episode; /** on the show's own page: its way to mark an episode (at once, with Undo) */ mark?: (watched: boolean) => Promise<void> };
+  episode: { t: TitleSummary; ep: Episode; /** on the show's own page: its way to mark an episode (at once, with Undo) */ mark?: (watched: boolean) => Promise<void>; /** not out by its listed date: "It’s already out" */ markOut?: () => void };
   genre: { g: Genre };
   brand: { brand: BrandDef };
   season: { key: string; label: string };
@@ -206,9 +206,10 @@ registerSubtiles('continue', ({ t, ep, removable, onRemoved }, env) => {
   return out;
 });
 
-registerSubtiles('episode', ({ t, ep, mark }, env) => {
+registerSubtiles('episode', ({ t, ep, mark, markOut }, env) => {
   const gated = isUnreleased(ep) || isUnreleased(t);
   const out: SubtileItem[] = [];
+  if (markOut) out.push({ id: 'mark-out', testId: 'episode-mark-out', label: 'It’s already out', hint: 'Get it now', icon: 'check', notKids: true, run: markOut });
   if (!gated) out.push({ id: 'play', label: ep.user?.progress ? 'Resume' : 'Play', hint: `S${ep.season} · E${ep.number}`, icon: 'play', run: () => env.go(playPath(t, ep.id)) });
   if (!gated && ep.user?.progress) out.push(fromStart(t, ep.id, env));
   if (!mark) out.push({ id: 'details', label: 'Go to show', icon: 'info', run: () => env.go(titlePath(t)) });

@@ -11,7 +11,7 @@ import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInf
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
-  type TitleDetail, type TitleKind, type TitleSummary,
+  type MarkOutResult, type TitleDetail, type TitleKind, type TitleSummary,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
 
@@ -823,6 +823,11 @@ export class LiveSource implements CinemaSource {
     const r = await this.call<{ ok: boolean; push: boolean }>(API8.notify, { method: 'POST', body: JSON.stringify({ titleId: title.id, title: title.title, kind: title.kind, season: opts.season, episodeId: opts.episodeId }) });
     if (!r.push) return 'in-app';
     return (await this.subscribePush().catch(() => false)) ? 'push' : 'in-app';
+  }
+
+  /** "It’s already out": the server counts it as out and starts its fetch, or says why it will not */
+  markOut(title: TitleSummary, episodeId?: string): Promise<MarkOutResult> {
+    return this.call(API.markOut, { method: 'POST', body: JSON.stringify({ titleId: title.id, episodeId }) });
   }
 
   /** "Cancel" on the Preparing screen: POST /api/prepare/cancel */
