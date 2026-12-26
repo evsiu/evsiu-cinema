@@ -850,6 +850,13 @@ export class ReleasePrefilter {
     return { ...(sel ? { sel } : {}), lastErr };
   }
 
+  /** another copy from the last search is known, not tried yet and not dead: a file can be given up without losing the title */
+  hasSpare(app: string, kind: 'radarr' | 'sonarr', itemId: number): boolean {
+    const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+    const itemKey = `${app}:${kind}:${itemId}`;
+    return !!tri && tri.book.get(itemKey).some((c) => !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && tri.verdictOf(c.sig)?.verdict !== 'dead');
+  }
+
   /**
    * Replace a file that just proved bad (first-fault fast replace / the healer's re-search): the verified candidates of the earlier search are
    * still in the candidate book, so the next healthy one is grabbed with no search at all; only when none is left does the normal search
