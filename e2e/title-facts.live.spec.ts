@@ -93,6 +93,12 @@ test('TV app: a waiting update sits in the top bar and covers nothing', async ({
     w.__upd = [];
     w.evsiuNative = { capabilities: () => '{}', play: () => false, version: () => '0.18.8 (58)', features: () => 'update:1,updbar:1', checkForUpdates: () => w.__upd.push('open'), updateInBar: (on: boolean) => w.__upd.push(`bar:${on}`) };
   });
+  // (an unread notification takes the gear's one dot; another spec on the same server can leave one)
+  await page.route(/\/api\/notifications(\?|$)/, async (route) => {
+    const res = await route.fetch();
+    const body = JSON.stringify(await res.json().catch(() => [])).replace(/"read":false/g, '"read":true');
+    await route.fulfill({ response: res, body });
+  });
   await page.route('**/api/app/android/latest*', (r) => r.fulfill({ json: { versionCode: 999, versionName: '0.18.9-411', package: 'com.evsiu.cinema.tv' } }));
   await busiest(page);
   await signIn(page, 'tv');
