@@ -36,6 +36,8 @@ html.kbd .btn-capsule.is-unavailable.is-focused {
   transform: none;
   box-shadow: 0 0 0 3px var(--ink) !important;
 }
+/* a tile already lifts and glows: no white frame around it */
+html .card.is-unavailable.is-focused { box-shadow: none !important; }
 .card.is-unavailable .card-art,
 .card.is-unavailable .land-scrim {
   filter: saturate(0.55) brightness(0.8);
@@ -73,3 +75,6 @@ html.layout-tv .coming-badge {
 html.layout-tv .hero-actions,
 html.layout-tv .title-actions { flex-wrap: nowrap; }
 html.layout-tv .title-actions .unreleased-note { min-width: 0; max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a listed day that can't be trusted: Play works, the day is only mentioned */
+.listed-day { margin: 0.2rem 0 0.9rem; color: var(--ink2); font-size: 0.95rem; font-weight: 400; }
+.ep-meta .listed-day { display: block; margin: 0.2rem 0 0; font-size: 0.9rem; }

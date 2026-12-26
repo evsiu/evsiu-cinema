@@ -17,7 +17,8 @@ import { envNumber } from '../envparse';
 import type { BlocklistArr } from './blocklist-audit';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
 import { pipelineDown, type ArrHealth } from '../../../shared/prepare-stage';
-import { episodeGate, movieGate, type RadarrMovieDates, type SonarrEpisodeDates } from '../../../shared/release-gate';
+import type { RadarrMovieDates, SonarrEpisodeDates } from '../../../shared/release-gate';
+import { sharedReleaseBook } from '../arr/release-book';
 
 export interface WantedEntry {
   /** `movie:<tmdb>` or `ep:<sonarr episode id>` */
@@ -213,7 +214,9 @@ export class WantedSweeper {
         if (e.kind === 'movie') {
           const m = e.tmdbId ? (await call<({ id: number; monitored?: boolean } & RadarrMovieDates)[]>(inst, 'GET', `/api/v3/movie?tmdbId=${e.tmdbId}`))[0] : undefined;
           if (!m || m.hasFile || !m.monitored) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
-          const g = movieGate(m, this.now());
+          await sharedReleaseBook().refresh(e.tmdbId);
+          const g = sharedReleaseBook().film(e.tmdbId, m, this.now());
+          if (g.unreleased) sharedReleaseBook().refused(e.key, 'sweep', g);
           unreleased = g.unreleased;
           date = g.date;
           wanted = true;
@@ -222,7 +225,7 @@ export class WantedSweeper {
           const rows = await call<({ id: number; monitored?: boolean } & SonarrEpisodeDates)[]>(inst, 'GET', `/api/v3/episode?episodeIds=${e.arrId}`);
           const x = Array.isArray(rows) ? rows.find((r) => r.id === e.arrId) : undefined;
           if (!x || x.hasFile || !x.monitored) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
-          const g = episodeGate(x, this.now());
+          const g = sharedReleaseBook().episode(x, this.now());
           unreleased = g.unreleased;
           date = g.date;
           fresh = !unreleased && this.now() < (Date.parse(x.airDateUtc ?? '') || 0) + DAY;

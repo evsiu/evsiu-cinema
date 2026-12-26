@@ -1,8 +1,9 @@
 import { memo, startTransition, useCallback, useEffect, useMemo, useRef, useState, type RefObject, type SetStateAction } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { LiveChannel, TitleSummary } from '../../../shared/types';
+import type { LiveChannel, TitleSummary, HomeData } from '../../../shared/types';
 import { proc } from '../art/procedural';
 import { useApp } from '../app/context';
+import { loadPage, pageKeys, peekPage } from '../data/pages';
 import { PosterCard, titlePath } from '../components/cards';
 import { tileDwell, tilePointerLeave } from '../components/Preview';
 import { Icon } from '../components/Icon';
@@ -10,7 +11,8 @@ import { LineBeam, StatusOrb } from '../fx/Libs';
 import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
 import { isUnreleased } from '../../../shared/release-gate';
 import { SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
-import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, ThemeShelves, toQuery, usePagedSearch, type Filters } from './SearchMore';
+import { usePageStateOf } from '../nav/restore';
+import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, ThemeShelves, toQuery, useFilters, usePagedSearch } from './SearchMore';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { GridKeyboard } from '../components/GridKeyboard';
 import { isTvLayout } from '../app/layout';
@@ -102,6 +104,17 @@ const SearchField = memo(function SearchField({ q, onQ, onEnter, placeholder, bu
   );
 });
 
+/** what the charts on Home hold, for the empty Search page */
+function popularOf(h: HomeData | undefined): TitleSummary[] {
+  const seen = new Set<string>();
+  const out: TitleSummary[] = [];
+  for (const r of h?.rows ?? []) {
+    if (!/top|popular|trending/i.test(`${r.id} ${r.title}`)) continue;
+    for (const it of r.items) if (!seen.has(it.title.id) && out.length < 12) (seen.add(it.title.id), out.push(it.title));
+  }
+  return out;
+}
+
 export default function SearchPage() {
   const { source } = useApp();
   const nav = useNavigate();
@@ -114,27 +127,18 @@ export default function SearchPage() {
   const roleParam = params.get('role');
   const roleF: SearchRole | undefined = SEARCH_ROLES.find((r) => r.key === roleParam)?.key;
   // round 8: an empty search screen shows what's popular (the TV app's "Top Searches"), not a blank field
-  const [popular, setPopular] = useState<TitleSummary[]>([]);
+  const [popular, setPopular] = useState<TitleSummary[]>(() => popularOf(peekPage<HomeData>(pageKeys.home())?.data));
   // the popular row sits under the theme shelves: it waits for them, or it drew first and was then pushed off the screen
   // when the shelves arrived (the Search page's one layout jump, worst on a phone)
   const [shelvesReady, setShelvesReady] = useState(false);
   useEffect(() => {
     let alive = true;
-    source
-      .getHome()
-      .then((h) => {
-        const seen = new Set<string>();
-        const out: TitleSummary[] = [];
-        for (const r of h.rows) {
-          if (!/top|popular|trending/i.test(`${r.id} ${r.title}`)) continue;
-          for (const it of r.items) if (!seen.has(it.title.id) && out.length < 12) (seen.add(it.title.id), out.push(it.title));
-        }
-        if (alive) setPopular(out);
-      })
+    loadPage(pageKeys.home(), () => source.getHome())
+      .then((h) => alive && setPopular(popularOf(h)))
       .catch(() => undefined);
     return () => void (alive = false);
   }, [source]);
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useFilters();
   const [recent, setRecent] = useState(source.recentSearches());
   const [listening, setListening] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
@@ -204,7 +208,7 @@ export default function SearchPage() {
   }, [query]);
   // one paged call: titles (library first, then what can be got), people, top hit, categories and theme chips; a new query aborts the old one
   // "Search instead for ...": the words exactly as typed, for this query only (a new query gets spelling help again)
-  const [exactQ, setExactQ] = useState<string | null>(null);
+  const [exactQ, setExactQ] = usePageStateOf<string | null>('exact', null, true);
   const exact = !!query && exactQ === query;
   const sq = useMemo(() => {
     if (!query) return null;
