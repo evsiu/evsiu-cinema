@@ -110,7 +110,7 @@ services:
         --vfs-cache-max-size ${VFS_CACHE_MAX_GB:-50}G --vfs-cache-max-age 48h --vfs-cache-min-free-space 10G
         --vfs-read-chunk-size 4M --vfs-read-chunk-streams ${RCLONE_STREAMS:-8}
         --buffer-size 64M --vfs-read-ahead 256M
-        --dir-cache-time 30s --poll-interval 0 --log-level INFO
+        --dir-cache-time 1s --poll-interval 0 --log-level INFO
     healthcheck:
       test: ["CMD-SHELL", "grep -q ' /mnt/remote/altmount fuse.rclone ' /proc/mounts && ls /mnt/remote/altmount >/dev/null"]
       interval: 30s

@@ -269,6 +269,25 @@ describe('AltMountWatcher', () => {
     expect(phases).toEqual(['import', 'full']);
   });
 
+  it('a short ask (a status read) never cuts a longer one, and after a restart it alone brings the kick (26 Dec)', async () => {
+    vi.useFakeTimers();
+    try {
+      const { w, calls } = mk(() => [{ nzo_id: 'r1', status: 'Completed', storage: '', category: 'tv', completed: doneNow() - 20 }]);
+      w.activate('tv:1', 30_000); // a new process: nothing else knows about the request
+      await vi.advanceTimersByTimeAsync(500);
+      expect(calls.filter((c) => c.method === 'POST' && c.url === 'http://sonarr:8989/api/v3/command').length).toBeGreaterThanOrEqual(1);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(w.activeCount).toBe(0);
+      w.activate('tv:1');
+      w.activate('tv:1', 30_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(w.activeCount).toBe(1);
+      w.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ALTMOUNT_REKICK=off keeps the single kick', () => {
     expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k', ALTMOUNT_REKICK: 'off' })?.rekickMs).toEqual([]);
     expect(altMountWatchConfigFromEnv({ ALTMOUNT_URL: 'http://am', ALTMOUNT_API_KEY: 'k' })?.rekickMs).toBeUndefined();

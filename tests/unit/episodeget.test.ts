@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EpisodeGetter, resolveEpisode, type SonarrEpisode } from '../../server/src/pipeline/episodeget';
+import { EpisodeOrder, mayRun, tmdbPlace, type TmdbPlace } from '../../server/src/pipeline/episode-order';
 
+/** a place in TMDB's order that is only a count (no running numbers) */
+const nth = (absolute: number): TmdbPlace => ({ absolute, running: false, inSeason: absolute });
 const E = { url: 'http://sonarr', apiKey: 'k' };
 const ep = (id: number, s: number, n: number, abs?: number, extra: Partial<SonarrEpisode> = {}): SonarrEpisode => ({ id, seriesId: 1, seasonNumber: s, episodeNumber: n, monitored: false, hasFile: false, absoluteEpisodeNumber: abs ?? null, ...extra });
 
@@ -43,16 +46,16 @@ describe('episode resolution: anime and foreign titles', () => {
   it('resolveEpisode: exact pair wins; anime falls back to a unique absolute number; never for standard series or specials', () => {
     const eps = [ep(1, 1, 1, 1), ep(2, 2, 1, 13), ep(3, 0, 1, 13)];
     expect(resolveEpisode(eps, 1, 1, false)?.id).toBe(1);
-    expect(resolveEpisode(eps, 1, 13, true, 13)?.id).toBe(2); // TMDB: S1E13, TVDB: S2E1
-    expect(resolveEpisode(eps, 1, 13, false, 13)).toBeUndefined();
-    expect(resolveEpisode(eps, 0, 5, true, 13)).toBeUndefined();
-    expect(resolveEpisode([ep(1, 2, 1, 13), ep(2, 3, 1, 13)], 1, 13, true, 13)).toBeUndefined(); // ambiguous: nothing guessed
+    expect(resolveEpisode(eps, 1, 13, true, nth(13))?.id).toBe(2); // TMDB: S1E13, TVDB: S2E1
+    expect(resolveEpisode(eps, 1, 13, false, nth(13))).toBeUndefined();
+    expect(resolveEpisode(eps, 0, 5, true, nth(13))).toBeUndefined();
+    expect(resolveEpisode([ep(1, 2, 1, 13), ep(2, 3, 1, 13)], 1, 13, true, nth(13))).toBeUndefined(); // ambiguous: nothing guessed
   });
 
   it('anime: TMDB S1E13 is TVDB S2E1 in Sonarr, found by absolute number and only that episode is monitored', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', title: 'Shingeki' }], lookup: [], episodes: [ep(10, 1, 12, 12), ep(11, 2, 1, 13), ep(12, 2, 2, 14)] };
     const { g, calls } = fake(w);
-    const r = await g.getEpisode(100, 1, 13, 13);
+    const r = await g.getEpisode(100, 1, 13, nth(13));
     expect(r.episodeId).toBe(11);
     expect(calls).toContain('PUT /api/v3/episode/monitor');
   });
@@ -61,13 +64,13 @@ describe('episode resolution: anime and foreign titles', () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime' }, { id: 2, tvdbId: 200, seriesType: 'standard' }], lookup: [], episodes: [ep(11, 2, 1, 13)] };
     const { g } = fake(w);
     await expect(g.getEpisode(100, 1, 13)).rejects.toMatchObject({ status: 404 });
-    await expect(g.getEpisode(200, 1, 13, 13)).rejects.toMatchObject({ status: 404 });
+    await expect(g.getEpisode(200, 1, 13, nth(13))).rejects.toMatchObject({ status: 404 });
   });
 
   it('a series Sonarr left unmonitored is switched on before the push / search (9 Dec, Frieren: "Series is not monitored" refused the known-good release)', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'anime', monitored: false, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] }], lookup: [], episodes: [ep(10, 1, 1, 1)] };
     const { g, calls } = fake(w);
-    await g.getEpisode(100, 1, 1, 1);
+    await g.getEpisode(100, 1, 1, nth(1));
     expect(calls).toContain('PUT /api/v3/series/1');
     expect(w.series[0]).toMatchObject({ monitored: true, monitorNewItems: 'none', seasons: [{ seasonNumber: 1, monitored: false }] });
     // the PUT comes before the search
@@ -82,7 +85,7 @@ describe('episode resolution: anime and foreign titles', () => {
   it('a standard series is unchanged: exact season/episode, one episode query', async () => {
     const w: World = { series: [{ id: 1, tvdbId: 100, seriesType: 'standard' }], lookup: [], episodes: [ep(10, 1, 2)] };
     const { g, calls } = fake(w);
-    expect((await g.getEpisode(100, 1, 2, 2)).episodeId).toBe(10);
+    expect((await g.getEpisode(100, 1, 2, nth(2))).episodeId).toBe(10);
     expect(calls.filter((c) => c.startsWith('GET /api/v3/episode'))).toHaveLength(1);
   });
 
@@ -155,5 +158,48 @@ describe('researchEpisode: the re-search of an episode stuck in Searching uses t
       expect(seen).toHaveLength(0);
       expect(calls.filter((c) => c.startsWith('POST'))).toEqual([]);
     }
+  });
+});
+
+describe('TMDB numbers that run on across seasons (26 Dec 2026: Naruto Shippuden S4E74 fetched the 145th episode and never became Ready)', () => {
+  // TMDB's season sizes; its season 4 is E72-E88. TheTVDB calls E74 S4E3.
+  const sizes = [0, 32, 21, 18, 17, 24, 31].map((episodeCount, seasonNumber) => ({ seasonNumber, episodeCount }));
+  const tvdb = sizes.flatMap((x) => Array.from({ length: x.episodeCount }, (_, i) => [x.seasonNumber, i + 1] as const)).map(([s, e], i) => ep(i + 1, s, e, i + 1));
+
+  it('S4E74 is the 74th episode, S4E3 in the library; the first, the last and every season after it too', () => {
+    const at = (s: number, e: number, first: number) => { const x = resolveEpisode(tvdb, s, e, true, tmdbPlace(sizes, s, e, first))!; return `${x.seasonNumber}:${x.episodeNumber}`; };
+    expect(at(4, 74, 72)).toBe('4:3');
+    expect(at(4, 72, 72)).toBe('4:1');
+    expect(at(4, 88, 72)).toBe('4:17');
+    expect(at(5, 89, 89)).toBe('5:1');
+    // the number also exists inside TheTVDB's season: still the running one
+    const short = [{ seasonNumber: 1, episodeCount: 8 }, { seasonNumber: 2, episodeCount: 22 }];
+    const eps = [...Array.from({ length: 8 }, (_, i) => ep(i + 1, 1, i + 1, i + 1)), ...Array.from({ length: 22 }, (_, i) => ep(i + 9, 2, i + 1, i + 9))];
+    expect(resolveEpisode(eps, 2, 9, true, tmdbPlace(short, 2, 9, 9))).toMatchObject({ seasonNumber: 2, episodeNumber: 1 });
+  });
+
+  it('without absolute numbers in Sonarr the place in the season decides, whatever the show’s type', () => {
+    const bare = tvdb.map((x) => ({ ...x, absoluteEpisodeNumber: null }));
+    expect(resolveEpisode(bare, 4, 74, false, tmdbPlace(sizes, 4, 74, 72))).toMatchObject({ seasonNumber: 4, episodeNumber: 3 });
+  });
+
+  it('an ordinary show is never taken for a running one: a long season after a short one starts at 1', () => {
+    const s = [{ seasonNumber: 1, episodeCount: 8 }, { seasonNumber: 2, episodeCount: 22 }];
+    expect(mayRun(s, 2, 5)).toBe(false); // not even its season list is read
+    expect(tmdbPlace(s, 2, 9, 1)).toEqual({ absolute: 17, running: false, inSeason: 9 });
+    expect(tmdbPlace(s, 2, 9)).toMatchObject({ running: false }); // the list could not be read
+  });
+
+  it('EpisodeOrder: both ways, survives a restart, unknown pairs stay themselves, a corrected pair is dropped', () => {
+    const kv = new Map<string, string>();
+    const store = { load: () => [...kv].map(([key, value]) => ({ key, value })), save: (k: string, v: string) => void kv.set(k, v) };
+    new EpisodeOrder(store).learn(31910, [{ tmdb: { season: 4, episode: 74 }, library: { season: 4, episode: 3 } }, { tmdb: { season: 1, episode: 1 }, library: { season: 1, episode: 1 } }]);
+    const o = new EpisodeOrder(store);
+    expect(o.toLibrary(31910, { season: 4, episode: 74 })).toEqual({ season: 4, episode: 3 });
+    expect(o.toTmdb(31910, { season: 4, episode: 3 })).toEqual({ season: 4, episode: 74 });
+    expect(o.toLibrary(1, { season: 4, episode: 74 })).toEqual({ season: 4, episode: 74 });
+    expect(o.knows(31910, { season: 1, episode: 1 })).toBe(false);
+    o.learn(31910, [{ tmdb: { season: 4, episode: 74 }, library: { season: 4, episode: 74 } }]);
+    expect(o.toTmdb(31910, { season: 4, episode: 3 })).toEqual({ season: 4, episode: 3 });
   });
 });
