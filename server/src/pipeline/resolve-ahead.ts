@@ -14,7 +14,7 @@ import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
-import { bothAudioFirst, hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
+import { bothAudioFirst, theatricalFirst, hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -105,7 +105,9 @@ export class ResolveAhead {
       audit?: AuditSink;
       now?: () => number;
       /** the arr's ranking for the hits (release-rank.ts); unset = hedged-search.ts roughRank order */
-      ranker?: Pick<ReleaseRanker, 'enabled' | 'rank'> & Partial<Pick<ReleaseRanker, 'preferBoth'>>;
+      ranker?: Pick<ReleaseRanker, 'enabled' | 'rank'> & Partial<Pick<ReleaseRanker, 'preferBoth' | 'theatricalFirst'>>;
+      /** everything a film's search returned, and the copy its Play would take (pipeline/cuts.ts reads the versions out of it) */
+      onHits?: (tmdbId: number, hits: Hit[], best?: string) => void;
     },
   ) {}
 
@@ -164,6 +166,8 @@ export class ResolveAhead {
       const res = await this.d.hedge!.search(req.query, req.consumer ?? 'resolve');
       // never subtitles burned into the picture
       let hits = res.hits.filter((h) => !hardcodedSubs(h.title));
+      const film = req.query.kind === 'movie' ? req.query.tmdbId : undefined;
+      const tell = (best?: string) => { if (film && hits.length) this.d.onHits?.(film, hits, best); };
       // quality first (Edison: speed never costs picture quality). The fast indexers' answer can lack the profile's top resolution while a
       // slow indexer has it (10 Dec: NZBgeek still "pending" at the 2.5 s deadline): wait for the late ones before choosing
       const top = this.d.hedge!.cfg?.topRes ?? 2160;
@@ -177,6 +181,7 @@ export class ResolveAhead {
       }
       // a film: one ID query can miss the 4K copies the arr's own fuller search finds (Coco, 10 Dec 2026: 15 hits all 1080p vs an approved
       // 2160p in Radarr). Without a top-resolution hit nothing is remembered, so Play runs the full search instead of grabbing a lesser copy
+      if (req.query.kind === 'movie' && hits.length && bestRes(hits) < top) tell(hits[0]?.title ?? undefined);
       if (req.query.kind === 'movie' && hits.length && bestRes(hits) < top) return this.none(req, `no ${top}p copy in the ID search: Play runs the full search`, t0);
       // ranked like the arr ranks (quality first: 4K before 1080p; HDR / audio / tiers by the profile's scores); a picked audio language first
       if (this.d.ranker?.enabled && hits.length > 1) {
@@ -186,6 +191,8 @@ export class ResolveAhead {
       if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
       let cands = hits.map((h, rank) => toCand(h, rank));
       if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.query.kind === 'tv' ? 'sonarr' : 'radarr', cands, req.lang);
+      if (film) cands = await theatricalFirst(this.d.ranker, cands);
+      tell(cands[0]?.title);
       cands = cands.slice(0, 12);
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);
       const sel = await this.d.triage!.select(cands, { itemKey: req.label, consumer: req.consumer ?? 'resolve', shelfKey: req.key });

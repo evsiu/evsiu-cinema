@@ -1,6 +1,6 @@
 // Anime with Japanese + English audio (Edison, 22 Dec 2026: "Both, if quality is equal"): release-rank.ts preferBoth and the places it runs.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ReleaseRanker, dubOnly, hasBothAudio, isJapaneseAnime, preferBothAudio, rankConfigFromEnv, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
+import { ReleaseRanker, dubOnly, hasBothAudio, isJapaneseAnime, preferBothAudio, preferTheatrical, rankConfigFromEnv, toRankProfile, type RankRow } from '../../server/src/pipeline/release-rank';
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterRequest } from '../../server/src/pipeline/release-prefilter';
 import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedged-search';
 import { ResolveAhead, resolveConfigFromEnv, type ResolveRequest } from '../../server/src/pipeline/resolve-ahead';
@@ -72,6 +72,24 @@ describe('real lists from the indexers and Sonarr (22 Dec 2026)', () => {
   });
   it('a service label (75-150 points) is not quality', () => {
     expect(first([[1150, 1.4, 'Show.S01E01.1080p.DSNP.WEB-DL.AAC2.0.H.264-HHWEB'], [1000, 1.52, 'Show.S01E01.1080p.CR.WEB-DL.AAC2.0.x264.DUAL-sh4down']])).toEqual([1]);
+  });
+});
+
+describe('theatrical first (Edison, 26 Dec 2026): another version of a film only when it is clearly the better copy', () => {
+  const P = toRankProfile({ id: 1, items: [{ quality: { id: 3 }, allowed: true }, { quality: { id: 0 }, allowed: true }] }, []);
+  const order = (rows: [number, number, string][]) => {
+    const r: RankRow<{ title: string }>[] = rows.map(([s, gb, title], idx) => { P.formats.set(1000 + s, { score: s, name: 'x', itemDependent: false }); return { item: { title }, idx, qualityId: 3, qualityName: /2160p/.test(title) ? 'WEBDL-2160p' : 'WEBDL-1080p', formatIds: [1000 + s], size: gb * GB }; });
+    return preferTheatrical(r, P).map((x) => x.idx);
+  };
+  it('an equal copy: the theatrical one goes first, the other version stays in the list', () => {
+    expect(order([[1750, 9, 'Film.2001.EXTENDED.1080p.WEB-DL-A'], [1750, 8.5, 'Film.2001.1080p.WEB-DL-B']])).toEqual([1, 0]);
+  });
+  it('a clearly better copy of another version keeps its place', () => {
+    expect(order([[1750, 20, 'Film.2001.EXTENDED.2160p.WEB-DL-A'], [1750, 8, 'Film.2001.1080p.WEB-DL-B']])).toEqual([0, 1]);
+  });
+  it('nothing to choose: the order is untouched', () => {
+    expect(order([[1750, 9, 'Film.2001.1080p.WEB-DL-A'], [1000, 9, 'Film.2001.1080p.WEB-DL-B']])).toEqual([0, 1]);
+    expect(order([[1750, 9, 'Film.2001.EXTENDED.1080p.WEB-DL-A'], [1000, 9, 'Film.2001.EXTENDED.1080p.WEB-DL-B']])).toEqual([0, 1]);
   });
 });
 

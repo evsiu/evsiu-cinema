@@ -406,6 +406,9 @@ export class LiveSource implements CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
   }
+  findCuts(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>> {
+    return this.call(API.cuts(id));
+  }
   requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
   }

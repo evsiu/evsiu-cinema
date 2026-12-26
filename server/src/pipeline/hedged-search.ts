@@ -14,6 +14,7 @@ import type { ArrRelease, PrefilterRequest } from './release-prefilter';
 import { envNumber, envOff } from '../envparse';
 import { releaseRes } from './release-rank';
 import type { AuditSink } from '../state';
+import { withoutCut } from '../../../shared/cuts';
 
 export interface HedgeConfig {
   mode: 'off' | 'on';
@@ -201,6 +202,8 @@ export function movieTitleMatches(release: string, names: string[], year?: numbe
     if (year && Math.abs(y - year) > 1) continue;
     const head = canon(t.slice(0, m.index).trim().replace(/^the /, ''));
     if (want.includes(head)) return true;
+    // a version named before the year ("Kingdom.of.Heaven.Directors.Cut.2005", "Blade.Runner.The.Final.Cut.1982")
+    if (year && want.includes(withoutCut(head))) return true;
     if (year && y === year && short.includes(head)) return true;
     // the first film of a two-part story posted with its part number (Wicked.Part.I.2024): only with its exact year
     if (year && y === year && / part 1$/.test(head) && want.includes(head.replace(/ part 1$/, ''))) return true;
