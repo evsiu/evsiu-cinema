@@ -14,13 +14,20 @@ import java.util.concurrent.Executors
 
 /** Shows a text subtitle track window by window (core/CueWindows.kt), drawn by the player's own subtitle view. Main thread only. */
 @OptIn(UnstableApi::class)
-class WindowedSubtitles(base: String, private val position: () -> Double, private val show: (List<Cue>) -> Unit) {
+class WindowedSubtitles(
+    base: String,
+    private val position: () -> Double,
+    /** the server could not translate these lines; said once, and they are asked for again */
+    private val untranslated: () -> Unit = {},
+    private val show: (List<Cue>) -> Unit,
+) {
     private val windows = CueWindows(base)
     private val ui = Handler(Looper.getMainLooper())
     private val net = Executors.newFixedThreadPool(2)
     private var stopped = false
     private var shown: List<String> = emptyList()
     private var last = -1.0
+    private var said = false
 
     private val run = object : Runnable {
         override fun run() {
@@ -37,8 +44,14 @@ class WindowedSubtitles(base: String, private val position: () -> Double, privat
         if (last >= 0 && kotlin.math.abs(pos - last) > 5) windows.seeked()
         last = pos
         for (w in windows.wanted(pos, SystemClock.elapsedRealtime())) net.execute {
-            val text = read(windows.url(w))
-            ui.post { if (text != null) windows.loaded(w, text) else windows.failed(w, SystemClock.elapsedRealtime()) }
+            val (code, text) = read(windows.url(w))
+            ui.post {
+                if (text != null) windows.loaded(w, text) else windows.failed(w, SystemClock.elapsedRealtime())
+                if (code == CueWindows.UNTRANSLATED && !said && !stopped) {
+                    said = true
+                    untranslated()
+                }
+            }
         }
         val now = windows.at(pos)
         if (now == shown) return
@@ -65,16 +78,18 @@ class WindowedSubtitles(base: String, private val position: () -> Double, privat
         show(emptyList())
     }
 
-    private fun read(url: String): String? = try {
+    /** the answer's code and, when it is good, its text */
+    private fun read(url: String): Pair<Int, String?> = try {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 5000
         c.readTimeout = 40_000
         try {
-            if (c.responseCode == 200) c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } else null
+            val code = c.responseCode
+            code to if (code == 200) c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } else null
         } finally {
             c.disconnect()
         }
     } catch (_: Exception) {
-        null
+        0 to null
     }
 }

@@ -14,6 +14,8 @@ import type { ReleaseTriage, TriageCandidate } from './release-triage';
 import { triageSig } from './release-triage';
 import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
+import { homeFirst } from './release-market';
+import { marketOf } from './release-prefilter';
 import { bothAudioFirst, theatricalFirst, hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
@@ -64,7 +66,7 @@ export interface ResolveRequest {
   query: HedgeQuery;
   label: string;
   /** the viewer's audio language (release-rank.ts preferLanguage) */
-  lang?: { want?: string; original?: string };
+  lang?: { want?: string; original?: string; yours?: string[] };
   /** the show is anime: ranked by the anime profile, the one its episodes are fetched with */
   anime?: boolean;
   /** Japanese anime: Japanese + English audio first at equal quality (release-rank.ts preferBoth) */
@@ -192,6 +194,7 @@ export class ResolveAhead {
       let cands = hits.map((h, rank) => toCand(h, rank));
       if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.query.kind === 'tv' ? 'sonarr' : 'radarr', cands, req.lang);
       if (film) cands = await theatricalFirst(this.d.ranker, cands);
+      cands = homeFirst(cands, marketOf(req));
       tell(cands[0]?.title);
       cands = cands.slice(0, 12);
       if (!cands.length) return this.none(req, 'nothing found by ID', t0);

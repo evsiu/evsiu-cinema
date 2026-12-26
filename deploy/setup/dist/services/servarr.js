@@ -215,8 +215,28 @@ export function servarrService(inst) {
             // quality profiles come from Recyclarr; Seerr needs them by name
             const profiles = (await c.get('/api/v3/qualityprofile')).body;
             ctx.state.arrQualityProfiles[svc] = profiles.map((p) => ({ id: p.id, name: p.name }));
-            if (!profiles.some((p) => p.name === inst.qualityProfile)) {
-                note(ctx, svc, 'blocked', `quality profile "${inst.qualityProfile}" missing — run: docker compose run --rm recyclarr sync`);
+            const idOf = (name) => profiles.find((p) => p.name === name)?.id;
+            for (const name of [inst.qualityProfile, inst.animeQualityProfile]) {
+                if (name && !idOf(name))
+                    note(ctx, svc, 'blocked', `quality profile "${name}" missing — run: docker compose run --rm recyclarr sync`);
+            }
+            // titles added before the profiles above existed move over to them (only the setting: nothing is searched or replaced)
+            const old = new Set(profiles.filter((p) => inst.replaceProfiles?.includes(p.name)).map((p) => p.id));
+            if (old.size) {
+                const [path, ids] = isRadarr ? ['movie', 'movieIds'] : ['series', 'seriesIds'];
+                const titles = (await c.get(`/api/v3/${path}`)).body.filter((t) => old.has(t.qualityProfileId));
+                const animeName = inst.animeQualityProfile ?? inst.qualityProfile;
+                for (const [name, list] of [
+                    [inst.qualityProfile, titles.filter((t) => t.seriesType !== 'anime')],
+                    [animeName, titles.filter((t) => t.seriesType === 'anime')],
+                ]) {
+                    const to = idOf(name);
+                    if (!to || !list.length)
+                        continue;
+                    changes.push(change(svc, `titles on "${name}"`, 'update', [`${list.length} ${path === 'movie' ? 'films' : 'shows'} on an older profile → ${name}`], async () => {
+                        await c.put(`/api/v3/${path}/editor`, { json: { [ids]: list.map((t) => t.id), qualityProfileId: to } });
+                    }));
+                }
             }
             return changes;
         },
