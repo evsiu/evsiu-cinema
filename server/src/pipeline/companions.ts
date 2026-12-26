@@ -13,7 +13,7 @@
 // Prowlarr results carry no languages: they come from the release name and are confirmed with ffprobe before syncing.
 // COMPANIONS=off disables it. Needs PROWLARR_URL/KEY, ALTMOUNT_URL/KEY and COMPANION_MOUNT (the streaming mount's root).
 import { spawn } from 'node:child_process';
-import { readdir, stat } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 import { join } from 'node:path';
 import { lang3 } from '../../../shared/lang-codes';
 import { langName } from '../../../shared/lang-names';
@@ -21,6 +21,8 @@ import { BASE_LANGS, variantLabel } from '../../../shared/langvariant';
 import { audioLanguages } from './release-rank';
 import { fetchText } from '../usenet/nzb-source';
 import { findSync, type SyncResult } from '../playback/audiosync';
+
+const { readdir, stat } = mountFs('background');
 
 /**
  * Per request: at most GRAB_MAX copies are looked inside (one indexer grab each, seconds, no line-up: live 14 Dec, The Penguin 1x1 Latino

@@ -78,6 +78,7 @@ import type { AppStats, CatalogCoverage, SearchPage, SearchQuery, ThemeList } fr
 import { Reach, STEADY_DAILY, type ReachKind, type ReachTitle } from './reach';
 import type { GapBook } from './gaps';
 import { TmdbLogos } from '../images/logos';
+import { readableSoon } from '../playback/mountio';
 import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
@@ -99,7 +100,7 @@ import { isJapaneseAnime } from '../pipeline/release-rank';
 import { WantedList } from '../pipeline/wanted';
 import { pathTail } from '../pipeline/verify';
 import type { ProvenStore } from '../pipeline/proven';
-import { access, lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withMeta } from './profiles';
 import type { PageRow } from '../../../shared/catalog/plan';
@@ -4291,7 +4292,7 @@ export class LiveCatalog {
     // Fast text subtitles (server/src/playback/subwindow.ts): an embedded text track is served window by window from the file at the
     // playback position, so a pick shows at once instead of after Jellyfin's whole-file extraction. Not for live TV or previews, nor a
     // file this server cannot read itself (the player then keeps Jellyfin's full-file URL).
-    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await access(src.Path).then(() => true, () => false))) {
+    if (!isLive && !preview && src.Path && tracks.subs.some((t) => t.format && t.format !== 'burn-in') && (await readableSoon(src.Path))) {
       const ptok = this.playTokens.get(token);
       const map: Record<number, string> = {};
       for (const t of tracks.subs) {
@@ -4315,7 +4316,7 @@ export class LiveCatalog {
       if (plan && ptok) {
         const st = streams.find((x) => x.Type === 'Subtitle' && x.Index === plan.source.index);
         const extPath = st?.IsExternal && st.Path ? st.Path : undefined;
-        const readable = extPath ? await access(extPath).then(() => true, () => false) : false;
+        const readable = extPath ? await readableSoon(extPath) : false;
         ptok.trans = {
           from: plan.source.index,
           fromLang: plan.source.variant ?? plan.source.language,
@@ -4343,7 +4344,7 @@ export class LiveCatalog {
       const m = /^([^?]*master\.m3u8)\?(.*)$/i.exec(mUrl.replace(/^\/?/, '/'));
       const dur = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
       const chosen = tracks.audio.find((a) => a.index === (audioIndex ?? audioChoice?.index))?.index ?? tracks.audio.find((a) => a.isDefault)?.index ?? tracks.audio[0].index;
-      if (ptok && m && dur > 0 && (await access(mPath).then(() => true, () => false))) {
+      if (ptok && m && dur > 0 && (await readableSoon(mPath))) {
         const inFile = tracks.audio.filter((a) => fileAudioSpec(streams, a.index));
         const streamOf = (index: number) => streams.find((x) => x.Type === 'Audio' && x.Index === index);
         // which languages are copied out of the file as they are, and what the others are made into (playback/renditionplan.ts)
@@ -5479,7 +5480,7 @@ export class LiveCatalog {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
-      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) return undefined;
       const j = (await r.json()) as { results?: TrailerVideo[] };
       return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));
