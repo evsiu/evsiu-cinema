@@ -11,6 +11,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { fadeSwap } from '../nav/pageFade';
 import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
+import { keepForBack, keptForBack, usePageState, usePageStateOf } from '../nav/restore';
 import { MoreOnScroll } from './MoreOnScroll';
 import { Art } from './art';
 import { CollectionCover, hueOf } from './CollectionCover';
@@ -41,7 +42,7 @@ export function CollectionsHubPage() {
   const { profile } = useApp();
   const { at } = useCollectionsDate();
   const [params, setParams] = useSearchParams();
-  const [q, setQ] = useState('');
+  const [q, setQ] = usePageState('find', '', true);
   const inputRef = useRef<HTMLInputElement>(null);
   const only = params.get('group');
   const groups = useMemo(() => hubGroups(at, { kids: !!profile?.isKids, query: q }).filter((g) => !only || g.group.id === only), [at, profile?.isKids, q, only]);
@@ -98,22 +99,34 @@ export function CuratedCollectionPage() {
   const decor = useSeasonalOn();
   const def = collectionById(id);
   // a failed load (server unreachable, 5xx) is not "not enough titles": it says so and offers Try again
-  const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string; hasMore?: boolean; more?: boolean }>({ row: null, loading: true });
+  const [state, setState] = useState<{ row: Row | null; loading: boolean; error?: string; hasMore?: boolean; more?: boolean }>(() => keptForBack<{ row: Row; loading: false; hasMore: boolean }>(`curated:${id}`) ?? { row: null, loading: true });
+  // Back from a title: the list that was left is on screen at once, and stays while the server is asked again
+  const back = useRef(!!state.row);
   const [attempt, setAttempt] = useState(0);
-  const [find, setFind] = useState('');
+  const [find, setFind] = usePageState('find', '', true);
   // the whole collection, not a sample: the first read is PAGE titles; nearing the end asks for PAGE more until the list runs out (the server says hasMore)
   const PAGE = 120;
-  const [limit, setLimit] = useState(PAGE);
-  useEffect(() => setLimit(PAGE), [def?.id, override, profile?.id]);
+  const [limit, setLimit] = usePageState('limit', PAGE, true);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else setLimit(PAGE);
+  }, [def?.id, override, profile?.id]);
   useEffect(() => {
     let live = true;
     // a bigger read keeps the titles already on screen (and the focus on them) until the longer list arrives
-    setState((st) => (limit > PAGE && st.row ? { ...st, more: true } : { row: null, loading: true }));
+    const had = back.current;
+    back.current = false;
+    setState((st) => ((had || limit > PAGE) && st.row ? { ...st, more: true } : { row: null, loading: true }));
     if (!def || !source.getCuratedCollection) return setState({ row: null, loading: false });
     source
       .getCuratedCollection(def.id, { limit, date: override })
-      .then((r) => live && setState({ row: r.row, loading: false, hasMore: !!r.hasMore }))
-      .catch((e: Error) => live && setState((st) => (limit > PAGE && st.row ? { ...st, more: false, hasMore: false } : { row: null, loading: false, error: e.message || 'no answer' })));
+      .then((r) => {
+        if (!live) return;
+        if (r.row) keepForBack(`curated:${id}`, { row: r.row, loading: false, hasMore: !!r.hasMore });
+        setState({ row: r.row, loading: false, hasMore: !!r.hasMore });
+      })
+      .catch((e: Error) => live && setState((st) => ((had || limit > PAGE) && st.row ? { ...st, more: false, hasMore: false } : { row: null, loading: false, error: e.message || 'no answer' })));
     return () => {
       live = false;
     };
@@ -127,8 +140,8 @@ export function CuratedCollectionPage() {
     studios: { view: 'curated', tag: 'Studio' }, seasonal: { view: 'curated', tag: 'In season' },
   };
   const persona = PERSONA[def?.group ?? 'genres'] ?? PERSONA.genres!;
-  const [kindF, setKindF] = useState<'all' | 'movie' | 'show'>('all');
-  const [view, setView] = useState<View | null>(null);
+  const [kindF, setKindF] = usePageStateOf<'all' | 'movie' | 'show'>('kind', 'all', true);
+  const [view, setView] = usePageStateOf<View | null>('view', null, true);
   const cur: View = view ?? persona.view;
   const all = useMemo(() => state.row?.items.map((i) => i.title) ?? [], [state.row]);
   const nMovies = all.filter((t) => t.kind === 'movie').length;
