@@ -388,11 +388,12 @@ test('stale content: a remembered cursor / scroll beyond what the page has now l
   await page.waitForTimeout(800);
   // the title lost episodes and shrank since: the snapshot points past the end of both
   await page.evaluate(() => {
-    const pos = (window as unknown as { __evsiuPos: { store: { keys(): string[]; get(k: string): { focus: string | null; y: number; scrollers: Record<string, number[]> } | undefined } } }).__evsiuPos;
+    const pos = (window as unknown as { __evsiuPos: { store: { keys(): string[]; get(k: string): { focus: string | null; item?: string; y: number; scrollers: Record<string, number[]> } | undefined } } }).__evsiuPos;
     for (const k of pos.store.keys()) {
       const sn = pos.store.get(k);
       if (sn && sn.focus === 'EP-1-3') {
         sn.focus = 'EP-1-99';
+        sn.item = 'episode-99'; // (the episode itself is gone too: one that only moved is followed, e2e/back-place.live.spec.ts)
         sn.y = 99999;
         for (const id of Object.keys(sn.scrollers)) sn.scrollers[id] = [99999, 0];
       }
