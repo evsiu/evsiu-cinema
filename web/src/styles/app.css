@@ -201,22 +201,8 @@ p {
 .tab.tab-icon {
   padding: 0 0.9rem;
 }
-.tab.active {
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--ink);
-}
-:root[data-theme='day'] .tab.active {
-  background: rgba(42, 43, 48, 0.08);
-}
 .tab:hover {
   color: var(--ink);
-}
-html.kbd .tab.is-focused,
-.tab:focus-visible {
-  background: var(--ink);
-  color: var(--on-ink);
-  outline: none;
-  transform: scale(1.06);
 }
 .top-right {
   justify-self: end;
