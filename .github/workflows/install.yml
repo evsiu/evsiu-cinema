@@ -174,13 +174,13 @@ jobs:
         run: |
           Get-PSDrive C
           wsl -d evsiu -u root --exec sh -c 'sha256sum /opt/evsiu/deploy/home/.env' | Tee-Object -Variable before
-          $env:EVSIU_YES = '1'; $env:EVSIU_DRIVE = 'C'; $env:EVSIU_REF = $env:SHA
+          $env:EVSIU_YES = '1'; $env:EVSIU_DRIVE = 'D'; $env:EVSIU_REF = $env:SHA
           $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
           irm $env:EVSIU_INSTALL_BASE/install.ps1 | iex
           if ($LASTEXITCODE) { exit 1 }
           Start-Sleep 200
           $bad = 0
-          if (-not (Test-Path C:\evsiu\ext4.vhdx) -or (Test-Path V:\evsiu\ext4.vhdx)) { 'NO  it did not move'; $bad = 1 }
+          if (-not (Test-Path D:\evsiu\ext4.vhdx) -or (Test-Path V:\evsiu\ext4.vhdx)) { 'NO  it did not move'; $bad = 1 }
           $after = wsl -d evsiu -u root --exec sh -c 'sha256sum /opt/evsiu/deploy/home/.env'
           if ("$after" -ne "$before") { 'NO  the settings changed'; $bad = 1 }
           & tests/install-e2e/windows.ps1; if ($LASTEXITCODE) { $bad = 1 }
