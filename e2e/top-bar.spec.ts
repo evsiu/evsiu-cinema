@@ -6,14 +6,16 @@ import { PNG } from 'pngjs';
 const SIZES = [
   { name: 'computer', w: 1440, h: 900, q: 'glass=full&' },
   { name: 'computer, simple look', w: 1440, h: 900, q: 'glass=lite&' },
+  { name: 'computer, lighter animations', w: 1440, h: 900, q: 'glass=full&', lite: true },
   { name: 'phone', w: 390, h: 844, q: 'glass=full&' },
   { name: 'phone, simple look', w: 390, h: 844, q: 'glass=lite&' },
   { name: 'TV', w: 1920, h: 1080, q: 'layout=tv&' },
   { name: 'TV with a 1280 page', w: 1280, h: 720, q: 'layout=tv&' },
   { name: 'Fire TV', w: 960, h: 540, q: 'layout=tv&' },
-] as const;
+] as { name: string; w: number; h: number; q: string; lite?: boolean }[];
 
 async function open(page: Page, s: (typeof SIZES)[number]) {
+  if (s.lite) await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.documentElement.setAttribute('data-lite', '1')));
   await page.setViewportSize({ width: s.w, height: s.h });
   await page.goto(`/profiles?${s.q}mockSpeed=6`);
   await page.getByTestId('profile-edison').click();
@@ -42,6 +44,16 @@ async function range(page: Page, clip: { x: number; y: number; width: number; he
   return { lo, hi };
 }
 
+/** does this browser draw a live blur at all? Playwright's own Chromium 141 (GitHub's machines) paints none, not even on a bare page; newer ones do */
+async function drawsBlur(page: Page) {
+  const p = await page.context().newPage();
+  await p.setContent(`<div style="position:absolute;inset:0;background:repeating-linear-gradient(90deg,#fff 0 12px,#000 12px 24px)"></div>
+    <div style="position:fixed;top:0;left:0;width:600px;height:100px;-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px)"></div>`);
+  const r = await range(p, { x: 200, y: 40, width: 200, height: 4 });
+  await p.close();
+  return r.hi - r.lo < 100;
+}
+
 for (const s of SIZES)
   test(`${s.name}: nothing reads through the bar, and the page beside it is untouched`, async ({ page }) => {
     await open(page, s);
@@ -49,7 +61,10 @@ for (const s of SIZES)
     const bar = (await page.locator(phone ? '.phonebar' : '.tabbar').boundingBox())!;
     // inside the bar, along its lower edge where there are no words
     const inside = await range(page, { x: bar.x + bar.height, y: bar.y + bar.height - 6, width: bar.width - 2 * bar.height, height: 3 });
-    expect(inside.hi - inside.lo, 'stripes seen through the bar').toBeLessThan(18);
+    // (the simple look has no blur, so its deeper tint alone must hide the page; the full look counts on the blur where the browser can draw it)
+    const blurred = s.q.startsWith('glass=full') && !s.lite;
+    expect(inside.hi - inside.lo, 'stripes seen through the bar').toBeLessThan(blurred && !(await drawsBlur(page)) ? 45 : 18);
+    if (blurred) expect(await page.locator(phone ? '.phonebar' : '.tabbar').evaluate((e) => getComputedStyle(e).backdropFilter)).toContain('blur(22px)');
     expect(inside.hi, 'the bar stays dark enough for its white words').toBeLessThan(90);
     // no strip: well away from the bar and the buttons, the page is as sharp and bright as anywhere else
     const free = await range(page, phone ? { x: 90, y: 2, width: 60, height: 8 } : { x: bar.x / 2, y: 4, width: 60, height: 8 });

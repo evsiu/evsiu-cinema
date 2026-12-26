@@ -10,7 +10,8 @@
   --bar-edge: inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   --bar-shade: 0 0 20px 9px rgba(0, 0, 0, 0.5), 0 10px 30px -10px rgba(0, 0, 0, 0.6);
 }
-:root.glass-lite { --bar-a: 0.98; }
+/* (data-lite: "lighter animations", also switched on by itself on a device that struggled, takes every blur away: layout-floors.css) */
+:root.glass-lite, :root[data-lite] { --bar-a: 0.98; }
 :root[data-theme='day'] {
   --bar-rgb: 246, 247, 250;
   --bar-sheen: linear-gradient(152deg, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 50%);
