@@ -7,7 +7,10 @@
 //
 // The same worker also asks the app's own /healthz: a server that still beats but has answered nobody for five minutes is as useless as a
 // stuck one. It only counts once the app has answered before, so a slow start is never cut short.
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+//
+// And it sees whether any file work still gets done: Node reads files and looks up names on a few threads, and storage that hangs can hold
+// all of them. Pages, pictures and services are then dead while /healthz still answers.
+import { existsSync, readFileSync, renameSync, stat } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 
 export const HANG_WAIT_S = 90;
@@ -22,7 +25,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 const { writeFileSync, writeSync } = require('node:fs');
 const beat = new Int32Array(workerData.beat);
 const kill = () => process.kill(process.pid, 'SIGKILL');
-let last = -1, silent = 0, ending = false;
+let last = -1, silent = 0, ending = false, files = -1, held = 0;
 const end = (stack) => {
   if (ending) return;
   ending = true;
@@ -72,7 +75,13 @@ if (workerData.url) {
 }
 const t = setInterval(() => {
   const n = Atomics.load(beat, 0);
-  if (n !== last) { last = n; silent = 0; return; }
+  if (n !== last) {
+    last = n; silent = 0;
+    const f = Atomics.load(beat, 1);
+    if (f !== files) { files = f; held = 0; }
+    else if (++held * workerData.tickMs >= workerData.muteMs) { clearInterval(t); end(['reads no files: all its file threads wait for storage that hangs']); }
+    return;
+  }
   if (++silent * workerData.tickMs < workerData.waitMs) return;
   clearInterval(t);
   where();
@@ -85,10 +94,19 @@ export function watchHangs(o: { file?: string; waitMs?: number; /** the app's ow
   const waitMs = o.waitMs ?? HANG_WAIT_S * 1000;
   if (!(waitMs > 0)) return () => undefined;
   const muteMs = o.muteMs ?? MUTE_WAIT_S * 1000;
-  const shared = new SharedArrayBuffer(4);
+  const shared = new SharedArrayBuffer(8);
   const beat = new Int32Array(shared);
   const tickMs = Math.max(50, Math.min(5000, waitMs / 6));
-  const timer = setInterval(() => Atomics.add(beat, 0, 1), tickMs / 2);
+  let reading = false;
+  const timer = setInterval(() => {
+    Atomics.add(beat, 0, 1);
+    if (reading) return;
+    reading = true;
+    stat('/', () => {
+      reading = false;
+      Atomics.add(beat, 1, 1);
+    });
+  }, tickMs / 2);
   timer.unref();
   const w = new Worker(WORKER, { eval: true, workerData: { beat: shared, waitMs, tickMs, file: o.file, url: o.url, muteMs, askMs: muteMs / 10 } });
   w.unref();

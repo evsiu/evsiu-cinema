@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,6 +52,20 @@ setTimeout(() => process.exit(0), 6000);`;
     expect(mute.signal).toBe('SIGKILL');
     expect(mute.err).toContain('answers nobody');
     expect([never.code, never.err, fine.code, fine.err]).toEqual([0, '', 0, '']);
+  }, 20_000);
+
+  it('also ends when hung storage holds every file thread, and not when it holds some', async () => {
+    // a pipe nobody writes to blocks its reader in the kernel, as a mount that stopped answering does
+    const pipe = join(dir, 'pipe');
+    execFileSync('mkfifo', [pipe]);
+    const reads = (n: number) => `import { open } from 'node:fs';
+watchHangs({ file: ${JSON.stringify(join(dir, 'pool.json'))}, waitMs: 1200, muteMs: 1500 });
+setTimeout(() => { for (let i = 0; i < ${n}; i++) open(${JSON.stringify(pipe)}, 'r', () => undefined); }, 500);
+setTimeout(() => process.kill(process.pid, 'SIGTERM'), 5000);`;
+    const [all, some] = await Promise.all([run('pool', reads(4)), run('some', reads(3))]);
+    expect([all.signal, some.signal]).toEqual(['SIGKILL', 'SIGTERM']);
+    expect(all.err).toContain('reads no files');
+    expect(some.err).toBe('');
   }, 20_000);
 
   it('leaves a busy server that still gets round alone, and one that is shutting down', async () => {
