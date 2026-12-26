@@ -78,3 +78,22 @@ test('the D-pad moves the focus on this engine', async ({ page, browserName }) =
   await page.keyboard.press('ArrowRight');
   expect(await page.evaluate(() => document.activeElement && document.activeElement !== document.body), `focus after D-pad on ${browserName}`).toBe(true);
 });
+
+test('a row whose ends are pushed in by auto margins keeps its gap (two tiles in the season row)', async ({ page }) => {
+  await enter(page);
+  const gap = (id: string) => page.evaluate((k) => {
+    const [a, b] = Array.from(document.querySelectorAll<HTMLElement>(`#${k} > *`));
+    return b!.offsetLeft - a!.offsetLeft - a!.offsetWidth;
+  }, id);
+  await page.evaluate(() => {
+    const s = document.createElement('style');
+    s.textContent = '.t-row{display:flex;gap:20px;width:600px}.t-row>*{width:100px;height:10px}.t-ends>:first-child{margin-left:auto}.t-ends>:last-child{margin-right:auto}';
+    document.head.append(s);
+    document.body.insertAdjacentHTML('beforeend', '<div class="t-row t-ends" id="t-two"><i></i><i></i></div><div class="t-row t-ends" id="t-late"><i></i></div>');
+  });
+  await expect.poll(() => gap('t-two')).toBe(20);
+  // a second tile that comes later: the first one was also the last until then
+  await page.waitForTimeout(100);
+  await page.evaluate(() => document.getElementById('t-late')!.append(document.createElement('i')));
+  await expect.poll(() => gap('t-late')).toBe(20);
+});
