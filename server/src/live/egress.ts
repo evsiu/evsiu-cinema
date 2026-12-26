@@ -51,6 +51,7 @@ export class VpnCheck {
   private timer?: ReturnType<typeof setInterval>;
   version = 0;
   constructor(private o: { configured: boolean; viaVpn: typeof fetch; direct: typeof fetch; traceUrl?: string; now?: () => number; log?: (m: string) => void }) {}
+  get configured(): boolean { return this.o.configured; }
   private now(): number { return (this.o.now ?? Date.now)(); }
   private async ip(f: typeof fetch): Promise<string> {
     let last: unknown;
@@ -91,9 +92,13 @@ export class VpnCheck {
     if (this.state.at && this.now() - this.state.at < maxAgeMs && this.state.up) return Promise.resolve(true);
     return (this.busy ??= this.run().finally(() => { this.busy = undefined; }));
   }
-  start(everyMs = 5 * 60_000): void {
+  /** every 5 min while it is up; every 30 s while it is down, so the channels that need it are back soon after it is */
+  start(everyMs = 5 * 60_000, downMs = 30_000): void {
     void this.ensure(0);
-    this.timer = setInterval(() => void this.ensure(0), everyMs);
+    this.timer = setInterval(() => {
+      if (!this.o.configured && this.state.at) return;
+      if (!this.state.up || this.now() - this.state.at >= everyMs) void this.ensure(0);
+    }, downMs);
     this.timer.unref?.();
   }
   stop(): void { if (this.timer) clearInterval(this.timer); }

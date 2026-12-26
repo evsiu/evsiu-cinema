@@ -19,6 +19,7 @@ import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
+import type { SearchState } from '../../shared/search-state';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
@@ -80,6 +81,7 @@ import { sharedIndexerBudget } from './pipeline/indexer-budget';
 import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './pipeline/indexer-keeper';
+import { ProwlarrKeeper } from './pipeline/prowlarr-keeper';
 import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
@@ -415,7 +417,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveDirect = (name) => org.urlFor(name);
       catalog.liveTv.realName = (listed, number) => org.realName(listed, number);
       org.vpnUp = () => vpnCheck.up();
-      catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; } };
+      catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; }, ...(vpnCheck.configured ? { check: async () => (await vpnCheck.ensure(60_000), vpnCheck.status()) } : {}) };
       app.addHook('onReady', async () => vpnCheck.start());
       app.addHook('onClose', async () => vpnCheck.stop());
       catalog.liveBad = (name) => org.markBad(name);
@@ -1457,7 +1459,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Settings > Setup (admin): enter / test keys, stored sealed next to the state database; automatic updates on/off
   const setupStore = new SetupStore(dirname(cfg.stateFile), secret);
   // one check of every service for Settings › Setup and System health alike
-  const services = new ServiceHealth((n) => setupStore.get(n) ?? serverValue(n), fetchImpl);
+  const services = new ServiceHealth((n) => setupStore.get(n) ?? serverValue(n), fetchImpl, undefined, () => catalog.liveVpn?.check?.());
   registerSetupRoutes(app, cfg, catalog, {
     adminSession: r5.adminSession,
     ip,
@@ -1470,6 +1472,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl, services });
+  let onSearchBack: (() => Promise<void>) | undefined;
+  const prowlarrKeeper = new ProwlarrKeeper({
+    endpoint: () => {
+      const url = setupStore.get('PROWLARR_URL') ?? serverValue('PROWLARR_URL');
+      const key = setupStore.get('PROWLARR_API_KEY') ?? serverValue('PROWLARR_API_KEY');
+      return url && key ? { url, key } : undefined;
+    },
+    fetchImpl,
+    onBack: () => onSearchBack?.(),
+    log: (msg, detail) => app.log.info(detail ?? {}, msg),
+  });
+  if (process.env.NODE_ENV !== 'test' && keeperConfigFromEnv().enabled) app.addHook('onReady', async () => prowlarrKeeper.start());
+  app.addHook('onClose', async () => prowlarrKeeper.stop());
+  app.get(API.searchState, async (req): Promise<SearchState> => {
+    session(req);
+    const down = prowlarrKeeper.down();
+    return down ? { downSince: down.since } : {};
+  });
   // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there
   registerAlexa(app, cfg, catalog, { session: (req) => session(req), ip, fetchImpl, verify: alexaVerify });
   // downloads & offline licences: the device keeps the bytes, this keeps who has what and when it ends
@@ -1935,6 +1955,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('indexerKeeper', keeper);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
     app.addHook('onClose', async () => keeper.stop());
+    // Prowlarr's own pause (prowlarr-keeper.ts): ended as soon as the indexers can be reached again, then everything behind it starts at once
+    onSearchBack = async () => {
+      services.clear();
+      (app as unknown as { hedge?: HedgedSearch }).hedge?.unpark();
+      await keeper.wake().catch(() => undefined);
+      r8?.searchAgain();
+    };
     // wanted sweeper (wanted.ts): once a day, searches the titles that were pressed Play on before release once they can exist (RSS sync is 0 here); WANTED_SWEEP=off disables
     const wantedSweeper = new WantedSweeper(wantedConfigFromEnv(), {
       list: cat.wanted,

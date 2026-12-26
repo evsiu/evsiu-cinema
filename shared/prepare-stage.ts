@@ -9,6 +9,7 @@
 //              DownloadClientCheck / DownloadClientStatusCheck (error)
 //
 // Field names and enums are the published OpenAPI specs' (contracts/radarr-openapi.json, sonarr-openapi.json).
+import { SEARCH_DOWN } from './search-state';
 import type { PrepareEvent, PrepareSource, PrepareStage, PrepareStageId, PrepareStep, PrepareSub } from './types';
 import { parseTimeLeft } from './availability';
 import { notReleasedMessage } from './release-gate';
@@ -190,12 +191,12 @@ function stageFromArrCore(s: ArrSnapshot): StageResult | null {
   }
   // ---- nothing downloading: why? ----
   const down = indexersDown(s.health);
-  if (down) return { stage: 'indexers-down', message: 'The search service is waking up · retrying in a moment (this is not a missing title)', progress: 0.18, stalled: true };
+  if (down) return { stage: 'indexers-down', message: SEARCH_DOWN, progress: 0.18, stalled: true };
   const dc = clientDown(s.health);
   if (dc) return { stage: 'downloader-down', message: `The download service (AltMount) isn’t answering${dc.message ? ` (${dc.message})` : ''}`, progress: 0.18, stalled: true };
   const c = s.search;
   // health lags (cached 30 s, errors swallowed as []): a search that ran with "0 active indexers" found nothing because it could not look
-  if (c && c.status === 'completed' && activeIndexers(c.message) === 0) return { stage: 'indexers-down', message: 'The search service is waking up · retrying in a moment (this is not a missing title)', progress: 0.18, stalled: true };
+  if (c && c.status === 'completed' && activeIndexers(c.message) === 0) return { stage: 'indexers-down', message: SEARCH_DOWN, progress: 0.18, stalled: true };
   if (c && (c.status === 'queued' || c.status === 'started')) {
     const n = activeIndexers(c.message);
     if (n === 0) return { stage: 'indexers-down', message: 'No indexer is enabled for searching', progress: 0.15, stalled: true };

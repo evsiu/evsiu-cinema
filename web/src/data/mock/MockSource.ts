@@ -1,5 +1,6 @@
 // MockSource: the whole product running in the browser with no server.
 // Simulates latency, the request → index → NzbDav mount → library pipeline, playback reporting and persistence.
+import type { SearchState } from '../../../../shared/search-state';
 import { orderByNumber } from '../../../../shared/live/channelOrder';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { mockSetup } from './setup';
@@ -188,6 +189,8 @@ export class MockSource implements CinemaSource {
   setupTest = mockSetup.test;
   setupRestart = mockSetup.restart;
   setupHealth = mockSetup.health;
+  // ?mockProwlarr=paused: search is down too
+  searchState = async (): Promise<SearchState> => (/[?&]mockProwlarr=paused/.test(LOAD_QS) ? { downSince: Date.now() } : {});
   setupStorage = mockSetup.storage;
   setupStorageSave = mockSetup.storageSave;
   setupStorageMeasure = mockSetup.storageMeasure;

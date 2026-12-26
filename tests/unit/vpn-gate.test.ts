@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { restreamGuard, VpnCheck } from '../../server/src/live/egress';
 import { isRestream } from '../../server/src/live/iptvorg';
 import { markVpnChannels } from '../../shared/channel-health';
@@ -43,6 +43,24 @@ describe('VPN check', () => {
     t += 61_000;
     await v.ensure(60_000);
     expect(n).toBe(2);
+  });
+  it('a VPN that is down is asked about every 30 s, one that is up every 5 min', async () => {
+    vi.useFakeTimers();
+    let ok = false;
+    let asks = 0;
+    const via = (async () => (asks++, ok ? new Response('ip=203.0.113.9\n') : new Response('', { status: 502 }))) as unknown as typeof fetch;
+    const v = new VpnCheck({ configured: true, viaVpn: via, direct: trace('198.51.100.4') });
+    v.start();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(v.up()).toBe(false);
+    ok = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(v.up()).toBe(true);
+    asks = 0;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(asks).toBe(2);
+    v.stop();
+    vi.useRealTimers();
   });
   it('falls back to a second address service', async () => {
     const via = (async (u: string) => (String(u).includes('cloudflare') ? new Response('nope', { status: 403 }) : new Response('203.0.113.9\n'))) as unknown as typeof fetch;

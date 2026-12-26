@@ -53,6 +53,7 @@ export const API = {
   sportsOpen: '/api/sports/open',
   /** Watch replay: GET ?league=&id= → ReplayState; POST ReplayRequest starts fetching a finished game (shared/replay.ts) */
   sportsReplay: '/api/sports/replay',
+  searchState: '/api/search/state',
   /** Sports v2 › Recording: the household's recording rules (teams, playoffs, days kept) and what they scheduled */
   sportsAutoRec: '/api/sports/autorec',
   ads: '/api/ads',
@@ -272,7 +273,7 @@ export interface StatusResponse {
    * Optional, backwards compatible. The search (every indexer, alternate titles, year +/-1, season pack ...) found nothing usable within ~30 s.
    * The item stays monitored and is searched again on a schedule; `step` is 'failed' with an honest message and the client may offer "notify me".
    */
-  notFound?: { since: number; tried: number; message: string };
+  notFound?: { since: number; tried: number; message: string; /** nothing was looked for: search itself is down */ searchDown?: boolean };
 }
 
 export interface FaultBody {

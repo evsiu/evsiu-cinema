@@ -333,6 +333,11 @@ export class HedgedSearch {
     }
   }
 
+  /** the indexers answer again: ask them at the next search */
+  unpark(): void {
+    this.parked.clear();
+  }
+
   park(id: number): void {
     this.parked.set(id, this.now() + this.cfg.penaltyMs);
     this.counters.parked++;

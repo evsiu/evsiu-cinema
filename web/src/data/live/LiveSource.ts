@@ -1,4 +1,5 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { SearchState } from '../../../../shared/search-state';
 import { isSlow, Lane } from './slowLane';
 import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
@@ -675,6 +676,10 @@ export class LiveSource implements CinemaSource {
   }
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
+  }
+  /** is search itself down (nothing new can be found or fetched)? */
+  searchState(): Promise<SearchState> {
+    return this.call(API.searchState, { background: true });
   }
   /** the real state of every service, and what needs the admin's attention (server/src/setup/health.ts) */
   setupHealth(): Promise<import('../../pages/useSetupHealth').SetupHealth> {
