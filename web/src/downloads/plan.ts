@@ -37,7 +37,7 @@ const sourceMbps = (t: TitleDetail, durationSec: number): number | undefined => 
 /** who sees the Download controls: Kids profiles and guests never do (admin and regular profiles do) */
 export const canDownloadProfile = (p: (Pick<Profile, 'isKids' | 'id'> & { isGuest?: boolean }) | null | undefined): boolean => !!p && !p.isKids && !p.isGuest && !/^(u-)?guest/i.test(p.id);
 
-const aired = (e: Episode, now: number): boolean => !isUnreleased(e, now) && (!e.airDate || new Date(e.airDate).getTime() <= now);
+const aired = (e: Episode, now: number): boolean => !isUnreleased(e, now) && (!!e.listed || !e.airDate || new Date(e.airDate).getTime() <= now);
 
 export function planDownload(t: TitleDetail, scope: DlScope, quality: DownloadQuality, now: number = Date.now()): DlPlan {
   if (t.kind === 'movie' || scope.kind === 'movie') {
@@ -81,12 +81,12 @@ export type PlanVerdict = { ok: true; free?: number } | { ok: false; code: 'noth
 const gb = (n: number): string => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
 
 /** can this plan be saved? `live` = copies that still count against the profile's limit (the server enforces the same number) */
-export function checkPlan(plan: DlPlan, storage: Storage | null, live: number, max: number = DEFAULT_DOWNLOAD_POLICY.maxPerProfile): PlanVerdict {
+export function checkPlan(plan: DlPlan, storage: Storage | null, live: number, max: number = DEFAULT_DOWNLOAD_POLICY.maxPerProfile, where = 'this device'): PlanVerdict {
   const free = storage && storage.quota > 0 ? Math.max(0, storage.quota - storage.used) : undefined;
   if (!plan.targets.length) return { ok: false, code: 'nothing', free, message: plan.notOut ? 'Nothing here is out yet.' : 'Everything here is already downloaded.' };
   if (live + plan.targets.length > max) return { ok: false, code: 'limit', free, message: `You can keep ${max} downloads at a time and have ${live}. Delete some, or download a single season.` };
   if (free !== undefined && storage && plan.bytes > free - storageReserve(storage.quota)) {
-    return { ok: false, code: 'space', free, message: `Not enough space on this device. This needs about ${gb(plan.bytes)} and about ${gb(Math.max(0, free - storageReserve(storage.quota)))} is available.` };
+    return { ok: false, code: 'space', free, message: `Not enough space on ${where}. This needs about ${gb(plan.bytes)} and about ${gb(Math.max(0, free - storageReserve(storage.quota)))} is available.` };
   }
   return { ok: true, free };
 }

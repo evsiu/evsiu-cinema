@@ -3,6 +3,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { ReleaseBook } from '../../server/src/arr/release-book';
 import { ArrTruth } from '../../server/src/arr/arrtruth';
 import { fromSeerr } from '../../server/src/catalog/map';
 import type { SeerrMovieResult, SeerrTvResult } from '../../server/src/upstream/seerr';
@@ -85,9 +86,10 @@ describe('BFF mapping', () => {
     }) as unknown as typeof fetch;
     const truth = new ArrTruth({ radarr: { url: 'http://r', apiKey: 'k' } }, fetchImpl, 30_000, () => NOW);
     const idx = await truth.index();
-    expect(truth.releaseGate(idx, 100)).toEqual({ unreleased: true, date: dayStr(20) });
-    expect(truth.releaseGate(idx, 101)?.unreleased).toBe(false);
-    expect(truth.releaseGate(idx, 999)).toBeUndefined();
+    const book = new ReleaseBook(() => NOW);
+    expect(book.film(100, truth.releaseDates(idx, 100))).toMatchObject({ unreleased: true, date: dayStr(20) });
+    expect(book.film(101, truth.releaseDates(idx, 101)).unreleased).toBe(false);
+    expect(truth.releaseDates(idx, 999)).toBeUndefined();
     expect(calls.filter((c) => c.includes('/api/v3/movie')).length).toBe(1);
   });
 });

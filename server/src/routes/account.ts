@@ -17,6 +17,7 @@ import type { RateLimiter } from '../security/ratelimit';
 import { GUEST_HEADER, type GuestKeys } from '../security/guest';
 import { newSecret, otpauthUri, SecretBox, verifyTotp, base32Encode } from '../security/totp';
 import { tmdbTitleId } from '../catalog/map';
+import { sharedReleaseBook } from '../arr/release-book';
 
 export interface Round5Deps {
   session: (req: FastifyRequest) => Session;
@@ -312,6 +313,11 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   app.get<{ Querystring: { before?: string; limit?: string } }>(API.adminAudit, async (req) => {
     adminSession(req);
     return state.audit.list({ before: req.query.before ? Number(req.query.before) : undefined, limit: Math.min(500, Number(req.query.limit ?? 200)) });
+  });
+  // why films were refused as not out: the sources read, the date each gave, the rule that decided (arr/release-book.ts)
+  app.get(API.adminReleaseChecks, async (req) => {
+    adminSession(req);
+    return sharedReleaseBook().view();
   });
   app.get(API.adminHeadStore, async (req) => {
     adminSession(req);
