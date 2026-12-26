@@ -23,7 +23,7 @@ export const P = {
 
 export const ROLE_PERMISSIONS: Record<SeerrRole, number> = {
   admin: P.ADMIN,
-  // everyone in the house: request + auto-approve, both lanes (regular = Play now, 4K = Best quality)
+  // everyone in the house: request + auto-approve, both lanes (regular = Best available, 4K = Best quality)
   family: P.REQUEST | P.AUTO_APPROVE | P.REQUEST_4K | P.AUTO_APPROVE_4K | P.VIEW_ISSUES | P.CREATE_ISSUES | P.RECENT_VIEW,
   // kids: regular lane only, every request waits for a parent
   kids: P.REQUEST_MOVIE | P.REQUEST_TV,
@@ -133,15 +133,16 @@ export const seerrService: Service = {
       }));
     }
 
-    // Radarr / Sonarr servers: regular = Play now (default), 4K = Best quality
+    // Radarr / Sonarr servers: regular = Best available (default), 4K = Best quality
     for (const kind of ['radarr', 'sonarr'] as const) {
       const existing = (await c.get<DvrSettings[]>(`/api/v1/settings/${kind}`)).body;
       for (const inst of ctx.desired.arr.filter((a) => a.kind === kind)) {
         const name = `${kind === 'radarr' ? 'Radarr' : 'Sonarr'}${inst.is4k ? ' 4K' : ''}`;
         const profiles = ctx.state.arrQualityProfiles[inst.key] ?? [];
         const profile = profiles.find((p) => p.name === inst.qualityProfile);
+        const anime = profiles.find((p) => p.name === inst.animeQualityProfile) ?? profile;
         const cur = existing.find((x) => x.name === name);
-        if (!profile) {
+        if (!profile || !anime) {
           note(ctx, 'seerr', 'blocked', `${name}: quality profile "${inst.qualityProfile}" not found in ${inst.key} (Recyclarr sync, then re-run)`);
           if (!cur && ctx.mode === 'plan') changes.push(change('seerr', `${kind} server ${name}`, 'create', ['after Recyclarr creates the quality profile'], async () => {}));
           continue;
@@ -166,7 +167,7 @@ export const seerrService: Service = {
           tags: [],
         };
         if (kind === 'radarr') want.minimumAvailability = 'released';
-        else Object.assign(want, { activeAnimeProfileId: profile.id, activeAnimeProfileName: profile.name, activeAnimeDirectory: inst.rootFolder, seriesType: 'standard', animeSeriesType: 'anime', enableSeasonFolders: true, monitorNewItems: 'none' });
+        else Object.assign(want, { activeAnimeProfileId: anime.id, activeAnimeProfileName: anime.name, activeAnimeDirectory: inst.rootFolder, seriesType: 'standard', animeSeriesType: 'anime', enableSeasonFolders: true, monitorNewItems: 'none' });
         if (!cur) {
           changes.push(change('seerr', `${kind} server ${name}`, 'create', [`${hp.host}:${hp.port}`, `profile: ${profile.name}`, `root: ${inst.rootFolder}`, `4K server: ${inst.is4k}`], async () => {
             await c.post(`/api/v1/settings/${kind}`, { json: want });

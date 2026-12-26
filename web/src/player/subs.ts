@@ -5,6 +5,9 @@ import { activeCue, parsePgs, type PgsCue } from '../../../shared/subs/pgs';
 import { parseVtt as parseWindow, WIN_SEC, windowOf } from '../../../shared/subs/cuewindow';
 
 export type Dispose = () => void;
+/** what the lines at the playhead wait for: 'loading', or 'untranslated' when the server could not translate them (it is asked again); false: they are here */
+export type SubsWait = 'loading' | 'untranslated' | false;
+export type OnWaiting = (waiting: SubsWait) => void;
 
 /** The rectangle the video picture actually occupies inside the element (object-fit: contain letterboxing). */
 function pictureRect(v: HTMLVideoElement, box: HTMLElement = v): { x: number; y: number; w: number; h: number } {
@@ -50,7 +53,7 @@ export function pgsParts(): { add(sup: ArrayBuffer | Uint8Array): void; cues: Pg
 }
 
 /** Blu-ray bitmaps read around the playhead, window by window (`<base>/<window>.sup`): shown at once instead of after a whole-film read */
-export function attachPgsWindows(video: HTMLVideoElement, base: string, o: { onWaiting?: (waiting: boolean) => void; host?: HTMLElement; fetchImpl?: typeof fetch } = {}): Dispose {
+export function attachPgsWindows(video: HTMLVideoElement, base: string, o: { onWaiting?: OnWaiting; host?: HTMLElement; fetchImpl?: typeof fetch } = {}): Dispose {
   const parts = pgsParts();
   const stop = loadWindows(video, (w) => `${base}/${w}.sup`, async (r) => parts.add(await r.arrayBuffer()), o);
   const undraw = drawPgs(video, () => parts.cues, o.host);
@@ -237,8 +240,8 @@ export interface CueWindowsOpts {
   track?: TextTrack;
   label: string;
   lang: string;
-  /** the first window has not arrived yet (true) / has (false): the player may say "Subtitles loading" */
-  onWaiting?: (waiting: boolean) => void;
+  /** the first window has not arrived yet / has (false): the player may say "Subtitles loading" or that the translation failed */
+  onWaiting?: OnWaiting;
   fetchImpl?: typeof fetch;
 }
 
@@ -275,13 +278,13 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
 const AT_ONCE = 2;
 
 /** asks for the windows around the playhead (the one it is in, then the next), each once, again after a failure; `take` stores an answer */
-function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: (waiting: boolean) => void; fetchImpl?: typeof fetch }): Dispose {
+function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: OnWaiting; fetchImpl?: typeof fetch }): Dispose {
   const done = new Set<number>();
   const busy = new Map<number, AbortController>();
   const tries = new Map<number, number>();
   let stop = false;
-  let waiting = false;
-  const setWaiting = (w: boolean) => {
+  let waiting: SubsWait = false;
+  const setWaiting = (w: SubsWait) => {
     if (w === waiting) return;
     waiting = w;
     o.onWaiting?.(w);
@@ -299,8 +302,11 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
         done.add(w);
         if (w === windowOf(video.currentTime)) setWaiting(false);
       })
-      .catch(() => {
+      .catch((e: Error) => {
         if (gone.signal.aborted) return;
+        if (!stop && w === windowOf(video.currentTime)) setWaiting(e.message === '502' ? 'untranslated' : 'loading');
+        // it gives up on a window after a few quick tries, and starts over a little later (a translator that refused comes back)
+        if ((tries.get(w) ?? 0) >= 5) setTimeout(() => !stop && (tries.delete(w), tick()), 30_000);
         // the NAS answered late or not at all: ask again shortly (a cold stretch of the file gets faster as it is cached)
         if (!stop) setTimeout(() => (busy.get(w) === gone && busy.delete(w), tick()), 2500);
         return;
@@ -326,19 +332,20 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
     if (stop || video.seeking) return;
     const t = video.currentTime;
     const w = windowOf(t);
+    if (done.has(w)) setWaiting(false);
     load(w);
     load(w + 1);
     if (t - w * WIN_SEC > WIN_SEC / 2) load(w + 2);
   };
   tick();
-  const slow = setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+  const slow = setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(waiting || 'loading'), 1500);
   // A jump: every window read is the server reading that stretch of the file, at the same moment the player needs the picture
   // there (Frankenweenie, 10 Dec: each jump also read two subtitle windows, 4-9 s each, from a cold file). So a drag that passes
   // through many positions asks for nothing until it settles, then only the window at the target; the next one follows on 'seeked'.
   let settle: ReturnType<typeof setTimeout> | undefined;
   const onSeek = () => {
     dropFar();
-    if (!done.has(windowOf(video.currentTime))) setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(true), 1500);
+    if (!done.has(windowOf(video.currentTime))) setTimeout(() => !stop && !done.has(windowOf(video.currentTime)) && setWaiting(waiting || 'loading'), 1500);
     clearTimeout(settle);
     settle = setTimeout(() => !stop && load(windowOf(video.currentTime)), 250);
   };

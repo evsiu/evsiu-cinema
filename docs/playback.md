@@ -118,7 +118,7 @@ snippets and the transcode tmpfs: [RAM-CACHE.md](../RAM-CACHE.md).
   Atmos), then lossless (DTS-HD MA ≈ TrueHD ≈ FLAC ≈ LPCM, 7.1 before 5.1), then lossy — only among what the device
   plays as is; commentary never picked; the BFF sends the choice as `AudioStreamIndex`. On the S95 that means the DD+
   Atmos / AC-3 track when the file has one (Samsung has no TrueHD/DTS), on the Shield TrueHD Atmos bitstreamed.
-- **Server config, delivered**: [`config/recyclarr.yml`](../config/recyclarr.yml) (Radarr + Sonarr, Play now WEB-2160p
+- **Server config, delivered**: [`config/recyclarr.yml`](../config/recyclarr.yml) (Radarr + Sonarr, Best available 4K first, Play now WEB-2160p
   and Best Remux-2160p from TRaSH trash_ids, TRaSH audio scores, HDR10+ boost, no DV without an HDR10 base, optional
   8K) — validated against Recyclarr's JSON schema; [`config/jellyfin-server.md`](../config/jellyfin-server.md) (QSV on the
   i5-1235U, low-power encoders, tone mapping, tmpfs transcode path, throttling, segment deletion, Live TV

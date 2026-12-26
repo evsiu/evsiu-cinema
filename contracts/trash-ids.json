@@ -168,6 +168,121 @@
     "id": "b337d6812e06c200ec9a2d3cfa9d20a7",
     "name": "DV Boost",
     "default": 1000
+   },
+   "hd-bluray-tier-01": {
+    "id": "ed27ebfef2f323e964fb1f61391bcb35",
+    "name": "HD Bluray Tier 01",
+    "default": 1800
+   },
+   "hd-bluray-tier-02": {
+    "id": "c20c8647f2746a1f4c4262b0fbbeeeae",
+    "name": "HD Bluray Tier 02",
+    "default": 1750
+   },
+   "hd-bluray-tier-03": {
+    "id": "5608c71bcebba0a5e666223bae8c9227",
+    "name": "HD Bluray Tier 03",
+    "default": 1700
+   },
+   "uhd-bluray-tier-01": {
+    "id": "4d74ac4c4db0b64bff6ce0cffef99bf0",
+    "name": "UHD Bluray Tier 01",
+    "default": 1800
+   },
+   "uhd-bluray-tier-02": {
+    "id": "a58f517a70193f8e578056642178419d",
+    "name": "UHD Bluray Tier 02",
+    "default": 1750
+   },
+   "uhd-bluray-tier-03": {
+    "id": "e71939fae578037e7aed3ee219bbe7c1",
+    "name": "UHD Bluray Tier 03",
+    "default": 1700
+   },
+   "web-tier-01": {
+    "id": "c20f169ef63c5f40c2def54abaf4438e",
+    "name": "WEB Tier 01",
+    "default": 1700
+   },
+   "web-tier-02": {
+    "id": "403816d65392c79236dcb6dd591aeda4",
+    "name": "WEB Tier 02",
+    "default": 1650
+   },
+   "web-tier-03": {
+    "id": "af94e0fe497124d1f9ce732069ec8c3b",
+    "name": "WEB Tier 03",
+    "default": 1600
+   },
+   "repack-proper": {
+    "id": "e7718d7a3ce595f289bfee26adc178f5",
+    "name": "Repack/Proper",
+    "default": 5
+   },
+   "repack2": {
+    "id": "ae43b294509409a6a13919dedd4764c4",
+    "name": "Repack2",
+    "default": 6
+   },
+   "repack3": {
+    "id": "5caaaa1c08c1742aa4342d8c4cc463f2",
+    "name": "Repack3",
+    "default": 7
+   },
+   "hdr": {
+    "id": "493b6d1dbec3c3364c59d7607f7e3405",
+    "name": "HDR",
+    "default": 500
+   },
+   "crit": {
+    "id": "16622a6911d1ab5d5b8b713d5b0036d4",
+    "name": "CRiT",
+    "default": 20
+   },
+   "imf": {
+    "id": "7737598007e71665c5edc7f1626bfbf1",
+    "name": "IMF",
+    "default": 20
+   },
+   "ma": {
+    "id": "2a6039655313bf5dab1e43523b62c374",
+    "name": "MA",
+    "default": 20
+   },
+   "bcore": {
+    "id": "cc5e51a9e85a6296ceefe097a77f12f4",
+    "name": "BCORE",
+    "default": 15
+   },
+   "x265-no-hdrdv": {
+    "id": "839bea857ed2c0a8e084f3cbdbd65ecb",
+    "name": "x265 (no HDR/DV)",
+    "default": -10000
+   },
+   "black-and-white-editions": {
+    "id": "cc444569854e9de0b084ab2b8b1532b2",
+    "name": "Black and White Editions",
+    "default": -10000
+   },
+   "generated-dynamic-hdr": {
+    "id": "e6886871085226c3da1830830146846c",
+    "name": "Generated Dynamic HDR",
+    "default": -10000
+   },
+   "line-mic-dubbed": {
+    "id": "c465ccc73923871b3eb1802042331306",
+    "name": "Line/Mic Dubbed",
+    "default": -10000
+   },
+   "sing-along-versions": {
+    "id": "712d74cd88bceb883ee32f773656b1f5",
+    "name": "Sing-Along Versions",
+    "default": -10000
+   },
+   "language-not-original": {
+    "id": "d6e9318c875905d6cfb5bee961afcea9",
+    "name": "Language: Not Original",
+    "default": -10000
    }
   },
   "sonarr": {
@@ -320,6 +435,281 @@
     "id": "7c3a61a9c6cb04f52f1544be6d44a026",
     "name": "DV Boost",
     "default": 1000
+   },
+   "web-tier-01": {
+    "id": "e6258996055b9fbab7e9cb2f75819294",
+    "name": "WEB Tier 01",
+    "default": 1700
+   },
+   "web-tier-02": {
+    "id": "58790d4e2fdcd9733aa7ae68ba2bb503",
+    "name": "WEB Tier 02",
+    "default": 1650
+   },
+   "web-tier-03": {
+    "id": "d84935abd3f8556dcd51d4f27e22d0a6",
+    "name": "WEB Tier 03",
+    "default": 1600
+   },
+   "web-scene": {
+    "id": "d0c516558625b04b363fa6c5c2c7cfd4",
+    "name": "WEB Scene",
+    "default": 1600
+   },
+   "repack-proper": {
+    "id": "ec8fa7296b64e8cd390a1600981f3923",
+    "name": "Repack/Proper",
+    "default": 5
+   },
+   "repack2": {
+    "id": "eb3d5cc0a2be0db205fb823640db6a3c",
+    "name": "Repack2",
+    "default": 6
+   },
+   "repack3": {
+    "id": "44e7c4de10ae50265753082e5dc76047",
+    "name": "Repack3",
+    "default": 7
+   },
+   "hdr": {
+    "id": "505d871304820ba7106b693be6fe4a9e",
+    "name": "HDR",
+    "default": 500
+   },
+   "hd-streaming-boost": {
+    "id": "218e93e5702f44a68ad9e3c6ba87d2f0",
+    "name": "HD Streaming Boost",
+    "default": 75
+   },
+   "uhd-streaming-boost": {
+    "id": "43b3cf48cb385cd3eac608ee6bca7f09",
+    "name": "UHD Streaming Boost",
+    "default": 75
+   },
+   "4od": {
+    "id": "bbcaf03147de0f73be2be4a9078dfa03",
+    "name": "4OD",
+    "default": 75
+   },
+   "all4": {
+    "id": "fcc09418f67ccaddcf3b641a22c5cfd7",
+    "name": "ALL4",
+    "default": 75
+   },
+   "amzn": {
+    "id": "d660701077794679fd59e8bdf4ce3a29",
+    "name": "AMZN",
+    "default": 75
+   },
+   "atv": {
+    "id": "d9e511921c8cedc7282e291b0209cdc5",
+    "name": "ATV",
+    "default": 75
+   },
+   "atvp": {
+    "id": "f67c9ca88f463a48346062e8ad07713f",
+    "name": "ATVP",
+    "default": 75
+   },
+   "aubc": {
+    "id": "e6e299075e22ac8f541f722254c8350a",
+    "name": "AUBC",
+    "default": 75
+   },
+   "cbc": {
+    "id": "defb0b4c8b3f6a15927c0f14c6e69c94",
+    "name": "CBC",
+    "default": 75
+   },
+   "cc": {
+    "id": "77a7b25585c18af08f60b1547bb9b4fb",
+    "name": "CC",
+    "default": 75
+   },
+   "cnlp": {
+    "id": "543b0fb529e6b102837b8a9facdd82fb",
+    "name": "CNLP",
+    "default": 75
+   },
+   "crav": {
+    "id": "4e9a630db98d5391aec1368a0256e2fe",
+    "name": "CRAV",
+    "default": 75
+   },
+   "dcu": {
+    "id": "36b72f59f4ea20aad9316f475f2d9fbb",
+    "name": "DCU",
+    "default": 75
+   },
+   "dscp": {
+    "id": "dc5f2bb0e0262155b5fedd0f6c5d2b55",
+    "name": "DSCP",
+    "default": 75
+   },
+   "dsnp": {
+    "id": "89358767a60cc28783cdc3d0be9388a4",
+    "name": "DSNP",
+    "default": 75
+   },
+   "fah": {
+    "id": "1f233ed024e7c35cf50fbd739a82de4b",
+    "name": "FAH",
+    "default": 75
+   },
+   "fod": {
+    "id": "7be9c0572d8cd4f81785dacf7e85985e",
+    "name": "FOD",
+    "default": 75
+   },
+   "hbo": {
+    "id": "7a235133c87f7da4c8cccceca7e3c7a6",
+    "name": "HBO",
+    "default": 75
+   },
+   "hmax": {
+    "id": "a880d6abc21e7c16884f3ae393f84179",
+    "name": "HMAX",
+    "default": 75
+   },
+   "htsr": {
+    "id": "4404ad44d87ccbb82746e180713112fb",
+    "name": "HTSR",
+    "default": 75
+   },
+   "hulu": {
+    "id": "f6cce30f1733d5c8194222a7507909bb",
+    "name": "HULU",
+    "default": 75
+   },
+   "ip": {
+    "id": "dc503e2425126fa1d0a9ad6168c83b3f",
+    "name": "IP",
+    "default": 75
+   },
+   "itvx": {
+    "id": "fa5a16b951004c23e980d2913694a137",
+    "name": "ITVX",
+    "default": 75
+   },
+   "max": {
+    "id": "81d1fbf600e2540cee87f3a23f9d3c1c",
+    "name": "MAX",
+    "default": 75
+   },
+   "my5": {
+    "id": "9f72dc1059a6b277c21cee6a1f15f13f",
+    "name": "MY5",
+    "default": 75
+   },
+   "nf": {
+    "id": "d34870697c9db575f17700212167be23",
+    "name": "NF",
+    "default": 75
+   },
+   "nlz": {
+    "id": "b2b980877494b560443631eb1f473867",
+    "name": "NLZ",
+    "default": 75
+   },
+   "now": {
+    "id": "b66a699fba6f9df91becab798d7502e5",
+    "name": "NOW",
+    "default": 75
+   },
+   "ovid": {
+    "id": "fb1a91cdc0f26f7ca0696e0e95274645",
+    "name": "OViD",
+    "default": 75
+   },
+   "pcok": {
+    "id": "1656adc6d7bb2c8cca6acfb6592db421",
+    "name": "PCOK",
+    "default": 75
+   },
+   "play": {
+    "id": "6eb71887a8db6e783dd398446eb0e65d",
+    "name": "PLAY",
+    "default": 75
+   },
+   "pmtp": {
+    "id": "c67a75ae4a1715f2bb4d492755ba4195",
+    "name": "PMTP",
+    "default": 75
+   },
+   "qibi": {
+    "id": "3ac5d84fce98bab1b531393e9c82f467",
+    "name": "QIBI",
+    "default": 75
+   },
+   "red": {
+    "id": "c30d2958827d1867c73318a5a2957eb1",
+    "name": "RED",
+    "default": 75
+   },
+   "roku": {
+    "id": "da393fd4e2c0cce7c9dc2669c43e0593",
+    "name": "ROKU",
+    "default": 75
+   },
+   "sho": {
+    "id": "ae58039e1319178e6be73caab5c42166",
+    "name": "SHO",
+    "default": 75
+   },
+   "stan": {
+    "id": "1efe8da11bfd74fbbcd4d8117ddb9213",
+    "name": "STAN",
+    "default": 75
+   },
+   "strp": {
+    "id": "fe4062eac43d4ea75955f8ae48adcf1e",
+    "name": "STRP",
+    "default": 75
+   },
+   "syfy": {
+    "id": "9623c5c9cac8e939c1b9aedd32f640bf",
+    "name": "SYFY",
+    "default": 75
+   },
+   "tving": {
+    "id": "86f8d3b8761de651aa355d46d5d8db3e",
+    "name": "TVING",
+    "default": 75
+   },
+   "tver": {
+    "id": "d100ea972d1af2150b65b1cffb80f6b5",
+    "name": "TVer",
+    "default": 75
+   },
+   "u-next": {
+    "id": "0e99e7cc719a8a73b2668c3a0c3fe10c",
+    "name": "U-NEXT",
+    "default": 75
+   },
+   "vdl": {
+    "id": "5d2317d99af813b6529c7ebf01c83533",
+    "name": "VDL",
+    "default": 75
+   },
+   "viu": {
+    "id": "93c9d1e566dca8b34d57f5efbbf85f28",
+    "name": "VIU",
+    "default": 75
+   },
+   "it": {
+    "id": "0ac24a2a68a9700bcb7eeca8e5cd644c",
+    "name": "iT",
+    "default": 75
+   },
+   "x265-no-hdrdv": {
+    "id": "9b64dff695c2115facf1b6ea59c9bd07",
+    "name": "x265 (no HDR/DV)",
+    "default": -10000
+   },
+   "language-not-original": {
+    "id": "ae575f95ab639ba5d15f663bf019e3e8",
+    "name": "Language: Not Original",
+    "default": -10000
    }
   }
  },
@@ -337,6 +727,14 @@
     "name": "Remux + WEB 2160p",
     "qualities": [
      "Remux-2160p",
+     "WEB 2160p"
+    ]
+   },
+   "uhd-bluray-web": {
+    "id": "64fb5f9858489bdac2af690e27c8f42f",
+    "name": "UHD Bluray + WEB",
+    "qualities": [
+     "Bluray-2160p",
      "WEB 2160p"
     ]
    }

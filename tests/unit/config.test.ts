@@ -56,6 +56,16 @@ describe('config/recyclarr.yml', () => {
     const k8 = config.radarr['radarr-4k'].quality_profiles.find((p) => p.name === '8K (optional)')!;
     expect(k8.min_format_score).toBeGreaterThan(Math.max(...Object.values(trash.customFormats.radarr).map((x) => x.default ?? 0)));
   });
+  it('Best available: 4K before 1080p, own language, no bad groups, on both services (what friends’ servers pick by)', () => {
+    const scored = (svc: 'radarr' | 'sonarr', profile: string) =>
+      new Set(config[svc][svc].custom_formats.filter((c) => c.assign_scores_to.some((a) => a.name === profile)).flatMap((c) => c.trash_ids));
+    for (const [svc, name] of [['radarr', 'Best available (4K first)'], ['sonarr', 'Best available (4K first)'], ['sonarr', 'Best available (anime)']] as const) {
+      const p = config[svc][svc].quality_profiles.find((x) => x.name === name)!;
+      expect(p.qualities![0].qualities ?? [p.qualities![0].name], name).toEqual(expect.arrayContaining([expect.stringContaining('2160p')]));
+      const ids = scored(svc, name);
+      for (const cf of ['language-not-original', 'lq', 'br-disk', 'upscaled', 'web-tier-01', 'hdr', 'dv-wo-hdr-fallback']) expect(ids.has(trash.customFormats[svc][cf].id), `${name} ${cf}`).toBe(true);
+    }
+  });
   it('the 8K custom format matches 8K release names only', () => {
     for (const svc of ['radarr', 'sonarr']) {
       const cf = JSON.parse(read(`config/${svc}-cf-8k.json`)) as { specifications: { implementation: string; fields: { value: string } }[] };

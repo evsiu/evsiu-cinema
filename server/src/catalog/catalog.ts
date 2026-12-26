@@ -58,6 +58,7 @@ import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
 import { translationOn } from '../playback/subtranslate';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
+import { lacksLanguage } from '../../../shared/other-copy';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
 import { allowBaseLayerCopy, baseLayerRange, describeQualityPath, planFromJellyfin, planPlayback } from '../../../shared/quality/path';
 import { allowedRanges, liveDolby, nativeDirectOk } from '../../../shared/quality/profile';
@@ -3064,7 +3065,7 @@ export class LiveCatalog {
       this.watcher?.activate(`${pid.kind}:${pid.tmdbId}`);
       this.seerrMemo.clear();
       this.notFound.forget(`${titleId}|now|`);
-      if (pid.kind === 'movie' && ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch())) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
+      if (pid.kind === 'movie' && ((process.env.RELEASE_PREFILTER_MOVIES ?? 'on').toLowerCase() !== 'off' || appOwnsMovieSearch())) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang, s.userId).catch(() => undefined);
       this.touchHome(s.userId);
     } catch (e) {
       const st = e instanceof Error && 'status' in e ? (e as { status: number }).status : 0;
@@ -3082,11 +3083,11 @@ export class LiveCatalog {
         // not in Radarr at all: the Preparing poll's heal resets Seerr's stale record and asks again right away
         if (arr === 'missing') return this.status(s, titleId, true);
         // un-monitored: monitored again and fetched (known-good release first) by the pre-filter
-        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, true, audioLang).catch(() => undefined);
+        if (arr === 'unmonitored') void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, true, audioLang, s.userId).catch(() => undefined);
         // monitored, no file: since the app owns movie search (MOVIE_SEARCH_OWNER=app) and Radarr re-grabs nothing after a failure, nobody is
         // searching it. Run the checked pick again (it returns at once if a download is already queued); its follower fails over to the next
         // live copy (11 Dec 2026, Clayface: Play on a film asked for the day before started nothing after its copy failed)
-        else if (arr === 'wanted' && appOwnsMovieSearch()) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang).catch(() => undefined);
+        else if (arr === 'wanted' && appOwnsMovieSearch()) void this.prefilterMovie(pid.tmdbId, `${titleId}|now|`, false, audioLang, s.userId).catch(() => undefined);
       }
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
@@ -3282,7 +3283,27 @@ export class LiveCatalog {
    * `repeat`: a press on a film Seerr already holds a request for (409). Only an un-monitored film is acted on then (monitored again,
    * then fetched); a monitored one is already being searched by Radarr and must not get a second search from here.
    */
-  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string): Promise<void> {
+  private langsByViewer?: Map<string, string>;
+  private viewerLangMap(): Map<string, string> {
+    return (this.langsByViewer ??= new Map(this.state.kvAll('viewer-lang').map((x) => [x.key, x.value])));
+  }
+  /** the language a profile watches in ("Your language" in Settings lives on the device, so each request that may fetch something says it) */
+  noteViewerLang(userId: string, raw: unknown): void {
+    const code = typeof raw === 'string' && raw.length <= 12 ? langCode(raw) : undefined;
+    if (!code || this.viewerLangMap().get(userId) === code) return;
+    this.viewerLangMap().set(userId, code);
+    this.state.kvPut('viewer-lang', userId, code);
+  }
+  /** what a fetched copy should suit: this profile's language, or everyone's here when nobody in particular asks; English until somebody says */
+  viewerLangs(userId?: string): string[] {
+    const m = this.viewerLangMap();
+    const own = userId ? m.get(userId) : undefined;
+    if (own) return [own];
+    const all = [...new Set(m.values())];
+    return all.length && !userId ? all : ['en'];
+  }
+
+  private async prefilterMovie(tmdbId: number, noteKey: string, repeat = false, audioLang?: string, userId?: string): Promise<void> {
     const e = this.cfg.keepTag.radarr;
     const owns = appOwnsMovieSearch();
     if (!e || (!this.prefilter.enabled && !owns)) return;
@@ -3312,7 +3333,7 @@ export class LiveCatalog {
       const req: PrefilterRequest = {
         kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         bothAudio: isJapaneseAnime(m),
-        ...(audioLang ? { lang: { want: audioLang, original: m.originalLanguage?.name } } : {}),
+        lang: { ...(audioLang ? { want: audioLang } : {}), original: m.originalLanguage?.name, yours: this.viewerLangs(userId) },
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
       };
       const q = await arrCall<{ records?: Parameters<typeof queueRowFailed>[0][] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id });
@@ -3502,6 +3523,24 @@ export class LiveCatalog {
     return c.status(itemId, lang);
   }
 
+  /**
+   * "Get another copy" (copy-swap.ts): the paths of the copies here with no sound and no subtitles in these languages: this film or episode
+   * first, then the other episodes of its show in order.
+   */
+  async copiesLacking(itemId: string, yours: string[]): Promise<string[]> {
+    const it = await this.langItem(itemId);
+    if (!it) return [];
+    let all = [it];
+    if (it.Type === BaseItemKind.Episode && it.SeriesId) {
+      const q = new URLSearchParams({ ParentId: it.SeriesId, IncludeItemTypes: 'Episode', Recursive: 'true', Fields: 'Path,MediaStreams', IsMissing: 'false', SortBy: 'ParentIndexNumber,IndexNumber' });
+      const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${q}`, { headers: { Authorization: `MediaBrowser Token="${this.cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(30_000) }).catch(() => null);
+      const eps = r?.ok ? (((await r.json()) as { Items?: BaseItemDto[] }).Items ?? []) : [];
+      all = [it, ...eps.filter((e) => e.Id !== it.Id)];
+    }
+    const langs = (x: BaseItemDto, type: 'Audio' | 'Subtitle') => (x.MediaStreams ?? []).filter((s) => s.Type === type).map((s) => streamLang(s, type === 'Audio' ? 'audio' : 'sub'));
+    return all.filter((x) => x.Path && lacksLanguage(langs(x, 'Audio'), langs(x, 'Subtitle'), yours)).map((x) => x.Path!);
+  }
+
   /** one Jellyfin item with what the language requests need (the subtitle downloader's ids, the companion's file) */
   private async langItem(itemId: string): Promise<BaseItemDto | undefined> {
     const q = new URLSearchParams({ Ids: itemId, Recursive: 'true', Fields: 'Path,MediaStreams,ProductionYear,RunTimeTicks,ProviderIds', IsMissing: 'false' });
@@ -3652,7 +3691,7 @@ export class LiveCatalog {
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
-      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb, title: d.title, ...(Number(String(d.releaseDate ?? '').slice(0, 4)) ? { year: Number(String(d.releaseDate).slice(0, 4)) } : {}), ...((d as { originalTitle?: string }).originalTitle ? { alt: [(d as { originalTitle?: string }).originalTitle!] } : {}) }, bothAudio: isJapaneseAnime(d), ...(consumer ? { consumer } : {}) });
+      return this.resolver.resolve({ key: `movie:${pid.tmdbId}`, profile: s.userId, reason, label: `${d.title} (${String(d.releaseDate ?? '').slice(0, 4)})`, query: { kind: 'movie', tmdbId: pid.tmdbId, imdbId: imdb, title: d.title, ...(Number(String(d.releaseDate ?? '').slice(0, 4)) ? { year: Number(String(d.releaseDate).slice(0, 4)) } : {}), ...((d as { originalTitle?: string }).originalTitle ? { alt: [(d as { originalTitle?: string }).originalTitle!] } : {}) }, bothAudio: isJapaneseAnime(d), lang: { original: (d as { originalLanguage?: string }).originalLanguage, yours: this.viewerLangs(s.userId) }, ...(consumer ? { consumer } : {}) });
     }
     const ep = parseTmdbEpisode(episodeId);
     if (!ep || ep.tmdb !== pid.tmdbId) return skip('a show is resolved one episode at a time');
@@ -3670,7 +3709,7 @@ export class LiveCatalog {
     const td = (await this.seerrDetails('tv', ep.tmdb, s.seerrUserId).catch(() => undefined)) as { name?: string; originalName?: string; genres?: { name: string }[]; originalLanguage?: string } | undefined;
     const japanese = !!td && isJapaneseAnime(td);
     const names = [td?.name, td?.originalName].filter((x): x is string => !!x);
-    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode, ...(names.length ? { names } : {}) }, anime: japanese, bothAudio: japanese });
+    return this.resolver.resolve({ key: `tv:${ep.tmdb}:${ep.season}:${ep.episode}`, profile: s.userId, reason, label: `${titleId} S${String(ep.season).padStart(2, '0')}E${String(ep.episode).padStart(2, '0')}`, query: { kind: 'tv', tvdbId: tvdb, season: ep.season, episode: ep.episode, ...(names.length ? { names } : {}) }, anime: japanese, bothAudio: japanese, lang: { original: td?.originalLanguage, yours: this.viewerLangs(s.userId) } });
   }
 
   /** may our own jobs restart Jellyfin / the mount right now? (never while someone watches or a playback report came in the last 15 min) */
@@ -5422,7 +5461,7 @@ export class LiveCatalog {
     const out = !!air && (Date.parse(air) <= Date.now() || (await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode)));
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang, out });
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang, yours: this.viewerLangs(s.userId), out });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;

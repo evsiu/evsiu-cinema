@@ -16,7 +16,7 @@ import { allowedForProfile, applyFilters, isOnNas } from '../../../../shared/fil
 import { classifyJob, personKicker } from '../../../../shared/people';
 import { mockCricket, mockLeagueTeamStats, mockPlayerCareer, mockPlayerGameLog, mockPlayerSplits, mockRatings, mockTeamDepth, mockTeamInjuries } from './sportsB4';
 import { mockF1Season, mockLeaders, mockPlayerPage, mockTeamPage, mockGameDetail, mockScoreboard, mockSportsNews, mockStandings, mockFollowedTeams, mockSportsDvr, withMockBroadcasts } from './sportsHub';
-import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound } from '../../../../shared/types';
+import type { AdInfo, AdItem, AdJob, AdLibraryApi, AudioRequestState, LanguagesFound, OtherCopyState } from '../../../../shared/types';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import { leagueById } from '../../../../shared/sports';
@@ -636,6 +636,19 @@ export class MockSource implements CinemaSource {
     if (n === undefined) return { status: 'none' };
     this.audioReqs.set(k, n + 1);
     return { status: n >= 1 ? 'ready' : 'working' };
+  }
+
+  /** mock: another copy is found on the second look */
+  async requestOtherCopy(itemId: string): Promise<OtherCopyState> {
+    await this.lat();
+    this.audioReqs.set(`copy|${itemId}`, 0);
+    return { status: 'working' };
+  }
+  async otherCopy(itemId: string): Promise<OtherCopyState> {
+    const n = this.audioReqs.get(`copy|${itemId}`);
+    if (n === undefined) return { status: 'none' };
+    this.audioReqs.set(`copy|${itemId}`, n + 1);
+    return n >= 1 ? { status: 'ready', done: 1, total: 1 } : { status: 'working', done: 0, total: 1 };
   }
 
   async requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {

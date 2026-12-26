@@ -601,6 +601,18 @@ export class Healer {
     return p;
   }
 
+  /** take one file out of the library, nothing else: no blocklist entry, no search ("Get another copy" grabs the next one itself) */
+  async dropFile(f: LibFile): Promise<void> {
+    const inst = this.d.instances.find((i) => i.name === f.app);
+    if (!inst) throw new Error(`unknown app ${f.app}`);
+    const m = await this.mountCheck();
+    if (!m.ok) throw new MountDownError(m.reason ?? 'unhealthy');
+    await this.call(inst.e, 'DELETE', `/api/v3/${f.kind === 'sonarr' ? 'episodefile' : 'moviefile'}/${f.fileId}`);
+    const kind = f.kind === 'radarr' ? 'movie' : 'tv';
+    void this.d.refreshLibrary?.(kind).catch(() => undefined);
+    if (f.tmdbId) this.d.afterHeal?.([`${kind}:${f.tmdbId}`]);
+  }
+
   private async doHeal(f: LibFile, reason: string): Promise<void> {
     const inst = this.d.instances.find((i) => i.name === f.app);
     if (!inst) throw new Error(`unknown app ${f.app}`);

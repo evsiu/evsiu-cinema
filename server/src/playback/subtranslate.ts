@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { parseVtt, WIN_SEC, type Cue } from '../../../shared/subs/cuewindow';
 import { variantLabel } from '../../../shared/langvariant';
 import { BASE_LANGS } from '../../../shared/langvariant';
+import { lang2 } from '../../../shared/lang-codes';
 import { vttOf, windowCues } from './subwindow';
 
 export interface Translator {
@@ -26,7 +27,36 @@ type Fetch = typeof fetch;
 export function googleLang(code: string): string {
   const c = code.toLowerCase();
   const map: Record<string, string> = { zh: 'zh-CN', 'zh-hans': 'zh-CN', 'zh-cmn': 'zh-CN', 'zh-hant': 'zh-TW', 'zh-yue': 'yue', 'pt-br': 'pt', 'pt-pt': 'pt-PT', 'fr-ca': 'fr-CA', 'fr-fr': 'fr', 'es-es': 'es', 'es-419': 'es' };
-  return map[c] ?? c.split('-')[0]!;
+  if (map[c]) return map[c]!;
+  // Google knows most languages by two letters only: 'fre' is not an error there, the text just comes back as it was sent, and a French
+  // line was shown as "English" (26 Dec 2026, Naruto on a friend's server). Tracks carry the three-letter codes, so they are turned here
+  const two = lang2(c);
+  return map[two] ?? (two === 'nb' || two === 'nn' ? 'no' : two);
+}
+
+/** the source language to name to Google; 'auto' when the track doesn't say, or says something Google has no two-letter code for */
+export function googleSource(from?: string): string {
+  const g = from ? googleLang(from) : 'auto';
+  return /^[a-z]{2}(-[A-Za-z]{2})?$/.test(g) || g === 'yue' ? g : 'auto';
+}
+
+/** the translator answered, but not with a translation (or not at all): never shown as the language that was asked for */
+export class TranslateFailed extends Error {}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/** a line that must change when it is translated: a few words (names, numbers and "OK!" may stay as they are), or a run of Chinese / Japanese text */
+const wordy = (s: string) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{3,}/u.test(s) || (norm(s).match(/\p{L}{2,}/gu) ?? []).length >= 3;
+
+/** did the text come back in the language it was sent in? Half of the real lines unchanged = nothing was translated */
+export function untranslated(lines: string[], out: string[]): boolean {
+  let real = 0;
+  let same = 0;
+  lines.forEach((l, i) => {
+    if (!wordy(l)) return;
+    real++;
+    if (norm(l) === norm(out[i] ?? '')) same++;
+  });
+  return same > 0 && same * 2 >= real;
 }
 
 /** the language's name for a prompt ('Cantonese (written, Traditional characters)') */
@@ -46,35 +76,50 @@ export const plainText = (t: string): string =>
     .trim();
 
 export function googleTranslator(f: Fetch = fetch): Translator {
-  const one = async (text: string, to: string, from?: string): Promise<string> => {
-    const r = await f(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(from ? googleLang(from) : 'auto')}&tl=${encodeURIComponent(googleLang(to))}&dt=t`, {
+  /** the text, and the language Google says it was in */
+  const ask = async (text: string, to: string, sl: string): Promise<{ text: string; was?: string }> => {
+    const r = await f(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(googleLang(to))}&dt=t`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: `q=${encodeURIComponent(text)}`,
       signal: AbortSignal.timeout(15_000),
     });
     if (!r.ok) throw new Error(`translate ${r.status}`);
-    const j = (await r.json()) as [[string, string][]];
-    return (j?.[0] ?? []).map((p) => p?.[0] ?? '').join('');
+    const j = (await r.json()) as [[string, string][], unknown, string?];
+    return { text: (j?.[0] ?? []).map((p) => p?.[0] ?? '').join(''), ...(typeof j?.[2] === 'string' ? { was: j[2] } : {}) };
+  };
+  const all = async (lines: string[], to: string, sl: string): Promise<{ out: string[]; was?: string }> => {
+    // one request per batch: lines joined by newlines come back one per line; if the count doesn't match, line by line
+    const out: string[] = [];
+    let was: string | undefined;
+    for (let i = 0; i < lines.length; ) {
+      const batch: string[] = [];
+      let len = 0;
+      while (i < lines.length && (batch.length === 0 || len + lines[i]!.length < 4000)) {
+        len += lines[i]!.length + 1;
+        batch.push(lines[i++]!);
+      }
+      const a = await ask(batch.join('\n'), to, sl);
+      was = a.was ?? was;
+      const got = a.text.split('\n').map((x) => x.trim());
+      if (got.length === batch.length) out.push(...got);
+      else for (const l of batch) out.push((await ask(l, to, sl)).text.trim());
+    }
+    return { out, ...(was ? { was } : {}) };
   };
   return {
     name: 'google',
     async translate(lines, to, from) {
       if (!lines.length) return [];
-      // one request per batch: lines joined by newlines come back one per line; if the count doesn't match, line by line
-      const out: string[] = [];
-      for (let i = 0; i < lines.length; ) {
-        const batch: string[] = [];
-        let len = 0;
-        while (i < lines.length && (batch.length === 0 || len + lines[i]!.length < 4000)) {
-          len += lines[i]!.length + 1;
-          batch.push(lines[i++]!);
-        }
-        const got = (await one(batch.join('\n'), to, from)).split('\n').map((x) => x.trim());
-        if (got.length === batch.length) out.push(...got);
-        else for (const l of batch) out.push((await one(l, to, from)).trim());
-      }
-      return out;
+      const sl = googleSource(from);
+      const first = await all(lines, to, sl);
+      if (!untranslated(lines, first.out)) return first.out;
+      // the lines came back as they were: the track's language tag may be wrong, so Google works the language out itself
+      const again = sl === 'auto' ? first : await all(lines, to, 'auto');
+      if (!untranslated(lines, again.out)) return again.out;
+      // the track really is in the language asked for (tagged as another one): nothing to translate
+      if (again.was && lang2(again.was) === lang2(to)) return again.out;
+      throw new TranslateFailed('the text came back untranslated');
     },
   };
 }
@@ -101,6 +146,7 @@ export function chatTranslator(o: { url: string; key?: string; model: string }, 
       const text = j.choices?.[0]?.message?.content ?? '';
       const arr = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1)) as unknown;
       if (!Array.isArray(arr) || arr.length !== lines.length || !arr.every((x) => typeof x === 'string')) throw new Error('translate: bad answer');
+      if (untranslated(lines, arr as string[])) throw new TranslateFailed('the text came back untranslated');
       return arr as string[];
     },
   };
@@ -140,6 +186,9 @@ export interface TranslatedOptions {
   maxJobs?: number;
 }
 
+/** the cues in their new words. A line the translator left empty is left out: its old words would stand there as the wrong language */
+const translatedCues = (cues: Cue[], out: string[]): Cue[] => cues.flatMap((c, i) => (out[i] ? [{ ...c, text: out[i]! }] : []));
+
 /** translated windows and whole tracks; same ask twice = one translation */
 export class TranslatedSubs {
   private cache = new Map<string, string>();
@@ -178,7 +227,14 @@ export class TranslatedSubs {
     return all && windowCues(all, win);
   }
 
-  /** window `win` of the source translated into `to`, as WebVTT */
+  /** the translator's answer; its failures are told apart from a source that isn't readable yet (null) */
+  private translate(lines: string[], to: string, from?: string, context?: string[]): Promise<string[]> {
+    return this.o.translator.translate(lines, to, from, context).catch((e: Error) => {
+      throw e instanceof TranslateFailed ? e : new TranslateFailed(e.message);
+    });
+  }
+
+  /** window `win` of the source translated into `to`, as WebVTT; null = the source can't be read yet; throws TranslateFailed */
   window(key: string, src: CueSource, to: string, win: number, from?: string): Promise<string | null> {
     const k = `${key}|${to}|w${win}`;
     return this.once(k, async () => {
@@ -187,9 +243,9 @@ export class TranslatedSubs {
       // the window before, untranslated, as context (a chat model keeps names and the thread of a conversation)
       const before = src.kind === 'window' ? [] : ((await this.sourceWindow(key, src, win - 1)) ?? []).slice(-6).map((c) => plainText(c.text));
       const lines = cues.map((c) => plainText(c.text));
-      const out = await this.o.translator.translate(lines, to, from, before);
+      const out = await this.translate(lines, to, from, before);
       this.stats.windows++;
-      return vttOf(cues.map((c, i) => ({ ...c, text: out[i] || c.text })));
+      return vttOf(translatedCues(cues, out));
     });
   }
 
@@ -203,8 +259,8 @@ export class TranslatedSubs {
       // a window's worth at a time, each with the lines before it as context
       for (let i = 0; i < cues.length; i += 40) {
         const part = cues.slice(i, i + 40);
-        const got = await this.o.translator.translate(part.map((c) => plainText(c.text)), to, from, cues.slice(Math.max(0, i - 6), i).map((c) => plainText(c.text)));
-        part.forEach((c, j) => out.push({ ...c, text: got[j] || c.text }));
+        const got = await this.translate(part.map((c) => plainText(c.text)), to, from, cues.slice(Math.max(0, i - 6), i).map((c) => plainText(c.text)));
+        out.push(...translatedCues(part, got));
       }
       this.stats.tracks++;
       return vttOf(out);
@@ -233,8 +289,9 @@ export class TranslatedSubs {
         while (this.cache.size > (this.o.keep ?? 600)) this.cache.delete(this.cache.keys().next().value as string);
         return v;
       })
-      .catch(() => {
+      .catch((e: Error) => {
         this.stats.failed++;
+        if (e instanceof TranslateFailed) throw e;
         return null;
       })
       .finally(() => {

@@ -1409,6 +1409,10 @@ export interface CinemaSource {
   requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/audio-request/:id?lang=) */
   audioRequest?(itemId: string, lang: string): Promise<AudioRequestState>;
+  /** "..." menu > Get another copy: this one has nothing in the viewer's language (POST /api/other-copy/:id) */
+  requestOtherCopy?(itemId: string): Promise<OtherCopyState>;
+  /** where that stands (GET /api/other-copy/:id) */
+  otherCopy?(itemId: string): Promise<OtherCopyState>;
   /** "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (POST /api/subtitle-request/:id) */
   requestSubtitle?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/subtitle-request/:id?lang=) */
@@ -1709,6 +1713,13 @@ export interface BreakSummaryView {
 export interface LanguagesFound {
   audio: string[];
   subtitles: string[];
+}
+
+/** "Get another copy" (server/src/pipeline/copy-swap.ts): copies replaced so far, of how many that lack the viewer's language */
+export interface OtherCopyState {
+  status: 'none' | 'working' | 'ready' | 'failed';
+  done?: number;
+  total?: number;
 }
 
 export interface AudioRequestState {

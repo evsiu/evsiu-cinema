@@ -13,7 +13,8 @@
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
-import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes, theatreCopy } from './release-rank';
+import { goodInstead, homeFirst, madeForElsewhere, type Market } from './release-market';
+import { bothAudioFirst, dvOnlyRescue, isJapaneseAnime, langCode, hardcodedSubs, releaseRes, theatreCopy } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -272,12 +273,17 @@ export interface PrefilterRequest {
   consumer?: 'user' | 'heal';
   /** `movie:603` / `tv:1396:1:2`: a release resolve-ahead already verified for this item is grabbed first, with no search */
   resolveKey?: string;
-  /** the audio language the viewer wants (profile setting or this title's pick) and the title's original one: release-rank.ts preferLanguage */
-  lang?: { want?: string; original?: string };
+  /** the audio language the viewer wants (profile setting or this title's pick) and the title's original one: release-rank.ts preferLanguage; `yours`: the languages they watch in (release-market.ts) */
+  lang?: { want?: string; original?: string; yours?: string[] };
   /** Japanese anime: a copy with Japanese + English audio goes first when it is as good as the best one (release-rank.ts preferBoth) */
   bothAudio?: boolean;
   /** ids the hedged search and the ladder query by (never by name first) */
   ids?: { tvdbId?: number; tmdbId?: number; imdbId?: string; title?: string; year?: number; alt?: string[]; anime?: boolean; absolute?: number };
+  /**
+   * "Get another copy" (copy-swap.ts): the title has a file, named `from`, and only a copy made for its viewers and at most one resolution
+   * step lower may replace it. `beforeGrab` takes the old file out once such a copy is known to be there; false = grab nothing.
+   */
+  swap?: { from: string; beforeGrab: () => Promise<boolean> };
   /** asked right before a grab: false = the arr started its own download meanwhile (a film Seerr handed to Radarr), grab nothing */
   stillWanted?: () => Promise<boolean>;
   /** when this search began (set by searchAndGrab): a grab the arr itself made since then means it is already downloading */
@@ -285,6 +291,29 @@ export interface PrefilterRequest {
   /** failover (grab-follow.ts): only a grab after this moment counts as the arr's own new download (the failed one is older) */
   grabbedAfter?: number;
 }
+
+/** what release-market.ts needs of a request: the title's language, and the languages its viewers read (one picked for the title counts, unless it is the original) */
+export const marketOf = (req: { lang?: PrefilterRequest['lang'] }): Market | undefined => {
+  const l = req.lang;
+  if (!l?.original) return undefined;
+  const yours = l.yours?.length ? l.yours : ['en'];
+  return { original: l.original, yours: l.want && langCode(l.want) !== langCode(l.original) ? [...yours, l.want] : yours };
+};
+
+/** may this copy replace the one here (PrefilterRequest.swap)? */
+const fitsSwap = (req: PrefilterRequest, title: string): boolean => {
+  if (!req.swap) return true;
+  const m = marketOf(req);
+  return title.trim().toLowerCase() !== req.swap.from.trim().toLowerCase() && !(m && madeForElsewhere(title, m)) && goodInstead(title, req.swap.from);
+};
+/** "Get another copy" runs in the background, and an anime search through Sonarr can take over a minute */
+const SWAP_SEARCH_MS = 120_000;
+/** the arr's answer as it would be without the file that is about to go: "existing file ..." is no reason to refuse a copy (pure) */
+const asIfNoFile = (r: ArrRelease): ArrRelease => {
+  const rejections = r.rejections?.filter((x) => !/^existing file/i.test(String(x)));
+  if (!r.rejections?.length || rejections!.length === r.rejections.length) return r;
+  return { ...r, rejections, ...(rejections!.length ? {} : { rejected: false, approved: true }) };
+};
 
 export type PrefilterOutcome = {
   /** true: a release was grabbed (or, in dry mode, would have been) and the caller must NOT start the automatic search */
@@ -703,9 +732,10 @@ export class ReleasePrefilter {
   }
 
   /** the arr's interactive search for one item (its own ranking, profile and rejections applied) */
-  async arrSearch(req: Pick<PrefilterRequest, 'kind' | 'e' | 'itemId'>): Promise<ArrRelease[]> {
-    const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, this.cfg.searchTimeoutMs);
-    return Array.isArray(r) ? r : [];
+  async arrSearch(req: Pick<PrefilterRequest, 'kind' | 'e' | 'itemId' | 'swap'>): Promise<ArrRelease[]> {
+    const r = await arrCall<ArrRelease[]>(this.fetchImpl, req.e, 'GET', '/api/v3/release', req.kind === 'sonarr' ? { episodeId: req.itemId } : { movieId: req.itemId }, undefined, req.swap ? Math.max(this.cfg.searchTimeoutMs, SWAP_SEARCH_MS) : this.cfg.searchTimeoutMs);
+    const list = Array.isArray(r) ? r : [];
+    return req.swap ? list.map(asIfNoFile) : list;
   }
 
   /**
@@ -746,12 +776,35 @@ export class ReleasePrefilter {
     }
   }
 
+  private facts = new Map<string, { original?: string; anime: boolean }>();
+
+  /**
+   * The title's original language, when the caller did not say it (the healer's replacement, a retry): asked of the arr once. Fails open: an
+   * arr that doesn't answer leaves the order as it is.
+   */
+  private async withTitleFacts(req: PrefilterRequest): Promise<PrefilterRequest> {
+    if (req.lang?.original || !req.e) return req;
+    const id = req.kind === 'sonarr' ? req.seriesId : req.itemId;
+    if (!id) return req;
+    const key = `${req.app}:${id}`;
+    let f = this.facts.get(key);
+    if (!f) {
+      const r = await arrCall<{ originalLanguage?: { name?: string }; seriesType?: string; genres?: string[] }>(this.fetchImpl, req.e, 'GET', `/api/v3/${req.kind === 'sonarr' ? 'series' : 'movie'}/${id}`, {}, undefined, 3_000).catch(() => undefined);
+      if (!r || typeof r !== 'object') return req;
+      f = { ...(r.originalLanguage?.name ? { original: r.originalLanguage.name } : {}), anime: isJapaneseAnime(r) };
+      this.facts.set(key, f);
+      if (this.facts.size > 500) this.facts.delete(this.facts.keys().next().value as string);
+    }
+    return { ...req, bothAudio: req.bothAudio ?? f.anime, ...(f.original ? { lang: { ...req.lang, original: f.original } } : {}) };
+  }
+
   /**
    * Triage the ranked candidates (when enabled) and grab the first one that is there; at most 3 grab attempts. `sel` tells what the triage saw.
    * Nothing healthy and nothing unknown (every candidate is gone from the provider) grabs nothing: the caller goes on to the ladder.
    */
   async chooseAndGrab(req: PrefilterRequest, itemKey: string, cands: TriageCandidate[]): Promise<{ grabbed?: { c: TriageCandidate; grabMs: number }; sel?: SelectResult; lastErr: string }> {
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
+    req = await this.withTitleFacts(req);
     let order = cands;
     let sel: SelectResult | undefined;
     const shelfKey = shelfKeyOf(req);
@@ -773,14 +826,21 @@ export class ReleasePrefilter {
         this.audit('release.prefilter.shelf', req.label, true, { app: req.app, added: known.length, titles: known.slice(0, 4).map((k) => k.title.slice(0, 100)) });
       }
     }
+    if (req.swap) {
+      cands = cands.filter((c) => c.source === 'arr' && fitsSwap(req, c.title));
+      if (!cands.length) return { lastErr: 'no copy that suits these viewers better' };
+    }
     // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
     if (req.kind === 'radarr') {
       const kept = cands.filter((c) => !theatreCopy({ title: c.title }));
       if (kept.length < cands.length) this.audit('release.prefilter.theatre-copy', req.label, true, { app: req.app, dropped: cands.length - kept.length });
       if (!kept.length) return { lastErr: 'only cinema recordings' };
-      cands = order = kept;
+      cands = kept;
     }
     if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
+    // copies packed for another country's viewers go behind the ones that can stand in for them (a French anime copy: 26 Dec 2026)
+    cands = homeFirst(cands, marketOf(req));
+    order = cands;
     if (tri) {
       // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
       // its slots on copies the arr can actually fetch, in the same rank order otherwise
@@ -824,6 +884,8 @@ export class ReleasePrefilter {
         if (!order.length) return { sel, lastErr: 'every copy left sits on an indexer that refuses NZB downloads right now' };
       }
     }
+    // a file that plays is given up only for a copy that was seen on Usenet
+    if (req.swap && !(tri?.cfg.mode === 'on' && sel?.pick)) return { ...(sel ? { sel } : {}), lastErr: 'no copy could be checked' };
     let lastErr = '';
     if (req.stillWanted && !(await req.stillWanted().catch(() => true))) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
     if (await this.arrGrabbedSince(req)) return { ...(sel ? { sel } : {}), lastErr: 'superseded' };
@@ -837,6 +899,7 @@ export class ReleasePrefilter {
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; continue; }
         if (v?.refused) { lastErr = 'its indexer refuses NZB downloads right now'; continue; }
       }
+      if (req.swap && !(await req.swap.beforeGrab().catch(() => false))) return { ...(sel ? { sel } : {}), lastErr: 'the old file stays' };
       const g0 = this.now();
       const r = await this.grabCandidate(req, c);
       if (r !== 'ok') {
@@ -901,7 +964,9 @@ export class ReleasePrefilter {
 
   private async searchAndGrabNow(req: PrefilterRequest): Promise<PrefilterOutcome> {
     this.counters.requests++;
-    req = { ...req, startedAt: req.startedAt ?? this.now() };
+    req = { ...(this.enabled ? await this.withTitleFacts(req) : req), startedAt: req.startedAt ?? this.now() };
+    const market = marketOf(req);
+    const away = (title: string | null | undefined): boolean => !!market && madeForElsewhere(title, market);
     if (req.noteKey) {
       this.reqs.set(req.noteKey, req);
       if (this.reqs.size > 200) this.reqs.delete(this.reqs.keys().next().value as string);
@@ -922,7 +987,8 @@ export class ReleasePrefilter {
       // (a) this exact item imported before and that release is not blocklisted: push it straight back, no search at all
       const known = ledger && lscope ? ledger.goodFor(req.app, lscope, item) : undefined;
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
-      if (known && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
+      // (a copy made for another country's viewers is not simply taken again: the search below looks for a better one first)
+      if (known && !req.swap && !away(known.title) && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
         if (pushed && req.kind === 'radarr') void this.oneGrabAfterPush(req).catch(() => undefined);
         if (pushed) {
@@ -950,7 +1016,8 @@ export class ReleasePrefilter {
           // the interactive search spends indexer queries: counted for the shared budget, never refused (a person is waiting)
           const tk = sharedIndexerBudget().take(req.consumer ?? 'user');
           if (req.consumer === 'heal' && !tk.ok) searchP = Promise.reject(new Error('heal-budget'));
-          else searchP = this.d.search ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req);
+          // a swap reads the arr's own list only: its copies can always be grabbed, a pushed one may be refused after the old file is out
+          else searchP = this.d.search && !req.swap ? this.d.search(req, () => this.arrSearch(req)) : this.arrSearch(req);
           searchP.catch(() => undefined);
         }
         return searchP;
@@ -976,7 +1043,7 @@ export class ReleasePrefilter {
           this.audit('release.prefilter.resolve-wait', req.label, true, { app: req.app, waitedMs: this.now() - w0, answered, ownSearch: !!searchP });
         }
         const pre = this.d.resolved.take(req.resolveKey);
-        if (pre?.length) {
+        if (pre?.length && !pre.every((c) => away(c.title))) {
           const ik = `${req.app}:${req.kind}:${req.itemId}`;
           const r = await this.chooseAndGrab(req, ik, pre);
           if (r.grabbed) {
@@ -1018,7 +1085,7 @@ export class ReleasePrefilter {
         src.forEach((r, rank) => {
           if (!r?.guid || typeof r.indexerId !== 'number') return;
           // the quality profile, cutoff, language and blocklist stay Sonarr's call: a release its decision engine rejects is never grabbed
-          if (r.rejected === true || r.approved === false || r.downloadAllowed === false) return;
+          if ((r.rejected === true || r.approved === false || r.downloadAllowed === false)) return;
           if (String(r.protocol ?? '').toLowerCase() !== 'usenet') return;
           if (req.kind === 'sonarr' && r.fullSeason) return;
           const title = (r.title ?? '').trim();
@@ -1107,17 +1174,35 @@ export class ReleasePrefilter {
         if (r.lastErr === 'superseded') st.superseded = true;
         return r.grabbed;
       };
-      if (candidates.length) await attempt(candidates.map(toCand));
+      // only copies made for another country's viewers: the slower indexers and the ladder are asked for one of ours first, and these are
+      // taken when there is none
+      let held: TriageCandidate[] = [];
+      const onlyAway = (cs: TriageCandidate[]): boolean => !!ladder && cs.length > 0 && cs.every((c) => away(c.title));
+      const standsIn = (title: string): boolean => !held.length || (!away(title) && held.some((h) => goodInstead(title, h.title)));
+      const first = candidates.map(toCand);
+      const refused: ArrRelease[] = [];
+      if (onlyAway(first)) held = first;
+      else if (first.length) await attempt(first);
       // the arr's own answer arrived after the hedge's deadline: it is the fallback when the hedged hits gave nothing
       if (!st.won && lateArr && !st.superseded) {
         const more = await lateArr.catch(() => [] as ArrRelease[]);
         const left = more.filter((r) => !tried.has(triageSig(r)));
         const fresh = filterList(left);
         withDvRescue(fresh, left);
-        if (fresh.length) await attempt(fresh.map(toCand));
-        for (const r of more) tried.add(triageSig(r));
+        const late = fresh.map(toCand);
+        if (held.length || onlyAway(late)) {
+          // in with the ones held: chooseAndGrab puts them in order, ours first
+          held = [...held, ...late];
+          if (!onlyAway(held)) { const all = held; held = []; await attempt(all); }
+        } else if (late.length) await attempt(late);
+        // what the arr refused stays open for the ladder, which knows the reason (its last step takes a copy refused for its quality alone);
+        // the same copy found by the indexers first was pushed and refused without one (Naruto Shippuden, 26 Dec 2026: "not found")
+        for (const r of more) {
+          if (r.rejected === true) { tried.delete(triageSig(r)); refused.push(r); } else tried.add(triageSig(r));
+        }
       }
       let usedRung: string | undefined;
+      const refusedSigs = new Set(refused.map(triageSig));
       const nfKey = req.noteKey ?? `${req.app}:${req.kind}:${req.itemId}`;
       const isTakenDown = (): boolean => !!triInfo && triInfo.dead > 0 && triInfo.unknown === 0;
       const notFoundOutcome = (lr: { rungs: string[]; ms: number }, down?: string[] | null, paused?: string[] | null): PrefilterOutcome => {
@@ -1130,8 +1215,9 @@ export class ReleasePrefilter {
         const base = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         // an indexer was out: the status says so (not "taken down") and the watch searches again as soon as it is back
         const rungsNoted = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
-        this.d.notFound?.note(nfKey, rungsNoted);
-        if (!down?.length) {
+        // (a title that has a file and only looked for a better one is not missing)
+        if (!req.swap) this.d.notFound?.note(nfKey, rungsNoted);
+        if (!down?.length && !req.swap) {
           // why, as far as this search can tell: nothing listed (indexer), every copy gone (provider), only low-quality groups left
           const lq = rungsNoted.includes(LQ_SKIPPED_RUNG);
           const why: { cause?: 'indexer' | 'provider' | 'lq-only'; detail?: string } = paused?.length ? {} : allBroken
@@ -1169,12 +1255,12 @@ export class ReleasePrefilter {
       if (!st.won && ladder && !st.superseded) {
         const runLadder = async (): Promise<PrefilterOutcome> => {
           const lr = await ladder.run(req, {
-            list,
+            list: refused.length ? [...list.filter((r) => !refusedSigs.has(triageSig(r))), ...refused] : list,
             tried,
             startedAt: t0,
             accept: async (cands, rung) => {
               // the blocklist, dead groups and "already grabbed" apply to ladder finds too
-              const ok = cands.filter((c) => !blocklisted.has(c.title.toLowerCase()) && !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && !this.d.memory.match(req.app, scope, c.title) && !(ledger && lscope && ledger.isBad(req.app, lscope, c.title)));
+              const ok = cands.filter((c) => !blocklisted.has(c.title.toLowerCase()) && !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && !this.d.memory.match(req.app, scope, c.title) && !(ledger && lscope && ledger.isBad(req.app, lscope, c.title)) && standsIn(c.title));
               if (!ok.length) return false;
               const g = await attempt(ok.map((c, k) => ({ ...c, rank: k })));
               if (g) usedRung = rung;
@@ -1183,6 +1269,12 @@ export class ReleasePrefilter {
           });
           rungs = lr.rungs;
           if (lr.found && st.won) return grabbedOutcome();
+          if (held.length && !st.superseded) {
+            const all = held;
+            held = [];
+            this.audit('release.prefilter.only-elsewhere', req.label, true, { app: req.app, copies: all.length, titles: all.slice(0, 4).map((c) => c.title.slice(0, 100)) });
+            if (await attempt(all)) return grabbedOutcome();
+          }
           const down = list.length ? null : await this.d.indexersDown?.().catch(() => null);
           // a background request already told its caller "handled", so nobody else will search: hand it to the arr's own automatic search.
           // Its interactive answer may simply have been too slow for our 30 s (an anime search through the arr took 75 s+ on 9 Dec, and found
