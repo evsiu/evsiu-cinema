@@ -294,6 +294,15 @@ function release(token: number): void {
   while (p && performance.now() - p.timeStamp > PENDING_MAX_MS);
   if (p) onArrowKey(p, performance.now() - p.timeStamp > QUEUED_MS);
 }
+/** presses that waited for a page to be put back (nav/restore.ts), made in order from where the ring is now */
+export function replayArrows(presses: KeyboardEvent[]): void {
+  arrowPresses += presses.length; // the person's own move: a page still waiting to place its first focus leaves the ring alone
+  // (made anew: how long they waited for the page is no reason to drop them, see release)
+  pending.push(...presses.slice(0, PENDING_MAX - pending.length).map((p) => new KeyboardEvent('keydown', { key: p.key, code: p.code, keyCode: p.keyCode } as KeyboardEventInit)));
+  if (busy) return;
+  const p = pending.shift();
+  if (p) onArrowKey(p);
+}
 /** the focused control's own arrow handler; true = it dealt with the key */
 function ownArrow(cur: string, dir: Dir): boolean {
   if (dir === 'down' && toastTakesDown(cur)) return engineSetFocus(TOAST_KEY), true;
@@ -802,6 +811,8 @@ export function setRestoring(key: string | null, restored: string | null = null)
 }
 
 let arrowPresses = 0;
+/** D-pad presses so far (one that waited for a page to be put back counts when it is made) */
+export const arrowsPressed = (): number => arrowPresses;
 if (typeof window !== 'undefined') window.addEventListener('keydown', (e) => e.key.startsWith('Arrow') && arrowPresses++, { capture: true, passive: true });
 
 /** Focus `key` once it exists (after async data renders) — unless the user has already moved the focus themselves

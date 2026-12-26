@@ -1,17 +1,17 @@
 // A theme / holiday landing page: everything in the library plus everything obtainable for the theme, with filters and sort.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { useApp } from '../app/context';
 import { Spinner, StateScene } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, toQuery, usePagedSearch, type Filters } from './SearchMore';
+import { FilterBar, ResultsList, ThemeChips, toQuery, useFilters, usePagedSearch } from './SearchMore';
 import '../styles/search-more.css';
 import { ListHead } from '../components/ListHead';
 
 export default function ThemePage() {
   const { id = '' } = useParams();
   const { source } = useApp();
-  const [f, setF] = useState<Filters>(NO_FILTERS);
+  const [f, setF] = useFilters();
   const query = useMemo(() => toQuery('', { ...f, kind: f.kind === 'people' ? 'all' : f.kind }, { theme: id }), [f, id]);
   const st = usePagedSearch(source, query, { theme: true, debounce: 0 });
   useInitialFocus('THF-kind-all', []);

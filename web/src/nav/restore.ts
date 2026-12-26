@@ -11,7 +11,7 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  PosStore, histKey, isContentKey, isTabRoot, planRestore, restoreKeyFor, sameSnapshot, tabKey,
+  PosStore, RESTORE_HOLD_MS, RESTORE_LOADING_MS, followItem, histKey, isContentKey, isTabRoot, listPrefix, planRestore, restoreKeyFor, sameSnapshot, tabKey,
   type PosSnapshot, type RestoreProgress,
 } from './posStore';
 
@@ -45,6 +45,8 @@ export interface RestoreDeps {
   focus(key: string): void;
   current(): string;
   setRestoring(key: string | null, restored?: string | null): void;
+  /** make the arrow presses that waited for the place to be back */
+  replay(presses: KeyboardEvent[]): void;
 }
 
 const STORAGE_KEY = 'evsiu.pos.v1';
@@ -120,6 +122,13 @@ export function forgetScroller(id: string): void {
 
 // ---------------------------------------------------------------------------------------------- capture
 
+const controlOf = (key: string): HTMLElement | null => document.querySelector<HTMLElement>(`#main [data-fk="${key.replace(/["\\]/g, '\\$&')}"]`);
+/** a control's top edge on the screen at its resting size (the ring's own growth is around its centre) */
+const topOf = (el: HTMLElement): number => {
+  const r = el.getBoundingClientRect();
+  return Math.round(r.top + r.height / 2 - el.offsetHeight / 2);
+};
+
 function capture(): PosSnapshot | null {
   const rec = cur;
   if (!rec.key || typeof document === 'undefined') return null;
@@ -137,7 +146,19 @@ function capture(): PosSnapshot | null {
   } else rec.contentY = y;
   const scrollers: PosSnapshot['scrollers'] = {};
   for (const [id, v] of rec.mem) scrollers[id] = v;
-  return { at: Date.now(), path: rec.path, y, scrollers, focus: rec.focus, ui: { ...rec.ui } };
+  const snap: PosSnapshot = { at: Date.now(), path: rec.path, y, scrollers, focus: rec.focus, ui: { ...rec.ui } };
+  if (run && run.rec === rec && !landed(run)) {
+    // left again before the place was back: what is waiting stays as it is
+    snap.focus = run.focusKey ?? snap.focus;
+    if (rec.snap?.item !== undefined) snap.item = rec.snap.item;
+    if (rec.snap?.top !== undefined) snap.top = rec.snap.top;
+  } else if (rec.focus) {
+    const el = controlOf(rec.focus);
+    const item = el?.getAttribute('data-testid');
+    if (item) snap.item = item;
+    if (el && deps?.current() === rec.focus) snap.top = topOf(el);
+  }
+  return snap;
 }
 
 /** the page on screen is being left but the new visit has not committed yet: a cross-fade holds the location change until the new
@@ -163,6 +184,7 @@ function flush(): void {
   const prev = store.get(histKey(cur.key));
   if (prev && sameSnapshot(prev, snap)) {
     prev.at = snap.at; // unchanged: just keep it fresh
+    prev.top = snap.top;
   } else {
     store.put(histKey(cur.key), snap);
   }
@@ -329,10 +351,14 @@ export function prepareRoute(locKey: string, path: string, navType: 'POP' | 'PUS
 interface Run {
   rec: Rec;
   t0: number;
+  /** when the page came on screen (t0 moves on while the page has nothing to show yet) */
+  start: number;
   progress: { y: boolean; scrollers: Set<string>; focus: boolean };
   timer: number;
   presses: number;
   focusKey: string | null;
+  /** the ring has been back on its place (see landed) */
+  there?: boolean;
   /** the key the restore moved focus to, and when (the engine takes focus a tick later, so the restore waits to see it land) */
   applied: string | null;
   appliedAt: number;
@@ -353,15 +379,22 @@ export function commitRoute(locKey: string): boolean {
   cur = rec;
   target = rec;
   leaving = 0;
+  comingAt = null;
   // the page replaced its own URL (search text, a filter) while it was being restored: the same visit goes on
   if (run && run.rec === prev && prev.path === rec.path && rec.snap === prev.snap) {
     run.rec = rec;
     return true;
   }
-  endRun();
+  if (!rec.snap?.focus) held = []; // (they were for a page that did not come)
+  if (run) {
+    const waiting = held;
+    held = [];
+    endRun();
+    held = waiting;
+  }
   if (!rec.snap || !deps) return false;
   const snap = rec.snap;
-  run = { rec, t0: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0, h: 0, hAt: performance.now() };
+  run = { rec, t0: performance.now(), start: performance.now(), progress: { y: false, scrollers: new Set(), focus: false }, timer: 0, presses: input, focusKey: snap.focus, applied: null, appliedAt: 0, h: 0, hAt: performance.now() };
   if (snap.focus) deps.setRestoring(snap.focus);
   document.documentElement.classList.add('restoring'); // no scroll anchoring meanwhile: lanes mounting above would drag the restored y with them
   step();
@@ -374,11 +407,104 @@ function endRun(clearBlock = true): void {
   clearTimeout(run.timer);
   const r = run;
   run = null;
+  const presses = held;
+  held = [];
   // keep anchoring off a while longer: lanes above the target keep mounting after the focus has landed
   clearTimeout(anchorTimer);
   anchorTimer = window.setTimeout(() => { if (!run) document.documentElement.classList.remove('restoring'); }, 2500);
   if (clearBlock && r.focusKey && deps) deps.setRestoring(null, r.applied);
+  if (presses.length) deps?.replay(presses);
 }
+
+/** the cursor is back where it was (the engine takes the focus a tick after it is told to). It stays so: a press made from there moves the ring on
+ *  before the next step has looked, and the OK that follows must not be taken for one made too early (it was lost on a slow TV). */
+const landed = (r: Run): boolean => (r.there ||= r.progress.focus && r.applied !== null && deps?.current() === r.applied);
+
+/** arrow presses made after Back and before the place was there: a slow TV needs a moment, and the press used to end the restore, which left
+ *  the person at the top of the page with only some of its rows moved (26 Dec 2026). They are made from the remembered place once it is back. */
+let held: KeyboardEvent[] = [];
+const HELD_MAX = 10;
+/** Back was pressed and the page it leads to has a place to return to, but is not on screen yet (up to ~0.7 s, longer on a slow TV): a press
+ *  now is about that page, not the one going away */
+let comingAt: number | null = null;
+const coming = (): boolean => comingAt !== null && performance.now() - comingAt < LEAVING_MAX_MS;
+function holdPress(e: KeyboardEvent): void {
+  const r = run;
+  if (!coming() && (!r || r.rec !== cur || !r.focusKey || landed(r))) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const arrow = e.key.startsWith('Arrow');
+  if (!arrow && e.key !== 'Enter' && e.keyCode !== 23) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t.isContentEditable || t.closest?.('.modal'))) return;
+  // (OK is dropped: there is nothing under the ring yet that the person could have meant)
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  document.documentElement.classList.add('kbd');
+  if (arrow && !e.repeat && held.length < HELD_MAX) held.push(e);
+}
+
+/** the restore stops before the page was scrolled back: rows further down must not take their old sideways places on a page that is at its top */
+function giveUp(r: Run): void {
+  if (!r.progress.y) for (const id of [...r.rec.mem.keys()]) if (!r.progress.scrollers.has(id)) r.rec.mem.delete(id);
+  r.rec.pendingY = null;
+  endRun();
+}
+
+/** Back on its card: the server's newer answer can still put rows above it (a Continue Watching row the film just made) or titles before it in its
+ *  own row. A TV has no scroll anchoring of its own, and a control is known by its place in the row, so the ring would slide to a neighbour and off
+ *  the screen. Until the person does something the ring stays on its title, and the title where it was on the screen. */
+const KEEP_MS = 15_000;
+function keepOnScreen(rec: Rec, focus: string, item: string | undefined, top: number, presses: number): void {
+  const main = document.getElementById('main');
+  if (!main) return;
+  let key = focus;
+  let y = window.scrollY;
+  let h = document.documentElement.scrollHeight;
+  const t0 = performance.now();
+  // a scroll that is neither ours nor the page getting shorter is the person's (Page Down, the scroll bar, a script): the page is theirs from then
+  // on. The ring's own reveal may still move it in the first moments.
+  const theirs = (): boolean => {
+    const now = window.scrollY;
+    const tall = document.documentElement.scrollHeight;
+    const moved = performance.now() - t0 > 600 && Math.abs(now - y) > 2 && tall >= h;
+    y = now;
+    h = tall;
+    return moved;
+  };
+  const scrolled = () => void (theirs() && stop());
+  const check = () => {
+    // (asked here too: rows can arrive between the scroll and its event)
+    if (theirs() || cur !== rec || input !== presses || leaving || deps?.current() !== key) return stop();
+    const now = whereNow(key, item);
+    if (now !== key && deps.exists(now)) deps.focus((key = now));
+    const card = controlOf(key);
+    if (!card) return stop();
+    const off = topOf(card) - top;
+    if (Math.abs(off) <= 16) return; // (the card's own lift)
+    window.scrollTo(0, Math.max(0, window.scrollY + off));
+    y = window.scrollY;
+  };
+  const ro = new ResizeObserver(check);
+  const mo = new MutationObserver(check);
+  const t = setTimeout(() => stop(), KEEP_MS);
+  const stop = () => (clearTimeout(t), ro.disconnect(), mo.disconnect(), window.removeEventListener('scroll', scrolled));
+  window.addEventListener('scroll', scrolled, { passive: true });
+  ro.observe(main);
+  // (its row only: a title that came in before it moves every key along without changing the page's height)
+  const row = controlOf(key)?.closest('[data-row-id]');
+  if (row && item) mo.observe(row, { subtree: true, childList: true, attributeFilter: ['data-fk', 'data-testid'] });
+}
+
+/** the key the remembered title has now: a list that changed meanwhile has it at another place */
+function whereNow(key: string, item: string | undefined): string {
+  const prefix = item && listPrefix(key);
+  if (!prefix || controlOf(key)?.getAttribute('data-testid') === item) return key;
+  const list = Array.from(document.querySelectorAll<HTMLElement>('#main [data-fk]'), (n) => ({ key: n.getAttribute('data-fk')!, item: n.getAttribute('data-testid') }));
+  return followItem(key, item, list.filter((x) => listPrefix(x.key) === prefix));
+}
+
+/** the page has nothing of its own to show yet */
+const pageLoading = (): boolean => !!document.querySelector('#main [data-testid="spinner"], #main .catalog-skeleton') || !document.querySelector('#main .page, #main [data-fk]');
 
 function step(): void {
   const r = run;
@@ -386,11 +512,13 @@ function step(): void {
   if (r.rec !== cur) return endRun();
   if (input !== r.presses) {
     // the user moved: their focus and scroll win
-    r.rec.pendingY = null;
-    return endRun();
+    return giveUp(r);
   }
-  const snap = r.rec.snap as PosSnapshot;
+  let snap = r.rec.snap as PosSnapshot;
+  if (pageLoading() && performance.now() - r.start < RESTORE_LOADING_MS) r.t0 = performance.now();
   const elapsed = performance.now() - r.t0;
+  if (held.length && elapsed > RESTORE_HOLD_MS && !landed(r)) return giveUp(r);
+  if (snap.focus && !r.progress.focus) snap = { ...snap, focus: whereNow(snap.focus, snap.item) };
   const els = collectScrollers();
   const height = document.documentElement.scrollHeight;
   if (height !== r.h) {
@@ -439,6 +567,14 @@ function step(): void {
     if (deps.current() !== plan.focus) deps.focus(plan.focus);
   }
   // done once the focus has actually landed (or after 400 ms): the page's own initial focus stands down until then
+  if (landed(r)) {
+    if (held.length) return endRun(); // the presses that waited go on from here
+    const sameTitle = !snap.item || controlOf(r.applied!)?.getAttribute('data-testid') === snap.item; // (gone from its row: a neighbour has the ring)
+    if (snap.top !== undefined && sameTitle && plan.done && typeof ResizeObserver !== 'undefined') {
+      endRun();
+      return keepOnScreen(r.rec, r.applied!, snap.item, snap.top, r.presses);
+    }
+  }
   const landing = r.applied !== null && deps.current() !== r.applied && performance.now() - r.appliedAt < 400;
   if (plan.done && !landing) {
     // lanes above the target can still be growing / shrinking after the position was reached: hold the remembered y until the height has been quiet for 600 ms (max 4 s)
@@ -519,11 +655,25 @@ export function rememberedUi<T extends UiVal>(name: string, init: T): T {
 
 // ---------------------------------------------------------------------------------------------- install
 
+/** Answers a page fetched itself, kept so Back finds the same list in place: a list that has to be asked for again comes back short (its first page
+ *  only) or late, and there is no place to return to in it. Only a visit that is being put back reads them; a page opened anew asks. */
+const kept = new Map<string, unknown>();
+const KEPT_MAX = 10;
+export function keepForBack(key: string, value: unknown): void {
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value as string);
+}
+export function keptForBack<T>(key: string): T | undefined {
+  return target.snap ? (kept.get(key) as T | undefined) : undefined;
+}
+
 /** forget every stored position (another profile signed in); the visit on screen keeps working */
 export function resetPositions(): void {
   clearTimeout(timer);
   timer = 0;
   store.clear();
+  kept.clear();
   for (const k of [...recs.keys()]) if (recs.get(k) !== cur && recs.get(k) !== target) recs.delete(k);
   dirtyPersist = true;
   persist();
@@ -556,12 +706,25 @@ export function installPositionMemory(d: RestoreDeps): void {
     }
     return push.apply(this, args);
   };
-  window.addEventListener('popstate', () => { try { clearTimeout(timer); flush(); } catch { /* ignore */ } }, { capture: true });
+  window.addEventListener('popstate', (e) => {
+    try {
+      clearTimeout(timer);
+      flush();
+      // (the page the app was opened on has no key of its own: the router calls it 'default')
+      const key = (e.state as { key?: string } | null)?.key ?? 'default';
+      held = [];
+      comingAt = store.get(histKey(key))?.focus ? performance.now() : null;
+    } catch {
+      /* ignore */
+    }
+  }, { capture: true });
   const save = () => { try { clearTimeout(timer); flush(); persist(); } catch { /* ignore */ } };
   window.addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && save());
   // persisted only now and then (at most every 5 s) and when the page goes away
   setInterval(persist, 5000);
+  // an arrow or OK before the place is back waits for it (registered before the app's other key handlers, so none of them sees it)
+  window.addEventListener('keydown', holdPress, true);
   // the user's own input ends a restore in progress
   const bump = () => void input++;
   window.addEventListener('keydown', (e) => (e.key.startsWith('Arrow') || e.key === 'Enter') && bump(), { capture: true, passive: true });

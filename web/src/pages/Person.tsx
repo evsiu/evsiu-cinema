@@ -5,6 +5,8 @@ import { isOnNas } from '../../../shared/filters';
 import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
 import { PersonAura } from '../components/PersonAura';
+import { loadPage, peekPage } from '../data/pages';
+import { usePageState, usePageStateOf } from '../nav/restore';
 import { MoreOnScroll } from '../components/MoreOnScroll';
 import { Art, AvailabilityMark, posterMarkShown, shownAvailability, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
@@ -63,13 +65,18 @@ function PersonView({ p }: { p: Person }) {
   const chips = useMemo(() => (headChip ? [headChip, ...scoped.chips.filter((c) => c.key !== headChip.key)] : scoped.chips), [scoped, headChip]);
 
   const [chip, setChip] = useState<RoleChip | 'all'>(() => (roleParam && (everything ? all : lib).some((c) => c.cls.chip === roleParam) ? roleParam : 'all'));
-  const [sort, setSort] = useState<CreditSort>('newest');
-  const [kind, setKind] = useState<'movie' | 'show' | undefined>();
-  const [decade, setDecade] = useState<number | undefined>();
-  const [genre, setGenre] = useState<string | undefined>();
-  const [text, setText] = useState('');
+  const [sort, setSort] = usePageStateOf<CreditSort>('sort', 'newest', true);
+  // what was picked is remembered with the visit: Back from a title is back to the same list, as far down as it had been opened
+  const [kindV, setKindV] = usePageStateOf<'movie' | 'show' | null>('kind', null, true);
+  const [decadeV, setDecadeV] = usePageStateOf<number | null>('decade', null, true);
+  const [genreV, setGenreV] = usePageStateOf<string | null>('genre', null, true);
+  const [kind, decade, genre] = [kindV ?? undefined, decadeV ?? undefined, genreV ?? undefined];
+  const setKind = (v: 'movie' | 'show' | undefined) => setKindV(v ?? null);
+  const setDecade = (v: number | undefined) => setDecadeV(v ?? null);
+  const setGenre = (v: string | undefined) => setGenreV(v ?? null);
+  const [text, setText] = usePageState('text', '', true);
   const [finding, setFinding] = useState(false);
-  const [limit, setLimit] = useState(PAGE);
+  const [limit, setLimit] = usePageState('limit', PAGE, true);
   const [bioOpen, setBioOpen] = useState(false);
   const findRef = useRef<HTMLInputElement>(null);
 
@@ -114,11 +121,11 @@ function PersonView({ p }: { p: Person }) {
     const seen = new Set<string>();
     return all.filter((c) => (c.title.user?.inMyList || c.title.user?.played || (c.title.user?.progress ?? 0) > 0) && !seen.has(c.title.id) && (seen.add(c.title.id), true)).slice(0, 12);
   }, [all]);
-  const [collab, setCollab] = useState<PersonCollaborator[]>([]);
+  const [collab, setCollab] = useState<PersonCollaborator[]>(() => peekPage<PersonCollaborator[]>(`collab:${p.id}`)?.data ?? []);
   useEffect(() => {
     let on = true;
     // after the page has painted: the NAS titles' casts are read to find who turns up next to this person
-    const t = setTimeout(() => void source.getPersonCollaborators(p.id).then((c) => on && setCollab(c)).catch(() => undefined), 50);
+    const t = setTimeout(() => void loadPage(`collab:${p.id}`, () => source.getPersonCollaborators(p.id)).then((c) => on && setCollab(c)).catch(() => undefined), 50);
     return () => {
       on = false;
       clearTimeout(t);
