@@ -36,6 +36,8 @@ html.kbd .btn-capsule.is-unavailable.is-focused {
   transform: none;
   box-shadow: 0 0 0 3px var(--ink) !important;
 }
+/* a tile already lifts and glows: no white frame around it */
+html .card.is-unavailable.is-focused { box-shadow: none !important; }
 .card.is-unavailable .card-art,
 .card.is-unavailable .land-scrim {
   filter: saturate(0.55) brightness(0.8);
