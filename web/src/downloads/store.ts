@@ -47,6 +47,8 @@ export interface MetaStore {
 export interface FileStore {
   put(id: string, name: string, body: ArrayBuffer | string, type: string): Promise<void>;
   has(id: string, name: string): Promise<boolean>;
+  /** every file this copy has here, read in one go (asking for 2,000 pieces one by one takes seconds on a phone) */
+  names(id: string): Promise<Set<string>>;
   removeAll(id: string): Promise<void>;
   /** the copies that have files here */
   ids?(): Promise<string[]>;
@@ -118,10 +120,16 @@ export class CacheFiles implements FileStore {
     const c = await caches.open(DL_CACHE);
     return !!(await c.match(dlUrl(id, name)));
   }
+  async names(id: string) {
+    const prefix = dlUrl(id, '');
+    const c = await caches.open(DL_CACHE);
+    return new Set((await c.keys()).map((k) => new URL(k.url).pathname).filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length)));
+  }
   async removeAll(id: string) {
     const c = await caches.open(DL_CACHE);
-    const prefix = dlUrl(id, '');
-    for (const k of await c.keys()) if (new URL(k.url).pathname.startsWith(prefix)) await c.delete(k);
+    const names = [...(await this.names(id))];
+    // many at a time (a film is ~2,000 pieces), but not all at once: that would hold up everything else the browser stores
+    for (let i = 0; i < names.length; i += 50) await Promise.all(names.slice(i, i + 50).map((n) => c.delete(dlUrl(id, n))));
   }
   async ids() {
     const c = await caches.open(DL_CACHE);
@@ -148,6 +156,9 @@ export class MemoryFiles implements FileStore {
   }
   async has(id: string, name: string) {
     return this.files.has(`${id}/${name}`);
+  }
+  async names(id: string) {
+    return new Set([...this.files.keys()].filter((k) => k.startsWith(`${id}/`)).map((k) => k.slice(id.length + 1)));
   }
   async removeAll(id: string) {
     for (const k of [...this.files.keys()]) if (k.startsWith(`${id}/`)) this.files.delete(k);

@@ -314,7 +314,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
     // the waiting ones first, so the next episode doesn't start while this one is being removed
     const waiting = keys.length - mine.filter((d) => d.status === 'downloading' || d.status === 'queued').length;
     if (keys.length) await getQueue(source).cancel(keys);
-    for (const d of mine) await e.remove(d.rec.id);
+    await Promise.all(mine.map((d) => e.remove(d.rec.id)));
     toast(sum.working ? (waiting + mine.length > 1 ? 'Downloads cancelled' : 'Download cancelled') : mine.length > 1 ? `${mine.length} downloads removed` : 'Download removed', 'ok');
   };
   // what downloads may still use: the browser's figure less the reserve this app always leaves free (the same number the guard uses)

@@ -1,7 +1,7 @@
 // What PrepareView asks of the swarm (web/src/fx/prepareFx.ts) and that the production forms (check2, glyph set) are in the fx chunk without the lab file.
 import { describe, expect, it } from 'vitest';
 import { FORMS } from '../../web/src/fx/swarmFx';
-import { FX_MIN_PX, flashSeq, prepareFx, type PrepareFxIn } from '../../web/src/fx/prepareFx';
+import { FX_MIN_PX, flashSeq, prepareFx, type PrepareFxIn, tickTooSlow } from '../../web/src/fx/prepareFx';
 
 const base: PrepareFxIn = { size: 700, ready: false, failed: false, noRelease: false, notOut: false, cancelling: false, paused: false, offline: false, retries: 0, still: false };
 const fx = (o: Partial<PrepareFxIn> = {}) => prepareFx({ ...base, ...o })!;
@@ -58,5 +58,14 @@ describe('persistent failure: the swarm forms the error glyph, no spikes', () =>
     let P!: ReturnType<SwarmEngineFx['step']>;
     for (let i = 0; i < 200; i++) P = eng.step(1 / 30, { ...IDLE_INPUT, progress: 0.5, motion: 'still', err: 1, errKind: 'fatal', glyph: 'g:exclaim' } as SwarmInputFx);
     expect(P.ring).toBeGreaterThan(0.5);
+  });
+});
+
+describe('a tick the device cannot draw', () => {
+  it('is not waited for below 10 frames a second; a TV at 24 to 30 is, also with a third of a second lost to starting the film', () => {
+    expect(tickTooSlow(5)).toBe(true); // Samsung's 2022 browser on a machine without a graphics chip
+    expect(tickTooSlow(9)).toBe(true);
+    expect(tickTooSlow(16)).toBe(false); // 24 a second, a third of it lost
+    expect(tickTooSlow(60)).toBe(false);
   });
 });
