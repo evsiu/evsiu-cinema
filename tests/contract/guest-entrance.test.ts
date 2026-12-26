@@ -124,8 +124,8 @@ describe('guest entrance: watch-party link', () => {
     expect(link.statusCode, link.body).toBe(200);
     const ticket = String(link.json().url).split('/party/')[1];
     expect(ticket).toBeTruthy();
-    // a tampered ticket is refused
-    expect((await g('/api/together/party', { method: 'POST', sid: guest, body: { ticket: ticket.slice(0, -2) + 'xx' } })).status).toBe(410);
+    // a tampered ticket is refused (always a different last character: a fixed ending is the real one now and then)
+    expect((await g('/api/together/party', { method: 'POST', sid: guest, body: { ticket: ticket.slice(0, -1) + (ticket.endsWith('x') ? 'y' : 'x') } })).status).toBe(410);
     const open = await g('/api/together/party', { method: 'POST', sid: guest, body: { ticket } });
     expect(open.status).toBe(200);
     expect(open.json).toEqual({ groupId: 'g1', path: '/play/tmdb-movie-900001?episode=e1' });

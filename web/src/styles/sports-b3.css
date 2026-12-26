@@ -93,6 +93,8 @@ html.layout-tv .b3-counts { font-size: max(1.4rem, var(--tv-lab)); }
 .b3-cr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .7rem; min-height: 2.6rem; }
 .b3-cr b { font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b3-cr strong { font-size: 2rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.b3-on { font-size: max(14px, .85rem); font-weight: 400; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.layout-tv .b3-on { font-size: max(1.4rem, var(--tv-lab)); }
 .b3-cr.dim b, .b3-cr.dim strong { opacity: .6; }
 .b3-cols { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 2rem var(--b3-gap); align-items: start; }
 .b3-mine, .b3-news { min-width: 0; }

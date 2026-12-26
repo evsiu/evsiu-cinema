@@ -35,6 +35,7 @@ import { usePageState, usePageStateOf } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 import { useLiveRefresh } from './useLiveRefresh';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 
 // four tabs at most (the TV rule): Scores carries what used to be the Overview (featured game, today, standings, Watch)
@@ -298,7 +299,7 @@ function LeagueBody({ league }: { league: League }) {
               <li key={g.id}>
                 <Focusable as="div" className="lg-pl-row" onEnter={() => nav(`/sports/game/${encodeURIComponent(league.id)}/${encodeURIComponent(g.id)}`)} testId={`pill-game-${g.id}`} label={g.sides ? `${g.sides[0].name} versus ${g.sides[1].name}` : g.name}>
                   <span className="lg-pl-t">{leadStat(g)}</span>
-                  <span className={`lg-pl-s${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'pre' ? new Date(g.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Final'}</span>
+                  <span className={`lg-pl-s${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' ? (hide ? 'Live' : g.detail) : g.state === 'pre' ? new Date(g.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Final'}{airsOn(g) ? ` · ${airsOn(g)}` : ''}</span>
                 </Focusable>
               </li>
             ))}

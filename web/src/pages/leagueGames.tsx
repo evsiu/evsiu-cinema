@@ -21,6 +21,7 @@ import { buildGameList, gameActions, gamesWindow, localDay, type GameAction, typ
 import type { League, SportGame } from '../../../shared/sports';
 import type { LiveChannel } from '../../../shared/types';
 import { WatchReplay } from './WatchReplay';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 import { addDays, Badge, ymd } from './sportsHub';
 import { SkeletonRows } from './sportsLive';
@@ -60,7 +61,7 @@ function Row({ r, hide, now, open, onEnter, onFocused }: { r: GameRow; hide: boo
         {/* (a phone shows the tag's dot only: the row's label says it) */}
         {recorded ? <em className="gl-tag rec"><span>Recorded</span></em> : recording ? <em className="gl-tag rec live"><span>Recording</span></em> : rec?.kind === 'timer' ? <em className="gl-tag set"><span>Set to record</span></em> : null}
         <span className="gl-sub">
-          {g.state === 'in' ? (hide ? g.broadcast ?? 'Live' : [g.detail, g.broadcast].filter(Boolean).join(' · ')) : g.state === 'post' ? (recorded ? (hide ? '' : g.detail) : hide ? 'Final' : g.detail) : soon > 0 && soon < 120 ? `in ${soon < 60 ? `${soon} min` : '1 h'}${g.broadcast ? ` · ${g.broadcast}` : ''}` : g.broadcast ?? ''}
+          {g.state === 'in' ? (hide ? airsOn(g) ?? 'Live' : [g.detail, airsOn(g)].filter(Boolean).join(' · ')) : g.state === 'post' ? (recorded ? (hide ? '' : g.detail) : hide ? 'Final' : g.detail) : soon > 0 && soon < 120 ? `in ${soon < 60 ? `${soon} min` : '1 h'}${airsOn(g) ? ` · ${airsOn(g)}` : ''}` : airsOn(g) ?? ''}
         </span>
       </span>
     </Focusable>
