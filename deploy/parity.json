@@ -1,0 +1,232 @@
+{
+ "about": "Every setting Edison's server and a friend's (deploy/home) share or differ in. PARITY.md explains it; tests/unit/server-parity.test.ts and deploy/truenas/settings-dump.py --check read it. No keys, addresses or names in here: this repository is public.",
+ "settings": {
+  "arrTuning.viaApp": {
+   "live": [],
+   "edison": true
+  },
+  "arrTuning.redownloadFailed": {
+   "live": [
+    [
+     "radarr",
+     "config/downloadclient",
+     "autoRedownloadFailed"
+    ],
+    [
+     "sonarr",
+     "config/downloadclient",
+     "autoRedownloadFailed"
+    ]
+   ],
+   "edison": false
+  },
+  "arrTuning.mediaInfo": {
+   "live": [
+    [
+     "radarr",
+     "config/mediamanagement",
+     "enableMediaInfo"
+    ],
+    [
+     "sonarr",
+     "config/mediamanagement",
+     "enableMediaInfo"
+    ]
+   ],
+   "edison": false
+  },
+  "arrTuning.extraFiles": {
+   "live": [
+    [
+     "radarr",
+     "config/mediamanagement",
+     "importExtraFiles"
+    ],
+    [
+     "sonarr",
+     "config/mediamanagement",
+     "importExtraFiles"
+    ]
+   ],
+   "edison": false
+  },
+  "arrTuning.rssSyncMinutes": {
+   "live": [
+    [
+     "radarr",
+     "config/indexer",
+     "rssSyncInterval"
+    ],
+    [
+     "sonarr",
+     "config/indexer",
+     "rssSyncInterval"
+    ]
+   ],
+   "edison": 0
+  },
+  "jellyfin.remoteBitrateMbps": {
+   "live": [
+    [
+     "jellyfin",
+     "configuration",
+     "RemoteClientBitrateLimit"
+    ]
+   ],
+   "edison": 0
+  },
+  "jellyfin.transcodePath": {
+   "live": [
+    [
+     "jellyfin",
+     "encoding",
+     "TranscodingTempPath"
+    ]
+   ],
+   "edison": "/cache/transcodes"
+  },
+  "jellyfin.realtimeMonitor": {
+   "live": [],
+   "edison": true
+  },
+  "seerr.applicationTitle": {
+   "live": [],
+   "edison": "Requests"
+  },
+  "seerr.applicationUrl": {
+   "live": [],
+   "edison": ""
+  },
+  "seerr.quotas.movie.limit": {
+   "live": [
+    [
+     "seerr",
+     "main",
+     "defaultQuotas",
+     "movie",
+     "quotaLimit"
+    ]
+   ],
+   "edison": 0
+  },
+  "seerr.quotas.tv.limit": {
+   "live": [
+    [
+     "seerr",
+     "main",
+     "defaultQuotas",
+     "tv",
+     "quotaLimit"
+    ]
+   ],
+   "edison": 0
+  },
+  "seerr.region": {
+   "live": [
+    [
+     "seerr",
+     "main",
+     "discoverRegion"
+    ]
+   ],
+   "edison": ""
+  },
+  "seerr.syncEnabled": {
+   "live": [],
+   "edison": false
+  },
+  "bazarr.languages": {
+   "live": [],
+   "edison": "see deploy/truenas/bazarr-languages.py"
+  },
+  "bazarr.everyLanguage": {
+   "live": [],
+   "edison": true
+  },
+  "bazarr.providers": {
+   "live": [],
+   "edison": "the same, plus embeddedsubtitles",
+   "why": "embeddedsubtitles reads a whole film through Usenet to find its subtitles: too much for a friend's line; the app reads those tracks itself"
+  }
+ },
+ "profiles": {
+  "edison": {
+   "radarr": [
+    "Best available (4K first)"
+   ],
+   "sonarr": [
+    "Best available (4K first)",
+    "Best available (anime)"
+   ]
+  }
+ },
+ "appEnv": {
+  "VERIFY_MODE": {
+   "edison": "on"
+  },
+  "VERIFY_GRACE_MIN": {
+   "edison": "60"
+  },
+  "MOVIE_SEARCH_OWNER": {
+   "edison": "app"
+  },
+  "SEERR_WITHDRAW_ON_CANCEL": {
+   "edison": "on"
+  },
+  "DOWNLOAD_UNSTARTED_DAYS": {
+   "edison": "30"
+  },
+  "INDEXER_CAP_RESOLVE": {
+   "edison": "525"
+  },
+  "AUDIO_REQUESTS": {
+   "edison": "on"
+  },
+  "IPTV_ORG": {
+   "edison": "on"
+  },
+  "MEM_FLOOR_GB": {
+   "edison": "6",
+   "why": "sized to the computer's memory: Edison's has 96 GB"
+  },
+  "HEADSTORE_GB": {
+   "why": "sized to the disk: the storage plan in Settings > Setup"
+  },
+  "VFS_CACHE_MAX_GB": {
+   "why": "sized to the disk: the storage plan in Settings > Setup"
+  },
+  "USENET_CONNECTIONS": {
+   "why": "what the owner's Usenet plan allows"
+  }
+ },
+ "onlyEdison": {
+  "EGRESS_PROXY": "Edison's VPN container. A friend has none, and the app goes out directly",
+  "EGRESS_DIRECT_HOSTS": "Edison's VPN container. A friend has none, and the app goes out directly",
+  "PREVIEW_PROXY": "Edison's VPN container. A friend has none, and the app goes out directly",
+  "IPTV_RESTREAMS": "re-streamed channels need that VPN; without one they stay hidden",
+  "IPTV_SELF_URL": "where Jellyfin finds the app; on a friend's stack that is the container name, the default",
+  "CF_ACCESS_AUD": "Edison's own web address and its Cloudflare sign-in",
+  "CF_ACCESS_TEAM_DOMAIN": "Edison's own web address and its Cloudflare sign-in",
+  "CF_ACCESS_CERTS_URL": "Edison's own web address and its Cloudflare sign-in",
+  "TUNNEL_HOSTS": "Edison's own web address and its Cloudflare sign-in",
+  "TUNNEL_STREAMING": "Edison's own web address and its Cloudflare sign-in",
+  "REQUIRE_ACCESS_ON_TUNNEL": "Edison's own web address and its Cloudflare sign-in",
+  "ENFORCE_2FA": "Edison's own web address and its Cloudflare sign-in",
+  "REQUIRE_ADMIN_2FA": "Edison's own web address and its Cloudflare sign-in",
+  "GUEST_URL": "Edison's own web address for guests",
+  "GUEST_PORT": "Edison's own web address for guests",
+  "NNTP_EXTRA_PROVIDERS": "a second Usenet account; a friend adds one in Settings > Setup",
+  "NTFY_URL": "Edison's own phone notifications",
+  "NTFY_TOPIC": "Edison's own phone notifications",
+  "NTFY_TOKEN": "Edison's own phone notifications",
+  "HEADSTORE_PINNED_DIR": "openings kept in memory: needs far more memory than a friend's computer can spare",
+  "HEADSTORE_PINNED_GB": "openings kept in memory: needs far more memory than a friend's computer can spare",
+  "STATE_BACKUP_KEEP": "30 days of backups instead of 14: disk space",
+  "MAINTAINERR_URL": "Maintainerr is not part of a friend's stack: the app's own clean-up does that work",
+  "MAINTAINERR_API_KEY": "Maintainerr is not part of a friend's stack: the app's own clean-up does that work",
+  "WARM_PATH_MAP": "folder names and addresses of Edison's server",
+  "ALTMOUNT_PATH_MAP": "folder names and addresses of Edison's server",
+  "NAS_IP": "folder names and addresses of Edison's server",
+  "JF_TRANSCODES": "left over from a test (14 Dec 2026), unused"
+ }
+}

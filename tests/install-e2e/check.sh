@@ -22,6 +22,16 @@ done
 curl -fsS -m 10 "http://$ip:$port/healthz" | grep -q '"ok":true' && ok "the app answers at http://$ip:$port" || no "the app doesn't answer at http://$ip:$port"
 curl -fsS -m 10 "http://$ip:$port/" | grep -qi '<div id="root"' && ok "the web app loads" || no "the web app doesn't load"
 
+# Radarr and Sonarr work through the app: they test the connection when it is saved, so what is listed here answered
+for a in radarr:7878:RADARR_API_KEY sonarr:8989:SONARR_API_KEY; do
+  IFS=: read -r n p k <<<"$a"
+  # in the container: these ports aren't open to the network on every install
+  arr() { docker exec "$n" curl -fsS -m 20 -H "X-Api-Key: $(v "$k")" "http://127.0.0.1:$p/api/v3/$1"; }
+  arr downloadclient | tr -d ' \n' | grep -q '"value":"/api/hooks/sab"' && ok "$n downloads through the app" || no "$n doesn't download through the app"
+  arr notification | tr -d ' \n' | grep -q '"name":"evsiu-media"' && ok "$n tells the app about new files" || no "$n doesn't tell the app about new files"
+done
+docker exec evsiu-cinema sh -c 'ls /altmount >/dev/null && ls /rclone-cache >/dev/null' && ok "the app can read AltMount's and rclone's notes" || no "the app can't read AltMount's or rclone's notes"
+
 # a 20 s 10-bit HEVC film with 5.1 sound: a browser can't play it as it is, so Jellyfin has to convert it
 jf=http://127.0.0.1:8096 key=$(v JELLYFIN_API_KEY)
 film="$data/media/movies/Install Check (2020)"
