@@ -51,8 +51,9 @@ Back up two things: your data folder (`/opt/evsiu/data` unless you picked anothe
 
 ## A Windows PC as the server
 
-- **After a restart, sign in once.** It starts by itself then. Until someone signs in, it's off.
-- **Keep the PC awake.** It can't play anything while it sleeps.
+- **You can turn the PC off at night.** In the morning, turn it on and sign in with the Windows account you installed it with. The
+  server starts by itself; give it a few minutes. Until you sign in, it's off.
+- **Keep the PC awake while people watch.** It can't play anything while it sleeps. After sleep it carries on by itself.
 - **The processor converts video**, not the graphics card, so fewer people can watch at once than on Linux.
 
 ### Move it to another drive

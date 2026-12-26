@@ -1,6 +1,7 @@
 // Seamless updates for a long-lived SPA tab or TV app: when the server ships a new build (a different hashed entry
 // script in index.html), reload at the next quiet moment — a route change while nothing is playing — instead of
 // running stale code until someone thinks to refresh. Packaged/file:// shells (Tizen, webOS) are left alone.
+import { whenServerAnswers } from './reach';
 import type { BuildReport, ConfigResponse } from '../../../shared/api';
 declare const __BUILD_TIME__: string | undefined; // injected by vite (web/vite.config.ts); not defined under vitest
 declare const __BUILD_SHA__: string | undefined;
@@ -161,9 +162,19 @@ export function recoverFromStaleChunk(): boolean {
     return false;
   }
   // never in the middle of a film
-  if (document.querySelector('[data-testid="video-player"]')) return false;
-  console.info('[evsiu] a script did not load; reloading');
-  location.reload();
+  const playing = () => !!document.querySelector('[data-testid="video-player"]');
+  if (playing()) return false;
+  // a reload while the server is down or hangs ends on the browser's own error page, which never comes back by itself: wait for the server
+  void whenServerAnswers().then(() => {
+    if (playing()) return;
+    try {
+      sessionStorage.setItem(KEY, String(Date.now()));
+    } catch {
+      /* storage blocked: the mark above stands */
+    }
+    console.info('[evsiu] a script did not load; reloading');
+    location.reload();
+  });
   return true;
 }
 

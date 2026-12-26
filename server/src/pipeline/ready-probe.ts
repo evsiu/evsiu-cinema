@@ -50,6 +50,8 @@ export interface ReadyProbeDeps {
   audit?: AuditSink;
   log?: (msg: string, detail?: Record<string, unknown>) => void;
   now?: () => number;
+  /** the file's real details against its label (label-check.ts): a reason to refuse it, or null */
+  label?: (f: LibFile) => Promise<string | null>;
   /** a file just passed: queue its byte-level check against the release's PAR2 (integrity.ts), which runs in the background */
   afterOk?: (f: LibFile) => void;
 }
@@ -134,6 +136,10 @@ export class ReadyProbe {
         ]);
       } catch (e) {
         pr = { ok: false, soft: true, reason: String(e).slice(0, 80) };
+      }
+      if (pr.ok && !pr.skipped && this.d.label) {
+        const wrong = await Promise.race([this.d.label(f), new Promise<null>((r) => setTimeout(() => r(null), 3000).unref?.())]).catch(() => null);
+        if (wrong) pr = { ok: false, reason: wrong };
       }
       const ms = this.now() - t0;
       const item = `${q.kind}:${q.tmdbId}:${q.season ?? ''}:${q.episode ?? ''}`;
