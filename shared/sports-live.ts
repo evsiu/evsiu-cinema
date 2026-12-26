@@ -1,5 +1,6 @@
 // Sports pulse (design pass): which game to feature, how to say "starts in…", team-colour accents. Pure, unit tested
 // in tests/unit/sports-live.test.ts.
+import { airsOn } from './networks';
 import { channelForBroadcast, teamKey, type SportGame, type SportSide } from './sports';
 import type { LiveChannel } from './types';
 import { fmtDate } from './date-format';
@@ -97,7 +98,7 @@ export function stageItems(onNow: { c: LiveChannel; p?: { title: string; isSport
     if (ch && !used.has(ch.id)) {
       used.add(ch.id);
       withFeed.push({ id: `g:${a.league}:${g.id}`, channel: ch, game: a, title, sub: `${ch.number} · ${ch.name}` });
-    } else if (!ch) noFeed.push({ id: `g:${a.league}:${g.id}`, game: a, title, sub: g.broadcast ? `${g.broadcast}, not on your channels` : 'Not on your channels' });
+    } else if (!ch) noFeed.push({ id: `g:${a.league}:${g.id}`, game: a, title, sub: airsOn(g) ? `On ${airsOn(g)}, not on your channels` : 'Not on your channels' });
   }
   const chans: StageItem[] = [];
   for (const x of onNow) {

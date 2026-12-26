@@ -33,6 +33,7 @@ import '../styles/sports-fit.css';
 import '../styles/sports-b5.css';
 import LiveDock from '../components/LiveDock';
 import { fadeSwap } from '../nav/pageFade';
+import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
 
 type Mine = (g: SportGame) => SportSide | undefined;
@@ -190,6 +191,7 @@ export function TeamPage() {
             {g.state !== 'pre' && <b>{hide ? '·' : s.score}</b>}
           </span>
         ))}
+        {airsOn(g) && <small className="tm-on">{airsOn(g)}</small>}
       </span>
       <span className={`tm-res r-${g.state === 'post' ? result(g) : 'pre'}`}>{g.state === 'post' ? result(g) : g.state === 'pre' && isDateText(g.detail, g.start) ? fmtDate(g.start, { hour: 'numeric', minute: '2-digit' }) : g.detail}</span>
     </Focusable>
@@ -248,7 +250,7 @@ export function TeamPage() {
                 {upNext.sides.map((s, k) => <Badge key={k} s={s} size={54} league={lid} />)}
               </span>
               <b>{isHome(upNext) ? 'vs' : '@'} {upNext.sides.find((s) => s !== mine(upNext))?.name ?? upNext.name}</b>
-              <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${fmtDate(upNext.start, { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtDate(upNext.start, { hour: 'numeric', minute: '2-digit' })}`}</span>
+              <span className="tm-nx-when">{upNext.state === 'in' ? (hide ? 'In progress' : upNext.detail) : `${fmtDate(upNext.start, { weekday: 'short', month: 'short', day: 'numeric' })} · ${fmtDate(upNext.start, { hour: 'numeric', minute: '2-digit' })}`}{airsOn(upNext) ? ` · ${airsOn(upNext)}` : ''}</span>
               {upNext.state !== 'in' && <em>{untilLabel(Date.parse(upNext.start))}</em>}
             </Focusable>
           )}

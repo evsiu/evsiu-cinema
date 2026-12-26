@@ -410,7 +410,7 @@ export function mockTeamPage(leagueId: string, id: string, now = Date.now()): Te
     const mineSide = side(me, state === 'post' ? mine : undefined, undefined, state === 'post' ? mine > theirs : undefined);
     const oppSide = side(opp, state === 'post' ? theirs : undefined, undefined, state === 'post' ? theirs > mine : undefined);
     const sides: [SportSide, SportSide] = home ? [oppSide, mineSide] : [mineSide, oppSide];
-    games.push({ id: String(900000 + hash(`${me[1]}${i}`) % 90000), name: `${sides[0].name} at ${sides[1].name}`, start: new Date(start).toISOString(), state, detail: state === 'post' ? 'Final' : new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), sides });
+    games.push({ id: String(900000 + hash(`${me[1]}${i}`) % 90000), name: `${sides[0].name} at ${sides[1].name}`, start: new Date(start).toISOString(), state, detail: state === 'post' ? 'Final' : new Date(start).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), broadcast: ['ESPN', 'ABC', 'TNT', 'NBC', 'Peacock'][(i + 6) % 5], sides });
   }
   const roster: RosterPlayer[] = Array.from({ length: 12 }, (_, i) => ({ id: mockPlayerId(NAMES[i % NAMES.length]!), name: NAMES[i % NAMES.length]!.replace(/^(\w)\./, (_m, c: string) => `${c}.`), jersey: String(3 + i * 4), pos: (POS[l.sport]?.abbr ?? ['G', 'F', 'C'])[i % 3], ...(i % 5 === 4 ? {} : { headshot: mockCutout(NAMES[i % NAMES.length]!, l.id === 'nfl' ? undefined : undefined) }), ...(i === 6 ? { status: 'Day-To-Day' } : {}), age: 20 + ((i * 3) % 14), height: `6' ${(i * 5) % 11}"`, weight: `${190 + i * 6} lbs` }));
   const TS: Record<string, string[][]> = {

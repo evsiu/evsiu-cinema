@@ -12,6 +12,7 @@ import { gameModels } from './models/game';
 import { buildTrack, type TrackPlay } from '../../../shared/score-track';
 import { extraBoards } from './sportsextra';
 import { ballSpot, baseSituation, footballDrives, soccerShots } from './espn-modules';
+import { networkName } from '../../../shared/networks';
 import { broadcastsOf, normalizeAthleteStats, normalizeByTeam, normalizeCoreTeamStats, normalizeDepth, normalizeGameLogs, normalizeSplits, runningMax, seasonYear, sliceInjuries, teamResults, venueInfoOf, withExtraColumns } from './espn-data';
 import { DiskCache, politeFetch, RateLimiter, TTL_CLASS, UpstreamError } from './sports-infra';
 import type { HealthBook } from './source-health';
@@ -70,12 +71,14 @@ export function isPlayoff(e: J, comp: J, league: Pick<League, 'id'>): boolean {
   return true;
 }
 
+const networkOf = (x: unknown): string | undefined => { const n = str(x); return n ? networkName(n) : undefined; };
+
 function gameFrom(e: J, comp: J, league: League, name?: string): SportGame | null {
   const st = comp.status ?? e.status ?? {};
   const type = st.type ?? {};
   const cs = arr(comp.competitors);
   const venue = [comp.venue?.fullName, comp.venue?.address?.city].filter(Boolean).join(' · ') || undefined;
-  const broadcast = str(arr(comp.broadcasts)[0]?.names?.join?.(', ')) ?? str(comp.broadcast);
+  const broadcast = str(arr(arr(comp.broadcasts)[0]?.names).map((n) => networkName(String(n))).join(', ')) ?? str(comp.broadcast);
   const head = str(arr(comp.headlines)[0]?.shortLinkText) ?? str(arr(comp.notes)[0]?.text);
   const g: SportGame = {
     id: String(comp.id ?? e.id), name: name ?? e.name ?? '', start: comp.startDate ?? comp.date ?? e.date ?? '', state: stateOf(type.state),
@@ -465,7 +468,7 @@ export function normalizePlayer(a: J, ov: J, gl: J, league: League, id: string):
     awards: arr(ov.awards).map((w) => ({ name: String(w.name ?? ''), count: str(w.displayCount) })).filter((w) => w.name).slice(0, 12),
     note: ov.rotowire?.headline ? { headline: String(ov.rotowire.headline), text: str(ov.rotowire.story) } : undefined,
     news: normalizeNews({ articles: arr(ov.news).slice(0, 6) }),
-    next: g0?.id ? { id: String(g0.id), start: String(g0.date ?? ''), opp: String(nc?.team?.displayName ?? nc?.displayName ?? g0.name ?? ''), home: arr(g0.competitors).find((c) => String(c.id ?? c.team?.id) === String(t.id))?.homeAway === 'home', broadcast: str(arr(g0.broadcasts)[0]?.media?.shortName ?? arr(g0.broadcasts)[0]?.name) } : undefined,
+    next: g0?.id ? { id: String(g0.id), start: String(g0.date ?? ''), opp: String(nc?.team?.displayName ?? nc?.displayName ?? g0.name ?? ''), home: arr(g0.competitors).find((c) => String(c.id ?? c.team?.id) === String(t.id))?.homeAway === 'home', broadcast: networkOf(arr(g0.broadcasts)[0]?.media?.shortName ?? arr(g0.broadcasts)[0]?.name) } : undefined,
   };
 }
 
@@ -1057,10 +1060,10 @@ export function normalizeSummary(j: J, league: League): GameDetail {
   };
   const sides = ordered.slice(0, 2).map(sideOf) as [SportSide, SportSide];
   const detail = str(comp.status?.type?.shortDetail) ?? str(comp.status?.type?.detail) ?? '';
-  const game: SportGame = { id: String(j.header?.id ?? comp.id ?? ''), name: sides.length === 2 ? `${sides[0].name} at ${sides[1].name}` : '', start: comp.date ?? '', state, detail, venue: str(j.gameInfo?.venue?.fullName), broadcast: str(arr(j.broadcasts)[0]?.media?.shortName) ?? str(arr(comp.broadcasts)[0]?.media?.shortName), sides: sides.length === 2 ? sides : undefined };
+  const game: SportGame = { id: String(j.header?.id ?? comp.id ?? ''), name: sides.length === 2 ? `${sides[0].name} at ${sides[1].name}` : '', start: comp.date ?? '', state, detail, venue: str(j.gameInfo?.venue?.fullName), broadcast: networkOf(arr(j.broadcasts)[0]?.media?.shortName) ?? networkOf(arr(comp.broadcasts)[0]?.media?.shortName), sides: sides.length === 2 ? sides : undefined };
   const idToSide = new Map<string, 'away' | 'home'>(ordered.slice(0, 2).map((c, i) => [String(c.team?.id), i === 0 ? 'away' : 'home']));
   const out: GameDetail = { league: league.id, game, info: { venue: game.venue, broadcast: game.broadcast, attendance: j.gameInfo?.attendance ? Number(j.gameInfo.attendance).toLocaleString('en-US') : undefined, weather: str(j.gameInfo?.weather?.displayValue), officials: arr(j.gameInfo?.officials).map((o) => str(o.displayName ?? o.fullName)).filter((x): x is string => !!x).slice(0, 4) } };
-  const nets = [...arr(j.broadcasts), ...arr(comp.broadcasts)].sort((a, b) => Number(b.isNational === true) - Number(a.isNational === true)).map((b) => str(b.media?.shortName)).filter((x): x is string => !!x);
+  const nets = [...arr(j.broadcasts), ...arr(comp.broadcasts)].sort((a, b) => Number(b.isNational === true) - Number(a.isNational === true)).map((b) => networkOf(b.media?.shortName)).filter((x): x is string => !!x);
   if (nets.length) out.info.broadcasts = [...new Set(nets)].slice(0, 4);
   const ls = ordered.slice(0, 2).map((c) => arr(c.linescores).map((l) => str(l.displayValue) ?? '0'));
   if (ls.length === 2 && ls[0]!.length && state !== 'pre') {
