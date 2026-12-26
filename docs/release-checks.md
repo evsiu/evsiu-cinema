@@ -24,3 +24,19 @@ Episodes: the air day decides (TMDB's or Sonarr's, whichever has come). An episo
 ## Cinema recordings
 
 Recordings made in a cinema (CAM, TELESYNC, TELECINE) and screeners are a quality rule like any other: refused for every film, whatever its release dates, also as the last resort (`theatreCopy` in `release-rank.ts`). Nothing else depends on whether a film is in cinemas.
+
+**Radarr's own searches** get the same rule: the app keeps a custom format "Cinema recording or screener" in Radarr, scored -10000 in every profile (`server/src/arr/theatre-format.ts`), and puts it back within an hour when Recyclarr's nightly sync resets it. A score somebody set by hand is left alone.
+
+## Label check
+A film's file is compared with what its release name promised (`server/src/pipeline/label-check.ts`), before it is called ready and in the healer's sweep. Radarr has read the file already, so it costs nothing extra. Release dates play no part.
+
+| Promise | Refused when |
+| --- | --- |
+| 2160p, 1080p, 720p | both sides of the picture fit the class below |
+| the data rate | a REMUX under 10,000 (2160p) or 4,000 kbit/s (1080p); any copy under 1,000 / 300 / 150 kbit/s |
+| the length | shorter than 45 % of the film's listed length |
+| 5.1 or 7.1 | the only track is mono or stereo |
+
+What a label doesn't promise isn't judged, so an honest mono, stereo, 4:3, small or DVD copy passes. Length and sound only refuse a copy while another one is known, and only once per film; at most 3 copies of a film are refused. Files put there by hand, files older than a day and files that played well are never judged.
+
+It can't see a recording that was saved at the promised size with 5.1 sound: the numbers are right, the picture is not. It covers films, not episodes.
