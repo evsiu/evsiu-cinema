@@ -159,6 +159,7 @@
   box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.13), 0 0.2em 0.7em rgba(5, 6, 30, 0.35);
 }
 .tmenu-row > span { min-width: 0; }
+.tmenu-where { display: block; margin-top: 0.15em; font-size: 0.8em; opacity: 0.75; }
 .tmenu-row svg { flex: none; opacity: 0.9; }
 .tmenu-row.on { color: #fff; font-weight: 500; background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(170, 180, 255, 0.2) 100%); box-shadow: inset 1.5px 1.5px 0 -0.5px rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 0.2em 0.9em rgba(110, 120, 255, 0.4); }
 .tmenu-row.on svg { color: #bfe9ff; opacity: 1; }

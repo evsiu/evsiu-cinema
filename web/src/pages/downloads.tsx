@@ -9,14 +9,14 @@ import { useNavigate } from 'react-router-dom';
 import { expiryLine } from '../../../shared/downloads';
 import { fmtBytes, getEngine, getQueue } from '../downloads';
 import { OfflinePlayer, remainingLabel, useDownloads } from '../downloads/ui';
-import { expiryOf, resumeDownload, useQueue } from '../downloads/TitleDownloads';
+import { thisDevice, expiryOf, resumeDownload, useQueue } from '../downloads/TitleDownloads';
 import type { LocalDownload } from '../downloads/store';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
 
 const stateLine = (d: LocalDownload): string => {
   if (d.status === 'downloading' || d.status === 'queued') return `Downloading ${Math.round(d.progress * 100)}%`;
-  if (d.status === 'paused') return d.reason === 'space' ? `Paused at ${Math.round(d.progress * 100)}%: this device is out of space` : `Paused at ${Math.round(d.progress * 100)}%`;
+  if (d.status === 'paused') return d.reason === 'space' ? `Paused at ${Math.round(d.progress * 100)}%: ${thisDevice()} is full` : `Paused at ${Math.round(d.progress * 100)}%`;
   if (d.status === 'error') return d.error ?? 'Download failed';
   const left = remainingLabel(d).replace(/ left$/, '');
   return d.rec.firstPlayedAt ? `Leaves in ${left}` : `Watch within ${left}`;
@@ -51,7 +51,7 @@ export function DownloadsPage() {
     <div className="page downloads-page" data-testid="downloads-page">
       <PhoneListSeg on="/downloads" />
       <h1 className="page-title">Downloads</h1>
-      <p className="muted page-sub">Saved on this device so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. {expiryLine(expiry.keepDays, expiry.afterPlayHours)}</p>
+      <p className="muted page-sub">Saved on {thisDevice()} so you can watch without <span style={{ whiteSpace: 'nowrap' }}>Wi-Fi</span>. {expiryLine(expiry.keepDays, expiry.afterPlayHours)}</p>
       {!online && <div className="dl-offline-banner" data-testid="offline-banner">You’re offline. Your downloads still play.</div>}
       {!supported ? (
         <>
@@ -80,7 +80,7 @@ export function DownloadsPage() {
         <>
           <div className="dl-summary muted">
             {[items.length ? `${items.length} ${items.length === 1 ? 'download' : 'downloads'} · ${fmtBytes(total)}` : '', waiting.length ? `${waiting.length} waiting` : ''].filter(Boolean).join(' · ')}
-            {usage?.quota ? ` · ${fmtBytes(usage.used)} of ${fmtBytes(usage.quota)} used on this device` : ''}
+            {usage?.quota ? ` · ${fmtBytes(usage.used)} of ${fmtBytes(usage.quota)} used on ${thisDevice()}` : ''}
           </div>
           <FocusSection focusKey="DL" className="dl-list">
             {items.map((d, i) => {
@@ -139,7 +139,7 @@ export function DownloadsPage() {
         </>
       )}
       <Modal open={!!ask} onClose={() => setAsk(null)} title={ask === 'all' ? 'Remove all downloads?' : ask ? `Remove ${ask.rec.title}?` : ''} focusKey="DL-DEL">
-        <p className="muted">It’s removed from this device. You can download it again any time you’re online.</p>
+        <p className="muted">It’s removed from {thisDevice()}. You can download it again any time you’re online.</p>
         <FocusSection focusKey="DL-DEL-ACT" className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setAsk(null)}>
             Keep
