@@ -1,0 +1,7 @@
+.title-page .cuts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem 1rem; margin: 1.1rem 0 1.3rem; }
+.cuts-h { font-size: 1.05rem; color: rgba(226, 230, 255, 0.78); }
+.cuts .cut { font-size: 1.05rem; min-height: 2.75rem; }
+.cuts .cut svg { color: inherit; stroke: currentColor; }
+.cuts .cut-len { opacity: 0.72; font-weight: 400; }
+html.layout-tv .cuts-h, html.layout-tv .cuts .cut { font-size: 1.25rem; }
+@media (max-width: 760px) { .title-page .cuts { margin-top: 0.2rem; } .cuts-h { flex-basis: 100%; margin-bottom: -0.2rem; } }

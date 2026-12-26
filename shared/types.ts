@@ -284,7 +284,17 @@ export interface TitleVideo {
   type: 'Trailer' | 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
 }
 
+/** one version of a film: the theatrical cut, an extended cut, a director's cut */
+export interface TitleCut {
+  id: string;
+  label: string;
+  /** known once a copy of it is on the server */
+  runtimeMin?: number;
+}
+
 export interface TitleDetail extends TitleSummary {
+  /** the film's versions, only when there is more than one to choose from */
+  cuts?: TitleCut[];
   /** TMDB facts (status, studios, keywords, release dates, next episode …) — absent for library-only items */
   facts?: TitleFacts;
   /** teasers, clips, featurettes, behind-the-scenes (YouTube keys) */

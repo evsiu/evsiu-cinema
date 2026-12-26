@@ -13,6 +13,7 @@ import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
+import { CutPicker, cutNow } from '../components/CutPicker';
 import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
@@ -239,6 +240,8 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   useEffect(() => whenPicturesIn(() => void source.measureLine?.()), [source, t.id]);
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
+  const [cut, setCut] = useState<string>();
+  const theCut = cutNow(t.cuts, cut);
   const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
   const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
   /** what Play would start is being fetched: the button says so and opens the waiting screen again */
@@ -414,7 +417,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
 
   const directors = t.crew.filter((c) => c.department === 'Directing');
   const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
-  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && (theCut ? theCut.runtimeMin : t.runtimeMin) ? formatRuntime((theCut ? theCut.runtimeMin : t.runtimeMin)!) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const coming = comingLine(t.kind, t.facts);
@@ -617,6 +620,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </FocusSection>
           </TitleMenu>
         </FocusSection>
+        <CutPicker cuts={t.cuts} value={cut} onPick={setCut} />
         <Modal open={dropAsk} onClose={() => setDropAsk(false)} title={`Offload ${t.title}?`} focusKey="TITLE-REMOVE" className="manage-confirm list-confirm">
           <p className="muted">Play it to load it again; everyone’s place is kept.</p>
           <FocusSection focusKey="TITLE-REMOVE-ACT" className="modal-actions" row>
