@@ -3,6 +3,7 @@ package com.evsiu.cinema.tv
 import android.os.Handler
 import android.os.Looper
 import com.evsiu.cinema.core.AdMemory
+import com.evsiu.cinema.core.SoundStreams
 
 /**
  * Hands player events from [PlayerActivity] to the WebView in [MainActivity] (which forwards them to the web app as
@@ -40,6 +41,9 @@ object PlayerHub {
 
     /** what your own ads remember across the sessions of one channel (one pre-roll per visit; the last ad shown) */
     val adMemory = AdMemory()
+
+    /** the sound streams of every open player (main thread) */
+    val sound = SoundStreams()
 
     fun attach(l: (String) -> Unit) {
         main.post {
