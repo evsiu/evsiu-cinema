@@ -13,7 +13,7 @@
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
-import { bothAudioFirst, theatricalFirst, dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
+import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes, theatreCopy, theatricalFirst } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -774,6 +774,12 @@ export class ReleasePrefilter {
       }
     }
     // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
+    if (req.kind === 'radarr') {
+      const kept = cands.filter((c) => !theatreCopy({ title: c.title }));
+      if (kept.length < cands.length) this.audit('release.prefilter.theatre-copy', req.label, true, { app: req.app, dropped: cands.length - kept.length });
+      if (!kept.length) return { lastErr: 'only cinema recordings' };
+      cands = order = kept;
+    }
     if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
     if (req.kind === 'radarr') cands = await theatricalFirst(this.d.ranker, cands);
     if (tri) {
@@ -993,6 +999,10 @@ export class ReleasePrefilter {
         return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - searchT0 });
       }
       const searchMs = this.now() - searchT0;
+      // cinema recordings leave here, where the arr's own name for the source (CAM, TELESYNC) is still known: a title alone may not say it
+      const noTheatre = (rows: ArrRelease[]): ArrRelease[] => (req.kind === 'radarr' ? rows.filter((r) => !theatreCopy(r)) : rows);
+      list = noTheatre(list);
+      lateArr = lateArr?.then(noTheatre);
       // hits found through Prowlarr never saw the quality profile: put them in the arr's own order (release-rank.ts) before anything is chosen
       const ranker = this.d.ranker?.enabled ? this.d.ranker : undefined;
       let langPromoted: string | undefined;

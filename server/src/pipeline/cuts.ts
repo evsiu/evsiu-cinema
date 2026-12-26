@@ -13,9 +13,9 @@ import { THEATRICAL, cutLabel, cutOfRelease, cutOrder, cutTitleId, looseCut } fr
 import { replayLeavesAt } from '../../../shared/replay-retention';
 import type { PrepareEvent } from '../../../shared/types';
 import { fetchText } from '../usenet/nzb-source';
-import { biggestVideo, theatreCopy, type CompanionConfig } from './companions';
+import { biggestVideo, type CompanionConfig } from './companions';
 import type { HedgedSearch, HedgeQuery, Hit } from './hedged-search';
-import { hardcodedSubs, type ReleaseRanker } from './release-rank';
+import { hardcodedSubs, theatreCopy, type ReleaseRanker } from './release-rank';
 import { triageSig, type ReleaseTriage, type TriageCandidate } from './release-triage';
 
 const DAY = 86_400_000;
@@ -115,7 +115,7 @@ export class Cuts {
     const usable: Hit[] = [];
     for (const h of hits) {
       const t = h.title ?? '';
-      if (!t || theatreCopy(t) || hardcodedSubs(t)) continue;
+      if (!t || theatreCopy({ title: t }) || hardcodedSubs(t)) continue;
       const cut = cutOfRelease(t);
       if (cut === 'fan') continue;
       if (cut && (await this.d.ranker?.lowQuality?.('radarr', t).catch(() => undefined))) continue;

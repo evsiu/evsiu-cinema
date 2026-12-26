@@ -37,7 +37,7 @@ const sourceMbps = (t: TitleDetail, durationSec: number): number | undefined => 
 /** who sees the Download controls: Kids profiles and guests never do (admin and regular profiles do) */
 export const canDownloadProfile = (p: (Pick<Profile, 'isKids' | 'id'> & { isGuest?: boolean }) | null | undefined): boolean => !!p && !p.isKids && !p.isGuest && !/^(u-)?guest/i.test(p.id);
 
-const aired = (e: Episode, now: number): boolean => !isUnreleased(e, now) && (!e.airDate || new Date(e.airDate).getTime() <= now);
+const aired = (e: Episode, now: number): boolean => !isUnreleased(e, now) && (!!e.listed || !e.airDate || new Date(e.airDate).getTime() <= now);
 
 export function planDownload(t: TitleDetail, scope: DlScope, quality: DownloadQuality, now: number = Date.now()): DlPlan {
   if (t.kind === 'movie' || scope.kind === 'movie') {

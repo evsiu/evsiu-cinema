@@ -111,7 +111,7 @@ export function releaseLanguages(title: string): { langs: string[]; multi: boole
 }
 
 /** recorded in a cinema or a pre-release screener (live 14 Dec: Wildwood's only French copy was a "multi cam"): never full-quality sound */
-export const theatreCopy = (t: string) => /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|TELESYNC|\bTC\b|TELECINE|\b(DVD)?SCR(EENER)?\b|\bPDVD\b|\bHQCAM\b/i.test(t.replace(/[._-]/g, ' '));
+const theatreCopy = (t: string) => /\b(HD)?CAM(RIP)?\b|\b(HD)?TS\b|TELESYNC|\bTC\b|TELECINE|\b(DVD)?SCR(EENER)?\b|\bPDVD\b|\bHQCAM\b/i.test(t.replace(/[._-]/g, ' '));
 
 /** a name that carries another year is another title (live 14 Dec: The Twilight Zone 1959 S01E01 found the 2019 series) */
 function otherYear(t: string, year: number | undefined): boolean {
