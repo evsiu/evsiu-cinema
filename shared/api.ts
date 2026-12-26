@@ -180,6 +180,8 @@ export const API = {
 export type ApiErrorCode = 'mfa_required' | 'mfa_enrol' | 'stream_limit' | 'rate_limited';
 
 export const SESSION_HEADER = 'x-evsiu-session';
+/** the language the signed-in profile watches in, on requests that change or start something (a copy is picked for it) */
+export const VIEWER_LANG_HEADER = 'x-evsiu-lang';
 /** the guest device key (server/src/security/guest.ts): which invited profiles this browser may see at the guest entrance */
 export const GUEST_HEADER = 'x-evsiu-guest';
 

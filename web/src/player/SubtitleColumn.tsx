@@ -11,7 +11,7 @@ const MODES = [['needed', 'Only when I need them'], ['always', 'Always'], ['off'
 const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']] as const;
 const LOOKS = [['plain', 'Plain'], ['shadow', 'Shadow'], ['box', 'Boxed']] as const;
 
-export function SubtitleColumn({ rows, sub, live, onPick, settings, setSettings, first }: { /** in the order to list them (shared/track-order.ts) */ rows: Track[]; sub: number; live: boolean; onPick: (t: Track | null) => void; settings: Settings; setSettings: (s: Settings) => void; /** this column opens the panel: the focus starts here */ first?: boolean }) {
+export function SubtitleColumn({ rows, note, sub, live, onPick, settings, setSettings, first }: { /** in the order to list them (shared/track-order.ts) */ rows: Track[]; /** what this copy lacks in your language */ note?: string; sub: number; live: boolean; onPick: (t: Track | null) => void; settings: Settings; setSettings: (s: Settings) => void; /** this column opens the panel: the focus starts here */ first?: boolean }) {
   const { main, others } = mainSubtitles(rows);
   const [all, setAll] = useState(() => others.some((t) => t.index === sub));
   const [options, setOptions] = useState<boolean | null>(null);
@@ -51,6 +51,7 @@ export function SubtitleColumn({ rows, sub, live, onPick, settings, setSettings,
       <Focusable focusKey={first ? 'PANEL-first' : undefined} className={`vp-opt${sub === -1 ? ' on' : ''}`} onEnter={() => onPick(null)} selected={sub === -1} testId="sub-off">
         Off
       </Focusable>
+      {note && <p className="vp-note" data-testid="sub-lang-note">{note}</p>}
       {rows.length === 0 && <p className="vp-note">{live ? 'This channel has no subtitles to turn on.' : 'No subtitles for this title.'}</p>}
       {main.map(row)}
       {others.length > 0 && (

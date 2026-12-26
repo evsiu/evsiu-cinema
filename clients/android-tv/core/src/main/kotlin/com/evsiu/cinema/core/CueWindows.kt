@@ -34,6 +34,11 @@ class CueWindows(val base: String) {
     fun failed(window: Int, nowMs: Long) {
         busy -= window
         again[window] = nowMs + RETRY_MS
+        // after a few quick tries it rests, then starts over: a translator that refused comes back
+        if ((tries[window] ?: 0) >= MAX_TRIES) {
+            tries -= window
+            again[window] = nowMs + REST_MS
+        }
     }
 
     /** a jump: windows that were given up on may be asked for again */
@@ -52,6 +57,10 @@ class CueWindows(val base: String) {
         const val WIN_SEC = 30
         const val MAX_TRIES = 5
         const val RETRY_MS = 2500L
+        const val REST_MS = 30_000L
+
+        /** the server's answer when it could not translate a translated track (server/src/app.ts, subs_translate_failed) */
+        const val UNTRANSLATED = 502
 
         fun windowOf(posSec: Double): Int = if (posSec <= 0) 0 else (posSec / WIN_SEC).toInt()
 
