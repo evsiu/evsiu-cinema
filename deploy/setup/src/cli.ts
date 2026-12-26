@@ -135,7 +135,7 @@ export async function main(argv: string[]): Promise<number> {
   if (args.skip.length) services = services.filter((s) => !args.skip.includes(s.name));
   out(`${args.cmd} — ${services.length} services`);
   const reports: ServiceReport[] = await runAll(ctx, services);
-  if (home && args.cmd === 'apply') markWaits(ctx);
+  if (home && args.cmd === 'apply' && !reports.some((r) => r.outcome === 'failed')) markWaits(ctx);
   printNotes(ctx);
   if (args.json) out(redact(JSON.stringify({ reports, notes: ctx.notes }, null, 2)));
   const failed = reports.some((r) => r.outcome === 'failed' || r.outcome === 'blocked');

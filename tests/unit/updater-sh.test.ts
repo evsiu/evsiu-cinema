@@ -250,7 +250,7 @@ describe('updater.sh: after an update, the release\'s own updater connects the s
     writeFileSync(join(box.status, 'setup-done'), 'v1.0.0\n');
     writeFileSync(join(box.status, 'app-waits'), 'radarr: downloads through the app\n');
     await run('finish');
-    expect(calls()).toMatch(/setup apply --skip[\s\S]*compose up -d app[\s\S]*setup apply --only radarr,radarr-4k,sonarr,sonarr-4k/);
+    expect(calls()).toMatch(/setup apply --skip[\s\S]*compose up -d app[\s\S]*setup apply --only radarr,radarr-4k,sonarr,sonarr-4k --skip qbittorrent,cleanuparr,maintainerr/);
     rmSync(join(box.status, 'app-waits'));
     writeFileSync(join(box.fake, 'calls'), '');
     await run('finish');

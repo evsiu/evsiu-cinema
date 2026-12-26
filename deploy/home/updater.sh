@@ -391,7 +391,7 @@ sync_profiles() {
 app_links() {
   docker compose up -d app > /dev/null 2>&1 || true
   [ -f "$STATUS_DIR/app-waits" ] || return 0
-  healthy && docker compose --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k >> "$STATUS_DIR/setup.log" 2>&1 < /dev/null
+  healthy && docker compose --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k --skip "$SKIP_SETUP" >> "$STATUS_DIR/setup.log" 2>&1 < /dev/null
 }
 
 switch_over() {

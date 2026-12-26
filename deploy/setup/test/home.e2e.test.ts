@@ -176,7 +176,14 @@ describe('a friend\'s server', () => {
     expect(fields(stack.arr.radarr.state.downloadclients[0]).urlBase).toBe('/api/hooks/sab');
     expect(existsSync(waits)).toBe(true);
 
+    // a run that fails leaves the rest waiting
     stack.app.state.token = token(stack);
+    const { auth } = stack.arr.sonarr.server;
+    stack.arr.sonarr.server.auth = () => false;
+    expect((await cli(stack, 'apply')).code).toBe(1);
+    expect(existsSync(waits)).toBe(true);
+    stack.arr.sonarr.server.auth = auth;
+
     expect((await cli(stack, 'apply')).code).toBe(0);
     expect(existsSync(waits)).toBe(false);
     expectHome(stack);

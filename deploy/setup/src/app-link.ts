@@ -29,7 +29,7 @@ export function putOff(ctx: Ctx, service: string, what: string): void {
   note(ctx, service, 'info', `${what}: as soon as the app runs`);
 }
 
-/** <appdata>/evsiu/updater/app-waits exists while something was put off */
+/** <appdata>/evsiu/updater/app-waits exists while something was put off. Not called after a run that failed: what it didn't reach still waits. */
 export function markWaits(ctx: Ctx): void {
   const dir = `${ctx.appdataDir.replace(/\/+$/, '')}/evsiu/updater`;
   const waits = ctx.state.waitsForApp;

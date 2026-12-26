@@ -136,7 +136,7 @@ export async function main(argv) {
         services = services.filter((s) => !args.skip.includes(s.name));
     out(`${args.cmd} — ${services.length} services`);
     const reports = await runAll(ctx, services);
-    if (home && args.cmd === 'apply')
+    if (home && args.cmd === 'apply' && !reports.some((r) => r.outcome === 'failed'))
         markWaits(ctx);
     printNotes(ctx);
     if (args.json)
