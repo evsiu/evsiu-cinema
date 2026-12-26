@@ -14,5 +14,13 @@ html.layout-tv .slide-btn { display: none; }
 .row > .slide-row > .slide-btn { top: 50%; margin-top: -1.35rem; }
 /* (a window as narrow as a phone has no margin to hold them: they lay over a picture there) */
 @media (max-width: 760px) { .row > .slide-row > .slide-btn { display: none; } }
+/* a title page's rows (episodes, clips, cast, more like this): level with the middle of the pictures, not of the words under them (2.2rem = .row-track's lift room) */
+.title-section .slide-btn { top: calc(2.2rem + var(--pic-h) / 2); margin-top: -1.35rem; }
+.of-land { --pic-h: calc(var(--land-w) * 9 / 16); }
+.of-posters { --pic-h: calc(var(--poster-w) * 1.5); }
+.of-people { --pic-h: 8.75rem; }
+/* the row's lift room reaches up over what is above it: the season button (and its open list, over the arrows too) and the cast tabs stay on top */
+.title-section .season-picker, .title-section .cast-tabs { position: relative; z-index: 7; }
+@media (max-width: 760px) { .title-section .slide-btn { display: none; } }
 /* the pictures' lift room reaches up over the row's title: the title stays on top, so a click on it lands on it */
 .row > .row-head { position: relative; z-index: 1; }

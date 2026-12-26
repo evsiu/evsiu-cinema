@@ -292,10 +292,28 @@ test('a TV joins without typing: it shows a code, a phone sends the party, and t
   const code = ((await tv.getByTestId('party-tv-code').textContent()) ?? '').trim();
 
   // the phone: the QR code's link, with the party link pasted
+  // (a page redraw in the middle of the typing, because the pasted link has just opened, must not lose the code: held here until that moment)
+  await phone.addInitScript(() => {
+    const real = crypto.subtle.decrypt.bind(crypto.subtle);
+    let open: () => void = () => undefined;
+    const typed = new Promise<void>((ok) => (open = ok));
+    crypto.subtle.decrypt = (async (...a: Parameters<SubtleCrypto['decrypt']>) => {
+      const out = await real(...a);
+      await typed;
+      return out;
+    }) as SubtleCrypto['decrypt'];
+    // below the app's root: after its way down, before its way up
+    addEventListener('DOMContentLoaded', () => new MutationObserver(() => {
+      const f = document.querySelector<HTMLElement>('[data-testid="party-pair-code"]');
+      if (f && !f.dataset.held) (f.dataset.held = '1'), f.addEventListener('input', () => open());
+    }).observe(document.body, { childList: true, subtree: true }));
+  });
   await phone.goto(`/together/pair?c=${code}`);
   await phone.getByTestId('party-pair-link').fill(link);
   // a wrong code is refused and says so
   await phone.getByTestId('party-pair-code').fill('ZZZZZZ');
+  await expect(phone.getByTestId('party-pair-send')).toBeEnabled();
+  await expect(phone.getByTestId('party-pair-code')).toHaveValue('ZZZZZZ');
   await phone.getByTestId('party-pair-send').click();
   await expect(phone.getByTestId('party-pair-error')).toContainText('No TV');
   // the TV is listed by name too; send to it

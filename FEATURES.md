@@ -39,7 +39,7 @@ Coverage is counted at the bottom.
 | 2.3 | Trailer | e2e features › "trailer plays from the title page" | ✔ |
 | 2.4 | Rate (not for me / like / love) | e2e features › "rate a title: thumbs toggle and persist" | ✔ |
 | 2.5 | Share | e2e features › "share copies the title link" | ✔ |
-| 2.6 | Episodes: season picker, per-episode progress | e2e cinema › episodes test; c bff › "title detail for an owned show includes seasons/episodes" | ✔ |
+| 2.6 | Episodes: season picker, per-episode progress | e2e cinema › episodes test; e2e title-slide (‹ › buttons on the row); c bff › "title detail for an owned show includes seasons/episodes" | ✔ |
 | 2.7 | Cast & Crew, More Like This, Details (audio/subtitle languages) | e2e round4 › sections; c bff › movie detail merges | ✔ |
 | 2.8 | Person page: filmography split On evsiu / On demand | c bff › "person page… splits filmography"; e2e cinema › search → person | ✔ |
 | 2.9 | Natural-language search ("90s sci-fi", "movies with …", "directed by …", "short comedies", "on my nas") | u parse › 15 tests; u search › 14 tests; c bff › 3 search tests | ✔ |
