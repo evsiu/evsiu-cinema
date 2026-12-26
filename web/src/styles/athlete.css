@@ -10,10 +10,11 @@
 @keyframes ap-stand { from { opacity: 0; transform: translateY(40px) scale(.96); } to { opacity: 1; transform: none; } }
 
 .athlete-page, .team-page { --fs: 1rem; --fs-s: .86rem; --fs-xs: .74rem; --pad-x: 70px; --amber: #ffc24a; }
-html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 1.2rem; --fs-xs: 1.05rem; --pad-x: 88px; }
+html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: max(1.12rem, var(--tv-lab)); --fs-s: var(--tv-lab); --fs-xs: var(--tv-lab); --pad-x: max(3.92rem, 5vw); }
 
 /* ---------- heroes (player and team share the wash) ---------- */
 .athlete-page, .team-page { --gx: max(var(--pad-x), calc((100% - 1480px) / 2)); }
+html.layout-tv :is(.athlete-page, .team-page) { --gx: var(--pad-x); } /* a TV: the same edge as every other page, at 720p and 1080p alike */
 .pp-hero, .tm-hero { position: relative; overflow: hidden; isolation: isolate; padding: 100px var(--gx) 0; background: #0b0b10; }
 .pp-wash { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: -1; pointer-events: none;
   background:
@@ -177,7 +178,8 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 .tm-id .tb { flex: none; filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .5)); animation: ap-pop .6s both; }
 .tm-who { min-width: 0; }
 .tm-who h1 { margin: 0; font-size: clamp(2.2rem, 4.4vw, 4.6rem); font-weight: 500; letter-spacing: -.03em; line-height: .98; text-transform: uppercase; animation: ap-rise .55s .05s both; overflow-wrap: anywhere; }
-.tm-who [data-focus-section] { margin-top: 16px; }
+.tm-who [data-sk="TEAM-tools"] { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.tm-who [data-sk="TEAM-tools"] > .chip { margin: 0; }
 .tm-record { display: inline-flex; align-items: baseline; gap: 4px; font-size: calc(var(--fs) * 2.2); font-weight: 400; letter-spacing: -.04em; font-variant-numeric: tabular-nums; line-height: 1; margin-right: 6px; }
 .tm-record i { font-style: normal; opacity: .55; font-weight: 400; }
 .tm-nextcard { display: grid; justify-items: start; gap: 6px; padding: 16px 22px; min-width: 270px; border-radius: 24px; background: rgba(0, 0, 0, .42); border: 1px solid rgba(255, 255, 255, .16); cursor: pointer; transition: transform .2s var(--ease-out), background .2s; animation: ap-rise .55s .2s both; }
@@ -277,7 +279,7 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
   .tm-id { flex-direction: column; text-align: center; gap: 12px; flex-basis: 100%; }
   .tm-id .tb { width: 96px; height: 96px; }
   .tm-who .pp-chips { justify-content: center; }
-  .tm-who [data-focus-section] { display: flex; justify-content: center; }
+  .tm-who [data-sk="TEAM-tools"] { justify-content: center; }
   .tm-nextcard { width: 100%; box-sizing: border-box; }
   .tm-body { grid-template-columns: minmax(0, 1fr); }
   .tm-game { grid-template-columns: 4.6rem 1.4rem minmax(0, 1fr) auto; gap: 6px; padding: 9px 10px; }
@@ -303,4 +305,4 @@ html.layout-tv .athlete-page, html.layout-tv .team-page { --fs: 1.5rem; --fs-s: 
 }
 /* Wikimedia photo credit (soccer players without an ESPN photo): one quiet line, at the label floor on each layout */
 .pp-credit { margin: 8px 0 0; font-size: max(14px, .85rem); font-weight: 300; color: rgba(255, 255, 255, .55); line-height: 1.4; }
-html.layout-tv .pp-credit { font-size: max(1.4rem, var(--tv-lab)); }
+html.layout-tv .pp-credit { font-size: max(1rem, var(--tv-lab)); }

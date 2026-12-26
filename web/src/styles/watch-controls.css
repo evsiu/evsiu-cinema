@@ -56,9 +56,9 @@
 html.layout-tv .wc-badge, html.layout-tv .wc-alert, html.layout-tv .wc-bar, html.layout-tv .wc-ctl .wc-audio { font-size: var(--tv-lab, 22px); }
 html.layout-tv .wc-badge[data-state="on"] span { font-size: var(--tv-dat, 28px); }
 html.layout-tv .wc-live { font-size: var(--tv-dat, 28px); }
-html.layout-tv .wc-bar { padding: 10px 16px; gap: 8px; }
-html.layout-tv .wc-ctl .btn-circle, html.layout-tv .wc-ctl .wc-btn { min-width: 56px; min-height: 56px; }
-html.layout-tv .wc-badge { min-height: 52px; }
+html.layout-tv .wc-bar { padding: 0.45rem 0.71rem; gap: 0.36rem; }
+html.layout-tv .wc-ctl .btn-circle, html.layout-tv .wc-ctl .wc-btn { min-width: 2.49rem; min-height: 2.49rem; }
+html.layout-tv .wc-badge { min-height: 2.32rem; }
 html.layout-tv .wc-track { height: 6px; }
 html.layout-tv .wc-bar { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 16, 22, .82); }
 html.layout-tv .wc-badge { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 16, 22, .82); }

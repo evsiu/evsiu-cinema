@@ -943,26 +943,6 @@ html.glass-lite .title-page .title-backdrop .art {
   object-position: left bottom;
   background: transparent;
 }
-.title-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem 0.9rem;
-  margin-bottom: 1.5rem;
-  font-size: 1.02rem;
-  color: var(--ink1);
-}
-.tm-bit + .tm-bit::before {
-  content: '·';
-  margin-right: 0.9rem;
-  color: var(--ink3);
-}
-.title-meta .badge {
-  height: 1.45rem;
-  font-size: 0.72rem;
-  box-shadow: inset 0 0 0 1.5px rgba(245, 241, 234, 0.55);
-  color: var(--ink);
-}
 .title-page .title-actions {
   gap: 1.2rem;
   margin-bottom: 1.6rem;

@@ -73,7 +73,7 @@
   line-height: 1.25;
   color: var(--ink);
 }
-html.layout-tv .page:not(.sx2) .row-title { font-size: 1.55rem; }
+html.layout-tv .page:not(.sx2) .row-title, html.layout-tv .page:not(.sx2) .row-title-link { font-size: 1.11rem; }
 .page:not(.sx2) .row-title .count, .page:not(.sx2) .row-title-link .row-chev { font-weight: 400; color: var(--ink2); }
 .page:not(.sx2) .row-note, .page:not(.sx2) .row-title ~ .muted { font-weight: 400; color: var(--ink2); }
 /* page titles stay light display (Jost 300) like the hero */
@@ -198,20 +198,13 @@ html.kbd .page:not(.sx2) .seg[data-focused="true"] {
   box-shadow: var(--atv-top-light), var(--atv-glow);
   transform: scale(1.05);
 }
-/* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim (the floating layers, toasts to sheets, float higher: glass.css) */html.glass-lite .tabbar,
-html.glass-lite .phonebar,
+/* Effects Lite / TV flat material of the chrome: the same frosted tint, no 1px white rim (the floating layers, toasts to sheets, float higher: glass.css) */
 html.glass-lite .page:not(.sx2) .chip:not(.on),
 html.glass-lite .page:not(.sx2) .btn:not(.btn-primary):not(.btn-capsule) {
   box-shadow: var(--atv-top-light), var(--atv-shadow-card);
-}html.glass-lite .tabbar,
-html.glass-lite .phonebar { background: var(--atv-plate); }
-
-/* ---------- 5. top bar: one calm glass capsule, a lighter glass segment for the page you are on ---------- */
-.tabbar.glass, .phonebar.glass {
-  border: 0;
-  background: var(--atv-plate);
-  box-shadow: var(--atv-top-light), var(--atv-shadow-plate);
 }
+
+/* ---------- 5. top bar: a lighter glass segment for the page you are on (the capsule itself: top-bar.css) ---------- */
 .tab { font-family: var(--atv-ui); font-weight: 500; letter-spacing: 0; color: var(--ink2); }
 .tab.active {
   background: linear-gradient(165deg, rgba(var(--atv-tint), 0.42), rgba(var(--atv-tint), 0.22));

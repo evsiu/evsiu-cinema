@@ -14,7 +14,7 @@
   const SNAPSHOT = ['capabilities', 'version', 'features', 'soundOutput', 'dlStorage', 'pvMax'];
   const OPTIMISTIC = { play: true, pvPlay: true, dlPlay: true, dlStart: '' };
   const METHODS = ['capabilities', 'play', 'version', 'features', 'closePlayer', 'party', 'liveUpdate', 'changeServer', 'soundOutput', 'setSoundOutput',
-    'checkForUpdates', 'dlStart', 'dlState', 'dlPause', 'dlRemove', 'dlUpdate', 'dlStorage', 'dlPlay', 'pvMax', 'pvPlay', 'pvVolume', 'pvStop', 'exitApp', 'setDebugProbe', 'setSession', 'shell', 'key'];
+    'checkForUpdates', 'updateInBar', 'dlStart', 'dlState', 'dlPause', 'dlRemove', 'dlUpdate', 'dlStorage', 'dlPlay', 'pvMax', 'pvPlay', 'pvVolume', 'pvStop', 'exitApp', 'setDebugProbe', 'setSession', 'shell', 'key'];
   const plain = (x) => (typeof x === 'string' || typeof x === 'number' || typeof x === 'boolean' ? x : String(x));
 
   const api = new window.wrappedJSObject.Object();

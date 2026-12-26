@@ -57,6 +57,16 @@
   animation: tmenu-in 200ms var(--ease);
 }
 .tmenu::-webkit-scrollbar { display: none; }
+/* icons grow and shrink with the words beside them */
+.tmenu svg { width: 1.25em; height: 1.25em; }
+.tmenu .tmenu-chip svg { width: 1em; height: 1em; }
+.tmenu .tmenu-rate svg { width: 1.6em; height: 1.6em; }
+/* TV: the page's own label size, as wide as the three columns need */
+html.layout-tv .tmenu { --tm-base: var(--tv-lab); width: 58em; }
+html.layout-tv .tmenu-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+html.layout-tv .tmenu .tmenu-opts { grid-template-columns: minmax(0, 1fr); gap: 0.55em; }
+html.layout-tv .tmenu .tmenu-row { min-height: 2.75em; padding-top: 0.45em; padding-bottom: 0.45em; }
+html.layout-tv .tmenu .tmenu-rate { min-height: 2.9em; }
 /* top specular band + a soft diagonal streak (decor only; never takes a click or a focus); both fade out well inside the sheet */
 .tmenu::before {
   content: '';

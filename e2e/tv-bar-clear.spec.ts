@@ -8,17 +8,17 @@ const PAGES = [
   '/sports/league/nba', '/sports/team/nba/1', '/sports/player/nba/100001', '/sports/f1', '/sports/cricket', '/sports/olympics',
 ];
 
-// the two page widths the bigger bar is for (Zidoo, Samsung, LG); a Fire TV's 960 px page keeps the older, smaller bar
-for (const [w, h] of [[1920, 1080], [1280, 720]] as const) {
-  test(`TV top bar covers nothing at ${w}x${h}`, async ({ page }) => {
+// the two page widths the bigger bar is for (Zidoo, Samsung, LG), a Fire TV's 960 px page, and an upright tablet
+for (const [w, h, layout] of [[1920, 1080, 'tv'], [1280, 720, 'tv'], [960, 540, 'tv'], [820, 1180, 'web']] as const) {
+  test(`${layout === 'tv' ? 'TV' : 'tablet'} top bar covers nothing at ${w}x${h}`, async ({ page }) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width: w, height: h });
-    await page.goto('/profiles?layout=tv&mockSpeed=6');
+    await page.goto(`/profiles?layout=${layout}&mockSpeed=6`);
     await page.getByTestId('profile-edison').click();
     await expect(page.getByTestId('home')).toBeVisible();
     const bad: string[] = [];
     for (const path of PAGES) {
-      await page.goto(`${path}?layout=tv&mockSpeed=6`);
+      await page.goto(`${path}?layout=${layout}&mockSpeed=6`);
       await page.waitForTimeout(1200);
       bad.push(...(await page.evaluate((path) => {
         if (scrollY > 0) scrollTo(0, 0);

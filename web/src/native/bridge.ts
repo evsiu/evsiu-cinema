@@ -32,6 +32,8 @@ interface EvsiuNative {
   setSession?(id: string): void;
   /** open the app's update check ("update:1") */
   checkForUpdates?(): void;
+  /** the page shows "Update" in its own top bar, so the app keeps its floating capsule away ("updbar:1") */
+  updateInBar?(on: boolean): void;
   /** watch party ("party:1"): a command for the open native player (party/native.ts) */
   party?(json: string): void;
   /** offline downloads into the app's own storage ("dl:1"; clients/android-tv OfflineDownloads.kt) */
@@ -159,6 +161,27 @@ export function nativeCheckUpdates(): void {
     /* an older app */
   }
 }
+
+/**
+ * The newer version waiting for this TV app, for the top bar (components/TabBar.tsx). Only in apps that leave the notice to the page
+ * ("updbar:1"): an older one floats its own capsule over the bar, and two would be one too many. Asked once an hour at most.
+ */
+let barUpdate = false;
+let barAsked = 0;
+export async function updateForBar(): Promise<boolean> {
+  await nativeReady();
+  if (!nativeFeatures().has('updbar:1')) return false;
+  try {
+    native()?.updateInBar?.(true);
+  } catch {
+    return false;
+  }
+  if (Date.now() - barAsked < 3_600_000) return barUpdate;
+  barAsked = Date.now();
+  barUpdate = !!(await fetchAppUpdate())?.ready;
+  return barUpdate;
+}
+export const updateForBarNow = () => barUpdate;
 
 /** inside the Android TV / Fire TV app (any version, also builds from before the feature flags) */
 export function inNativeShell(): boolean {
