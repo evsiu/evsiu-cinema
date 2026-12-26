@@ -293,6 +293,9 @@ services:
       PORT: "8080"
       TZ: ${TZ:-UTC}
       SERVER_NAME: ${SERVER_NAME:-evsiu}
+      # only to keep the rule against cinema recordings in it (server/src/arr/theatre-format.ts)
+      RADARR_4K_URL: http://radarr-4k:7878
+      RADARR_4K_API_KEY: ${RADARR_4K_API_KEY:-}
       PUBLIC_URL: ${PUBLIC_URL:-}
       # watch party with other homes: every home in a party uses the same relay (relay/README.md); KLIPY key = GIF search in party chat
       # (default: evsiu's own relay, so a party with Edison or any other friend works with nothing to set; it only passes sealed messages)

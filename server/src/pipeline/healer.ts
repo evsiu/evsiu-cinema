@@ -136,6 +136,8 @@ export interface HealerDeps {
    * tell. Set → the sweep never reads through the mount while somebody watches. Unset (tests, no NNTP) → mount reads as before.
    */
   articles?: (local: string, points: number) => Promise<ProbeResult | null>;
+  /** a fresh film whose real details contradict its label (label-check.ts): the reason, or null */
+  label?: (f: LibFile) => Promise<string | null>;
   /** knows which files AltMount imported with missing segments (default: none) */
   degraded?: DegradedDetector;
   /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
@@ -433,6 +435,14 @@ export class Healer {
       }
       res.degraded = degradedWork.length;
       const work: { f: LibFile; reason: string; degraded?: boolean }[] = [...dead.map((x) => ({ f: x.f, reason: x.reason })), ...degradedWork];
+      // files that read fine but are not what their label promised; films a person fetched are also checked before they are called Ready
+      if (this.d.label) {
+        for (const f of all.filter((x) => x.kind === 'radarr' && this.now() - x.importedAt > 3 * 60_000 && this.now() - x.importedAt < 86_400_000)) {
+          if (work.some((x) => x.f.path === f.path)) continue;
+          const reason = await this.d.label(f).catch(() => null);
+          if (reason) work.push({ f, reason });
+        }
+      }
       const touched = new Set<'movie' | 'tv'>();
       const keys: string[] = [];
       for (const { f, reason, degraded: isDegraded } of work.slice(0, 6)) {

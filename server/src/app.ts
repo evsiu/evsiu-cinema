@@ -76,6 +76,8 @@ import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { ArticleProbe } from './pipeline/article-probe';
 import { Healer, healerConfigFromEnv } from './pipeline/healer';
+import { LabelCheck, labelCheckMode } from './pipeline/label-check';
+import { keepTheatreFormat } from './arr/theatre-format';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
 import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
@@ -1600,12 +1602,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     const mountOk = async () => (await mountGuard.check()).ok;
     const healNotes = kvHealNotes({ all: () => (cat.state.kvPrune('heal-notes', Date.now() - 90 * 86_400_000), cat.state.kvAll('heal-notes')), put: (k, v, at) => cat.state.kvPut('heal-notes', k, v, at) });
+    // a fetched film's real details against its label (label-check.ts, LABEL_CHECK=on|dry|off)
+    cat.state.kvPrune('label-check', Date.now() - 90 * 86_400_000);
+    const labels = new LabelCheck(labelCheckMode(), {
+      instances: arrs,
+      fetchImpl,
+      hasSpare: (name, id) => !!cat.prefilter?.hasSpare(name, 'radarr', id),
+      isProven: (f) => !!cat.proven?.isProvenFile(f),
+      store: { get: (k) => cat.state.kvAll('label-check').find((r) => r.key === k)?.value, put: (k, v) => cat.state.kvPut('label-check', k, v) },
+      audit: cat.state.audit,
+    });
+    // Radarr's own searches refuse cinema recordings too (theatre-format.ts)
+    if ((process.env.THEATRE_FORMAT ?? 'on').toLowerCase() !== 'off' && process.env.NODE_ENV !== 'test') {
+      const radarrs = arrs.filter((a) => a.kind === 'radarr').map((a) => ({ name: a.name, e: a.e }));
+      const url4k = process.env.RADARR_4K_URL?.replace(/\/$/, '');
+      if (url4k && process.env.RADARR_4K_API_KEY) radarrs.push({ name: 'radarr-4k', e: { url: url4k, apiKey: process.env.RADARR_4K_API_KEY } });
+      let keeper: ReturnType<typeof keepTheatreFormat> | undefined;
+      app.addHook('onReady', async () => { keeper = keepTheatreFormat(radarrs, fetchImpl, (msg, detail) => app.log.info(detail, msg)); });
+      app.addHook('onClose', async () => keeper?.stop());
+    }
     // library healer: finds files Usenet took down after import, blocklists the release, removes the dead file, searches again
     const healer = new Healer(healerConfigFromEnv(), {
       instances: arrs,
       fetchImpl,
       // files AltMount imported with missing segments (ALTMOUNT_URL / ALTMOUNT_API_KEY; unset = disabled)
       degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
+      label: (f) => labels.refuse(f),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       notes: healNotes,
       busy: () => prepareGate().busy(),
@@ -2058,7 +2080,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const articles = new ArticleProbe({ nzbDir: healNzbDir, src: healNntp });
       healer.attachArticles((local, points) => articles.probe(local, points));
     }
-    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
+    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, label: (f) => labels.refuse(f), audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
     cat.proven = proven;
     app.decorate('proven', proven);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => proven!.start());

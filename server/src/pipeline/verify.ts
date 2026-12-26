@@ -5,7 +5,7 @@
 //       `verify.malware-suspect`: deleted from the library, blocklisted (the healer's recovery), audited.
 //   (b) container signature of the first bytes (Matroska EBML 1A45DFA3, MP4 'ftyp', AVI 'RIFF…AVI ', MPEG-TS sync…). A PE / ELF /
 //       zip / rar / script / plain text head under a video name is malware-suspect; a zero-filled or unknown head is a hard fail.
-//   (c) ffprobe: a video stream with a known codec, sane resolution, duration within tolerance of the arr's runtime (TMDB-derived),
+//   (c) ffprobe: a video stream with a known codec, sane resolution, duration not far under the arr's runtime (TMDB-derived; longer cuts pass),
 //       size sanity against bitrate × duration and a floor on bits per second (a 2-minute "episode" is a sample or a stub).
 //   (d) sampled decode windows with `ffmpeg -v error -xerror` (start ≈ 10 s, middle, near the end; 6 s each, hard timeout) that catch
 //       zero-filled holes. A hole in an unsampled stretch is NOT caught (probabilistic); the AltMount degraded detector still covers it.
@@ -47,9 +47,10 @@ export interface VerifyConfig {
   windowSec: number;
   windowTimeoutMs: number;
   probeTimeoutMs: number;
-  /** movies: allowed |ffprobe duration − runtime| / runtime */
+  /** movies: how much shorter than the arr's runtime a file may be, as a share. Longer never fails (extended cuts); a shorter cut passes down to
+   *  45 %, the label check's own limit (label-check.ts) */
   runtimeTolerance: number;
-  /** episodes: Sonarr's runtime is nominal (credits, ads), so a wider band */
+  /** episodes: Sonarr's runtime is nominal (credits, ads); a long finale passes too */
   tvTolerance: number;
   /** below this average bitrate the file is a stub / sample, not an episode */
   minKbps: number;
@@ -77,7 +78,7 @@ export function verifyConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Verif
     windowSec: envNumber(env.VERIFY_WINDOW_SEC, 6),
     windowTimeoutMs: envNumber(env.VERIFY_WINDOW_TIMEOUT_SEC, 60) * 1000,
     probeTimeoutMs: envNumber(env.VERIFY_PROBE_TIMEOUT_SEC, 30) * 1000,
-    runtimeTolerance: envNumber(env.VERIFY_RUNTIME_TOLERANCE, 0.1),
+    runtimeTolerance: envNumber(env.VERIFY_RUNTIME_TOLERANCE, 0.55),
     tvTolerance: envNumber(env.VERIFY_TV_TOLERANCE, 0.35),
     minKbps: envNumber(env.VERIFY_MIN_KBPS, 150),
     outageShare: 0.85,
@@ -210,8 +211,8 @@ export function checkInfo(info: ProbeInfo, sizeBytes: number, rule: RuntimeRule,
   if (kbps < cfg.minKbps) return { ok: false, reason: `only ${Math.round(kbps)} kbit/s average (stub or sample)` };
   if (rule.expectedMin && rule.expectedMin > 0) {
     const exp = rule.expectedMin * 60;
-    const off = Math.abs(info.durationSec - exp) / exp;
-    if (off > rule.tolerance) return { ok: false, reason: `runtime ${Math.round(info.durationSec / 60)} min vs expected ${Math.round(rule.expectedMin)} min (${Math.round(off * 100)}% off)` };
+    const off = (exp - info.durationSec) / exp;
+    if (off > rule.tolerance) return { ok: false, reason: `runtime ${Math.round(info.durationSec / 60)} min vs expected ${Math.round(rule.expectedMin)} min (${Math.round(off * 100)}% too short)` };
   } else warnings.push('no expected runtime');
   return { ok: true, warnings };
 }
