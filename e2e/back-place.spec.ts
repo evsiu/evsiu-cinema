@@ -102,6 +102,25 @@ test('on a slow TV, a press right after Back moves on from the remembered title,
   same(next, await settled(page));
 });
 
+test('after Back the page can be scrolled at once: it is not pulled back to the title', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/movies');
+  await page.waitForTimeout(1500);
+  const before = await walk(page, 3, 1);
+  await open(page);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/movies$/);
+  await expect.poll(async () => (await place(page)).item).toBe(before.item);
+  same(before, await settled(page));
+  await page.waitForTimeout(600);
+  // not a key, a wheel or a touch: the scroll bar, Page Down. The rows it brings in change the page's height
+  await page.evaluate(() => window.scrollBy(0, 1800));
+  const y = await page.evaluate(() => scrollY);
+  expect(y).toBeGreaterThan(before.y + 1000);
+  await page.waitForTimeout(2500);
+  expect(Math.abs((await page.evaluate(() => scrollY)) - y)).toBeLessThanOrEqual(24);
+});
+
 test('a collection keeps its view and its place', async ({ page }) => {
   await signIn(page);
   await page.goto('/collections/feel-good');

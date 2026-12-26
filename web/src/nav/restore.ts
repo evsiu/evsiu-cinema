@@ -455,19 +455,37 @@ function keepOnScreen(rec: Rec, focus: string, item: string | undefined, top: nu
   const main = document.getElementById('main');
   if (!main) return;
   let key = focus;
+  let y = window.scrollY;
+  let h = document.documentElement.scrollHeight;
+  const t0 = performance.now();
+  // a scroll that is neither ours nor the page getting shorter is the person's (Page Down, the scroll bar, a script): the page is theirs from then
+  // on. The ring's own reveal may still move it in the first moments.
+  const theirs = (): boolean => {
+    const now = window.scrollY;
+    const tall = document.documentElement.scrollHeight;
+    const moved = performance.now() - t0 > 600 && Math.abs(now - y) > 2 && tall >= h;
+    y = now;
+    h = tall;
+    return moved;
+  };
+  const scrolled = () => void (theirs() && stop());
   const check = () => {
-    if (cur !== rec || input !== presses || leaving || deps?.current() !== key) return stop();
+    // (asked here too: rows can arrive between the scroll and its event)
+    if (theirs() || cur !== rec || input !== presses || leaving || deps?.current() !== key) return stop();
     const now = whereNow(key, item);
     if (now !== key && deps.exists(now)) deps.focus((key = now));
     const card = controlOf(key);
     if (!card) return stop();
     const off = topOf(card) - top;
-    if (Math.abs(off) > 16) window.scrollTo(0, Math.max(0, window.scrollY + off)); // (less than that is the card's own lift)
+    if (Math.abs(off) <= 16) return; // (the card's own lift)
+    window.scrollTo(0, Math.max(0, window.scrollY + off));
+    y = window.scrollY;
   };
   const ro = new ResizeObserver(check);
   const mo = new MutationObserver(check);
   const t = setTimeout(() => stop(), KEEP_MS);
-  const stop = () => (clearTimeout(t), ro.disconnect(), mo.disconnect());
+  const stop = () => (clearTimeout(t), ro.disconnect(), mo.disconnect(), window.removeEventListener('scroll', scrolled));
+  window.addEventListener('scroll', scrolled, { passive: true });
   ro.observe(main);
   // (its row only: a title that came in before it moves every key along without changing the page's height)
   const row = controlOf(key)?.closest('[data-row-id]');
@@ -548,7 +566,8 @@ function step(): void {
   // done once the focus has actually landed (or after 400 ms): the page's own initial focus stands down until then
   if (landed(r)) {
     if (held.length) return endRun(); // the presses that waited go on from here
-    if (snap.top !== undefined && plan.done && typeof ResizeObserver !== 'undefined') {
+    const sameTitle = !snap.item || controlOf(r.applied!)?.getAttribute('data-testid') === snap.item; // (gone from its row: a neighbour has the ring)
+    if (snap.top !== undefined && sameTitle && plan.done && typeof ResizeObserver !== 'undefined') {
       endRun();
       return keepOnScreen(r.rec, r.applied!, snap.item, snap.top, r.presses);
     }
