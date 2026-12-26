@@ -357,6 +357,8 @@ interface Run {
   timer: number;
   presses: number;
   focusKey: string | null;
+  /** the ring has been back on its place (see landed) */
+  there?: boolean;
   /** the key the restore moved focus to, and when (the engine takes focus a tick later, so the restore waits to see it land) */
   applied: string | null;
   appliedAt: number;
@@ -414,8 +416,9 @@ function endRun(clearBlock = true): void {
   if (presses.length) deps?.replay(presses);
 }
 
-/** the cursor is back where it was (the engine takes the focus a tick after it is told to) */
-const landed = (r: Run): boolean => r.progress.focus && r.applied !== null && deps?.current() === r.applied;
+/** the cursor is back where it was (the engine takes the focus a tick after it is told to). It stays so: a press made from there moves the ring on
+ *  before the next step has looked, and the OK that follows must not be taken for one made too early (it was lost on a slow TV). */
+const landed = (r: Run): boolean => (r.there ||= r.progress.focus && r.applied !== null && deps?.current() === r.applied);
 
 /** arrow presses made after Back and before the place was there: a slow TV needs a moment, and the press used to end the restore, which left
  *  the person at the top of the page with only some of its rows moved (26 Dec 2026). They are made from the remembered place once it is back. */

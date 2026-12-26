@@ -102,6 +102,32 @@ test('on a slow TV, a press right after Back moves on from the remembered title,
   same(next, await settled(page));
 });
 
+test('on a slow TV, a move and OK right after the ring is back open the title they were made on', async ({ page, context }) => {
+  await signIn(page);
+  await page.goto('/movies');
+  await page.waitForTimeout(1500);
+  const before = await walk(page, 5, 2);
+  await open(page);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  // the presses are made in the page, in the very moment the ring lands
+  await page.evaluate((k) => {
+    const nav = (window as unknown as { __evsiuNav: Nav }).__evsiuNav;
+    const press = (key: string, keyCode: number) => {
+      for (const type of ['keydown', 'keyup']) document.body.dispatchEvent(new KeyboardEvent(type, { key, keyCode, bubbles: true, cancelable: true } as KeyboardEventInit));
+    };
+    const look = () => {
+      if (nav.getCurrentFocusKey() !== k) return void setTimeout(look, 1);
+      press('ArrowRight', 39);
+      const moved = () => (nav.getCurrentFocusKey() === k ? void setTimeout(moved, 1) : press('Enter', 13));
+      moved();
+    };
+    look();
+  }, before.key);
+  await page.keyboard.press('Escape');
+  await expect(page).toHaveURL(/\/title\/movie\/pop-m-wicked-for-good-2025$/, { timeout: 20_000 });
+});
+
 test('after Back the page can be scrolled at once: it is not pulled back to the title', async ({ page }) => {
   await signIn(page);
   await page.goto('/movies');
