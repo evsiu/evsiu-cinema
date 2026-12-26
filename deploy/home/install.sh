@@ -191,10 +191,11 @@ fs_ok() { # fs_ok DIR
   while [ ! -d "$d" ]; do d=$(dirname "$d"); done
   case $(stat -f -c %T "$d" 2>/dev/null) in v9fs|9p|ntfs*|fuseblk|exfat|msdos|vfat|cifs|smb*|tmpfs|ramfs|squashfs) return 1 ;; esac
 }
-free_gb() { # free space in GB; inside Windows the Linux disk claims 1 TB, so what C: really has left is the limit
-  local f c
+free_gb() { # free space in GB; inside Windows the Linux disk claims 1 TB, so what its Windows drive really has left is the limit
+  local f c w
   f=$(df -Pk "$1" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}')
-  if is_wsl && [ -d /mnt/c ]; then c=$(df -Pk /mnt/c 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}'); [ -n "$c" ] && [ "$c" -lt "${f:-0}" ] && f=$c; fi
+  w=/mnt/$(cat /etc/evsiu-drive 2>/dev/null || echo c)   # install.ps1 notes which drive that is
+  if is_wsl && [ -d "$w" ]; then c=$(df -Pk "$w" 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}'); [ -n "$c" ] && [ "$c" -lt "${f:-0}" ] && f=$c; fi
   printf '%s' "$f"
 }
 # the disk pool with the most room, on a NAS or a computer with a data disk under /mnt
@@ -393,6 +394,7 @@ check_answers() {
   mkdir -p "$DATA" 2>/dev/null || die "Can't create $DATA: pick another folder."
   free=$(free_gb "$DATA")
   if [ -n "$free" ]; then
+    [ "$free" -ge 20 ] || [ -z "${EVSIU_WINDOWS:-}" ] || die "Only ${free} GB free on this PC's drive. It needs at least 20 GB (100 GB is comfortable). Free some space, or paste the line again and pick another drive."
     [ "$free" -ge 20 ] || die "Only ${free} GB free in $DATA. It needs at least 20 GB (100 GB is comfortable). Pick a bigger folder."
     [ "$free" -ge 80 ] || warn "${free} GB free in $DATA. It works, but 100 GB or more is comfortable."
   fi

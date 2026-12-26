@@ -118,7 +118,7 @@ jobs:
   windows:
     name: Windows
     runs-on: windows-2025
-    timeout-minutes: 100
+    timeout-minutes: 120
     env:
       WSL_UTF8: '1'
     defaults: { run: { shell: powershell } }
@@ -130,6 +130,14 @@ jobs:
           foreach ($d in 'C:\Android', 'C:\ghcup', 'C:\Miniconda', 'C:\Julia', 'C:\Program Files\MongoDB') { if (Test-Path $d) { cmd /c rd /s /q "$d" } }
           Get-PSDrive C
           exit 0
+      - name: A second drive, as many PCs have
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          'create vdisk file=C:\second.vhdx maximum=150000 type=expandable', 'attach vdisk', 'create partition primary', 'format quick fs=ntfs label=Second', 'assign letter=V' | Set-Content -Encoding ASCII C:\second.txt
+          diskpart /s C:\second.txt
+          Get-Volume | Format-Table DriveLetter, DriveType, FileSystemType, SizeRemaining
+          if (-not (Test-Path V:\)) { throw 'no second drive' }
+          Add-Content -Path $env:GITHUB_ENV -Value 'EVSIU_DRIVE=V' -Encoding utf8
       - name: Paste the PowerShell line
         run: |
           $env:EVSIU_YES = '1'
@@ -144,7 +152,9 @@ jobs:
           }
           $line
           Invoke-Expression $line
-          exit $LASTEXITCODE
+          $bad = $LASTEXITCODE
+          if ($env:EVSIU_DRIVE -and -not (Test-Path V:\evsiu\ext4.vhdx)) { 'NO  it is not on V:'; $bad = 1 }
+          exit $bad
       - name: Is it usable, from this PC and from its home address?
         run: |
           (Get-Content -Raw tests/install-e2e/check.sh) -replace "`r", '' | Set-Content -NoNewline -Encoding ASCII C:\check.sh
@@ -157,6 +167,23 @@ jobs:
           Start-Sleep 200
           wsl --list --verbose
           & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
+          wsl -d evsiu -u root --exec bash /mnt/c/check.sh; if ($LASTEXITCODE) { $bad = 1 }
+          exit $bad
+      - name: Paste it again to move everything to another drive
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          Get-PSDrive C
+          wsl -d evsiu -u root --exec sh -c 'sha256sum /opt/evsiu/deploy/home/.env' | Tee-Object -Variable before
+          $env:EVSIU_YES = '1'; $env:EVSIU_DRIVE = 'D'; $env:EVSIU_REF = $env:SHA
+          $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
+          irm $env:EVSIU_INSTALL_BASE/install.ps1 | iex
+          if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 200
+          $bad = 0
+          if (-not (Test-Path D:\evsiu\ext4.vhdx) -or (Test-Path V:\evsiu\ext4.vhdx)) { 'NO  it did not move'; $bad = 1 }
+          $after = wsl -d evsiu -u root --exec sh -c 'sha256sum /opt/evsiu/deploy/home/.env'
+          if ("$after" -ne "$before") { 'NO  the settings changed'; $bad = 1 }
+          & tests/install-e2e/windows.ps1; if ($LASTEXITCODE) { $bad = 1 }
           wsl -d evsiu -u root --exec bash /mnt/c/check.sh; if ($LASTEXITCODE) { $bad = 1 }
           exit $bad
       - if: failure()

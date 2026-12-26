@@ -31,7 +31,7 @@ Commands that start with `sudo` go in the server's terminal. On a Windows server
 |---|---|
 | "containers with these names" | Jellyfin, Radarr or a similar app already runs in Docker here. Remove the old ones with the command it prints. Their settings stay |
 | "ports are already used" | Stop the other Jellyfin, Radarr, Sonarr or Prowlarr on this computer |
-| "Only N GB free" | Pick a folder on a bigger disk |
+| "Only N GB free" | Pick a folder on a bigger disk. On Windows, paste the line again and [pick another drive](running.md#move-it-to-another-drive) |
 | "Some downloads didn't finish" | Check the internet connection, wait a few minutes and paste the install line again. It keeps what it already downloaded |
 | "Usenet provider refused the user name or password" | Copy both again from the welcome email. The user name isn't your email address |
 | "Can't reach your Usenet provider" | Check the server address and port in the welcome email. The port is usually 563 |
@@ -63,6 +63,8 @@ Commands that start with `sudo` go in the server's terminal. On a Windows server
 |---|---|
 | The TV app can't find the server | Type the whole address with `:8095` at the end. The TV has to be on the same network, or on Tailscale |
 | A title is found but never starts | No good copy right now. Try later. A second indexer helps |
+| A TV, phone or computer says it's **out of space** | That's the device you watch on, not the server. **Download** saves a copy on it. Open **Downloads** and press **Remove**. **Play** needs no space |
+| The server's drive is full | On the admin profile: **Settings › Storage › Manage storage**. On Windows you can also [move it to another drive](running.md#move-it-to-another-drive) |
 | It stutters or won't play on one TV | The server is converting it for that TV. Intel or AMD graphics in the server help |
 | Crackling or no sound from a soundbar | Change [Soundbar audio](README.md#soundbar) |
 

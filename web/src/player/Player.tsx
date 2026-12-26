@@ -42,7 +42,7 @@ import { takeFocusWhenQuiet } from '../nav/okPress';
 import { applyAudioFx, releaseAudioFx } from './audioFx';
 import { bufferedTo, sitting, SkipJoiner, SKIP_JOIN_MS, StepLander, STEP_REST_MS, type Sleep } from './sitting';
 import { PrepareView } from './PrepareView';
-import { BASE_FX, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill } from '../fx/prepareFx';
+import { BASE_FX, FINISH_LOOK_MS, FINISH_PLAIN_MS, FINISH_SAFETY_MS, swarmStill, tickTooSlow } from '../fx/prepareFx';
 import { isNoRelease, isNotReleased } from '../../../shared/prepare-stage';
 import type { Stamped } from '../../../shared/prepare-budget';
 import { LiveBar, liveLineup, useZap } from './LiveBar';
@@ -233,6 +233,10 @@ export default function PlayerPage() {
   /** a play the server started (its transcode may be running) that is still waiting on the smart-start card: ended if the
    *  person leaves before it reaches the player, so its ffmpeg doesn't keep reading the file */
   const unclaimed = useRef<PlaybackSession | null>(null);
+  /** the play asked for the moment Preparing said "ready", while the loader is still drawing its tick: begin() takes it, or it is ended */
+  const early = useRef<Promise<PlaybackSession | null> | null>(null);
+  /** the server's first answer on "can it start now?" for that early play, asked right behind it */
+  const earlyPlan = useRef<Promise<WarmInfo | null> | null>(null);
   /** burned-in subtitles the person asked for stay in the picture through a reconnect */
   const burned = (): { subtitleIndex?: number; burnInSubtitles?: boolean } => {
     const i = sessionRef.current ? sitting.burnFor(sessionRef.current.itemId) : null;
@@ -411,6 +415,19 @@ export default function PlayerPage() {
     carry.current = null;
     return c && c.key === `${id}|${episodeId ?? ''}` ? c.pos : undefined;
   };
+  const askPlay = useCallback(
+    (rClient: number | null, maxBitrateMbps?: number) => source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined }),
+    [source, id, episodeId, restart, extra],
+  );
+  const beginEarly = useCallback(() => {
+    if (fastLoad()) preloadHls();
+    earlyPlan.current = null;
+    early.current = source.clientLinkMbps().catch(() => null).then(async (r) => {
+      const s = await askPlay(r);
+      if (!s.ephemeral && s.warm && !(fastLoad() && s.warm.local)) earlyPlan.current = source.warmStatus(s.warm.id, r ?? undefined).catch(() => null);
+      return s;
+    }).catch(() => null);
+  }, [source, askPlay]);
   const begin = useCallback(
     async (opts: { maxBitrateMbps?: number; skipSmart?: boolean } = {}) => {
       try {
@@ -419,7 +436,12 @@ export default function PlayerPage() {
         if (fast) preloadHls();
         const line = await source.clientLinkMbps({ measured: true }).catch(() => null);
         const rClient = line ?? (await source.clientLinkMbps().catch(() => null));
-        const s = await source.startPlayback(id!, { episodeId, startSec: restart ? 0 : takeCarry(), extra: extra === 'event' || extra === 'live' ? undefined : extra, maxBitrateMbps: opts.maxBitrateMbps, rClientMbps: rClient ?? undefined, avc: avcOnly.current || undefined });
+        const asked = early.current;
+        early.current = null;
+        // (an early ask that failed is simply asked again)
+        const s = (await asked) ?? (await askPlay(rClient, opts.maxBitrateMbps));
+        const planned = asked ? earlyPlan.current : null;
+        earlyPlan.current = null;
         // a file that is local to the NAS (or a play already capped below the line) has nothing to plan
         if (s.ephemeral || !s.warm || opts.skipSmart || (fast && s.warm.local)) return afterStart(s);
         unclaimed.current = s;
@@ -430,13 +452,23 @@ export default function PlayerPage() {
         const needMbps = s.convert?.mbps ?? s.bitrateMbps ?? 0;
         // the title page measures beside its own pictures and trailer: what it found can be too low, never too high. Enough for this
         // film = settled; anything less is measured again here, with the line to itself, before it lowers a picture
+        let measured = false;
         let verified = line !== null && line >= needMbps * 1.5;
         // what the page's own traffic suggests is not enough: pictures out of the cache look like a very fast line
         if (!verified && !s.convert?.fixed && (s.convert?.mbps ?? 0) > PROBE_CONVERT_MBPS) {
           const v = await measureQuietly(source);
           if (v !== null) rc = v;
-          verified = v !== null;
-        } else if (rc === null && !s.convert && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+          measured = verified = v !== null;
+        } else if (rc === null && needMbps > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+        // only a yes is taken from the early answer (the file only gets fuller), and none that was given before the line was measured;
+        // anything else is asked again now
+        const first = measured ? null : await planned;
+        if (!alive.current) return;
+        if (first && (first.ready || first.plan?.mode === 'now')) {
+          w.__evsiuWarm = first;
+          if (first.plan) w.__evsiuSmart = first.plan;
+          return afterStart(s);
+        }
         const t0 = Date.now();
         for (;;) {
           if (!alive.current) return;
@@ -486,7 +518,7 @@ export default function PlayerPage() {
         setPhase('error');
       }
     },
-    [source, id, episodeId, restart, extra, afterStart],
+    [source, askPlay, afterStart],
   );
 
   useEffect(() => {
@@ -531,6 +563,7 @@ export default function PlayerPage() {
           });
           if (e.step === 'ready') {
             invalidateTitles();
+            beginEarly();
             // the swarm forms its tick, holds, and hands off (P.done) before the player starts; without motion the old 0.4 s beat; a safety timer covers a swarm that never reports
             let started = false;
             const go = () => {
@@ -543,6 +576,14 @@ export default function PlayerPage() {
             else {
               finishRef.current = go;
               setTimeout(go, FINISH_SAFETY_MS);
+              // a device that can't draw the tick (a handful of frames in a second) starts the film instead of waiting for it
+              let frames = 0;
+              const count = () => {
+                frames++;
+                if (!started && alive) requestAnimationFrame(count);
+              };
+              requestAnimationFrame(count);
+              setTimeout(() => tickTooSlow(frames) && document.visibilityState === 'visible' && go(), FINISH_LOOK_MS);
             }
           }
           // the arr gave up: the Preparing screen says so ("Could not finish") and offers Retry / Leave; it is not a toast and a jump back
@@ -557,6 +598,9 @@ export default function PlayerPage() {
     return () => {
       alive = false;
       cancel?.();
+      const e = early.current;
+      early.current = null;
+      void e?.then((s) => s && source.reportPlayback(s, s.startSec, 'stop')).catch(() => {});
       const u = unclaimed.current;
       unclaimed.current = null;
       if (u) void source.reportPlayback(u, u.startSec, 'stop').catch(() => {});

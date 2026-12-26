@@ -55,6 +55,14 @@ Back up two things: your data folder (`/opt/evsiu/data` unless you picked anothe
 - **Keep the PC awake.** It can't play anything while it sleeps.
 - **The processor converts video**, not the graphics card, so fewer people can watch at once than on Linux.
 
+### Move it to another drive
+
+1. Paste the [Windows line](../../SELF-HOSTING.md#windows) again.
+2. When it says which drive it's on, type the letter of the drive you want, like `D`.
+3. Keep the window open until it says **Moved**.
+
+Your keys, profiles and films move with it. The new drive needs as much free space as it takes now, plus 10 GB.
+
 Everything runs in a small Linux called `evsiu`, inside Windows. Any other Linux you have there isn't touched.
 
 ## Commands

@@ -68,6 +68,14 @@ export function transientPollError(status: number | undefined): boolean {
   return status === undefined || status === 0 || status === 408 || status === 429 || status >= 500;
 }
 
+/**
+ * How long until the next look at a preparing title. The server holds an answer until something changes (`wait`), so after a change, or after an
+ * answer it held, the next question goes out at once and is held in turn: "ready" shows the moment it happens. (Until 24 Dec 2026 every change was
+ * followed by a 2 to 4 s pause, so a title that became ready right after another step showed up that much later.) An instant answer with nothing new
+ * comes from a server that does not hold: that one keeps the slow back-off (`interval`).
+ */
+export const nextLookMs = (o: { heldMs: number; changed: boolean; interval: number }): number => (o.heldMs >= 1000 ? 50 : o.changed ? 250 : o.interval);
+
 export const pollBackoffMs = (n: number): number => Math.min(30_000, 2000 * 2 ** Math.max(0, n - 1));
 
 /**

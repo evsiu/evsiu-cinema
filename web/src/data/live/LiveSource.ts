@@ -37,7 +37,7 @@ import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
 import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/castCaps';
-import { pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
+import { nextLookMs, pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
 import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang } from '../../../../shared/title-prefs';
@@ -771,10 +771,12 @@ export class LiveSource implements CinemaSource {
         const s = await this.call<StatusResponse>(API.status(title.id), { query: { heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined } });
         if (stopped) return;
         errors = 0;
+        const changed = !last || statusSig(last) !== statusSig(s.event);
         emit(s.event);
         if (s.event.step === 'ready' || s.event.step === 'failed') return;
-        // a held answer (>= 1 s) already waited for us: ask again at once; an immediate one keeps the old back-off
-        if (Date.now() - t0 >= 1000) { timer = setTimeout(poll, 50); return; }
+        const next = nextLookMs({ heldMs: Date.now() - t0, changed, interval: (interval = changed ? 2000 : Math.min(4000, interval * 1.15)) });
+        timer = setTimeout(poll, next);
+        return;
       } catch (e) {
         if (stopped) return;
         const status = (e as HttpError).status;
@@ -787,8 +789,6 @@ export class LiveSource implements CinemaSource {
         timer = setTimeout(poll, pollBackoffMs(errors));
         return;
       }
-      interval = Math.min(4000, interval * 1.15);
-      timer = setTimeout(poll, interval);
     };
     (async () => {
       try {

@@ -87,6 +87,7 @@ irm https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home
 
 3. Press **Yes** when Windows asks for permission.
 4. If it asks you to restart, do that and paste the same line again.
+5. More than one drive? It asks which one to use. Type its letter, like `D`.
 
 It adds Windows' own Linux (WSL) and installs everything inside it. Your files aren't touched.
 

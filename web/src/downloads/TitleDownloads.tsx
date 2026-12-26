@@ -3,10 +3,12 @@
 // needs any of this (Up Next is already warm); this is the long-term, "save it on this device" path. Every season and every
 // aired episode can be saved: one that is not on the NAS yet is fetched there first (the normal on-demand path, one ahead of
 // the copy being saved), then the NAS lets it go by its own retention rules. Hidden on Kids profiles and guests (canDownloadProfile).
+import { useNavigate } from 'react-router-dom';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_DOWNLOAD_POLICY, DOWNLOAD_QUALITY, defaultQualityFor, expiryLine, type DownloadQuality } from '../../../shared/downloads';
 import type { CinemaSource, Episode, Settings, TitleDetail } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { isTvLayout } from '../app/layout';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
@@ -48,7 +50,9 @@ const QUALITIES = Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[];
 /** the quality a Download starts on for this device */
 export const deviceQuality = (): DownloadQuality => defaultQualityFor({ phone: isPhone(), saveData: saveData() });
 
-const SPACE_MSG = 'Out of space on this device. The download is paused: free up some space, then tap it to carry on.';
+/** this device in the viewer's words: "out of space" on a TV was read as the server's drive being full (a friend, 26 Dec 2026) */
+const here = (): string => (isTvLayout() ? 'TV' : isPhone() ? 'phone' : 'device');
+const spaceMsg = (): string => `This ${here()} is out of space. The download is paused.`;
 
 /** save the targets one after another (a season is never saved in parallel; the next one's fetch runs while the current one saves).
  *  The list outlives the page: closing the app only pauses it. Resolves when all of them are saved, failed or cancelled. */
@@ -69,7 +73,7 @@ export async function startDownloads(source: CinemaSource, t: TitleDetail, targe
   })));
   const failed = out.filter((o) => o.kind === 'failed');
   const done = out.filter((o) => o.kind === 'done').length;
-  if (failed.some((o) => o.space)) toast(SPACE_MSG, 'err');
+  if (failed.some((o) => o.space)) toast(spaceMsg(), 'err');
   else if (failed.length) toast(targets.length === 1 || /at a time/i.test(failed[0]!.message) ? failed[0]!.message : `${failed.length} couldn’t be downloaded. Tap the icon to retry`, 'err');
   else if (done === out.length) toast(targets.length > 1 ? 'Downloads ready' : `${t.title} is ready to watch offline`, 'ok');
 }
@@ -81,7 +85,7 @@ export async function resumeDownload(source: CinemaSource, id: string, toast: (m
     const l = await getEngine(source).resume(id);
     if (l?.status === 'done') toast(`${l.rec.title} is ready to watch offline`, 'ok');
   } catch (err) {
-    toast(err instanceof OutOfSpaceError ? SPACE_MSG : (err as Error).message || 'Couldn’t carry on with that download', 'err');
+    toast(err instanceof OutOfSpaceError ? spaceMsg() : (err as Error).message || 'Couldn’t carry on with that download', 'err');
   }
 }
 
@@ -158,17 +162,17 @@ export function DlMovieButton({ gate }: { gate?: { props?: object; label?: strin
   const d = useDl();
   if (!d || d.t.kind !== 'movie') return null;
   const s = d.stateOf();
-  const label = s.kind === 'done' ? 'Downloaded' : s.kind === 'working' ? (s.phase === 'preparing' ? 'Preparing' : s.phase === 'waiting' ? 'Waiting' : `Downloading ${pct(s.progress)}`) : s.kind === 'paused' ? `Paused ${pct(s.progress)}` : s.kind === 'failed' ? 'Retry download' : 'Download';
+  const label = s.kind === 'done' ? 'Downloaded' : s.kind === 'working' ? (s.phase === 'preparing' ? 'Preparing' : s.phase === 'waiting' ? 'Waiting' : `Downloading ${pct(s.progress)}`) : s.kind === 'paused' ? `Paused ${pct(s.progress)}` : s.kind === 'failed' ? 'Download failed' : 'Download';
   return (
     <Focusable
       className={`btn btn-pill dl-btn dl-${s.kind}`}
       focusKey="TITLE-download"
       testId="title-download"
-      label={s.kind === 'done' ? 'Downloaded to this device. Open to remove it' : s.kind === 'failed' ? `Download failed: ${s.error}. Retry` : s.kind === 'working' ? 'Downloading, open to cancel' : s.kind === 'paused' ? (s.space ? 'Paused, out of space. Resume' : 'Paused. Resume') : 'Download to this device'}
-      onEnter={() => (s.kind === 'failed' || s.kind === 'paused' ? d.retry() : d.open({ kind: 'movie' }))}
+      label={s.kind === 'done' ? 'Downloaded to this device. Open to remove it' : s.kind === 'failed' ? `Download failed: ${s.error}. Open to try again or remove it` : s.kind === 'working' ? 'Downloading, open to cancel' : s.kind === 'paused' ? `Paused${s.space ? ', out of space' : ''}. Open to resume or remove it` : 'Download to this device'}
+      onEnter={() => d.open({ kind: 'movie' })}
       {...(gate?.props ?? {})}
     >
-      {s.kind === 'working' ? <Ring value={s.progress} /> : <Icon name={s.kind === 'done' ? 'check' : s.kind === 'failed' ? 'restart' : s.kind === 'paused' ? 'play' : 'download'} size={20} />}
+      {s.kind === 'working' ? <Ring value={s.progress} /> : <Icon name={s.kind === 'done' ? 'check' : s.kind === 'failed' ? 'restart' : s.kind === 'paused' ? 'pause' : 'download'} size={20} />}
       <span className="dl-label">{label}</span>
     </Focusable>
   );
@@ -185,10 +189,10 @@ export function DlEpisodeButton({ e, gated }: { e: Episode; gated?: boolean }) {
     <Focusable
       className={`btn btn-circle dl-ep dl-${s.kind}`}
       testId={`ep-download-${e.season}-${e.number}`}
-      label={s.kind === 'done' ? `${name} downloaded. Open to remove it` : s.kind === 'working' ? (s.phase === 'preparing' ? `${name} is being prepared. Open to cancel` : s.phase === 'waiting' ? `${name} is waiting its turn. Open to cancel` : `${name} downloading ${pct(s.progress)}. Open to cancel`) : s.kind === 'paused' ? `${name} paused${s.space ? ', out of space' : ''}. Resume` : s.kind === 'failed' ? `${name} download failed. Retry` : `Download ${name}`}
-      onEnter={() => (s.kind === 'failed' || s.kind === 'paused' ? d.retry(e.id) : d.open({ kind: 'episode', episodeId: e.id }))}
+      label={s.kind === 'done' ? `${name} downloaded. Open to remove it` : s.kind === 'working' ? (s.phase === 'preparing' ? `${name} is being prepared. Open to cancel` : s.phase === 'waiting' ? `${name} is waiting its turn. Open to cancel` : `${name} downloading ${pct(s.progress)}. Open to cancel`) : s.kind === 'paused' ? `${name} paused${s.space ? ', out of space' : ''}. Open to resume or remove it` : s.kind === 'failed' ? `${name} download failed. Open to try again or remove it` : `Download ${name}`}
+      onEnter={() => d.open({ kind: 'episode', episodeId: e.id })}
     >
-      {s.kind === 'working' ? <Ring value={s.progress} size={20} /> : <Icon name={s.kind === 'done' ? 'check' : s.kind === 'failed' ? 'restart' : s.kind === 'paused' ? 'play' : 'download'} size={20} />}
+      {s.kind === 'working' ? <Ring value={s.progress} size={20} /> : <Icon name={s.kind === 'done' ? 'check' : s.kind === 'failed' ? 'restart' : s.kind === 'paused' ? 'pause' : 'download'} size={20} />}
     </Focusable>
   );
 }
@@ -283,6 +287,7 @@ export function DlShowMenu() {
 // ---- the confirm / manage panel ----
 function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onClose: () => void }) {
   const { source, toast, settings } = useApp();
+  const nav = useNavigate();
   const { t, items } = ctl;
   const expiry = expiryOf(settings);
   const [q, setQ] = useState<DownloadQuality>(deviceQuality);
@@ -291,7 +296,10 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
   const plan = useMemo(() => planDownload(t, scope, q), [t, scope, q]);
   const states = plan.targets.map((x) => ctl.stateOf(x.episodeId));
   const sum = summarize(states);
-  const saved = items.filter((d) => d.rec.titleId === t.id && (d.status === 'done' || d.status === 'downloading' || d.status === 'queued' || d.status === 'paused') && (scope.kind === 'episode' ? d.rec.episodeId === scope.episodeId : scope.kind === 'season' ? plan.targets.some((x) => x.episodeId === d.rec.episodeId) : true));
+  // one film / episode that stopped part-way (out of space, no connection, a failure): carry on with it, or remove it
+  const one = scope.kind === 'movie' || scope.kind === 'episode' ? states[0] : undefined;
+  const stopped = one?.kind === 'paused' || one?.kind === 'failed' ? one : undefined;
+  const saved = items.filter((d) => stopped?.id === d.rec.id || d.rec.titleId === t.id && (d.status === 'done' || d.status === 'downloading' || d.status === 'queued' || d.status === 'paused') && (scope.kind === 'episode' ? d.rec.episodeId === scope.episodeId : scope.kind === 'season' ? plan.targets.some((x) => x.episodeId === d.rec.episodeId) : true));
   // a saved film / episode, the menu's "Manage downloads" row, or a season that is already all saved opens the manage view; anything else is the confirm
   const showManage = scope.kind === 'movie' || scope.kind === 'episode' ? saved.length > 0 || sum.working > 0 : (scope.kind === 'all' && !!scope.manage) || (plan.targets.length > 0 && sum.done + sum.working + sum.paused === plan.targets.length);
   const todo = plan.targets.filter((_, i) => states[i]!.kind === 'none' || states[i]!.kind === 'failed');
@@ -314,22 +322,29 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
     // the waiting ones first, so the next episode doesn't start while this one is being removed
     const waiting = keys.length - mine.filter((d) => d.status === 'downloading' || d.status === 'queued').length;
     if (keys.length) await getQueue(source).cancel(keys);
-    for (const d of mine) await e.remove(d.rec.id);
+    await Promise.all(mine.map((d) => e.remove(d.rec.id)));
     toast(sum.working ? (waiting + mine.length > 1 ? 'Downloads cancelled' : 'Download cancelled') : mine.length > 1 ? `${mine.length} downloads removed` : 'Download removed', 'ok');
   };
   // what downloads may still use: the browser's figure less the reserve this app always leaves free (the same number the guard uses)
   const free = storage ? Math.max(0, storage.quota - storage.used - storageReserve(storage.quota)) : undefined;
   return (
-    <Modal open onClose={onClose} title={showManage ? (sum.working ? 'Downloading' : 'Downloaded') + ` · ${t.title}` : title} focusKey="DL-SHEET" className="dl-panel">
+    <Modal open onClose={onClose} title={showManage ? (sum.working ? 'Downloading' : stopped ? (stopped.kind === 'paused' ? 'Paused' : 'Download failed') : 'Downloaded') + ` · ${t.title}` : title} focusKey="DL-SHEET" className="dl-panel">
       {showManage ? (
         <>
           <p className="dl-note muted" data-testid="dl-manage-note">
+            {stopped ? (stopped.kind === 'failed' ? stopped.error : stopped.space ? `This ${here()} is out of space. Remove this or another download, then carry on. Watching with Play needs no space.` : `Stopped at ${pct(stopped.progress)}.`) : <>
             {sum.working ? `${sum.working} still downloading, ${sum.done} saved on this device.` : sum.paused ? `${sum.paused} paused, ${sum.done} saved on this device.` : `${saved.length} saved on this device.`} {expiryLine(saved[0]?.rec.keepDays ?? expiry.keepDays, saved[0]?.rec.afterPlayHours ?? expiry.afterPlayHours)}
+            </>}
           </p>
           <FocusSection focusKey="DL-ACT" className="modal-actions" row>
             <Focusable className="btn btn-pill" onEnter={onClose} testId="dl-cancel">
               Close
             </Focusable>
+            {stopped && (
+              <Focusable className="btn btn-pill" focusKey="DL-resume" onEnter={() => (onClose(), ctl.retry(scope.kind === 'episode' ? scope.episodeId : undefined))} testId="dl-resume">
+                <Icon name={stopped.kind === 'paused' ? 'play' : 'restart'} size={18} /> {stopped.kind === 'paused' ? 'Resume' : 'Try again'}
+              </Focusable>
+            )}
             <Focusable className="btn btn-pill dl-danger" onEnter={() => void remove()} testId="dl-remove">
               <Icon name="trash" size={18} /> {sum.working ? 'Cancel and remove' : 'Remove download'}
             </Focusable>
@@ -375,13 +390,18 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
           </FocusSection>
           {!verdict.ok && (
             <p className="dl-refuse" role="alert" data-testid="dl-refuse">
-              {verdict.message}
+              {verdict.message}{verdict.code === 'space' ? ' Watching with Play needs no space.' : ''}
             </p>
           )}
           <FocusSection focusKey="DL-ACT" className="modal-actions" row>
             <Focusable className="btn btn-pill" onEnter={onClose} testId="dl-cancel">
               Cancel
             </Focusable>
+            {!verdict.ok && (verdict.code === 'space' || verdict.code === 'limit') && items.length > 0 && (
+              <Focusable className="btn btn-pill" onEnter={() => (onClose(), nav('/downloads'))} testId="dl-make-room">
+                <Icon name="trash" size={18} /> Remove downloads
+              </Focusable>
+            )}
             {smaller && (
               <Focusable className="btn btn-pill" onEnter={() => go(smaller.quality)} testId="dl-smaller" label={`Download at ${DOWNLOAD_QUALITY[smaller.quality].label}, about ${fmtSize(smaller.bytes)}`}>
                 Use {DOWNLOAD_QUALITY[smaller.quality].label} · {fmtSize(smaller.bytes)}

@@ -443,6 +443,8 @@ const arcCaps = (cx: number, cy: number, R: number, a0: number, a1: number, n: n
   return pathCaps(pts, r, u, full, c);
 };
 reg('check2', () => [cap(-0.2, 0.0, -0.07, 0.14, 0.042, 0), cap(-0.07, 0.14, 0.22, -0.17, 0.042, 0.5)]);
+// the Preparing screen's own finish: the title is ready, so the tick forms as fast as the blobs move smoothly, rests a moment and goes (2.45 s, was 3.65 s)
+Object.assign(FORMS.check2!, { dur: 1.3, hold: 0.2, handT: 0.5 });
 reg('g:pause', () => [cap(-0.1, -0.16, -0.1, 0.16, 0.052, 0), cap(0.1, -0.16, 0.1, 0.16, 0.052, 0.1)]);
 reg('g:exclaim', () => [cap(0, -0.2, 0, 0.06, 0.042, 0), dot(0, 0.2, 0.052, 0.3)]);
 reg('g:cross', () => [cap(-0.18, -0.18, 0.18, 0.18, 0.04, 0), cap(0.18, -0.18, -0.18, 0.18, 0.04, 0.2)]);
