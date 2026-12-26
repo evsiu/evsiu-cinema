@@ -1,12 +1,26 @@
 /* evsiu Media service worker: cache the app shell for offline start + install.
-   - navigations: network first, fall back to cached index.html (SPA) only when the network fails; the app's start-up
-     check (app/updateCheck.ts) reloads into the live build as soon as the server answers
+   - navigations: network first, fall back to cached index.html (SPA) only when the network fails or says nothing for
+     SILENT_MS (a server that hangs accepts the connection and never answers: the page stayed blank for as long as it
+     hung, Dec 2026); the app's start-up check (app/updateCheck.ts) reloads into the live build as soon as the server answers
    - VERSION is replaced with the build's own cache name at build time (web/vite.config.ts swVersion), so every
      release retires the previous shell and its assets on activate
    - hashed /assets/*: cache first (immutable)
    - /api/* and media (HLS, streams, images from the BFF): never cached here (BFF + browser cache handle them) */
 const VERSION = '__EVSIU_SHELL_CACHE__';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './boot-watch.js'];
+
+const SILENT_MS = 6000;
+
+/** the server's answer, or `saved()` when it fails or stays silent; with nothing saved, whatever the server ends up saying */
+function orSaved(net, saved) {
+  return new Promise((done) => {
+    const t = setTimeout(() => saved().then((r) => r && done(r)), SILENT_MS);
+    net.then(
+      (r) => { clearTimeout(t); done(r); },
+      () => { clearTimeout(t); saved().then((r) => done(r || new Response('Offline', { status: 503 }))); },
+    );
+  });
+}
 
 self.addEventListener('install', (e) => {
   // one missing file must not stop the worker installing (downloads and push depend on it)
@@ -26,20 +40,17 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.includes('/api/') || url.pathname.includes('/media/')) return;
   if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          if (res.ok) caches.open(VERSION).then((c) => c.put('./index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')).then((r) => r || new Response('Offline', { status: 503 }))),
-    );
+    const net = fetch(req).then((res) => {
+      const copy = res.clone();
+      if (res.ok) caches.open(VERSION).then((c) => c.put('./index.html', copy));
+      return res;
+    });
+    e.respondWith(orSaved(net, () => caches.match('./index.html').then((r) => r || caches.match('./'))));
     return;
   }
   // the boot watchdog (index.html): network first, the shell's copy when the server is down, so a start from the cached shell can still recover
   if (url.pathname.endsWith('/boot-watch.js')) {
-    e.respondWith(fetch(req).catch(() => caches.match('./boot-watch.js').then((r) => r || new Response('', { status: 503 }))));
+    e.respondWith(orSaved(fetch(req), () => caches.match('./boot-watch.js')));
     return;
   }
   // hashed assets, and the avatar art (fixed names: the per-build VERSION refreshes them every release)

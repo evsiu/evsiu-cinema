@@ -126,6 +126,18 @@ const mkHealer = (a: ReturnType<typeof radarr>, d: Parameters<typeof Object>[0] 
   return { h, audit };
 };
 
+describe('Healer + label check', () => {
+  it('a film that is not what its label says goes the same way: blocklisted, deleted, searched again', async () => {
+    const a = radarr(2);
+    const h = new Healer(hcfg, { instances: [{ name: 'radarr', kind: 'radarr', e: { url: 'http://r', apiKey: 'k' } }], fetchImpl: a.fetchImpl, probe: async () => ({ ok: true }), label: async (f) => (f.fileId === 50 ? 'label: label says 1080p, the picture is 1280x534' : null), now: () => Date.parse(iso(1)) + 3600_000, sleep: async () => undefined });
+    const r = await h.sweep();
+    expect(r.outcomes).toMatchObject([{ label: 'Ocean Waves (1993)', action: 'healed', detail: 'label: label says 1080p, the picture is 1280x534' }]);
+    expect(a.calls).toContain('POST /api/v3/history/failed/90');
+    expect(a.calls).toContain('DELETE /api/v3/moviefile/50');
+    expect(a.calls).not.toContain('DELETE /api/v3/moviefile/51');
+  });
+});
+
 describe('Healer + degraded detector', () => {
   const OCEAN = '/media/movies/Ocean Waves (1993)/Ocean.Waves.1993.mkv';
 

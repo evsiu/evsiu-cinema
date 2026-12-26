@@ -12,6 +12,7 @@
     <string name="webview_old_title">Update Android System WebView</string>
     <string name="webview_old_body">This box has Android System WebView %1$s. evsiu Media needs version 85 or newer, or every screen is drawn with broken spacing. Open Play Store, search “Android System WebView” and choose Update. If it already says Open, also update “Google Chrome”. Then restart evsiu Media.</string>
     <string name="offline_body">It opens by itself as soon as the server answers. If it doesn’t, check that your server is on and this TV is on your home network.</string>
+    <string name="offline_silent">the server is there but doesn’t answer</string>
     <string name="retry">Try again</string>
     <string name="change_server">Change server</string>
     <string name="change_server_body">This TV uses %1$s. Forget it and enter another address?</string>

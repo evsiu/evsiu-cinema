@@ -151,6 +151,21 @@ class MainActivity : TvActivity(), PageHost {
     private fun lookForServer() {
         if (!front || looking || isFinishing || offline.visibility != View.VISIBLE) return
         looking = true
+        askServer { up ->
+            looking = false
+            if (!front || isFinishing || isDestroyed || offline.visibility != View.VISIBLE) return@askServer
+            if (up) {
+                android.util.Log.i("EvsiuPage", "server is back") // read by emulator-smoke.sh
+                wait.reopened()
+                reopen()
+            } else {
+                ui.postDelayed(serverLook, wait.next())
+            }
+        }
+    }
+
+    /** does the server itself answer? [done] is called on the main thread, within about 8 s */
+    private fun askServer(done: (Boolean) -> Unit) {
         val url = "$base/healthz"
         Thread {
             var conn: java.net.HttpURLConnection? = null
@@ -168,18 +183,34 @@ class MainActivity : TvActivity(), PageHost {
             } finally {
                 conn?.disconnect()
             }
-            ui.post {
-                looking = false
-                if (!front || isFinishing || isDestroyed || offline.visibility != View.VISIBLE) return@post
-                if (up) {
-                    android.util.Log.i("EvsiuPage", "server is back") // read by emulator-smoke.sh
-                    wait.reopened()
-                    reopen()
-                } else {
-                    ui.postDelayed(serverLook, wait.next())
-                }
-            }
+            ui.post { done(up) }
         }.start()
+    }
+
+    /** counts the loads: an answer about an earlier one says nothing about this one */
+    private var loads = 0
+
+    /**
+     * The page shows nothing. A server that takes the connection and never answers (a PC back from sleep, a full disk) gives the page no
+     * error, only a black screen for minutes (a friend's Android TV, 26 Dec 2026): say so, and open the page when it answers again.
+     */
+    private fun ifServerSilent(otherwise: () -> Unit) {
+        val asked = loads
+        askServer { up ->
+            if (!front || isFinishing || isDestroyed || asked != loads || offline.visibility == View.VISIBLE) return@askServer
+            if (up) return@askServer otherwise()
+            android.util.Log.i("EvsiuPage", "server is silent") // read by emulator-smoke.sh
+            onPageError(getString(R.string.offline_silent))
+        }
+    }
+
+    /** some seconds into a load: nothing drawn yet, is it the server? (A slow page of a server that answers is left alone.) */
+    private val silentCheck = Runnable {
+        if (!front || !::page.isInitialized || offline.visibility == View.VISIBLE) return@Runnable
+        askPage(DRAWN_JS, 2_000) { v ->
+            val verdict = com.evsiu.cinema.core.PageRescue.verdict(v)
+            if (verdict == com.evsiu.cinema.core.PageRescue.EMPTY || verdict == com.evsiu.cinema.core.PageRescue.SILENT) ifServerSilent {}
+        }
     }
 
     private fun reopen() {
@@ -216,6 +247,7 @@ class MainActivity : TvActivity(), PageHost {
         val path = pendingPath ?: "/"
         pendingPath = null
         lastPath = path
+        loads++
         ui.removeCallbacks(serverLook)
         page.load(base + VoiceLink.withTvLayout(path))
         watchPage(LOAD_CHECK_MS)
@@ -245,21 +277,23 @@ class MainActivity : TvActivity(), PageHost {
     /** a moment after a load or a return to the app: the page must have drawn something */
     private val pageCheck = Runnable {
         if (!front || !::page.isInitialized || offline.visibility == View.VISIBLE) return@Runnable
-        askPage("(function(){var r=document.getElementById('root');return r&&r.childElementCount?1:0})()", 4_000) { v ->
+        askPage(DRAWN_JS, 4_000) { v ->
             val verdict = com.evsiu.cinema.core.PageRescue.verdict(v)
             android.util.Log.i("EvsiuPage", "check: $verdict") // read by emulator-smoke.sh
             when (verdict) {
                 com.evsiu.cinema.core.PageRescue.FINE -> wait.reset()
                 // the page is alive but could not run the check: that says nothing about what it shows, so it is never reloaded for it
                 com.evsiu.cinema.core.PageRescue.UNKNOWN -> DiagSender.send(com.evsiu.cinema.core.Diag.KIND_NOTE, linkedMapOf("note" to "page check", "answer" to v?.take(80), "url" to page.url))
-                else -> rescue(verdict)
+                else -> ifServerSilent { rescue(verdict) }
             }
         }
     }
 
     private fun watchPage(afterMs: Long) {
         ui.removeCallbacks(pageCheck)
+        ui.removeCallbacks(silentCheck)
         ui.postDelayed(pageCheck, afterMs)
+        if (afterMs > SILENT_CHECK_MS) ui.postDelayed(silentCheck, SILENT_CHECK_MS)
     }
 
     /** run [js]; [done] gets its answer, or null when the page did not give one within [withinMs] */
@@ -455,6 +489,7 @@ class MainActivity : TvActivity(), PageHost {
     override fun onPause() {
         front = false
         ui.removeCallbacks(pageCheck)
+        ui.removeCallbacks(silentCheck)
         ui.removeCallbacks(serverLook)
         DiagSender.flushFrames()
         preview?.pause()
@@ -497,6 +532,9 @@ class MainActivity : TvActivity(), PageHost {
         /** when the engine last went away under the page (kept across the rebuild that follows) */
         var lastGone = 0L
         const val LOAD_CHECK_MS = 20_000L
+        const val SILENT_CHECK_MS = 7_000L
+        /** has the page drawn anything? (core/PageRescue.kt reads the answer) */
+        const val DRAWN_JS = "(function(){var r=document.getElementById('root');return r&&r.childElementCount?1:0})()"
         const val EXTRA_PV_VIEW = "pv_view"
         const val PV_DUMP_JS = "(function(){var o=[];var b=document.querySelector('[data-testid=hero-preview]');var r=b?b.getBoundingClientRect():null;" +
             "var x=r?Math.round(r.left+r.width*0.72):1400,y=r?Math.round(r.top+r.height*0.3):300;" +
