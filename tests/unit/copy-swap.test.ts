@@ -41,8 +41,9 @@ describe('the search and the swap', () => {
     if (path === '/api/v3/episode/103') return Response.json({ id: 103, monitored: true, absoluteEpisodeNumber: 1 });
     return w.fetchImpl(u as never, i as never);
   }) as typeof fetch;
-  function swap(over: Partial<CopySwapDeps> = {}) {
+  function swap(over: Partial<CopySwapDeps> = {}, checkBreaks = false) {
     const t = w.triage();
+    if (checkBreaks) t.triage.select = async () => { throw new Error('no connection'); };
     const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), afterMs: 100, deadlineMs: 400, perIndexerMs: 2000, topWaitMs: 50 }, { prowlarr: PROWLARR, fetchImpl, budget: t.budget });
     const cfg = { ...prefilterConfigFromEnv({}), refreshMs: 0 };
     const notes: string[] = [];
@@ -84,6 +85,12 @@ describe('the search and the swap', () => {
     const { s, notes } = swap();
     expect(await run(s)).toEqual({ status: 'failed', done: 0, total: 1 });
     expect([dropped, w.grabbed, notes]).toEqual([[], [], []]);
+  });
+  it('the check of the copies breaks: the file stays, nothing is grabbed unchecked', async () => {
+    w.add(103, { title: FR });
+    w.add(103, { title: EN });
+    expect((await run(swap({}, true).s)).status).toBe('failed');
+    expect([dropped, w.grabbed]).toEqual([[], []]);
   });
   it('a DVD copy never replaces a 1080p one', async () => {
     w.add(103, { title: 'Naruto.Shippuden.S01E01.480p.DVDRip-OLD' });

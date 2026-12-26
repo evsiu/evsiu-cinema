@@ -132,6 +132,8 @@ export interface SeerrMovieDetails extends SeerrDetailExtras {
   originalLanguage?: string;
   releases?: { results?: { iso_3166_1?: string; release_dates?: { certification?: string; type?: number; release_date?: string }[] }[] };
   credits?: { cast?: SeerrCast[]; crew?: SeerrCrew[] };
+  /** where it streams (TMDB / JustWatch), one row per country */
+  watchProviders?: { iso_3166_1?: string; flatrate?: { name?: string }[] }[];
   collection?: { id: number; name: string } | null;
   externalIds?: { imdbId?: string; tvdbId?: number };
   mediaInfo?: SeerrMediaInfo;
