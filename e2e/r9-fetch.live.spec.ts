@@ -56,8 +56,19 @@ test('Play on an On-demand title goes straight to Preparing: no "Get" step, no c
   await signIn(page);
   await page.goto('/title/movie/tmdb-movie-900997');
   await expect(page.getByTestId('title-get')).toHaveCount(0);
+  // the title can be ready within a second, and then Preparing is gone again: write down everything it says while it is there
+  await page.evaluate(() => {
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    const look = () => {
+      if (document.querySelector('[data-testid="get-confirm"]')) said.push('get-confirm');
+      const text = document.querySelector<HTMLElement>('[data-testid="prepare"]')?.innerText;
+      if (text && text !== said[said.length - 1]) said.push(text);
+    };
+    new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+  });
+  const said = () => page.evaluate(() => (window as unknown as { __said: string[] }).__said);
   await page.getByTestId('title-play').click();
-  await expect(page.getByTestId('prepare')).toBeVisible();
-  await expect(page.getByTestId('get-confirm')).toHaveCount(0);
-  await expect(page.getByTestId('prepare')).not.toContainText(/download/i);
+  await expect.poll(async () => (await said()).length, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(1000);
+  expect((await said()).filter((t) => t === 'get-confirm' || /download/i.test(t))).toEqual([]);
 });
