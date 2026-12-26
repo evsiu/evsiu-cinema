@@ -48,7 +48,7 @@ const partyLobby = (t: TitleDetail, epId?: string) => {
 };
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
-import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
+import { DlEpisodeButton, DlMenuRow, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
 import '../styles/action-row.css';
 import { serviceById } from '../../../shared/catalog/services';
@@ -437,7 +437,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const seasonWatched = seasonEps.length > 0 && seasonEps.every((e) => e.user?.played);
   const markLabel = `Mark ${t.kind === 'show' ? 'the whole show ' : ''}as ${watched ? 'unwatched' : 'watched'}`;
   return (
-    <DlProvider t={t} enabled={canDownload} season={seasonShown}>
+    <DlProvider t={t} enabled={canDownload} season={seasonShown} play={gate.label ? undefined : (ep) => nav(playPath(t, ep ?? nextEp?.id))}>
     <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
@@ -616,6 +616,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               <span>Share</span>
               <Icon name="share" size={20} />
             </Focusable>
+            <DlMenuRow gated={!!gate.label} onPick={() => setActionsOpen(false)} />
             {canDrop && (
               <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Offload">
                 <span>Offload</span>

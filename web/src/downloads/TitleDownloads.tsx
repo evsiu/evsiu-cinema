@@ -10,6 +10,7 @@ import type { CinemaSource, Episode, Settings, TitleDetail } from '../../../shar
 import { useApp } from '../app/context';
 import { isTvLayout } from '../app/layout';
 import { Icon } from '../components/Icon';
+import { MORE_KEY } from '../components/TitleMenu';
 import { Modal } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
 import { checkPlan, fmtSize, planDownload, smallerThatFits, stateFor, storageReserve, summarize, type DlScope, type DlState, type DlTarget, type Storage } from './plan';
@@ -51,8 +52,9 @@ const QUALITIES = Object.keys(DOWNLOAD_QUALITY) as DownloadQuality[];
 export const deviceQuality = (): DownloadQuality => defaultQualityFor({ phone: isPhone(), saveData: saveData() });
 
 /** this device in the viewer's words: "out of space" on a TV was read as the server's drive being full (a friend, 26 Dec 2026) */
-const here = (): string => (isTvLayout() ? 'TV' : isPhone() ? 'phone' : 'device');
-const spaceMsg = (): string => `This ${here()} is out of space. The download is paused.`;
+export const thisDevice = (): string => (isTvLayout() ? 'this TV' : isPhone() ? 'this phone' : 'this device');
+const FULL = (): string => `${thisDevice().replace('t', 'T')}’s storage is full, not the server’s.`;
+const spaceMsg = (): string => `${FULL()} The download is paused.`;
 
 /** save the targets one after another (a season is never saved in parallel; the next one's fetch runs while the current one saves).
  *  The list outlives the page: closing the app only pauses it. Resolves when all of them are saved, failed or cancelled. */
@@ -96,25 +98,30 @@ interface Ctl {
   stateOf: (episodeId?: string) => DlState;
   season: number;
   open: (scope: DlScope) => void;
+  /** a show on a TV: the seasons to choose from, as a sheet (opened from the "..." menu) */
+  openSheet: () => void;
+  /** Play the film, or this episode, instead */
+  play?: (episodeId?: string) => void;
   retry: (episodeId?: string) => void;
 }
 const Ctx = createContext<Ctl | null>(null);
 export const useDl = (): Ctl | null => useContext(Ctx);
 
-export function DlProvider({ t, enabled, season, children }: { t: TitleDetail; enabled: boolean; season: number; children: ReactNode }) {
+export function DlProvider({ t, enabled, season, play, children }: { t: TitleDetail; enabled: boolean; season: number; play?: Ctl['play']; children: ReactNode }) {
   if (!enabled) return <>{children}</>;
   return (
-    <DlHost t={t} season={season}>
+    <DlHost t={t} season={season} play={play}>
       {children}
     </DlHost>
   );
 }
 
-function DlHost({ t, season, children }: { t: TitleDetail; season: number; children: ReactNode }) {
+function DlHost({ t, season, play, children }: { t: TitleDetail; season: number; play?: Ctl['play']; children: ReactNode }) {
   const { source, toast, settings } = useApp();
   const { items } = useDownloads();
   const { phases: pend } = useQueue();
   const [scope, setScope] = useState<DlScope | null>(null);
+  const [sheet, setSheet] = useState(false);
   const stateOf = useCallback((ep?: string) => stateFor(items, t.id, ep, pend), [items, t.id, pend]);
   const retry = useCallback(
     (ep?: string) => {
@@ -133,10 +140,21 @@ function DlHost({ t, season, children }: { t: TitleDetail; season: number; child
     },
     [items, t, pend, source, toast, settings],
   );
-  const ctl = useMemo<Ctl>(() => ({ t, items, stateOf, season, open: setScope, retry }), [t, items, stateOf, season, retry]);
+  // a remote is never left without a highlight: the "..." row that opened a sheet, or the button of a removed copy, may be gone by now
+  const used = useRef(false);
+  useEffect(() => {
+    if (scope || sheet) used.current = true;
+    if (scope || sheet || !used.current || !isTvLayout()) return;
+    const k = setTimeout(() => !document.querySelector('[data-focused="true"]') && setFocus(MORE_KEY), 80);
+    return () => clearTimeout(k);
+  }, [scope, sheet, items]);
+  const ctl = useMemo<Ctl>(() => ({ t, items, stateOf, season, open: setScope, openSheet: () => setSheet(true), play, retry }), [t, items, stateOf, season, play, retry]);
   return (
     <Ctx.Provider value={ctl}>
       {children}
+      <Modal open={sheet} onClose={() => setSheet(false)} title={`Download to ${thisDevice()}`} focusKey="DLMENU" preferred={`DLMENU-s${season}`}>
+        <div className="dl-sheet" data-testid="dl-menu-list"><SeasonList ctl={ctl} onPick={(x) => (setSheet(false), setScope(x))} /></div>
+      </Modal>
       {scope && <DownloadPanel ctl={ctl} scope={scope} onClose={() => setScope(null)} />}
     </Ctx.Provider>
   );
@@ -162,6 +180,8 @@ export function DlMovieButton({ gate }: { gate?: { props?: object; label?: strin
   const d = useDl();
   if (!d || d.t.kind !== 'movie') return null;
   const s = d.stateOf();
+  // a TV: Download waits in the "..." menu (DlMenuRow), so Play is the obvious choice; the button is here once there is a copy to look after
+  if (s.kind === 'none' && isTvLayout()) return null;
   const label = s.kind === 'done' ? 'Downloaded' : s.kind === 'working' ? (s.phase === 'preparing' ? 'Preparing' : s.phase === 'waiting' ? 'Waiting' : `Downloading ${pct(s.progress)}`) : s.kind === 'paused' ? `Paused ${pct(s.progress)}` : s.kind === 'failed' ? 'Download failed' : 'Download';
   return (
     <Focusable
@@ -197,37 +217,17 @@ export function DlEpisodeButton({ e, gated }: { e: Episode; gated?: boolean }) {
   );
 }
 
-/** the show page's Download menu: "Download season N" and "Download all" live only here */
-export function DlShowMenu() {
-  const d = useDl();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLDivElement>(null);
-  const phone = isPhone();
-  useBackHandler(() => (setOpen(false), setFocus('DLMENU-btn'), true), open && !phone);
-  useEffect(() => {
-    if (!open || phone) return;
-    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
-  }, [open, phone]);
-  if (!d || d.t.kind !== 'show' || !d.t.seasons?.length) return null;
-  const { t, season } = d;
-  const seasons = t.seasons!;
-  const sum = (scope: DlScope) => {
-    const ids = planDownload(t, scope, 'standard').targets.map((x) => x.episodeId);
-    return summarize(ids.map((id) => d.stateOf(id)));
-  };
-  // every season that has an aired episode, each with what is saved of it ("3 of 10 saved")
-  const rows = seasons.map((x) => ({ x, sum: sum({ kind: 'season', season: x.number }) })).filter((r) => r.sum.total > 0);
-  const allSum = sum({ kind: 'all' });
+/** every season that has an aired episode, each with what is saved of it ("3 of 10 saved") */
+function seasonRows(d: Ctl) {
+  const sum = (scope: DlScope) => summarize(planDownload(d.t, scope, 'standard').targets.map((x) => d.stateOf(x.episodeId)));
+  return { rows: (d.t.seasons ?? []).map((x) => ({ x, sum: sum({ kind: 'season', season: x.number }) })).filter((r) => r.sum.total > 0), allSum: sum({ kind: 'all' }) };
+}
+const firstRow = (rows: ReturnType<typeof seasonRows>['rows'], season: number) => rows.find((r) => r.x.number === season)?.x.number ?? rows[0]?.x.number;
+
+function SeasonList({ ctl, onPick: pick }: { ctl: Ctl; onPick: (scope: DlScope) => void }) {
+  const { rows, allSum } = seasonRows(ctl);
   const anySaved = allSum.done + allSum.working + allSum.paused > 0;
-  const first = rows.find((r) => r.x.number === season)?.x.number ?? rows[0]?.x.number;
-  const pick = (scope: DlScope) => {
-    setOpen(false);
-    d.open(scope);
-  };
-  const aria = allSum.working ? `Downloading ${allSum.working} episodes` : allSum.done ? `${allSum.done} episodes downloaded` : 'Download';
-  const list = (
+  return (
     <>
       {rows.map(({ x, sum: sm }) => (
         <Focusable key={x.number} focusKey={`DLMENU-s${x.number}`} className="season-opt" testId={`dl-menu-season-${x.number}`} onEnter={() => pick({ kind: 'season', season: x.number })}>
@@ -252,6 +252,55 @@ export function DlShowMenu() {
       )}
     </>
   );
+}
+
+/** a TV's "..." menu: Download, where it saves to and how big it is */
+export function DlMenuRow({ onPick, gated }: { onPick: () => void; gated?: boolean }) {
+  const d = useDl();
+  if (!d || gated || !isTvLayout()) return null;
+  const film = d.t.kind === 'movie';
+  if (film ? d.stateOf().kind !== 'none' : !seasonRows(d).rows.length) return null;
+  const bytes = film ? planDownload(d.t, { kind: 'movie' }, deviceQuality()).bytes : 0;
+  const note = `Saves to ${thisDevice()}${bytes ? ` · ${fmtSize(bytes)}` : ''}`;
+  return (
+    <Focusable className="tmenu-row" label={`Download. ${note}`} testId="menu-download" onEnter={() => {
+      onPick();
+      if (film) d.open({ kind: 'movie' });
+      else d.openSheet();
+    }}>
+      <span>
+        Download
+        <small className="tmenu-where">{note}</small>
+      </span>
+      <Icon name="download" size={20} />
+    </Focusable>
+  );
+}
+
+/** the show page's Download menu: "Download season N" and "Download all" live only here */
+export function DlShowMenu() {
+  const d = useDl();
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const phone = isPhone();
+  useBackHandler(() => (setOpen(false), setFocus('DLMENU-btn'), true), open && !phone);
+  useEffect(() => {
+    if (!open || phone) return;
+    const away = (e: PointerEvent) => !wrap.current?.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open, phone]);
+  if (!d || d.t.kind !== 'show' || !d.t.seasons?.length) return null;
+  const { season } = d;
+  const { rows, allSum } = seasonRows(d);
+  if (isTvLayout() && !(allSum.done + allSum.working + allSum.paused + allSum.failed)) return null; // (as DlMovieButton)
+  const first = firstRow(rows, season);
+  const pick = (scope: DlScope) => {
+    setOpen(false);
+    d.open(scope);
+  };
+  const aria = allSum.working ? `Downloading ${allSum.working} episodes` : allSum.done ? `${allSum.done} episodes downloaded` : 'Download';
+  const list = <SeasonList ctl={d} onPick={pick} />;
   return (
     <div className="dl-menu-wrap" ref={wrap}>
       <Focusable
@@ -305,7 +354,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
   const todo = plan.targets.filter((_, i) => states[i]!.kind === 'none' || states[i]!.kind === 'failed');
   const todoBytes = todo.reduce((n, x) => n + x.bytes, 0);
   const todoPlan = { ...plan, targets: todo, bytes: todoBytes };
-  const verdict = checkPlan(todoPlan, storage ?? null, items.filter((d) => d.status !== 'error').length);
+  const verdict = checkPlan(todoPlan, storage ?? null, items.filter((d) => d.status !== 'error').length, undefined, thisDevice());
   // out of space: one offer of a smaller size that would fit (never switched by itself)
   const smaller = !verdict.ok && verdict.code === 'space' ? smallerThatFits(todoPlan, q, storage ?? null) : null;
   const fetchFirst = todo.filter((x) => x.fetch).length;
@@ -314,6 +363,12 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
     onClose();
     void startDownloads(source, t, todo, quality, toast, expiry);
   };
+  const canPlay = !!ctl.play && (scope.kind === 'movie' || scope.kind === 'episode');
+  const playBtn = (
+    <Focusable className="btn btn-pill" onEnter={() => (onClose(), ctl.play?.(scope.kind === 'episode' ? scope.episodeId : undefined))} testId="dl-play">
+      <Icon name="play" size={18} /> Play
+    </Focusable>
+  );
   const remove = async () => {
     const e = getEngine(source);
     const mine = saved;
@@ -332,17 +387,19 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
       {showManage ? (
         <>
           <p className="dl-note muted" data-testid="dl-manage-note">
-            {stopped ? (stopped.kind === 'failed' ? stopped.error : stopped.space ? `This ${here()} is out of space. Remove this or another download, then carry on. Watching with Play needs no space.` : `Stopped at ${pct(stopped.progress)}.`) : <>
-            {sum.working ? `${sum.working} still downloading, ${sum.done} saved on this device.` : sum.paused ? `${sum.paused} paused, ${sum.done} saved on this device.` : `${saved.length} saved on this device.`} {expiryLine(saved[0]?.rec.keepDays ?? expiry.keepDays, saved[0]?.rec.afterPlayHours ?? expiry.afterPlayHours)}
+            {stopped ? (stopped.kind === 'failed' ? stopped.error : stopped.space ? `${FULL()} Play it without downloading, or remove the download.` : `Stopped at ${pct(stopped.progress)}.`) : <>
+            {sum.working ? `${sum.working} still downloading, ${sum.done} saved on ${thisDevice()}.` : sum.paused ? `${sum.paused} paused, ${sum.done} saved on ${thisDevice()}.` : `${saved.length} saved on ${thisDevice()}.`} {expiryLine(saved[0]?.rec.keepDays ?? expiry.keepDays, saved[0]?.rec.afterPlayHours ?? expiry.afterPlayHours)}
             </>}
           </p>
           <FocusSection focusKey="DL-ACT" className="modal-actions" row>
-            <Focusable className="btn btn-pill" onEnter={onClose} testId="dl-cancel">
-              Close
-            </Focusable>
+            {stopped?.kind === 'paused' && stopped.space && canPlay ? playBtn : (
+              <Focusable className="btn btn-pill" onEnter={onClose} testId="dl-cancel">
+                Close
+              </Focusable>
+            )}
             {stopped && (
               <Focusable className="btn btn-pill" focusKey="DL-resume" onEnter={() => (onClose(), ctl.retry(scope.kind === 'episode' ? scope.episodeId : undefined))} testId="dl-resume">
-                <Icon name={stopped.kind === 'paused' ? 'play' : 'restart'} size={18} /> {stopped.kind === 'paused' ? 'Resume' : 'Try again'}
+                <Icon name={stopped.kind === 'paused' ? 'download' : 'restart'} size={18} /> {stopped.kind === 'paused' ? 'Resume download' : 'Try again'}
               </Focusable>
             )}
             <Focusable className="btn btn-pill dl-danger" onEnter={() => void remove()} testId="dl-remove">
@@ -352,6 +409,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
         </>
       ) : (
         <>
+          <p className="dl-note" data-testid="dl-where">Saves a copy on {thisDevice()}, to watch without the internet. To just watch, press Play.</p>
           <p className="dl-note muted" data-testid="dl-expiry">{expiryLine(expiry.keepDays, expiry.afterPlayHours)}</p>
           <dl className="dl-facts" data-testid="dl-facts">
             <div>
@@ -363,7 +421,7 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
               <dd data-testid="dl-size">{fmtSize(todoBytes)}</dd>
             </div>
             <div>
-              <dt>Space for downloads</dt>
+              <dt>Free on {thisDevice()}</dt>
               <dd data-testid="dl-free">{free === undefined ? (storage === undefined ? '…' : 'unknown') : fmtSize(free)}</dd>
             </div>
           </dl>
@@ -390,13 +448,14 @@ function DownloadPanel({ ctl, scope, onClose }: { ctl: Ctl; scope: DlScope; onCl
           </FocusSection>
           {!verdict.ok && (
             <p className="dl-refuse" role="alert" data-testid="dl-refuse">
-              {verdict.message}{verdict.code === 'space' ? ' Watching with Play needs no space.' : ''}
+              {verdict.message}
             </p>
           )}
           <FocusSection focusKey="DL-ACT" className="modal-actions" row>
             <Focusable className="btn btn-pill" onEnter={onClose} testId="dl-cancel">
               Cancel
             </Focusable>
+            {!verdict.ok && verdict.code === 'space' && canPlay && playBtn}
             {!verdict.ok && (verdict.code === 'space' || verdict.code === 'limit') && items.length > 0 && (
               <Focusable className="btn btn-pill" onEnter={() => (onClose(), nav('/downloads'))} testId="dl-make-room">
                 <Icon name="trash" size={18} /> Remove downloads
