@@ -14,7 +14,7 @@
 // not monitored → "Get".
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { arrCall, type ArrQuery } from '../arr/arrhttp';
-import { episodeGate } from '../../../shared/release-gate';
+import { airsLaterToday, episodeGate } from '../../../shared/release-gate';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
 import { isJapaneseAnime } from './release-rank';
 
@@ -25,7 +25,9 @@ export interface SonarrEpisode {
   episodeNumber: number;
   monitored?: boolean;
   hasFile?: boolean;
-  /** UTC air date; a date ahead means no indexer can have it yet (shared/release-gate.ts) */
+  /** the calendar day it airs; a day ahead means no indexer can have it yet (shared/release-gate.ts) */
+  airDate?: string | null;
+  /** that day plus the series' usual air time: a guess, not when this episode really drops */
   airDateUtc?: string | null;
   title?: string | null;
   /** anime: Sonarr's absolute number (TVDB order), null/absent for other series */
@@ -182,7 +184,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
     if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
@@ -216,7 +218,7 @@ export class EpisodeGetter {
     // falls through to the normal search.
     if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
     const pre = await this.checkedSearch(e, s, ep, tvdbId, season, episode, opts);
-    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(pre ? { prefilter: pre } : {}) };
+    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(airsLaterToday(ep, Date.now()) ? { airsLater: true } : {}), ...(pre ? { prefilter: pre } : {}) };
   }
 
   /**

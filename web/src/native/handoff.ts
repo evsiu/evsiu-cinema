@@ -2,18 +2,19 @@
 // bridge.ts because only the player page needs it: the first page load doesn't carry it.
 import type { NavigateFunction } from 'react-router-dom';
 import type { NativeParty, NativePartyEvent } from '../party/native';
-import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, Track } from '../../../shared/types';
+import type { AdInfo, CinemaSource, LiveChannel, PlaybackSession, Settings, TitleKind, Track } from '../../../shared/types';
 import { liveAdsActive, liveNativeBlock } from './liveGate';
 import { favoriteToggle, guideSnapshot, logoUrl, nativeProgram, recordToggle } from './liveCtl';
 import { forgetLineup } from '../player/lineup';
 import { inYourOrder } from '../../../shared/track-order';
+import { lang3 } from '../../../shared/lang-codes';
 import { isSportsLive } from '../../../shared/sports-ads';
 import { crumb, sendClientLog } from '../app/crumbs';
 import { nativeNextAhead } from './nextAhead';
 import { pagesBehind, leaveLinkedVisit, native, nativeFeatures, hasNativeLive, hasNativeLiveCtl, hasNativeAds, hasNativeVodAds } from './bridge';
 
 interface NativeEvent {
-  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party' | 'audio';
+  type: 'start' | 'progress' | 'pause' | 'stop' | 'ended' | 'error' | 'closed' | 'zap' | 'startover' | 'record' | 'guide' | 'favorite' | 'party' | 'audio' | 'subtitle' | 'setting';
   /** on `party` ("party:1"): what the viewer did or how playback goes (party/native.ts) */
   act?: NativePartyEvent['act'];
   playing?: boolean;
@@ -46,6 +47,14 @@ interface NativeEvent {
   /** on `error` with recover 'resession': not a fault but an audio-language pick on a single-audio stream (a transcode carries one
    *  track): the new session carries this track, at this position */
   audioIndex?: number;
+  /** on `subtitle`: the track picked, -1 = off */
+  subtitleIndex?: number;
+  /** on `setting`: a subtitle setting changed in the player */
+  key?: string;
+  value?: string;
+  /** on `closed`, from the end card: play it once more, or open the title "More like this" named */
+  again?: boolean;
+  more?: { kind: TitleKind; id: string };
 }
 
 /** What the web app tells the native player about this play (every field is optional on the native side: older apps ignore them). */
@@ -55,6 +64,10 @@ export interface NativeHandoffOpts {
   /** arrived by Next episode / autoplay */
   flow: boolean;
   settings: Pick<Settings, 'autoplayNext' | 'stillWatchingAfter' | 'subtitleSize' | 'subtitleStyle' | 'prepareNext'>;
+  /** when subtitles show by themselves (shared/title-prefs subtitleMode); passing it says that onSubtitle and onSetting are saved */
+  subtitleMode?: string;
+  /** the end of the title shows a card (a film, or an episode with nothing after it) instead of closing; absent = close */
+  endCard?: { film: boolean };
   /** the audio language to start on (shared/title-prefs effectivePrefs) */
   audioLang?: string;
   /** the subtitle track to start with (the web player's own rule, shared/title-prefs startSubtitleTrack); -1 = off. The player passes it,
@@ -75,6 +88,10 @@ export interface NativeHandoffOpts {
   onExit?: () => void;
   /** an audio track picked in the native player while it played the file itself (nothing restarts): remembered for this title */
   onAudio?: (index: number) => void;
+  /** a subtitle track (or -1, off) picked in the native player: remembered for this title */
+  onSubtitle?: (index: number) => void;
+  /** a subtitle setting changed in the native player: saved in the profile */
+  onSetting?: (key: string, value: string) => void;
 }
 
 /** Back out of a player with no page of this app behind it (opened by a link or the box's home screen): never a raw history step,
@@ -197,7 +214,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     qualityPath: s.qualityPath,
     // (in the order the TV app lists them)
     audioTracks: inYourOrder(s.audioTracks, opts?.yourLang),
-    subtitleTracks: inYourOrder(s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)), opts?.yourLang, true).map(absTrack),
+    subtitleTracks: inYourOrder(s.subtitleTracks.filter((t) => !t.translated || t.index === subIdx || sameBase(t.language, opts?.yourLang)), opts?.yourLang, true).map((t) => ({ ...absTrack(t), group: `${lang3(t.language || 'und')}|${t.variant ?? ''}` })),
     audioIndex: s.audioIndex ?? s.audioChoice?.index,
     // the web player's default: a full track in the subtitle language (the original-language rule: only when the audio isn't in your language), else off
     subtitleIndex: subIdx,
@@ -231,6 +248,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     ...(withParty ? { party: true } : {}),
     // the app keeps its own copy of the place (SpotKeeper.kt), but not of a play nobody is watching
     ...(s.untracked ? { untracked: true } : {}),
+    endCard: opts?.endCard,
     prefs: opts
       ? {
           flow: opts.flow,
@@ -239,6 +257,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
           stillWatching: nativeStreak + 1 >= opts.settings.stillWatchingAfter,
           subtitleSize: opts.settings.subtitleSize,
           subtitleStyle: opts.settings.subtitleStyle,
+          subtitleMode: opts.subtitleMode,
           audioLang: opts.audioLang,
         }
       : undefined,
@@ -307,10 +326,26 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
       case 'audio':
         if (typeof e.audioIndex === 'number') opts?.onAudio?.(e.audioIndex);
         break;
+      case 'subtitle':
+        if (typeof e.subtitleIndex === 'number') opts?.onSubtitle?.(e.subtitleIndex);
+        break;
+      case 'setting':
+        if (e.key && e.value) opts?.onSetting?.(e.key, e.value);
+        break;
       case 'party':
         if (e.act) party?.event({ act: e.act, positionSec: e.positionSec, playing: e.playing, emoji: e.emoji });
         break;
       case 'start':
+        // the end card's "More like this", looked up while the title plays (an older app ignores it)
+        if (opts?.endCard && !s.next) {
+          const kind: TitleKind = opts.endCard.film ? 'movie' : 'show';
+          void source.getMoreLikeThis(kind, s.titleId).then((l) => {
+            const m = l.find((x) => x.id !== s.titleId);
+            if (m) answer({ type: 'more', kind: m.kind, id: m.id, title: m.title });
+          }).catch(() => {});
+        }
+        report(e.positionSec, e.type);
+        break;
       case 'pause':
       case 'stop':
         report(e.positionSec, e.type);
@@ -410,6 +445,13 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
         } else if (prev) {
           nativeStreak = 0;
           nav(`/play/${encodeURIComponent(prev.titleId)}?episode=${encodeURIComponent(prev.episodeId)}&restart=1`, { replace: true });
+        } else if (e.again) {
+          nativeStreak = 0;
+          // a new play from the start: the finished session is gone on the server
+          nav(`/play/${encodeURIComponent(s.titleId)}?restart=1&again=${Date.now()}`, { replace: true });
+        } else if (e.more) {
+          nativeStreak = 0;
+          nav(`/title/${e.more.kind}/${encodeURIComponent(e.more.id)}`, { replace: true });
         } else {
           nativeStreak = 0;
           if (opts?.onExit) opts.onExit();

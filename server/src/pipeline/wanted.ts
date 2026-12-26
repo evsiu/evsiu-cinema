@@ -9,6 +9,8 @@
 //     issues ONE MoviesSearch / EpisodeSearch through sharedIndexerBudget().take('research'), at most WANTED_MAX_PER_DAY (default 10) in any
 //     rolling 24 h, WANTED_SPACING_SEC (default 60) apart, at most WANTED_MAX_SEARCHES (default 5) per title, Usenet-only indexers (fail
 //     closed, like the Researcher). It never monitors, unmonitors, blocklists or deletes anything.
+//   · a title whose day has come does not wait for the daily pass: the hourly check runs one as soon as an entry is due. An episode is looked for
+//     every few hours from the start of its air day until a day after its usual hour (those looks don't count towards WANTED_MAX_SEARCHES).
 //   · WANTED_SWEEP=off disables it (server/src/app.ts starts it outside NODE_ENV=test)
 import { arrCall } from '../arr/arrhttp';
 import { envNumber } from '../envparse';
@@ -32,6 +34,8 @@ export interface WantedEntry {
   /** sweeper searches issued, and when the last one went out */
   n?: number;
   searchedAt?: number;
+  /** when the next look is due (ms), set for an episode around its air day */
+  nextAt?: number;
 }
 
 export interface WantedStore {
@@ -40,6 +44,9 @@ export interface WantedStore {
 }
 
 const MAX_ENTRIES = 500;
+const DAY = 86_400_000;
+/** around an episode's air day: one look every three hours */
+const FRESH_GAP = 3 * 3_600_000;
 
 export class WantedList {
   private m = new Map<string, WantedEntry>();
@@ -59,7 +66,8 @@ export class WantedList {
   note(e: Omit<WantedEntry, 'at' | 'n' | 'searchedAt'> & Partial<WantedEntry>): void {
     const prev = this.m.get(e.key);
     if (!prev && this.m.size >= MAX_ENTRIES) this.m.delete(this.m.keys().next().value as string);
-    this.put({ ...prev, ...e, at: this.now(), n: prev?.n ?? 0, searchedAt: prev?.searchedAt });
+    const searchedAt = e.searchedAt ?? prev?.searchedAt;
+    this.put({ ...prev, ...e, at: this.now(), n: prev?.n ?? 0, searchedAt, nextAt: e.searchedAt !== undefined ? e.searchedAt + FRESH_GAP : prev?.nextAt });
     try { this.onNote?.(this.m.get(e.key)!); } catch { /* best effort */ }
   }
 
@@ -118,8 +126,6 @@ export interface WantedResult {
   incomplete?: string;
 }
 
-const DAY = 86_400_000;
-
 export class WantedSweeper {
   private timer?: NodeJS.Timeout;
   private running?: Promise<WantedResult>;
@@ -143,11 +149,18 @@ export class WantedSweeper {
     this.timer = undefined;
   }
 
-  /** a pass when 24 h have gone by since the last complete one (or the last one was cut short) */
+  /** its day has come and nobody looked since, or its next look around the air day is due */
+  private due(e: WantedEntry): boolean {
+    const t = this.now();
+    if (e.nextAt !== undefined) return e.nextAt <= t;
+    return e.searchedAt === undefined && !!e.date && Date.parse(e.date) <= t;
+  }
+
+  /** a pass when 24 h have gone by since the last complete one (or the last one was cut short), or when a title is due now */
   async maybeRun(): Promise<WantedResult | null> {
     if (!this.cfg.enabled) return null;
     const last = this.d.last?.get() ?? 0;
-    if (!this.pending && this.now() - last < DAY) return null;
+    if (!this.pending && this.now() - last < DAY && !this.d.list.all().some((e) => this.due(e))) return null;
     return this.run();
   }
 
@@ -196,6 +209,7 @@ export class WantedSweeper {
         let wanted = false;
         let unreleased = false;
         let date: string | undefined;
+        let fresh = false;
         if (e.kind === 'movie') {
           const m = e.tmdbId ? (await call<({ id: number; monitored?: boolean } & RadarrMovieDates)[]>(inst, 'GET', `/api/v3/movie?tmdbId=${e.tmdbId}`))[0] : undefined;
           if (!m || m.hasFile || !m.monitored) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
@@ -211,23 +225,28 @@ export class WantedSweeper {
           const g = episodeGate(x, this.now());
           unreleased = g.unreleased;
           date = g.date;
+          fresh = !unreleased && this.now() < (Date.parse(x.airDateUtc ?? '') || 0) + DAY;
           wanted = true;
         }
         if (!wanted) continue;
         if (unreleased) {
-          this.d.list.put({ ...e, date });
+          this.d.list.put({ ...e, date, nextAt: undefined });
           out.waiting.push(e.key);
           continue;
         }
-        if ((e.n ?? 0) >= this.cfg.maxSearches) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
-        if (e.searchedAt !== undefined && this.now() - e.searchedAt < DAY - 3_600_000) continue;
+        if (!fresh && (e.n ?? 0) >= this.cfg.maxSearches) { this.d.list.remove(e.key); out.dropped.push(e.key); continue; }
+        if (e.searchedAt !== undefined && this.now() - e.searchedAt < (fresh ? FRESH_GAP : DAY - 3_600_000)) {
+          // the air day is behind it: back to the daily pass (a due time left in place would start a pass every hour)
+          if (!fresh && e.nextAt !== undefined) this.d.list.put({ ...e, nextAt: undefined });
+          continue;
+        }
         if (this.searchedInLastDay() >= this.cfg.maxPerDay) { out.incomplete = 'daily cap'; break; }
         if (!(await usable(inst))) { out.incomplete = `${inst.name}: indexers or downloader down, or not Usenet-only`; continue; }
         if (!first) await sleep(this.cfg.spacingMs);
         first = false;
         if (!(this.d.budget ?? sharedIndexerBudget()).take('research').ok) { out.incomplete = 'shared indexer budget refused'; break; }
         await call(inst, 'POST', '/api/v3/command', e.kind === 'movie' ? { name: 'MoviesSearch', movieIds: [e.arrId] } : { name: 'EpisodeSearch', episodeIds: [e.arrId] });
-        this.d.list.put({ ...e, n: (e.n ?? 0) + 1, searchedAt: this.now() });
+        this.d.list.put({ ...e, n: (e.n ?? 0) + (fresh ? 0 : 1), searchedAt: this.now(), nextAt: fresh ? this.now() + FRESH_GAP : undefined });
         out.searched.push(e.key);
       } catch (err) {
         out.incomplete = `error: ${(err as Error).message}`;

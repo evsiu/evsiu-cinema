@@ -9,6 +9,7 @@ import { AdSampler, loadGeo, saveGeo, type AdGeo } from './adCover';
 import { AdMemory, breakTick, planBreaks, suggestEveryMin } from '../../../shared/ad-breaks';
 import { adSpans, spanAt, type AdSpan } from '../../../shared/ad-spans';
 import { isSportsLive } from '../../../shared/sports-ads';
+import { AIM_REST_MS, AIM_STEP_SEC, aimNeeded, aimUrl } from '../../../shared/seek-aim';
 import { inYourOrder } from '../../../shared/track-order';
 import { SubtitleColumn } from './SubtitleColumn';
 import { effectivePrefs, subtitleMode, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
@@ -201,6 +202,17 @@ export default function PlayerPage() {
     const t = s.audioTracks.find((a) => a.index === index);
     if (t?.language && lang3(t.language) !== 'und') setSettings(withTitlePref(outerSettings.current, s.titleId, { audioLang: lang2(t.language) }));
   });
+  const rememberSub = useRef((s: PlaybackSession, index: number) => {
+    const t = s.subtitleTracks.find((x) => x.index === index);
+    if (index === -1 || t) setSettings(withTitlePref(outerSettings.current, s.titleId, { subtitleLang: t ? lang2(t.language) : 'off' }));
+  });
+  const nativeSetting = useRef((key: string, value: string) => {
+    if (!['subtitleMode', 'subtitleSize', 'subtitleStyle'].includes(key)) return;
+    const next = { ...outerSettings.current, [key]: value } as Settings;
+    setSettings(next);
+    // a session recovered later in this play is handed over with the new choice
+    if (nativeOpts.current) nativeOpts.current = { ...nativeOpts.current, settings: next, subtitleMode: subtitleMode(next) };
+  });
   /** what the last native hand-off was told, so a recovered session is handed over the same way */
   const nativeOpts = useRef<NativeHandoffOpts | null>(null);
   const navRef = useRef(nav);
@@ -239,6 +251,10 @@ export default function PlayerPage() {
       onLiveChange: () => bumpRef.current(),
       onExit: () => (alive.current ? backRef.current() : location.pathname.startsWith('/play') ? leavePlay(navRef.current) : undefined),
       onAudio: (i) => rememberAudio.current(s, i),
+      onSubtitle: (i) => rememberSub.current(s, i),
+      onSetting: (k, v) => nativeSetting.current(k, v),
+      subtitleMode: subtitleMode(settings),
+      endCard: s.live || extra ? undefined : { film: !/^S\d+ · E\d+/.test(s.subtitle ?? '') },
     };
     nativeOpts.current = opts;
     // a live channel: the native player takes it when the app advertises live:1 and the channel needs neither your ads (unless the app
@@ -418,7 +434,7 @@ export default function PlayerPage() {
         setSession(s);
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
-        if (rc === null && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
+        if (rc === null && (s.convert?.mbps ?? s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
         // only a yes is taken from the early answer (the file only gets fuller); anything else is measured again now
         const first = await planned;
         if (!alive.current) return;
@@ -441,7 +457,19 @@ export default function PlayerPage() {
               rc = v;
               continue;
             }
+            // no measurement: a guess never lowers the picture
+            if (s.convert) return afterStart(s);
           }
+          // a converted film on a link that can't carry it: it is being re-made for this device anyway, so it starts at a rate that fits
+          // instead of asking first (it asks only when Original was picked)
+          if (st.plan && s.convert && !s.convert.fixed && st.plan.bottleneck === 'client' && st.plan.mode !== 'now') {
+            w.__evsiuSmart = st.plan;
+            unclaimed.current = null;
+            void source.reportPlayback(s, s.startSec, 'stop').catch(() => {});
+            return void (await begin({ maxBitrateMbps: st.plan.fallbackMbps, skipSmart: true }));
+          }
+          // nothing measured yet, and the link carries the converted picture: play, the converter reads the film as it goes
+          if (!st.plan && s.convert) return afterStart(s);
           if (st.plan) {
             w.__evsiuSmart = st.plan;
             if (st.plan.mode === 'now' || st.ready) return afterStart(s);
@@ -3092,6 +3120,22 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // the bar spans the film, or (live) the window the relay can still rewind into
   const lo = session.live ? win?.a ?? 0 : 0;
   const span = session.live ? (win ? Math.max(1, win.b - win.a) : 0) : dur;
+  // the bar rests on a spot this device doesn't hold yet: the server starts reading the film there before the skip lands
+  // (shared/seek-aim.ts), whichever way the bar is moved: finger, mouse, remote or quick skips in a row
+  const aimAt = scrub === null || session.live ? null : Math.round(scrub / AIM_STEP_SEC);
+  const scrubNow = useRef(scrub);
+  scrubNow.current = scrub;
+  const bufNow = useRef(buf);
+  bufNow.current = buf;
+  useEffect(() => {
+    if (aimAt === null) return;
+    const id = setTimeout(() => {
+      const sec = scrubNow.current;
+      const url = sec !== null && aimNeeded(sec, bufNow.current) ? aimUrl(session.url, sec) : null;
+      if (url) void fetch(url, { cache: 'no-store' }).catch(() => undefined);
+    }, AIM_REST_MS);
+    return () => clearTimeout(id);
+  }, [aimAt, session.url]);
   const skips = useRef(new SkipJoiner());
   /** where the quick skips in a row are heading (the seek lands when they stop) */
   const skipTo = useRef<number | null>(null);

@@ -66,7 +66,7 @@ export interface ArrSnapshot {
   history: ArrHistoryItem[];
   /** the latest search command that covers this movie / series (episode scope: this episode) */
   search?: ArrCommand;
-  /** the title / episode cannot exist on any indexer yet (release-gate.ts): Radarr isAvailable=false, or a future Sonarr airDateUtc */
+  /** the title / episode cannot exist on any indexer yet (release-gate.ts): Radarr isAvailable=false, or a Sonarr air day ahead */
   unreleased?: { date?: string };
   /** the snapshot is scoped to one episode (queue / history / search were filtered to it) */
   episodeScoped?: boolean;

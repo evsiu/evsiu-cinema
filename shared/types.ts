@@ -1156,6 +1156,8 @@ export interface PlaybackSession {
   source?: SourceInfo;
   audioOut?: { codec: string; channels: number; passthrough: boolean };
   bitrateMbps?: number;
+  /** the server converts the picture: the most it sends (Mbps); `fixed` = Original was picked, so it is never lowered without asking */
+  convert?: { mbps: number; fixed?: boolean };
   peakMbps?: number;
   /** "Who's on screen" */
   cast?: Credit[];
@@ -1567,6 +1569,8 @@ export interface CinemaSource {
   caps(): MediaCaps;
   /** client link estimate in Mbps (passive sampling of real traffic; a small probe only if `probe` and nothing is known) */
   clientLinkMbps(opts?: { probe?: boolean; force?: boolean }): Promise<number | null>;
+  /** away from home only: measure this device's line ahead of a play (≤ 1 s, ≤ 4 MB), unless it is known */
+  measureLine?(): Promise<void>;
   /** server-side pre-buffer status for a play session (bytes warmed into the NAS cache, ingest rate, plan) */
   warmStatus(warmId: string, rClientMbps?: number): Promise<WarmInfo>;
   /** background Play-now request for an On-demand title (deduped + rate-limited) */

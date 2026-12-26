@@ -19,7 +19,7 @@ import { resolveNext } from '../../../shared/next-episode';
 import { decideNext, epRef } from '../../../shared/up-next-rules';
 import { resumeStart, ticksToSec } from '../../../shared/resume';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../shared/prewarm';
-import { ThroughputEstimator } from '../../../shared/quality/smartstart';
+import { convertedMbps, ThroughputEstimator } from '../../../shared/quality/smartstart';
 import { audioTracksFromStreams, distinctAudioTracks, hlsCarryOf, lang2, pickAudioTrack } from '../../../shared/quality/audio';
 import { vfsCacheConfigFromEnv, vfsCachedBytes } from '../playback/vfscache';
 import type { IndexEntry } from '../../../shared/search/local-index';
@@ -4403,6 +4403,8 @@ export class LiveCatalog {
       qualityPath = describeQualityPath(srcInfo, { decision: jPlan.decision, reasons: jPlan.reasons.length ? jPlan.reasons : local.reasons, audioOut, videoOut }, caps);
     }
     const bitrateMbps = srcInfo?.bitrateMbps;
+    // the picture is converted: what goes out is the converted stream, often a fraction of the file (a 4K film on a phone)
+    const sentMbps = jPlan.decision === 'transcode' && !isLive && !direct ? convertedMbps(src.TranscodingUrl, { mbps: bitrateMbps, codec: srcInfo?.video.codec }) : undefined;
     // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots).
     // It was started before PlaybackInfo (earlyWarm); it is kept when it is for the same file and start, else restarted here.
     let warm: PlaybackSession['warm'];
@@ -4419,6 +4421,7 @@ export class LiveCatalog {
         this.warmer.rename(ew.id, info.PlaySessionId);
       } else ew = this.startWarm(info.PlaySessionId, src, item, startSec, caps, o.rClientMbps, !!direct, !!o.probe);
       const st = await ew.p.catch(() => undefined);
+      this.warmer.sends(info.PlaySessionId, sentMbps);
       // keep this file's head/tail for the next time (resume, rewatch, another profile)
       if (this.heads && direct) {
         const durationSec = (src.RunTimeTicks ?? item.RunTimeTicks ?? 0) / 10_000_000;
@@ -4463,6 +4466,7 @@ export class LiveCatalog {
       source: srcInfo,
       audioOut,
       bitrateMbps,
+      ...(sentMbps ? { convert: { mbps: sentMbps, ...(o.original ? { fixed: true } : {}) } } : {}),
       cast: creditsFromJellyfin(top.Type === BaseItemKind.Series ? item : top).cast.slice(0, 12),
       warm,
       burnedInSubtitles: !!o.burnInSubtitles && (src.TranscodingUrl ?? '').includes('SubtitleMethod=Encode'),
@@ -5379,6 +5383,8 @@ export class LiveCatalog {
       this.wanted.note({ key: `ep:${r.episodeId}`, kind: 'episode', seriesId: r.seriesId, arrId: r.episodeId, date: r.unreleased.date });
     }
     else if (r.wasMonitored && !r.alreadyHad) giveBack();
+    // its day has come but maybe not its hour: searched now, and kept on the wanted list so a copy that lands later today is fetched by itself
+    if (r.airsLater) this.wanted.note({ key: `ep:${r.episodeId}`, kind: 'episode', seriesId: r.seriesId, arrId: r.episodeId, searchedAt: Date.now() });
     this.cache.invalidate(`sonarr:eps:${tvdb}`);
     // the search is under way: the status polls that follow must not start a second one (research.ts noteSearched)
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
