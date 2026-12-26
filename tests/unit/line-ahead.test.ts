@@ -66,6 +66,24 @@ describe('the line is measured ahead of a play', () => {
     vi.mocked(Date.now).mockRestore();
     expect(probes).toBe(2);
   });
+  it('the player measures alone: one still running for the title page is cut off and says nothing', async () => {
+    away = false;
+    const s = await source();
+    const cut: boolean[] = [];
+    vi.mocked(fetch).mockImplementation((async (_: string, init: RequestInit) => {
+      const n = cut.push(false) - 1;
+      const stopped = new Promise<never>((__, no) => init.signal!.addEventListener('abort', () => { cut[n] = true; no(new Error('aborted')); }));
+      let left = 1;
+      return { ok: true, status: 200, body: { getReader: () => ({ read: () => (left-- > 0 ? Promise.resolve({ done: false, value: new Uint8Array(n === 0 ? 300_000 : bytes) }) : n === 0 ? stopped : Promise.resolve({ done: true })) }) } };
+    }) as unknown as typeof fetch);
+    const first = s.measureLine();
+    await new Promise((r) => setTimeout(r, 10));
+    const mine = await s.clientLinkMbps({ probe: true, force: true });
+    await first;
+    expect(cut).toEqual([true, false]);
+    expect(mine).toBeGreaterThan(100);
+    expect(await s.clientLinkMbps({ measured: true })).toBeCloseTo(mine!, 0);
+  });
   it('at home: measured once for the player, a play sends no limit-lifting line and never waits for one', async () => {
     away = false;
     const s = await source();

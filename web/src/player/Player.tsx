@@ -27,7 +27,7 @@ import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, typ
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
-import type { AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
+import type { CinemaSource, AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
@@ -54,6 +54,7 @@ import { framesDecoded, soundDecoded } from './engineFacts';
 import { attachStream, forceHlsJs, needsHlsJs, setAdsNeedHlsJs } from './hls';
 import { longPartyLink, partyHub, partyRelay, shortPartyLink, usePartyShareLink } from '../party/session';
 import { isTvClient } from '../art/loader';
+import { quietPictures } from '../art/quiet';
 import { usePartyView } from '../party/usePartyView';
 import { PartyBubble, PartyNotes, PartyPanel, PartyQr, savedPanelW } from '../party/PartyPanel';
 import type { PartyTitle } from '../../../shared/party';
@@ -97,10 +98,20 @@ type Phase = 'loading' | 'preparing' | 'smart' | 'buffering' | 'resume' | 'playi
 const w = window as unknown as Record<string, unknown>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** the NAS head start cached nothing new for this long: start anyway (the player buffers on its own) */
 /** a converted film above this (Mbps) starts only once the line is measured: ≤ 1 s, and nothing when the title page did it */
 const PROBE_CONVERT_MBPS = 8;
+/** the NAS head start cached nothing new for this long: start anyway (the player buffers on its own) */
 const STALL_START_MS = 12_000;
+
+/** the line measured with nothing else on it (≤ 1.5 s); null = it gave no answer */
+async function measureQuietly(source: CinemaSource): Promise<number | null> {
+  const resume = quietPictures();
+  try {
+    return await Promise.race([source.clientLinkMbps({ probe: true, force: true }).catch(() => null), sleep(1500).then(() => null)]);
+  } finally {
+    resume();
+  }
+}
 
 /** best-effort breadcrumb to the BFF log (why a player is reconnecting): never throws, never blocks playback */
 /** a live session's programmes as the play answer knows them (now / next; the guide adds the rest) */
@@ -416,10 +427,13 @@ export default function PlayerPage() {
         let rc = rClient;
         // a big file and no idea of this device's link: one small probe (≤ 1 s), in parallel with the server measuring
         // (a converted film waits for it: started on a line that can't carry it, its first picture takes many times that long)
-        let verified = line !== null;
+        const needMbps = s.convert?.mbps ?? s.bitrateMbps ?? 0;
+        // the title page measures beside its own pictures and trailer: what it found can be too low, never too high. Enough for this
+        // film = settled; anything less is measured again here, with the line to itself, before it lowers a picture
+        let verified = line !== null && line >= needMbps * 1.5;
         // what the page's own traffic suggests is not enough: pictures out of the cache look like a very fast line
-        if (line === null && !s.convert?.fixed && (s.convert?.mbps ?? 0) > PROBE_CONVERT_MBPS) {
-          const v = await Promise.race([source.clientLinkMbps({ probe: true, force: true }).catch(() => null), sleep(1500).then(() => null)]);
+        if (!verified && !s.convert?.fixed && (s.convert?.mbps ?? 0) > PROBE_CONVERT_MBPS) {
+          const v = await measureQuietly(source);
           if (v !== null) rc = v;
           verified = v !== null;
         } else if (rc === null && !s.convert && (s.bitrateMbps ?? 0) > 25) void source.clientLinkMbps({ probe: true }).then((v) => (rc = v)).catch(() => null);
@@ -431,7 +445,7 @@ export default function PlayerPage() {
           // a slow-link verdict from passive samples (posters) is a guess: confirm it with one real probe before gating
           if (st.plan && st.plan.bottleneck === 'client' && st.plan.mode !== 'now' && !verified) {
             verified = true;
-            const v = await source.clientLinkMbps({ probe: true, force: true }).catch(() => null);
+            const v = await measureQuietly(source);
             if (v !== null) {
               rc = v;
               continue;

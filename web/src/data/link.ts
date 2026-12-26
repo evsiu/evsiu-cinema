@@ -62,6 +62,7 @@ class LinkSampler {
     return Date.now() - this.at < FRESH_MS ? this.est.mbps : null;
   }
 
+  private probing: AbortController | null = null;
   private line: { mbps: number; at: number } | null = null;
   /** The line as a real transfer measured it, never a guess from artwork (files out of the cache look like a very fast line). */
   get lineMbps(): number | null {
@@ -83,7 +84,9 @@ class LinkSampler {
    * coming for 2-5 s on a phone away from home, with the film waiting (23 Dec), so the reading stops after a second too.
    */
   async probe(url: string, headers: Record<string, string>): Promise<number | null> {
-    const stop = new AbortController();
+    // one at a time: the title page's, still running when Play is pressed, would take half the line from the player's
+    this.probing?.abort();
+    const stop = (this.probing = new AbortController());
     // nothing at all in 3 s: no answer, never a hung start
     let timer = setTimeout(() => stop.abort(), 3000);
     let bytes = 0;
@@ -109,6 +112,8 @@ class LinkSampler {
     } finally {
       clearTimeout(timer);
     }
+    if (this.probing !== stop) return null;
+    this.probing = null;
     if (bytes < PROBE_MIN_BYTES) return null;
     // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
     const mbps = (bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6;
