@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   PosStore, RESTORE_FALLBACK_MS, RESTORE_FINAL_MS, RESTORE_HARD_MS, RESTORE_NUDGE_MS, canApply, clampOffset, fallbackKeys, histKey, isContentKey, isTabRoot, planRestore,
-  listPrefix, nearestSibling, resolveFocus, restoreKeyFor, sameSnapshot, tabKey, type PosSnapshot, type RestoreProbe,
+  POS_TTL_MS, followItem, listPrefix, nearestSibling, resolveFocus, restoreKeyFor, sameSnapshot, tabKey, type PosSnapshot, type RestoreProbe,
 } from '../../web/src/nav/posStore';
 
 const snap = (over: Partial<PosSnapshot> = {}, at = 1000): PosSnapshot => ({ at, path: '/title/show/x', y: 0, scrollers: {}, focus: null, ui: {}, ...over });
@@ -229,5 +229,30 @@ describe('planRestore', () => {
     const a = planRestore(snap(), none, probe(), 0);
     expect(a.done).toBe(true);
     expect(a.y).toBeUndefined();
+  });
+});
+
+describe('a place that has to outlive a film and a changed list', () => {
+  it('is kept for at least the longest film', () => {
+    let now = 0;
+    const s = new PosStore(undefined, undefined, () => now);
+    s.put('h:a', snap({ y: 900 }, 0));
+    now = 4 * 3_600_000;
+    expect(s.get('h:a')?.y).toBe(900);
+    now = POS_TTL_MS + 1;
+    expect(s.get('h:a')).toBeUndefined();
+  });
+
+  it('follows the title when the row changed', () => {
+    const row = (...items: string[]) => items.map((item, i) => ({ key: `ROW-x-${i}`, item }));
+    expect(followItem('ROW-x-1', 'b', row('a', 'b', 'c'))).toBe('ROW-x-1');
+    expect(followItem('ROW-x-1', 'b', row('new', 'a', 'b'))).toBe('ROW-x-2');
+    expect(followItem('ROW-x-1', 'b', row('a', 'c'))).toBe('ROW-x-1'); // gone: its old position
+    expect(followItem('ROW-x-1', undefined, row('b', 'a'))).toBe('ROW-x-1');
+    expect(followItem('ROW-x-1', 'b', row('b', 'b'))).toBe('ROW-x-1'); // shown twice: the remembered one
+  });
+
+  it('a different title under the same key is a different place', () => {
+    expect(sameSnapshot(snap({ focus: 'ROW-x-1', item: 'a' }), snap({ focus: 'ROW-x-1', item: 'b' }))).toBe(false);
   });
 });
