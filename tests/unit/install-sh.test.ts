@@ -57,30 +57,33 @@ describe('the Usenet login check', () => {
 
 describe('downloading the services', () => {
   // a registry that refuses a busy moment ("toomanyrequests") stopped a real install (25 Dec): ask again
-  const pull = (refusals: number, buildable = true) => {
+  const pull = (refusals: number, buildable = true, perService = 0) => {
     const d = dir();
-    writeFileSync(join(d, 'n'), '0');
+    writeFileSync(join(d, 'calls'), '');
     writeFileSync(join(d, 'docker'), `#!/bin/sh
-case "$*" in *--help*) echo "${buildable ? '--ignore-buildable' : '--quiet'}"; exit 0 ;; esac
-n=$(($(cat ${d}/n) + 1)); echo $n > ${d}/n
-[ $n -gt ${refusals} ]
+case "$*" in *--help*) echo "${buildable ? '--ignore-buildable' : '--quiet'}"; exit 0 ;; *"config --services"*) printf 'radarr\\nsonarr\\n'; exit 0 ;; esac
+s=all; for a in "$@"; do case $a in radarr|sonarr) s=$a ;; esac; done
+echo $s >> ${d}/calls
+n=$(grep -c "^$s$" ${d}/calls)
+case $s in all) [ $n -gt ${refusals} ] ;; sonarr) [ $n -gt ${perService} ] ;; esac
 `);
     writeFileSync(join(d, 'sleep'), '#!/bin/sh\n');
     for (const f of ['docker', 'sleep']) chmodSync(join(d, f), 0o755);
     const r = spawnSync('bash', ['-c', `set -euo pipefail\nENVF=$1/.env\n${fns(INSTALL, ['dc', 'download'])}\ndownload && echo all here || echo gave up`, 'x', d], { encoding: 'utf8', env: { ...process.env, PATH: `${d}:${process.env.PATH}` } });
-    return { said: r.stdout, asked: Number(readFileSync(join(d, 'n'), 'utf8')) };
+    return { said: r.stdout, asked: readFileSync(join(d, 'calls'), 'utf8').trim().split('\n') };
   };
-  it('refused twice: asks a third time and goes on', () => {
-    const r = pull(2);
+  it('not refused: asks for all of them at once', () => expect(pull(0)).toEqual({ said: 'all here\n', asked: ['all'] }));
+  it('refused: takes them one by one, and asks again only for what is missing', () => {
+    const r = pull(99, true, 1);
     expect(r.said).toMatch(/trying again[\s\S]*all here/);
-    expect(r.asked).toBe(3);
+    expect(r.asked).toEqual(['all', 'radarr', 'sonarr', 'sonarr']);
   });
   it('refused every time: gives up, and says so', () => {
-    const r = pull(99);
+    const r = pull(99, true, 99);
     expect(r.said).toContain('gave up');
-    expect(r.asked).toBe(5);
+    expect(r.asked).toEqual(['all', 'radarr', 'sonarr', 'sonarr', 'sonarr', 'sonarr']);
   });
-  it('an older compose: asks once', () => expect(pull(99, false)).toEqual({ said: 'all here\n', asked: 1 }));
+  it('an older compose: asks once', () => expect(pull(99, false)).toEqual({ said: 'all here\n', asked: ['all'] }));
 });
 
 describe('run in the wrong place', () => {

@@ -80,6 +80,16 @@ describe('a film with several versions', () => {
     expect((await get<TitleDetail>(`/api/title/movie/jf-${IDS.meridian}`)).cuts?.map((c) => c.titleId)).toEqual([FILM, `${FILM}-theatrical`, DC, EXT]);
   });
 
+  it('the listed length is the theatrical version’s, never shown for another one that was not read yet', async () => {
+    const hit = (title: string) => ({ title, guid: title, indexerId: 1, size: 9e9, downloadUrl: 'http://p/x', source: 'prowlarr' }) as never;
+    await catalog.cuts!.learn(900002, [hit('Ashfall.2026.Directors.Cut.2160p.WEB-A'), hit('Ashfall.2026.EXTENDED.1080p.WEB-B')]);
+    const t = await get<TitleDetail>('/api/title/movie/tmdb-movie-900002');
+    expect(t.runtimeMin).toBeGreaterThan(0);
+    const own = t.cuts!.find((c) => c.titleId === 'tmdb-movie-900002')!;
+    expect(own.id).not.toBe('theatrical');
+    expect(own.runtimeMin).toBeUndefined();
+  });
+
   it('a version is a title of its own for the player', async () => {
     const t = await get<TitleDetail>(`/api/title/movie/${EXT}`);
     expect(t).toMatchObject({ id: EXT, title: 'The Long Meridian · Extended', runtimeMin: 160, availability: { state: 'ready' } });

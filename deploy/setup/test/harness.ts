@@ -71,6 +71,7 @@ export interface Stack {
     bazarr: ReturnType<typeof bazarrFake>;
     cleanuparr: ReturnType<typeof cleanuparrFake>;
   };
+  app: ReturnType<typeof evsiuFake>;
   calls(): CallRecord[];
   close(): Promise<void>;
   env(): string;
@@ -158,12 +159,13 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     bazarr: bazarrFake(specs.bazarr, SECRETS.BAZARR_KEY_IN_CONFIG),
     cleanuparr: cleanuparrFake(specs.cleanuparr),
   };
+  const app = evsiuFake(specs.evsiu);
   const fakes: Record<string, FakeServer> = {
     jellyfin: jellyfin.server,
     ...Object.fromEntries(Object.entries(arr).map(([k, v]) => [k, v.server])),
     seerr: seerr.server,
     ...Object.fromEntries(Object.entries(others).map(([k, v]) => [k, v.server])),
-    evsiu: evsiuFake(specs.evsiu).server,
+    evsiu: app.server,
   };
   const urls: Record<string, string> = {};
   for (const [k, f] of Object.entries(fakes)) urls[k] = await f.listen();
@@ -194,6 +196,7 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     arr,
     seerr,
     others,
+    app,
     calls: () => Object.values(fakes).flatMap((f) => f.calls),
     close: async () => {
       for (const f of Object.values(fakes)) await f.close();
