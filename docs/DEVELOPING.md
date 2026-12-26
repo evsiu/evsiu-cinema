@@ -63,7 +63,7 @@ Details, including the Jellyfin and Seerr calls behind every screen: [docs/archi
 | [`shared/`](../shared) | Domain model, the `CinemaSource` interface and pure logic used by both sides (search, catalogue, quality, subtitles, sports) |
 | [`clients/`](../clients/README.md) | TV clients: Android TV / Fire TV (Kotlin, Media3), Apple TV (SwiftUI), LG webOS, and the APK download routes |
 | [`tizen/`](../tizen) | Samsung Tizen packaging (`config.xml`, icons) for the classic, Chromium 85-compatible build |
-| [`deploy/home/`](../deploy/home/compose.yml) | The home install: one-command installer, lean stack and the self-updater |
+| [`deploy/home/`](../deploy/home/compose.yml) | The home install: one-command installer, lean stack and the self-updater. [`PARITY.md`](../deploy/PARITY.md): how it keeps up with Edison's server |
 | [`deploy/`](../deploy/README.md) | The creator's full stack: pinned `compose.yml`, runbook, setup CLI, update / rollback and backup scripts, the patched AltMount build |
 | [`relay/`](../relay) | The watch party relay and short-link landing page (Cloudflare Worker) |
 | [`config/`](../config) | Server-side settings: Jellyfin, Seerr, Recyclarr and custom formats for Radarr / Sonarr |

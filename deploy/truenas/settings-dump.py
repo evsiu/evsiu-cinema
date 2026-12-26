@@ -6,12 +6,20 @@ endpoints and their config files. Nothing is saved, changed or restarted. Passwo
 names are replaced by "***" before anything is printed.
 
   sudo python3 settings-dump.py > settings.json
+  sudo python3 settings-dump.py --check parity.json home-compose.yml     only what isn't on the list yet (names, no values); 1 = something is
+
+Run --check after changing a setting on the server by hand: a friend doesn't get that change by itself.
 """
 import json, os, re, subprocess, sys, urllib.request
 
 APPDATA = os.environ.get("APPDATA_DIR", "/mnt/apps/appdata")
 SECRET = re.compile(r"pass|passwd|secret|token|api_?key|apikey|key_override|^key$|_key$|user_?name|^user$|_user$|email|cookie|jwt|salt|hash|account|webhook|topic|auth_?key|sessionid|serial|deviceid|machineid|clientid|^aud$|_aud$|team_domain|zip|latitude|longitude", re.I)
-ADDRESS = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}(?:/\d+)?\b")
+# four numbers with a dot between: an address when it stands alone or in a URL, a version ("7.0.3.10918") when a part is over 255
+ADDRESS = re.compile(r"(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:/\d+)?(?![\w.])")
+LOGIN = re.compile(r"(\w+://)[^/@\s]+@")
+TAILNET = re.compile(r"[\w.-]+\.ts\.net\b", re.I)
+# the server runs other things too: they are nobody's business here
+OURS = re.compile(r"evsiu|jellyfin|seerr|radarr|sonarr|prowlarr|bazarr|altmount|rclone|sportarr|recyclarr|flaresolverr|maintainerr|cleanuparr|qbittorrent|gluetun|postgres-arr", re.I)
 LONGID = re.compile(r"\b[0-9a-fA-F]{20,}\b|\b[A-Za-z0-9_\-]{36,}\b")
 MAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 errors = []
@@ -31,6 +39,7 @@ def clean(v, key=""):
         return "***" if v not in ("", 0) else v
     if isinstance(v, str):
         v = re.sub(r"([?&](?:apikey|key|token|r)=)[^&\s]+", r"\1***", v, flags=re.I)
+        v = TAILNET.sub("<tailnet>", LOGIN.sub(r"\1***@", v))
         return LONGID.sub("***", MAIL.sub("***", ADDRESS.sub("<ip>", v)))
     return v
 
@@ -55,6 +64,8 @@ def get(url, headers):
 def containers():
     out = {}
     for n in sh("docker", "ps", "--format", "{{.Names}}").split():
+        if not OURS.search(n):
+            continue
         c = json.loads(sh("docker", "inspect", n))[0]
         h, cfg = c["HostConfig"], c["Config"]
         env = dict(e.split("=", 1) for e in cfg.get("Env") or [] if "=" in e)
@@ -161,6 +172,38 @@ def host():
             "cron": [[c.get("description"), c.get("schedule"), c.get("enabled")] for c in json.loads(sh("midclt", "call", "cronjob.query") or "[]")]}
 
 
+# the image's and Docker's own, and what every install fills in for itself
+OWN = re.compile(r"^(PATH|HOME|HOSTNAME|NODE_\w+|YARN_\w+|LANG|LC_\w+|TZ|UMASK\w*|PUID|PGID|NVIDIA_\w+|WEB_DIR|GIT_SHA|BUILD_\w+|APP_VERSION|YTDLP_BIN|FFMPEG|FFPROBE)$")
+
+
+def check(out, parity, compose):
+    """what Edison's server has that neither a friend's compose file nor the list knows, and listed values that changed here"""
+    found = []
+    friend = set(re.findall(r"^ {6}([A-Z][A-Z0-9_]+):", compose, re.M))
+    env = ((out.get("containers") or {}).get("evsiu-cinema") or {}).get("env") or {}
+    if not env:
+        found.append("the app's container was not read")
+    for k in sorted(env):
+        if env[k] != "" and not OWN.match(k) and k not in friend and k not in parity["onlyEdison"]:
+            found.append(f"{k}: set here, and friends don't have it")
+    for k, e in parity["appEnv"].items():
+        if "edison" in e and k in env and env[k] != e["edison"]:
+            found.append(f"{k}: no longer {e['edison']} here")
+    for name, e in parity["settings"].items():
+        for path in e.get("live", []):
+            v = out
+            for p in path:
+                v = v.get(p) if isinstance(v, dict) else None
+            if v is None:
+                found.append(f"{name}: {'/'.join(path)} was not read")
+            elif v != e["edison"]:
+                found.append(f"{name}: {'/'.join(path)} is no longer {json.dumps(e['edison'])} here")
+    for app, names in parity["profiles"]["edison"].items():
+        here = {p.get("name") for p in ((out.get(app) or {}).get("qualityprofile") or [])}
+        found += [f"{app}: no quality profile \"{n}\" here" for n in names if n not in here]
+    return found
+
+
 def main():
     boxes = part("docker", containers) or {}
     app_env = (boxes.get("evsiu-cinema") or {}).get("env", {})
@@ -176,6 +219,10 @@ def main():
     }
     out = clean(out)
     out["errors"] = errors
+    if sys.argv[1:2] == ["--check"]:
+        found = check(out, json.load(open(sys.argv[2])), open(sys.argv[3]).read())
+        print("\n".join(found) if found else "friends' servers have everything on the list")
+        sys.exit(1 if found else 0)
     json.dump(out, sys.stdout, indent=1, sort_keys=True)
 
 
