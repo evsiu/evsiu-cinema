@@ -15,6 +15,7 @@ import type { PrepareEvent } from '../../../shared/types';
 import { fetchText } from '../usenet/nzb-source';
 import { biggestVideo, type CompanionConfig } from './companions';
 import type { HedgedSearch, HedgeQuery, Hit } from './hedged-search';
+import { homeFirst, type Market } from './release-market';
 import { hardcodedSubs, theatreCopy, type ReleaseRanker } from './release-rank';
 import { triageSig, type ReleaseTriage, type TriageCandidate } from './release-triage';
 
@@ -46,7 +47,7 @@ export interface CutCopy {
   at: number;
 }
 /** the film a version belongs to */
-export interface CutFilm { tmdbId: number; query: HedgeQuery; /** the length TMDB lists */ runtimeMin?: number }
+export interface CutFilm { tmdbId: number; query: HedgeQuery; /** the length TMDB lists */ runtimeMin?: number; /** its own language and the viewer's: a copy made for another country goes last */ market?: Market }
 
 export interface CutsDeps {
   fetchImpl: typeof fetch;
@@ -239,12 +240,13 @@ export class Cuts {
     // nothing says "theatrical" on most theatrical copies: those without a version name come after the ones that do, and their length is checked
     const plain = cut === THEATRICAL ? (have?.list ?? []).filter((h) => cutOfRelease(h.title) === undefined) : [];
     const ranked = async (xs: Hit[]) => (xs.length > 1 ? (await this.d.ranker?.rank?.('radarr', xs).catch(() => undefined))?.list ?? xs : xs);
-    const out: Hit[] = [];
-    for (const h of [...(await ranked(named)), ...(await ranked(plain))]) {
+    const cands = [...(await ranked(named)), ...(await ranked(plain))].map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr' as const, publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
+    const out: TriageCandidate[] = [];
+    for (const c of homeFirst(cands, f.market)) {
       if (out.length >= 12) break;
-      if (h.downloadUrl && !(await this.d.ranker?.lowQuality?.('radarr', h.title ?? '').catch(() => undefined))) out.push(h);
+      if (c.downloadUrl && !(await this.d.ranker?.lowQuality?.('radarr', c.title).catch(() => undefined))) out.push(c);
     }
-    return out.map((h, rank) => ({ sig: triageSig(h), guid: h.guid, indexerId: h.indexerId, title: (h.title ?? '').trim(), size: h.size, downloadUrl: h.downloadUrl, rank, source: 'prowlarr' as const, publishDate: h.publishDate, indexer: h.indexer ?? undefined }));
+    return out.map((c, rank) => ({ ...c, rank }));
   }
 
   private async fetch(f: CutFilm, cut: string, run: { cancelled: boolean }): Promise<void> {

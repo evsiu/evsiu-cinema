@@ -150,7 +150,7 @@ jobs:
           } else {
             $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
             $env:EVSIU_REF = $env:SHA
-            $line = "irm $env:EVSIU_INSTALL_BASE/install.ps1 | iex"
+            $line = "& tests/install-e2e/get.ps1 $env:EVSIU_INSTALL_BASE/install.ps1 | iex"
           }
           $line
           Invoke-Expression $line
@@ -219,7 +219,7 @@ jobs:
           wsl -d evsiu -u root --exec sh -c 'sha256sum /opt/evsiu/deploy/home/.env' | Tee-Object -Variable before
           $env:EVSIU_YES = '1'; $env:EVSIU_DRIVE = 'D'; $env:EVSIU_REF = $env:SHA
           $env:EVSIU_INSTALL_BASE = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:SHA/deploy/home"
-          irm $env:EVSIU_INSTALL_BASE/install.ps1 | iex
+          & tests/install-e2e/get.ps1 $env:EVSIU_INSTALL_BASE/install.ps1 | iex
           if ($LASTEXITCODE) { exit 1 }
           Start-Sleep 200
           $bad = 0

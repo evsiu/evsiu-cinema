@@ -246,7 +246,7 @@ services:
     environment: { TZ: "${TZ:-UTC}", LOG_LEVEL: info }
     mem_limit: 1g
 
-  # quality profiles ("Play now", "Best quality"): run once by install.sh, then daily
+  # quality profiles ("Best available", "Best quality"): run once by install.sh, after each update that changes them, then daily
   recyclarr:
     <<: *base
     image: ghcr.io/recyclarr/recyclarr:${RECYCLARR_TAG:?run ./install.sh}
