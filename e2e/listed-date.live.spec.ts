@@ -1,6 +1,9 @@
 // A date that can't be trusted: Play works as usual and the listed day is only small text; a date nobody disputes still greys Play
 import { expect, test, type Page } from '@playwright/test';
 
+// a title request may still be on its way when a test ends: its answer no longer matters
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function open(page: Page, odd: (t: Record<string, unknown>) => Record<string, unknown>, url: string) {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
