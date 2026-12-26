@@ -64,7 +64,7 @@ html body .settings-page.settings-calm .settings-section .row-title {
   margin-left: 1.4rem;
 }
 html.layout-tv body .settings-page.settings-calm .settings-section .row-title {
-  font-size: max(var(--tv-lab, 22px), 1.3rem); /* the 22 px TV label floor (e2e appLayout) */
+  font-size: max(var(--tv-lab, 22px), 0.93rem); /* the 22 px TV label floor (e2e appLayout) */
 }
 html body .settings-page.settings-calm .setting,
 html body .settings-page.settings-calm .setting-label {
@@ -296,7 +296,7 @@ html body .settings-page.settings-calm .set-cat-row {
 }
 html.layout-tv body .settings-page.settings-calm .set-nav-item {
   min-height: 2.6rem;
-  font-size: max(var(--tv-lab, 22px), 1.15rem);
+  font-size: max(var(--tv-lab, 22px), 0.82rem);
 }
 html body .settings-page.settings-calm .set-cat-icon {
   display: inline-flex;
@@ -370,11 +370,11 @@ html body .settings-page.settings-calm .set-pane-title {
   letter-spacing: -0.01em;
 }
 html.layout-tv body .settings-page.settings-calm .set-pane-title {
-  font-size: 2.1rem;
+  font-size: 1.5rem;
 }
 /* a wide TV: the page title is smaller, so the whole list of categories fits under it */
 html.layout-tv body .settings-page.settings-calm.settings-split > .page-title {
-  font-size: 3rem;
+  font-size: 2.14rem;
 }
 html.layout-tv body .settings-page.settings-calm .set-split {
   padding-top: 0.8rem;
@@ -419,7 +419,7 @@ html body .settings-page.settings-calm .install-steps {
 }
 html.layout-tv body .settings-page.settings-calm .install-steps,
 html.layout-tv body .settings-page.settings-calm .install-note {
-  font-size: max(var(--tv-lab, 22px), 1.15rem);
+  font-size: max(var(--tv-lab, 22px), 0.82rem);
 }
 html body .settings-page.settings-calm .install-steps li {
   padding: 0.35rem 0;

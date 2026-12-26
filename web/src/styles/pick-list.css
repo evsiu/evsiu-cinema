@@ -8,7 +8,7 @@ html.kbd .pick-opt.is-focused { background: rgba(255, 255, 255, 0.16); }
 @media (hover: hover) { html:not(.kbd) .pick-opt:hover { background: rgba(255, 255, 255, 0.1); } }
 html.layout-tv .pick-sheet { min-width: 38rem; }
 html.layout-tv .pick-list { max-height: 68vh; }
-html.layout-tv .pick-opt { font-size: max(var(--tv-lab, 22px), 1.4rem); }
+html.layout-tv .pick-opt { font-size: max(var(--tv-lab, 22px), 1rem); }
 html.layout-tv .pick-label small { font-size: var(--tv-lab, 22px); }
 :root[data-theme='day'] .pick-opt.is-focused { background: rgba(0, 0, 0, 0.08); }
 @media (max-width: 760px) { .pick-opt { min-height: 48px; } }

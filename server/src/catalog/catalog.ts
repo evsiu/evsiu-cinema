@@ -2126,7 +2126,8 @@ export class LiveCatalog {
     let last = this.state.ledger.get(s.userId, movieKey(tmdb));
     let cut: string | undefined;
     const cuts: TitleCut[] = list.map((c) => {
-      if (parseTitleId(c.titleId)) return { id: c.id, label: c.label, titleId: t.id, ...(t.runtimeMin ? { runtimeMin: t.runtimeMin } : {}) };
+      // (a film that is not here has only its listed length, which is the theatrical version's)
+      if (parseTitleId(c.titleId)) return { id: c.id, label: c.label, titleId: t.id, ...(t.runtimeMin && (jfItem || c.id === THEATRICAL) ? { runtimeMin: t.runtimeMin } : {}) };
       const row = this.state.ledger.get(s.userId, cutKey(tmdb, c.id));
       if (row && resumable(row) && rowActivity(row) > (last ? rowActivity(last) : 0)) { last = row; cut = c.id; }
       const min = c.copy?.runtimeSec ?? row?.durationSec;

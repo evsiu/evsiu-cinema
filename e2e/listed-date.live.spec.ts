@@ -21,6 +21,9 @@ const film = (x: Record<string, unknown>) => (t: Record<string, unknown>) => ({ 
 const FILM = '/title/movie/tmdb-movie-900001';
 const SHOW = '/title/show/tmdb-tv-900101';
 
+// the page may be asking for its title again when a test ends: that answer has nobody left to go to
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 for (const [name, viewport, q] of [['a phone', { width: 360, height: 740 }, ''], ['an iPad', { width: 820, height: 1180 }, ''], ['a desktop', { width: 1920, height: 1080 }, ''], ['a TV', { width: 960, height: 540 }, '?layout=tv']] as const) {
   test(`a film with a doubtful date on ${name}: the day is small text and Play plays`, async ({ page }) => {
     await page.setViewportSize(viewport);

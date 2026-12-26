@@ -8,6 +8,7 @@ import { prefetchPage, warmChunk } from '../data/pages';
 import { isTvLayout } from '../app/layout';
 import { goTab } from '../nav/tabs';
 import { fadePending, subscribePending } from '../nav/pageFade';
+import { nativeCheckUpdates, updateForBar, updateForBarNow } from '../native/bridge';
 
 const TABS = [
   { path: '/search', label: 'Search', icon: 'search', iconOnly: true },
@@ -23,6 +24,9 @@ const TABS = [
 // the top bar's search pill is gone: Search is the magnifier tab at the left of the bar (a small icon button up top on a phone)
 const PHONE_TABS = ['/', '/movies', '/shows', '/sports', '/live', '/mylist'];
 
+/** the bar has room for the word "Update" (tv.css .top-update) */
+const UPDATE_ROOM = '(min-width: 1101px)';
+
 /** the newest notification already surfaced (shared across TabBar mounts) */
 let seenNote: { source: unknown; id: string | null } = { source: null, id: null };
 
@@ -31,6 +35,11 @@ export function TabBar() {
   const nav = useNavigate();
   const { profile, source, toast } = useApp();
   const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    // (the Back button lives outside the bar and moves up into the logo's place)
+    document.documentElement.classList.toggle('page-scrolled', scrolled);
+    return () => document.documentElement.classList.remove('page-scrolled');
+  }, [scrolled]);
   const [, tick] = useState(0);
   const seen = useRef<string | null>(null);
   const unread = source.notifications().filter((n) => !n.read).length;
@@ -80,6 +89,16 @@ export function TabBar() {
     io.observe(s);
     return () => (io.disconnect(), s.remove());
   }, []);
+  // a newer TV app is waiting: a chip in line with Settings and the profile picture. Where the bar leaves no room for it (a Fire TV's
+  // narrow page) the gear carries a green dot instead, and "Update available" is the first row behind it
+  const [update, setUpdate] = useState(updateForBarNow);
+  useEffect(() => {
+    let on = true;
+    const ask = () => void updateForBar().then((u) => on && setUpdate(u));
+    ask();
+    const t = setInterval(ask, 3_600_000);
+    return () => ((on = false), clearInterval(t));
+  }, []);
   // a switch that waits for its page (nav/pageFade.ts) marks the new tab at once: the press answers in the same frame
   const pending = useSyncExternalStore(subscribePending, fadePending, () => null);
   const here = pending ?? loc.pathname;
@@ -119,9 +138,14 @@ export function TabBar() {
           <button className="icon-btn glass phone-search" aria-label="Search" data-testid="phone-search" onClick={() => nav('/search')}>
             <Icon name="search" size={20} />
           </button>
-          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => (unread ? nav('/settings/notifications') : loc.pathname.startsWith('/settings') ? closeSettings(nav) : nav('/settings'))} testId="top-settings">
+          {update && matchMedia(UPDATE_ROOM).matches && (
+            <Focusable className="icon-btn glass top-update" focusKey="TOP-update" label="Update available" title="Update available" onEnter={nativeCheckUpdates} testId="top-update">
+              Update
+            </Focusable>
+          )}
+          <Focusable className="icon-btn glass" focusKey="TOP-bell" label={`Settings${update ? ', update available' : ''}${unread ? `, ${unread} unread notifications` : ''}`} onEnter={() => (unread ? nav('/settings/notifications') : loc.pathname.startsWith('/settings') ? closeSettings(nav) : nav('/settings'))} testId="top-settings">
             <Icon name="settings" size={20} />
-            {unread > 0 && <span className="dot-seal" aria-hidden="true" />}
+            {unread > 0 ? <span className="dot-seal" aria-hidden="true" /> : update ? <span className="dot-seal dot-update" aria-hidden="true" /> : null}
           </Focusable>
           <Focusable className="avatar-btn" focusKey="TOP-avatar" label={`Profile ${profile?.name ?? ''}, switch profile`} onEnter={() => nav('/profiles')} testId="avatar">
             {profile ? <ProfileAvatar p={profile} className="tb-avatar" deferred /> : null}

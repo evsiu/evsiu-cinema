@@ -41,7 +41,7 @@ html body .settings-page.settings-calm .settings-section .row-title {
   padding: 0;
 }
 html.layout-tv body .settings-page.settings-calm .settings-section .row-title {
-  font-size: 1.45rem;
+  font-size: var(--tv-lab, 22px);
 }
 html body .settings-page.settings-calm .settings-section h3.row-title {
   font-size: 1.05rem;
@@ -278,7 +278,7 @@ html.layout-tv body .settings-page.settings-calm .stat-row:not(.stat-row-wide) .
   flex-basis: 25%; /* a six-digit estimate at TV size keeps clear of the next figure */
 }
 html.layout-tv body .settings-page.settings-calm .stat-big {
-  font-size: max(var(--tv-dat, 28px), 2.7rem);
+  font-size: max(var(--tv-dat, 28px), 1.93rem);
 }
 html.layout-tv body .settings-page.settings-calm .stat-label,
 html.layout-tv body .settings-page.settings-calm .stat-sub,

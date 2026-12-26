@@ -250,86 +250,86 @@
 
 /* ---------- 10-foot ---------- */
 html.layout-tv .s4-kick { font-size: 1.05rem; }
-html.layout-tv .lm-title h1 { font-size: 3.4rem; }
+html.layout-tv .lm-title h1 { font-size: 2.43rem; }
 html.layout-tv .lm .lg-kicker { font-size: 1.05rem; }
-html.layout-tv .lm .lg-pill { font-size: 1.2rem; padding: .6rem 1.3rem; }
-html.layout-tv .lm .chip { min-height: 3rem; font-size: 1.2rem; }
-html.layout-tv .s4-tabs .seg { font-size: 1.4rem; padding: .6rem 1.7rem; }
+html.layout-tv .lm .lg-pill { font-size: var(--tv-lab, 22px); padding: .6rem 1.3rem; }
+html.layout-tv .lm .chip { min-height: 3rem; font-size: var(--tv-lab, 22px); }
+html.layout-tv .s4-tabs .seg { font-size: 1rem; padding: .6rem 1.7rem; }
 html.layout-tv .s4-days .sg-day { min-width: 5rem; padding: .45rem .8rem; }
 html.layout-tv .s4-days .sg-day small { font-size: 1.05rem; }
-html.layout-tv .s4-days .sg-day b { font-size: 1.9rem; }
-html.layout-tv .lm .lg-h { font-size: 1.9rem; }
-html.layout-tv .lm .lg-h small { font-size: 1.3rem; }
+html.layout-tv .s4-days .sg-day b { font-size: 1.36rem; }
+html.layout-tv .lm .lg-h { font-size: 1.36rem; }
+html.layout-tv .lm .lg-h small { font-size: var(--tv-lab, 22px); }
 html.layout-tv .lm .lg-games { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.3rem; }
 html.layout-tv .s4-ov-main .lg-games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html.layout-tv .s4-ov { grid-template-columns: minmax(0, 1fr) 31rem; gap: 2.4rem; }
 html.layout-tv .sg-card.g4 { padding: 1.1rem 1.4rem 1.3rem; gap: .9rem; border-radius: 26px; }
 html.layout-tv .sg-card.g4 .sg-head { min-height: 2.2rem; }
-html.layout-tv .sg-card.g4 .sg-state { font-size: 1.2rem; }
-html.layout-tv .sg-card.g4 .sg-cast { font-size: 1.15rem; }
+html.layout-tv .sg-card.g4 .sg-state { font-size: var(--tv-lab, 22px); }
+html.layout-tv .sg-card.g4 .sg-cast { font-size: var(--tv-lab, 22px); }
 html.layout-tv .sg-card.g4 .sg-watch { font-size: 1.1rem; padding: .35rem 1rem; }
 html.layout-tv .sg-card.g4 .sg-side { min-height: 3.4rem; gap: 1.1rem; }
-html.layout-tv .sg-card.g4 .sg-name b { font-size: 1.5rem; }
+html.layout-tv .sg-card.g4 .sg-name b { font-size: var(--tv-lab, 22px); }
 html.layout-tv .sg-card.g4 .sg-rec { font-size: 1.1rem; }
-html.layout-tv .sg-card.g4 .sg-score { font-size: 2.6rem; }
-html.layout-tv .sg-card.g4 .sg-score.sets { font-size: 1.4rem; }
-html.layout-tv .g4-when b { font-size: 2.5rem; }
-html.layout-tv .g4-when small { font-size: 1.2rem; }
-html.layout-tv .sg-card.g4 .sg-story { font-size: 1.4rem; }
-html.layout-tv .sg-card.g4 .sg-title { font-size: 1.5rem; }
-html.layout-tv .sg-card.g4 .sg-field li, html.layout-tv .sg-card.g4 .sg-bouts li { font-size: 1.25rem; }
+html.layout-tv .sg-card.g4 .sg-score { font-size: 1.86rem; }
+html.layout-tv .sg-card.g4 .sg-score.sets { font-size: 1rem; }
+html.layout-tv .g4-when b { font-size: 1.79rem; }
+html.layout-tv .g4-when small { font-size: var(--tv-lab, 22px); }
+html.layout-tv .sg-card.g4 .sg-story { font-size: 1rem; }
+html.layout-tv .sg-card.g4 .sg-title { font-size: var(--tv-lab, 22px); }
+html.layout-tv .sg-card.g4 .sg-field li, html.layout-tv .sg-card.g4 .sg-bouts li { font-size: var(--tv-lab, 22px); }
 html.layout-tv .sg-card.g4 .sg-more, html.layout-tv .sg-card.g4 .sg-sub { font-size: 1.1rem; }
 html.layout-tv .s4-feat { padding: 1.3rem 1.8rem 1.6rem; border-radius: 32px; }
-html.layout-tv .s4-feat-note { font-size: 1.15rem; }
-html.layout-tv .s4-feat-watch { min-width: 12rem; font-size: 1.4rem; }
+html.layout-tv .s4-feat-note { font-size: var(--tv-lab, 22px); }
+html.layout-tv .s4-feat-watch { min-width: 12rem; font-size: 1rem; }
 html.layout-tv .s4-feat-watch small { font-size: 1.1rem; max-width: 11rem; }
-html.layout-tv .lg-mini-row { min-height: 3.6rem; font-size: 1.3rem; grid-template-columns: 2rem 36px minmax(0, 1fr) auto; }
+html.layout-tv .lg-mini-row { min-height: 3.6rem; font-size: var(--tv-lab, 22px); grid-template-columns: 2rem 1.6rem minmax(0, 1fr) auto; }
 html.layout-tv .lg-mini-head { font-size: 1.1rem; }
 html.layout-tv .lg-mini-bar { left: 4.4rem; }
 html.layout-tv .st-grid { padding: 0 1.2rem; }
 html.layout-tv .league-page .st-row { min-height: 3.5rem; }
-html.layout-tv .st-name { font-size: 1.4rem; }
-html.layout-tv .st-grid > span { font-size: 1.3rem; }
+html.layout-tv .st-name { font-size: 1rem; }
+html.layout-tv .st-grid > span { font-size: var(--tv-lab, 22px); }
 html.layout-tv .st-head > span { font-size: 1.05rem; }
-html.layout-tv .st-rank { font-size: 1.3rem; }
+html.layout-tv .st-rank { font-size: var(--tv-lab, 22px); }
 html.layout-tv .st-move { font-size: .9rem; }
-html.layout-tv .st-title { font-size: 1.7rem; }
+html.layout-tv .st-title { font-size: 1.21rem; }
 html.layout-tv .st-legend { font-size: 1.1rem; }
 html.layout-tv .st-streak { font-size: 1.1rem; }
 html.layout-tv .st-hint { font-size: 1.1rem; }
 html.layout-tv .st-head { min-height: 3rem; top: calc(var(--tab-h) + 5.6rem); }
 html.layout-tv .s4-chan { width: 26rem; padding: .6rem 1.2rem .6rem .6rem; }
 html.layout-tv .s4-chan-art { width: 6rem; height: 3.8rem; }
-html.layout-tv .s4-chan-meta b { font-size: 1.3rem; }
+html.layout-tv .s4-chan-meta b { font-size: var(--tv-lab, 22px); }
 html.layout-tv .s4-chan-meta small { font-size: 1.1rem; }
 html.layout-tv .s4-ld-top { min-height: 30rem; }
 html.layout-tv .s4-ld-cut .lg-face { height: 29rem; max-width: 32rem; }
-html.layout-tv .s4-ld-who b { font-size: 2.6rem; }
-html.layout-tv .s4-ld-who span { font-size: 1.35rem; }
+html.layout-tv .s4-ld-who b { font-size: 1.86rem; }
+html.layout-tv .s4-ld-who span { font-size: var(--tv-lab, 22px); }
 html.layout-tv .s4-ld-who small { font-size: 1.1rem; }
-html.layout-tv .s4-ld-val { font-size: 7rem; }
-html.layout-tv .s4-ld-rest li { min-height: 4.2rem; font-size: 1.4rem; grid-template-columns: 2.4rem 52px minmax(0, 1fr) auto; }
-html.layout-tv .s4-ld-rest li em { font-size: 1.7rem; }
+html.layout-tv .s4-ld-val { font-size: 5rem; }
+html.layout-tv .s4-ld-rest li { min-height: 4.2rem; font-size: 1rem; grid-template-columns: 2.4rem 2.32rem minmax(0, 1fr) auto; }
+html.layout-tv .s4-ld-rest li em { font-size: 1.21rem; }
 html.layout-tv .s4-ld-rest li span small { font-size: 1.05rem; }
-html.layout-tv .s4-news-lead b { font-size: 2rem; }
-html.layout-tv .s4-news-lead p { font-size: 1.3rem; }
+html.layout-tv .s4-news-lead b { font-size: 1.43rem; }
+html.layout-tv .s4-news-lead p { font-size: var(--tv-lab, 22px); }
 html.layout-tv .s4-news small { font-size: 1.1rem; }
-html.layout-tv .s4-news-card b { font-size: 1.4rem; }
+html.layout-tv .s4-news-card b { font-size: 1rem; }
 html.layout-tv .s4-news-card { grid-template-columns: 12rem minmax(0, 1fr); }
 html.layout-tv .s4-hero { min-height: 25rem; padding: 1.5rem 2.6rem 1.7rem; }
-html.layout-tv .sx-h { font-size: 1.9rem; }
+html.layout-tv .sx-h { font-size: 1.36rem; }
 html.layout-tv .s4-stage { grid-template-columns: 28rem minmax(0, 1fr); gap: 2rem; }
-html.layout-tv .s4-stage-h { font-size: 1.9rem; }
+html.layout-tv .s4-stage-h { font-size: 1.36rem; }
 html.layout-tv .s4-stage-item { min-height: 5rem; grid-template-columns: 4.4rem minmax(0, 1fr) auto; }
 html.layout-tv .s4-stage-lg { font-size: 1.05rem; height: 3rem; }
-html.layout-tv .s4-stage-t b { font-size: 1.35rem; }
+html.layout-tv .s4-stage-t b { font-size: var(--tv-lab, 22px); }
 html.layout-tv .s4-stage-t small { font-size: 1.1rem; }
-html.layout-tv .s4-stage-item em { font-size: 1.75rem; } /* a score is data: 28 px floor */
-html.layout-tv .s4-stage-title { font-size: 2.1rem; }
-html.layout-tv .s4-stage-side b { font-size: 1.5rem; }
-html.layout-tv .s4-stage-side strong { font-size: 3.4rem; }
-html.layout-tv .s4-stage-board small { font-size: 1.15rem; }
-html.layout-tv .s4-stage-nofeed { font-size: 1.3rem; }
+html.layout-tv .s4-stage-item em { font-size: 1.25rem; } /* a score is data: 28 px floor */
+html.layout-tv .s4-stage-title { font-size: 1.5rem; }
+html.layout-tv .s4-stage-side b { font-size: var(--tv-lab, 22px); }
+html.layout-tv .s4-stage-side strong { font-size: 2.43rem; }
+html.layout-tv .s4-stage-board small { font-size: var(--tv-lab, 22px); }
+html.layout-tv .s4-stage-nofeed { font-size: var(--tv-lab, 22px); }
 html.layout-tv .s4-stage-live { font-size: 1rem; }
 html.layout-tv .s4-hero.k-in::before { animation: none; }
 

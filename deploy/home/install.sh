@@ -279,13 +279,19 @@ envset() { # replace or append KEY=value without printing it
 }
 dc() { docker compose --env-file "$ENVF" "$@"; }
 # every service's image. The places they come from refuse a busy moment ("toomanyrequests") and lines drop: ask again before
-# giving up (what's already here isn't downloaded twice). An older compose can't leave out what's built here, so it can't tell.
+# giving up (what's already here isn't downloaded twice). All at once is fastest, but one refusal stops all of them, and asking for 15
+# at once is what gets refused (five times in a row, 26 Dec 2026): from the second try on they come one by one, and each that
+# arrives stays. An older compose can't leave out what's built here, so it can't tell.
 download() {
-  local wait
+  local wait s missing
   if ! dc pull --help 2>/dev/null | grep -e --ignore-buildable >/dev/null; then dc pull -q --ignore-pull-failures 2>/dev/null || true; return 0; fi
-  for wait in 5 15 30 60 0; do
-    dc pull -q --ignore-buildable 2>/dev/null && return 0
-    [ "$wait" = 0 ] || { echo "  A download was cut short: trying again in $wait seconds…"; sleep "$wait"; }
+  dc pull -q --ignore-buildable 2>/dev/null && return 0
+  missing=$(dc config --services 2>/dev/null) || return 1
+  for wait in 5 15 30 60; do
+    echo "  A download was cut short: trying again in $wait seconds, one at a time…"; sleep "$wait"
+    set -- $missing; missing=
+    for s in "$@"; do dc pull -q --ignore-buildable "$s" 2>/dev/null || missing="$missing $s"; done
+    [ -n "$missing" ] || return 0
   done
   return 1
 }
@@ -683,7 +689,7 @@ ok "$DATA"
 
 # ---------------------------------------------------------------- 4. keys and passwords
 say "4/6 Generating passwords and keys"
-seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata \
+seed_out=$(docker run --rm -v "$(cd .. && pwd):/work" -v "$DATA/config:/appdata" -e EVSIU_ENV=/work/home/.env -e EVSIU_APPDATA=/appdata -e EVSIU_STACK=home \
   "node:$(envget NODE_TAG)" node /work/setup/dist/cli.js seed)
 printf '%s\n' "$seed_out" | sed 's/^/  /'
 case $seed_out in *"wrote /appdata/altmount/config.yaml"*) AM_CONF_CHANGED=1 ;; esac
@@ -771,6 +777,11 @@ fi
 dc restart jellyfin >/dev/null
 dc up -d app >/dev/null
 for _ in $(seq 1 36); do [ "$(docker inspect -f '{{.State.Health.Status}}' evsiu-cinema 2>/dev/null)" = healthy ] && break; sleep 5; done
+# what Radarr and Sonarr connect to in the app itself had to wait until it runs (deploy/setup/src/app-link.ts)
+if [ -f "$DATA/config/evsiu/updater/app-waits" ]; then
+  dc --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k --skip "$SKIP_SETUP" </dev/null >/dev/null 2>&1 || true
+  if [ -f "$DATA/config/evsiu/updater/app-waits" ]; then echo "  Radarr and Sonarr: connected to AltMount; the updater connects them to the app later"; else ok "Radarr and Sonarr work with the app"; fi
+fi
 report_health
 
 away_from_home

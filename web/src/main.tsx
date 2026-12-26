@@ -66,6 +66,7 @@ import './styles/zl-black-glass.css'; // black pages, one glass material, metal 
 import './styles/hue.css'; // hints of colour: content hue as light over the unchanged Liquid Glass (fx/titleHue.ts)
 import './styles/glass-lit.css'; // the highlight (tab, sub-tab, button you are on) is lit glass on every device
 import './styles/glass-baked.css'; // the Zidoo's 4K menus: the same glass, drawn once instead of every frame
+import './styles/top-bar.css'; // the top bar, the phone bar and Back: one frosted glass on every device
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();
