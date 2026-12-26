@@ -203,7 +203,7 @@ jobs:
           Start-Sleep 150
           & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
           # (the freeze above can have left the same line: only a new one counts)
-          $lines = { @(Select-String -Path $log -Pattern 'answers again' -ErrorAction SilentlyContinue).Count }
+          $lines = { if (Test-Path $log) { @(Select-String -Path $log -Pattern 'answers again').Count } else { 0 } }
           $before = & $lines
           wsl -d evsiu -u root --exec docker exec evsiu-cinema sh -c 'kill -STOP $(pidof node)'
           $until = (Get-Date).AddMinutes(16)
