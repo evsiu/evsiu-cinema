@@ -25,19 +25,20 @@ import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
 import { useListManage } from './listManage';
+import { playId } from '../../../shared/cut-id';
 
 export const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
 /** a tile opens straight into playback when the title is on the NAS (the player offers Resume / Start over itself); anything else opens its page */
 // a film that is ready starts playing; a show opens its page (seasons, episodes, "you might like" all land there, never mid-series)
 /** a poster / cover card opens the title's page (never starts playing); only Continue Watching / Up Next cards and the Play buttons play */
 const openPath = (t: Pick<TitleSummary, 'kind' | 'id' | 'availability'>) => titlePath(t);
-export const playPath = (t: Pick<TitleSummary, 'id'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
+export const playPath = (t: Pick<TitleSummary, 'id' | 'tmdbId' | 'cut'>, episodeId?: string, opts: { restart?: boolean; lane?: 'now' | 'best' } = {}) => {
   const q = new URLSearchParams();
   if (episodeId) q.set('episode', episodeId);
   if (opts.restart) q.set('restart', '1');
   if (opts.lane === 'best') q.set('lane', 'best');
   const s = q.toString();
-  return `/play/${encodeURIComponent(t.id)}${s ? `?${s}` : ''}`;
+  return `/play/${encodeURIComponent(playId(t))}${s ? `?${s}` : ''}`;
 };
 
 /** Service chip text for a card corner ("MAX"): the service it is most popular on. */

@@ -124,6 +124,8 @@ export interface TitleSummary {
   /** stable id inside evsiu Media: `tmdb-<n>` for TMDB-backed titles, `jf-<guid>` for library-only items, mock ids otherwise */
   id: string;
   kind: TitleKind;
+  /** the version of the film this profile is part-way through, when it is not the page's own (shared/cuts.ts) */
+  cut?: string;
   tmdbId?: number;
   jellyfinId?: string;
   title: string;
@@ -288,7 +290,25 @@ export interface TitleVideo {
   type: 'Trailer' | 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
 }
 
+/** one version of a film: the theatrical cut, an extended cut, a director's cut */
+export interface TitleCut {
+  id: string;
+  label: string;
+  /** what Play opens: the film's own id for the version its page stands for, "<id>-<cut>" for the others (shared/cuts.ts) */
+  titleId: string;
+  /** known once a copy of it is on the server */
+  runtimeMin?: number;
+  /** the others' own state; the first version has the page's */
+  availability?: Availability;
+  /** this profile's place in this version */
+  user?: Pick<UserState, 'progress' | 'positionSec' | 'played'>;
+}
+
 export interface TitleDetail extends TitleSummary {
+  /** the film's versions, only when there is more than one to choose from */
+  cuts?: TitleCut[];
+  /** nobody has looked for other versions yet: GET /api/title/movie/:id/cuts does (one indexer search at most) */
+  cutsPending?: boolean;
   /** TMDB facts (status, studios, keywords, release dates, next episode …) — absent for library-only items */
   facts?: TitleFacts;
   /** teasers, clips, featurettes, behind-the-scenes (YouTube keys) */
@@ -1405,6 +1425,8 @@ export interface CinemaSource {
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
   getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
+  /** a film page that came with `cutsPending`: its versions (one search at most) */
+  findCuts?(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>>;
   /** "..." menu > a language the copy doesn't have: get its audio from another copy, lined up with ours (POST /api/audio-request/:id) */
   requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/audio-request/:id?lang=) */

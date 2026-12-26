@@ -21,6 +21,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
+import { Cuts, cutsOn } from './pipeline/cuts';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -348,6 +349,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const compTick = setInterval(() => void cat.companionSweep().catch(() => 0), 15 * 60_000);
       compTick.unref();
       app.addHook('onReady', async () => { setTimeout(() => void cat.companionSweep().catch(() => 0), 120_000).unref(); });
+    }
+    // a film's other versions, fetched when Play is pressed on one (pipeline/cuts.ts; CUTS=off)
+    if (cutsOn(compCfg) && cfg.jellyfinApiKey && process.env.NODE_ENV !== 'test') {
+      const table = (ns: string) => ({ all: () => cat.state.kvAll(ns), put: (k: string, v: string) => cat.state.kvPut(ns, k, v), remove: (k: string) => cat.state.kvDelete(ns, k) });
+      cat.cuts = new Cuts({ ...compCfg, enabled: true }, {
+        fetchImpl,
+        known: table('cuts-known'),
+        copies: table('cuts-copy'),
+        listItem: (root, folder) => cat.jf.listVersion(root, folder),
+        refresh: (root) => cat.jf.refreshVersions(root),
+        playing: (id) => cat.jf.lastPlay(id),
+        log: (msg, d) => app.log.info({ ...d }, `[versions] ${msg}`),
+      });
     }
     // round 9: warm the shared catalog caches as soon as the server listens, then every CATALOG_WARM_MIN
     app.addHook('onReady', async () => {
@@ -819,6 +833,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // ephemeral library: "Leaves the NAS in 3 days"
     return jan ? jan.annotate(t8) : t8;
   });
+  // a film's versions, when its page came without them (pipeline/cuts.ts: one indexer search at most)
+  app.get<{ Params: { id: string } }>('/api/title/movie/:id/cuts', async (req) => catalog.findCuts(session(req), req.params.id));
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
@@ -1558,6 +1574,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         // the app's own reports count as plays too (a row keyed to the Jellyfin item)
         lastPlayedInApp: (ids) => Math.max(0, ...cat.state.ledger.all().filter((r) => r.itemId && ids.includes(r.itemId) && (r.positionSec > 0 || r.played)).map((r) => r.updatedAt)) || null,
       }) ?? undefined,
+      versions: cat.cuts,
       fetchImpl,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
@@ -1795,7 +1812,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {
-      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker });
+      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker, onHits: (tmdb, hits, best) => cat.cuts?.hear(tmdb, hits, best) });
+      cat.cuts?.attach({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, ranker, triage: () => cat.prefilter.triage });
       cat.attachResolver(resolver);
     }
     // Settings > Can't get (catalog/gaps.ts, CANT_GET=off): titles nobody could supply, why, re-checked when an indexer / provider changes

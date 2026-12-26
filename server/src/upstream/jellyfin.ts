@@ -30,6 +30,8 @@ export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserI
 
 const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams, ItemFields.Path];
 
+export const VERSIONS_LIBRARY = 'Film versions';
+
 /**
  * A library that is not part of the film / series catalogue: Jellyfin's Live TV recordings (DVR) and the Sports libraries. Their items
  * are Movie / Series to Jellyfin ("Live: SportsCenter", a recording with no year), but they have their own pages (Live TV → Recordings,
@@ -37,6 +39,8 @@ const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemF
  */
 export function isNonCatalogFolder(f: { Name?: string | null; CollectionType?: string | null; Locations?: string[] | null }): boolean {
   if ((f.Locations ?? []).some((l) => /(^|[\\/])livetv[\\/]recordings([\\/]|$)/i.test(l))) return true;
+  // the other versions of a film (pipeline/cuts.ts): played from the film's own page
+  if (f.Name === VERSIONS_LIBRARY) return true;
   if (!f.CollectionType && /^recordings$/i.test((f.Name ?? '').trim())) return true;
   return isSportsFolder(f);
 }
@@ -438,9 +442,54 @@ export class JellyfinAdapter {
   async refreshLibraries(kind: 'movie' | 'tv'): Promise<number> {
     const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
     const want = kind === 'movie' ? 'movies' : 'tvshows';
-    const ids = folders.filter((f) => f.CollectionType === want && f.ItemId).map((f) => f.ItemId!);
+    const ids = folders.filter((f) => f.CollectionType === want && f.ItemId && f.Name !== VERSIONS_LIBRARY).map((f) => f.ItemId!);
     for (const itemId of ids) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default });
     return ids.length;
+  }
+
+  /** the library of film versions, made the first time one is fetched: `root` is AltMount's folder for downloads no arr imports (no internet lookups, no watching) */
+  private async versionsLibrary(root: string, make: boolean): Promise<string | undefined> {
+    const api = getLibraryStructureApi(this.serverApi());
+    const find = async () => (await api.getVirtualFolders()).data.find((f) => f.Name === VERSIONS_LIBRARY);
+    let f = await find();
+    if (!f && make) {
+      await api.addVirtualFolder({
+        name: VERSIONS_LIBRARY, collectionType: 'movies', paths: [root], refreshLibrary: false,
+        addVirtualFolderDto: { LibraryOptions: { Enabled: true, EnableRealtimeMonitor: false, EnableInternetProviders: false, EnableChapterImageExtraction: false, ExtractChapterImagesDuringLibraryScan: false, EnableTrickplayImageExtraction: false, SaveLocalMetadata: false, PathInfos: [{ Path: root }] } },
+      });
+      // its items must be known as "not the catalogue" from the first one on
+      this.nonCatalogCache = null;
+      f = await find();
+    }
+    return f?.ItemId ?? undefined;
+  }
+
+  async refreshVersions(root: string): Promise<void> {
+    const itemId = await this.versionsLibrary(root, false);
+    if (itemId) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.None });
+  }
+
+  /** list the video in `<root>/<folder>` and wait for it (0.5 s on a real 12.4; asked again after a scan that was already running) */
+  async listVersion(root: string, folder: string, waitMs = 60_000): Promise<{ itemId: string; runtimeSec?: number } | undefined> {
+    const parentId = await this.versionsLibrary(root, true);
+    if (!parentId) return undefined;
+    const end = Date.now() + waitMs;
+    for (let i = 0; Date.now() < end; i++) {
+      if (i % 20 === 0) await this.refreshVersions(root);
+      const items = (await getLibraryApi(this.serverApi()).getItems({ parentId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Video], fields: [ItemFields.Path, ItemFields.MediaStreams], limit: 1000 })).data.Items ?? [];
+      const it = items.find((x) => x.Path?.replace(/\\/g, '/').includes(`/${folder}/`));
+      // listed before it was read: its length and tracks follow a moment later
+      if (it?.Id && it.RunTimeTicks) return { itemId: it.Id, runtimeSec: it.RunTimeTicks / 1e7 };
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return undefined;
+  }
+
+  /** the last time anyone played an item, and whether someone has it open */
+  async lastPlay(itemId: string): Promise<{ now: boolean; last: number | null }> {
+    const [open, users] = await Promise.all([this.playingItemIds(), this.listUsers()]);
+    const times = await Promise.all(users.filter((u) => u.Id).map((u) => this.userData(this.cfg.jellyfinApiKey ?? '', u.Id!, itemId).then((d) => Date.parse(d.LastPlayedDate ?? '') || 0)));
+    return { now: open.has(itemId), last: Math.max(0, ...times) || null };
   }
 
   /**

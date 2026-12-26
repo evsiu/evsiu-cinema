@@ -421,7 +421,7 @@ export class Companions {
   }
 }
 
-async function biggestVideo(dir: string): Promise<string | null> {
+export async function biggestVideo(dir: string): Promise<string | null> {
   const names = await readdir(dir).catch(() => [] as string[]);
   let best: { f: string; size: number } | null = null;
   for (const n of names) {

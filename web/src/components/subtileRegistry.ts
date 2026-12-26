@@ -2,6 +2,7 @@
 // and the builder turns (ctx, env) into the list. All filtering (kids profile, hide scores, offline, state of the title) happens HERE,
 // before the layer opens: an empty list means the tile shakes ("No options") instead of opening an empty layer.
 // Pure module (no React, no DOM) so it is unit tested directly.
+import { playId } from '../../../shared/cut-id';
 import { UNDO_MS } from '../data/removed';
 import { isListed } from '../data/myList';
 import { playCta } from '../../../shared/resume';
@@ -107,9 +108,9 @@ export function buildSubtiles<K extends SubtileKind>(kind: K, ctx: SubtileCtxMap
 
 const kindWord = (t: TitleSummary) => (t.kind === 'show' ? 'show' : 'movie');
 const titlePath = (t: Pick<TitleSummary, 'kind' | 'id'>) => `/title/${t.kind}/${encodeURIComponent(t.id)}`;
-const playPath = (t: Pick<TitleSummary, 'id'>, ep?: string) => `/play/${encodeURIComponent(t.id)}${ep ? `?episode=${encodeURIComponent(ep)}` : ''}`;
+const playPath = (t: Pick<TitleSummary, 'id' | 'tmdbId' | 'cut'>, ep?: string) => `/play/${encodeURIComponent(playId(t))}${ep ? `?episode=${encodeURIComponent(ep)}` : ''}`;
 /** the second choice under Resume, wherever something is part-way */
-const fromStart = (t: Pick<TitleSummary, 'id'>, ep: string | undefined, env: SubtileEnv): SubtileItem => ({
+const fromStart = (t: Pick<TitleSummary, 'id' | 'tmdbId' | 'cut'>, ep: string | undefined, env: SubtileEnv): SubtileItem => ({
   id: 'restart',
   label: 'Start from beginning',
   icon: 'restart',
