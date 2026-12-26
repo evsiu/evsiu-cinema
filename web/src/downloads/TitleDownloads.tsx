@@ -52,7 +52,7 @@ export const deviceQuality = (): DownloadQuality => defaultQualityFor({ phone: i
 
 /** this device in the viewer's words: "out of space" on a TV was read as the server's drive being full (a friend, 26 Dec 2026) */
 const here = (): string => (isTvLayout() ? 'TV' : isPhone() ? 'phone' : 'device');
-const spaceMsg = (): string => `This ${here()} is out of space, so the download is paused. Open it to remove it or carry on. Watching with Play needs no space.`;
+const spaceMsg = (): string => `This ${here()} is out of space. The download is paused.`;
 
 /** save the targets one after another (a season is never saved in parallel; the next one's fetch runs while the current one saves).
  *  The list outlives the page: closing the app only pauses it. Resolves when all of them are saved, failed or cancelled. */

@@ -199,12 +199,14 @@ test('out of space half-way: the button opens Resume and Remove, says it is this
   await btn.click();
   await expect(page.getByTestId('dl-manage-note')).toContainText(/This (device|phone|TV) is out of space/);
   await expect(page.getByTestId('dl-resume')).toBeVisible();
+  await expect(page.locator('.dl-panel')).toHaveCSS('opacity', '1');
   await shot(page, 'space-panel');
   await page.getByTestId('dl-cancel').click();
-  await page.goto('/downloads');
+  // (inside the app: the mock server forgets its copies when the page loads anew)
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.locator('[data-testid^="download-delete-"]').first()).toContainText('Remove');
   await shot(page, 'space-downloads');
-  await page.goto('/title/movie/m-glasshouse');
+  await page.goBack();
   await btn.click();
   await page.getByTestId('dl-remove').click();
   await expect(btn).toContainText(/^\s*Download\s*$/);
