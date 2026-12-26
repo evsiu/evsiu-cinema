@@ -35,8 +35,9 @@ html.layout-tv .dl-btn .dl-label, html.layout-tv .dl-panel .dl-facts dt, html.la
 html.layout-tv .dl-panel .dl-facts dd { font-size: max(var(--tv-dat, 28px), 0.82rem); }
 html.layout-tv .dl-menu .season-opt, html.layout-tv .dl-panel .season-opt { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv .dl-ep { width: 3.2rem; height: 3.2rem; }
-.dl-panel .modal-actions { display: flex; gap: .8rem; }
+.dl-panel .modal-actions { display: flex; justify-content: flex-start; gap: .8rem; }
 .dl-panel .modal-actions > * + * { margin-left: .8rem; }
+@media (max-width: 640px) { .dl-panel .modal-actions { flex-wrap: wrap; } .dl-panel .modal-actions > * + * { margin-left: 0; } }
 .dl-panel .btn.btn-primary { background: rgba(140, 190, 255, .3) !important; color: var(--ink) !important; box-shadow: none !important; border: 0 !important; }
 html.kbd .dl-panel .btn.btn-primary.is-focused, .dl-panel .btn.btn-primary:hover { background: rgba(140, 190, 255, .46) !important; }
 .dl-menu .season-opt span { white-space: nowrap; }
