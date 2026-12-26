@@ -153,7 +153,15 @@ function Install-EvsiuMedia {
     Write-Host "  Downloading a small Ubuntu for it, onto ${letter}:..."
     $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where
     if ($script:wslExit -ne 0) { $null = Wsl-Quiet --update; $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where }
-    if ($script:wslExit -ne 0) { throw "Couldn't add Linux: $($o.Trim())`nRestart Windows, then paste the line again." }
+    # the place it downloads from can be busy for a moment: that passes, and restarting Windows doesn't help it
+    $net = 'HTTP_E_|WININET|WINHTTP|Failed to fetch'
+    foreach ($wait in 20, 60, 120) {
+      if ($script:wslExit -eq 0 -or $o -notmatch $net) { break }
+      Note "Its download doesn't answer. Trying again in $wait seconds..."
+      Start-Sleep $wait
+      $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where
+    }
+    if ($script:wslExit -ne 0) { throw "Couldn't add Linux: $($o.Trim())`n$(if ($o -match $net) { 'Check that this PC is online, then paste the line again in a few minutes.' } else { 'Restart Windows, then paste the line again.' })" }
   } elseif ($place) {
     # already here: it can move to another drive that has the room, with everything in it
     $fit = @($drives | Where-Object { $_.Letter -eq $place.Letter -or $_.Free -ge $place.Size + 10 })
