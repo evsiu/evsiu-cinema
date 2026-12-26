@@ -175,9 +175,9 @@ html[data-fx='off'] .subtile-layer.placed .subtile-panel { animation: none; }
 
 /* TV: 10-foot type, flat plate (above), no goo */
 html.layout-tv .subtile-panel { width: 34rem; border-radius: 1.8rem; padding: 0.8rem; }
-html.layout-tv .subtile-item { min-height: 4.6rem; font-size: 1.5rem; border-radius: 1.2rem; grid-template-columns: 2.4rem 1fr auto; padding: 0.7rem 1.3rem; }
-html.layout-tv .subtile-item .si-hint { font-size: 1.15rem; }
-html.layout-tv .subtile-nocap { font-size: 1.4rem; }
+html.layout-tv .subtile-item { min-height: 4.6rem; font-size: var(--tv-lab, 22px); border-radius: 1.2rem; grid-template-columns: 2.4rem 1fr auto; padding: 0.7rem 1.3rem; }
+html.layout-tv .subtile-item .si-hint { font-size: var(--tv-lab, 22px); }
+html.layout-tv .subtile-nocap { font-size: 1rem; }
 
 .visually-hidden {
   position: absolute;

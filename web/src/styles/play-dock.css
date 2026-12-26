@@ -61,7 +61,7 @@ html.layout-tv .vp .vp-why,
 html.layout-tv .vp .vp-why li,
 html.layout-tv .vp .vp-opt-time,
 html.layout-tv .vp .vp-state,
-html.layout-tv .vp .vp-status { font-size: 1.375rem; }
+html.layout-tv .vp .vp-status { font-size: var(--tv-lab, 22px); }
 html.layout-tv .vp .vp-btn.vp-lang { gap: 0.7rem; padding: 0 1.3rem 0 1.1rem; }
 /* a narrow phone: no skip buttons in the corner player (they pushed Close off the picture), and Close in its own corner */
 @media (max-width: 420px) {

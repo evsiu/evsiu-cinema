@@ -66,14 +66,14 @@ html.kbd .sports-v2 .rx-pick[data-focused='true'], html.layout-tv .sports-v2 .rx
 .sports-v2 .rx-sub { margin: 1.2rem 0 .2rem; font-size: max(14px, .78rem); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--sx-mute, #a3afc0); }
 
 /* TV: the label floor for words (layout-floors.css) */
-html.layout-tv .sports-v2 .rx-head h2 { font-size: 1.7rem; }
+html.layout-tv .sports-v2 .rx-head h2 { font-size: 1.21rem; }
 html.layout-tv .sports-v2 .rx-head p, html.layout-tv .sports-v2 .rx-empty, html.layout-tv .sports-v2 .rx-note,
 html.layout-tv .sports-v2 .rx-team small, html.layout-tv .sports-v2 .rx-list .rx-when, html.layout-tv .sports-v2 .rx-list small,
 html.layout-tv .sports-v2 .rx-sub { font-size: max(1.05rem, var(--tv-lab, 22px)); }
-html.layout-tv .sports-v2 .rx-pick, html.layout-tv .sports-v2 .rx-list b { font-size: max(1.3rem, var(--tv-lab, 22px)); }
+html.layout-tv .sports-v2 .rx-pick, html.layout-tv .sports-v2 .rx-list b { font-size: max(0.93rem, var(--tv-lab, 22px)); }
 html.layout-tv .sports-v2 .rx-roster { grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .7rem; }
 html.layout-tv .sports-v2 .rx-pick { min-height: 3.6rem; padding: .5rem .8rem .5rem .6rem; }
-html.layout-tv .sports-v2 .rx-tick { width: 28px; height: 28px; }
+html.layout-tv .sports-v2 .rx-tick { width: 1.25rem; height: 1.25rem; }
 
 /* a phone */
 @media (max-width: 760px) {

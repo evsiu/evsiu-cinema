@@ -23,6 +23,7 @@ import com.evsiu.cinema.core.str
  *   soundOutput(): string       Soundbar audio as JSON {"choice":"auto|best|dd|pcm","fallback":bool} ("sound:1"; web Settings > This TV)
  *   setSoundOutput(choice)      pick it; clears the automatic step-down, applies from the next play
  *   checkForUpdates(): void     open the update check ("update:1"; web Settings > This TV)
+ *   updateInBar(on): void       the page shows "Update" in its own top bar ("updbar:1"): the floating capsule stays away
  *   dlStart(json): string       offline downloads ("dl:1", OfflineDownloads.kt): save a copy into the app's own storage; "" or "space" / "bad"
  *   dlState(id): string         {"state":"queued|downloading|done|failed|space|missing","progress","bytes"}
  *   dlPause(id) / dlRemove(id)  stop a running copy (its saved part is kept) / delete a copy and its files
@@ -49,7 +50,7 @@ class NativeBridge(private val activity: MainActivity) {
          * sound / update: Soundbar audio and Check for updates rows in the web Settings page (hidden when absent).
          * party: watch parties in the native player (the web app hands a party title over only when this flag is present).
          */
-        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,dl:1,dlk:1,party:1,pv:1,shell:1"
+        const val FEATURES = "live:1,touch:1,chapters:1,livectl:1,cc:1,pip:1,sleep:1,gestures:1,fx:1,ads:1,adsvod:1,sound:1,update:1,updbar:1,dl:1,dlk:1,party:1,pv:1,shell:1"
         private val SOUND_CHOICES = setOf("auto", "best", "dd", "pcm")
     }
 
@@ -143,6 +144,11 @@ class NativeBridge(private val activity: MainActivity) {
     @JavascriptInterface
     fun checkForUpdates() {
         activity.runOnUiThread { activity.openUpdates(forceCheck = true) }
+    }
+
+    @JavascriptInterface
+    fun updateInBar(on: Boolean) {
+        activity.runOnUiThread { activity.setUpdateInBar(on) }
     }
 
     @JavascriptInterface
@@ -250,6 +256,7 @@ class NativeBridge(private val activity: MainActivity) {
             "soundOutput" -> soundOutput()
             "setSoundOutput" -> setSoundOutput(s(0))
             "checkForUpdates" -> checkForUpdates()
+            "updateInBar" -> updateInBar(a.getOrNull(0) == true)
             "dlStart" -> dlStart(s(0))
             "dlState" -> dlState(s(0))
             "dlPause" -> dlPause(s(0))

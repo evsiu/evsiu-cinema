@@ -802,7 +802,7 @@ html.layout-tv .ct-name .src-mark {
 .guide2-ch.dead, .guide2-row.dead, .channel-tile.dead { opacity: 0.45; filter: grayscale(1); }
 .channel-tile.dead .ct-off { font-size: 0.85rem; color: var(--muted, #9aa); }
 /* the profile editor's field names were 0.92rem: hard to read from the sofa */
-html.layout-tv .field-label { font-size: 1.15rem; }
+html.layout-tv .field-label { font-size: var(--tv-lab, 22px); }
 /* phones: the card and the picker grid shrink to the screen (the picker's wide row used to push the whole card off-screen) */
 .invite-page {
   grid-template-columns: minmax(0, 1fr);

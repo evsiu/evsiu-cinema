@@ -32,7 +32,7 @@
 @media (max-width: 640px) { .dl-panel .dl-facts { grid-template-columns: 1fr; } }
 /* TV floors: 22 px labels / 28 px figures (15 / 19 at 720p) */
 html.layout-tv .dl-btn .dl-label, html.layout-tv .dl-panel .dl-facts dt, html.layout-tv .dl-panel .dl-note, html.layout-tv .dl-refuse, html.layout-tv .dl-menu small, html.layout-tv .dl-panel small { font-size: max(var(--tv-lab, 22px), 1em); }
-html.layout-tv .dl-panel .dl-facts dd { font-size: max(var(--tv-dat, 28px), 1.15rem); }
+html.layout-tv .dl-panel .dl-facts dd { font-size: max(var(--tv-dat, 28px), 0.82rem); }
 html.layout-tv .dl-menu .season-opt, html.layout-tv .dl-panel .season-opt { font-size: max(var(--tv-lab, 22px), 1em); }
 html.layout-tv .dl-ep { width: 3.2rem; height: 3.2rem; }
 .dl-panel .modal-actions { display: flex; justify-content: flex-start; gap: .8rem; }

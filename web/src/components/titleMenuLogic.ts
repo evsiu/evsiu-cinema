@@ -92,6 +92,21 @@ export function subtitleRows(subtitleCodes: string[] | undefined, cur: string): 
   return [{ v: 'off', label: 'Off' }, ...langOpts(subtitleCodes, cur)].map((o) => ({ ...o, on: o.v === cur }));
 }
 
+/** How many languages a column shows before the rest move behind "More". */
+export const MENU_LANGS = 8;
+/**
+ * A film with 20 subtitle languages used to fill the sheet, and the type shrank until it all fitted: the longer the list, the smaller every word
+ * (26 Dec 2026, on the Zidoo). The columns now stop at `max`: Off / Original, the one in use, yours and English always stay, then the list's own
+ * order; the rest are first under "More".
+ */
+export function shortRows(rows: LangRow[], yours?: string, max = MENU_LANGS): { shown: LangRow[]; rest: LangRow[] } {
+  if (rows.length <= max + 1) return { shown: rows, rest: [] };
+  const must = (o: LangRow) => o.on || o.v === 'off' || o.v === ORIGINAL_AUDIO || o.v === 'en' || o.v === yours;
+  let room = max - rows.filter(must).length;
+  const keep = new Set(rows.filter((o) => must(o) || room-- > 0));
+  return { shown: rows.filter((o) => keep.has(o)), rest: rows.filter((o) => !keep.has(o)) };
+}
+
 /**
  * Which languages the menu may offer (Edison, 10 Dec: only what we can actually get). On the NAS the file's own tracks decide (the BFF sends
  * them; for a show, the episode Play would start). Not on the NAS yet: nobody knows which dubs a release will carry until one is found, so

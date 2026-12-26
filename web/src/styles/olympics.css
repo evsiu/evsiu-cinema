@@ -24,9 +24,9 @@
 .oly-seg { display: flex; gap: .6rem; }
 .oly-seg .chip.on { background: #f5f1ea; color: #0e0f14; }
 .oly .oly-tags span { padding: .45rem 1rem; font-size: .98rem; background: var(--s4-card, #1b1c23); border: 1px solid var(--s4-line, rgba(255, 255, 255, .09)); }
-html.layout-tv .oly .oly-count strong { font-size: 3.8rem; }
-html.layout-tv .oly-city, html.layout-tv .oly-game b { font-size: 1.3rem; } html.layout-tv .oly-game small, html.layout-tv .oly .oly-tags span { font-size: 1.15rem; }
-html.layout-tv .oly .lg-pill { font-size: 1.2rem; }
+html.layout-tv .oly .oly-count strong { font-size: 2.71rem; }
+html.layout-tv .oly-city, html.layout-tv .oly-game b { font-size: var(--tv-lab, 22px); } html.layout-tv .oly-game small, html.layout-tv .oly .oly-tags span { font-size: var(--tv-lab, 22px); }
+html.layout-tv .oly .lg-pill { font-size: var(--tv-lab, 22px); }
 @media (max-width: 760px) {
   .oly-body { padding: 1.1rem 16px 4rem; }
   .oly-hero { grid-template-columns: minmax(0, 1fr); padding: 1.1rem 1.1rem 1.3rem; border-radius: 22px; }

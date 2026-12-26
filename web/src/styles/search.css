@@ -105,7 +105,7 @@ html.layout-tv .search-page .search-top .search-box {
   height: 3rem;
 }
 html.layout-tv .search-page .search-top .search-box input {
-  font-size: 1.35rem;
+  font-size: var(--tv-lab, 22px);
 }
 /* the right side keeps the page's right margin; rows bleed only to the right edge, never under the keyboard */
 html.layout-tv .search-page .search-layout {
@@ -137,7 +137,7 @@ html.layout-tv .search-page .typeahead-item {
   padding: 0.4rem 0.8rem;
 }
 html.layout-tv .search-page .typeahead-item .ta-label {
-  font-size: 1.2rem;
+  font-size: var(--tv-lab, 22px);
   font-weight: 400;
   white-space: nowrap;
   overflow: hidden;

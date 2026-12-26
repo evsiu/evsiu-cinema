@@ -73,7 +73,7 @@
   line-height: 1.25;
   color: var(--ink);
 }
-html.layout-tv .page:not(.sx2) .row-title { font-size: 1.55rem; }
+html.layout-tv .page:not(.sx2) .row-title { font-size: 1.11rem; }
 .page:not(.sx2) .row-title .count, .page:not(.sx2) .row-title-link .row-chev { font-weight: 400; color: var(--ink2); }
 .page:not(.sx2) .row-note, .page:not(.sx2) .row-title ~ .muted { font-weight: 400; color: var(--ink2); }
 /* page titles stay light display (Jost 300) like the hero */
