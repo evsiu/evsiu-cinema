@@ -22,6 +22,7 @@
 //    of a file in the library starts from it. ANIME_BOTH_AUDIO=off turns only this off.
 // RELEASE_RANK=off disables both (the order is then exactly as before).
 import { variantFit, VARIANTS } from '../../../shared/langvariant';
+import { THEATRICAL, cutOfRelease } from '../../../shared/cuts';
 import { arrCall } from '../arr/arrhttp';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { envNumber, envOff } from '../envparse';
@@ -511,6 +512,27 @@ export function preferBothAudio<T extends { title?: string | null }>(rows: RankR
   return { rows: out, ...(out[0] !== rows[0] ? { promoted: out[0] } : {}) };
 }
 
+/** a named version of a film other than the theatrical one (shared/cuts.ts) */
+const otherCut = (title: string | null | undefined): boolean => { const c = cutOfRelease(title); return !!c && c !== THEATRICAL; };
+
+/**
+ * Edison, 26 Dec 2026: Play starts the theatrical version unless another one is clearly the better copy. Walks the list like preferBothAudio: a copy named
+ * as another version gives its turn to the first theatrical (or unnamed) copy that is as good (pure).
+ */
+export function preferTheatrical<T extends { title?: string | null }>(rows: RankRow<T>[], p: RankProfile): RankRow<T>[] {
+  const other = new Set(rows.filter((r) => otherCut(r.item.title)));
+  if (!other.size || other.size === rows.length) return rows;
+  const j = new Map(rows.map((r) => [r, judge(r, p)]));
+  const left = [...rows];
+  const out: RankRow<T>[] = [];
+  while (left.length) {
+    const head = left[0]!;
+    const at = other.has(head) ? left.findIndex((r) => !other.has(r) && asGoodAs(j.get(r)!, j.get(head)!)) : 0;
+    out.push(...left.splice(Math.max(0, at), 1));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- the ranker
 
 type Kind = 'radarr' | 'sonarr';
@@ -658,6 +680,13 @@ export class ReleaseRanker {
     return { list, ...(out.promoted ? { promoted: String(out.promoted.item.title ?? '').slice(0, 140) } : {}) };
   }
 
+  /** a film's ordered list with the theatrical copies ahead of the other versions they equal */
+  async theatricalFirst<T extends { title?: string | null; size?: number }>(items: T[]): Promise<T[]> {
+    if (!this.enabled || items.length < 2 || !items.some((x) => otherCut(x.title))) return items;
+    const read = await this.parseRows('radarr', items, false);
+    return read ? preferTheatrical(read.rows, read.p).map((r) => r.item) : items;
+  }
+
   /**
    * The arr's own ranked list (interactive search): its order stands, except that releases in the viewer's language go first when that is not
    * the original. No parse needed: the arr's answer carries its languages.
@@ -685,6 +714,13 @@ export async function bothAudioFirst(ranker: Partial<Pick<ReleaseRanker, 'prefer
   if (!r) return cands;
   const moved = r.list.some((c, i) => c !== cands[i]);
   return r.list.map((c, i) => ({ ...c, ...(moved ? { rank: i } : {}), ...(hasBothAudio(c.title) ? { bothAudio: true } : {}) }));
+}
+
+/** a film's candidates, theatrical first at equal quality, ranks renumbered to the new order */
+export async function theatricalFirst(ranker: Partial<Pick<ReleaseRanker, 'theatricalFirst'>> | undefined, cands: TriageCandidate[]): Promise<TriageCandidate[]> {
+  const list = await ranker?.theatricalFirst?.(cands).catch(() => undefined);
+  if (!list || list.every((c, i) => c === cands[i])) return cands;
+  return list.map((c, i) => ({ ...c, rank: i, ...(otherCut(c.title) ? {} : { theatrical: true }) }));
 }
 
 // ---------------------------------------------------------------- takedown fallback: Dolby Vision without HDR fallback

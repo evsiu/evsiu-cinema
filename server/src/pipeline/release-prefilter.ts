@@ -14,7 +14,7 @@
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { goodInstead, homeFirst, madeForElsewhere, type Market } from './release-market';
-import { bothAudioFirst, dvOnlyRescue, isJapaneseAnime, langCode, hardcodedSubs, releaseRes, theatreCopy } from './release-rank';
+import { bothAudioFirst, dvOnlyRescue, isJapaneseAnime, langCode, hardcodedSubs, releaseRes, theatreCopy, theatricalFirst } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -367,7 +367,7 @@ export interface PrefilterDeps {
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
-  ranker?: Pick<ReleaseRanker, 'enabled' | 'rank' | 'preferLanguages'> & Partial<Pick<ReleaseRanker, 'preferBoth'>>;
+  ranker?: Pick<ReleaseRanker, 'enabled' | 'rank' | 'preferLanguages'> & Partial<Pick<ReleaseRanker, 'preferBoth' | 'theatricalFirst'>>;
   /** hedged per-indexer search (hedged-search.ts): gets the arr search as a function it may race; unset = the arr's interactive search */
   search?: (req: PrefilterRequest, arrSearch: () => Promise<ArrRelease[]>) => Promise<ArrRelease[] | { list: ArrRelease[]; late?: Promise<ArrRelease[]> }>;
 }
@@ -838,6 +838,7 @@ export class ReleasePrefilter {
       cands = kept;
     }
     if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
+    if (req.kind === 'radarr') cands = await theatricalFirst(this.d.ranker, cands);
     // copies packed for another country's viewers go behind the ones that can stand in for them (a French anime copy: 26 Dec 2026)
     cands = homeFirst(cands, marketOf(req));
     order = cands;
