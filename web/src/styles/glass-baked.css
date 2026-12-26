@@ -39,21 +39,17 @@ html.glass-baked:not([data-theme='day']) .hero .hero-art::after, html.glass-bake
 /* one material: the older TV plates (slate-blue, much darker) become the same clear glass as the round buttons and search fields, so the top bar, the
    sub bars and every panel match (Edison, 21 Dec 2026: "not all things got the liquid glass like some of the top bars or sub bars") */
 html.glass-baked:not([data-theme='day']) { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.34); }
-html.glass-baked:not([data-theme='day']) .tabbar[data-gl], html.glass-baked:not([data-theme='day']) .phonebar[data-gl], html.glass-baked:not([data-theme='day']) .sg-seg[data-gl],
+html.glass-baked:not([data-theme='day']) .sg-seg[data-gl],
 html.glass-baked:not([data-theme='day']) .glass-seg[data-gl], html.glass-baked:not([data-theme='day']) .gp-seg[data-gl], html.glass-baked:not([data-theme='day']) .sg-rail[data-gl],
 html.glass-baked:not([data-theme='day']) .set-rail[data-gl], html.glass-baked:not([data-theme='day']) .vp-bottom[data-gl], html.glass-baked:not([data-theme='day']) .vp-strip[data-gl] {
   background: var(--gl-spec, none) 0 0 / 100% 100% no-repeat, var(--atv-plate) !important;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px -12px rgba(0, 0, 0, 0.6) !important;
 }
-/* the top bar sits on artwork and trailers: a little more tint keeps its labels readable over a bright picture (the desktop's blur and tone curve do that there) */
-html.glass-baked:not([data-theme='day']) .tabbar { --atv-plate: linear-gradient(152deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.07) 22%, rgba(255, 255, 255, 0.035) 60%), rgba(12, 13, 18, 0.5); }
 /* the channel tiles: the same glass (they were flat navy plates) */
 html.glass-baked:not([data-theme='day']) .lv2 .channel-tile:not(.is-focused) { background: var(--atv-plate); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 
 /* the search page's theme tiles: the same glass (they were flat grey plates) */
 html.glass-baked:not([data-theme='day']) .sm-tile:not(.is-focused) { background: var(--atv-plate); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
-/* no blur under the top bar here, so what scrolls under it is dimmed a little more: the banner's text read through the logo and the tabs */
-html.glass-baked:not([data-theme='day']) .tabbar-wrap::before { background: linear-gradient(rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0.62) 40%, rgba(0, 0, 0, 0.32) 68%, rgba(0, 0, 0, 0.1) 88%, rgba(0, 0, 0, 0) 100%); }
 
 /* moving around: what costs a redraw of the 4K page on every frame and shows nothing. The banner stays with its page (components/Hero.tsx: no
    parallax here), and the tiles' resting shadow is black on a black page: some 200 of them were painted again on every scrolled frame. The

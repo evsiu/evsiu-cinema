@@ -49,7 +49,6 @@ html.native-tv .tab { transition-duration: 90ms !important; }
 html.native-tv { scroll-behavior: auto !important; }
 html.native-tv .hero-art { filter: none !important; }
 
-/* the scrolled top bar's scroll edge (a soft tint, no solid band) is in app.css (.tabbar-wrap::before, glass-lite) */
 /* native scroll-into-view / anchor jumps stop below the fixed bar too (the D-pad scroll in nav/spatial.tsx sets its own offsets) */
 html.layout-tv { scroll-padding-top: calc(var(--tab-h) + 2rem); }
 
