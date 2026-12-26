@@ -16,7 +16,7 @@ import { MetalPill } from '../fx/Libs';
 
 const stateLine = (d: LocalDownload): string => {
   if (d.status === 'downloading' || d.status === 'queued') return `Downloading ${Math.round(d.progress * 100)}%`;
-  if (d.status === 'paused') return d.reason === 'space' ? `Paused at ${Math.round(d.progress * 100)}%: out of space` : `Paused at ${Math.round(d.progress * 100)}%`;
+  if (d.status === 'paused') return d.reason === 'space' ? `Paused at ${Math.round(d.progress * 100)}%: this device is out of space` : `Paused at ${Math.round(d.progress * 100)}%`;
   if (d.status === 'error') return d.error ?? 'Download failed';
   const left = remainingLabel(d).replace(/ left$/, '');
   return d.rec.firstPlayedAt ? `Leaves in ${left}` : `Watch within ${left}`;
@@ -45,7 +45,7 @@ export function DownloadsPage() {
     setAsk(null);
     await Promise.all([d === 'all' ? getQueue(source).cancel(queue.items.map((q) => q.key)) : undefined, ...(d === 'all' ? items : [d]).map((x) => e.remove(x.rec.id))]);
     reload();
-    toast(d === 'all' ? 'All downloads deleted' : `${d.rec.title} deleted`, 'ok');
+    toast(d === 'all' ? 'All downloads removed' : `${d.rec.title} removed`, 'ok');
   };
   return (
     <div className="page downloads-page" data-testid="downloads-page">
@@ -110,8 +110,8 @@ export function DownloadsPage() {
                         {d.status === 'error' ? 'Try again' : 'Resume'}
                       </Focusable>
                     )}
-                    <Focusable focusKey={ready || d.status === 'downloading' || d.status === 'paused' || d.status === 'error' ? undefined : `DL-${i}`} className="btn btn-circle" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Delete ${d.rec.title}`}>
-                      <Icon name="close" size={18} />
+                    <Focusable focusKey={ready || d.status === 'downloading' || d.status === 'paused' || d.status === 'error' ? undefined : `DL-${i}`} className="btn btn-pill" onEnter={() => setAsk(d)} testId={`download-delete-${d.rec.id}`} label={`Remove ${d.rec.title}`}>
+                      <Icon name="trash" size={16} /> Remove
                     </Focusable>
                   </div>
                 </div>
@@ -134,18 +134,18 @@ export function DownloadsPage() {
             ))}
           </FocusSection>
           <Focusable className="btn btn-pill dl-clear" onEnter={() => setAsk('all')} testId="downloads-clear">
-            Delete all downloads
+            Remove all downloads
           </Focusable>
         </>
       )}
-      <Modal open={!!ask} onClose={() => setAsk(null)} title={ask === 'all' ? 'Delete all downloads?' : ask ? `Delete ${ask.rec.title}?` : ''} focusKey="DL-DEL">
+      <Modal open={!!ask} onClose={() => setAsk(null)} title={ask === 'all' ? 'Remove all downloads?' : ask ? `Remove ${ask.rec.title}?` : ''} focusKey="DL-DEL">
         <p className="muted">It’s removed from this device. You can download it again any time you’re online.</p>
         <FocusSection focusKey="DL-DEL-ACT" className="modal-actions" row>
           <Focusable className="btn btn-pill" onEnter={() => setAsk(null)}>
             Keep
           </Focusable>
           <Focusable className="btn btn-pill btn-danger" onEnter={() => ask && void del(ask)} testId="download-delete-confirm">
-            Delete
+            Remove
           </Focusable>
         </FocusSection>
       </Modal>
