@@ -46,7 +46,7 @@ const partyLobby = (t: TitleDetail, epId?: string) => {
 };
 import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
-import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
+import { DlEpisodeButton, DlMenuRow, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
 import '../styles/action-row.css';
 import { serviceById } from '../../../shared/catalog/services';
@@ -83,7 +83,7 @@ function marked(t: TitleDetail, marks: Marks): TitleDetail {
   if (!t.seasons || !Object.keys(marks).length) return t;
   return { ...t, seasons: t.seasons.map((s) => ({ ...s, episodes: s.episodes.map((e) => (e.id in marks ? { ...e, user: { ...e.user, played: marks[e.id], progress: undefined, positionSec: undefined } } : e)) })) };
 }
-const aired = (e: Episode) => !isUnreleased(e) && (!!e.unreleased || isOut(e.airDate));
+const aired = (e: Episode) => !isUnreleased(e) && (!!e.unreleased || !!e.listed || isOut(e.airDate));
 
 export function TitlePage() {
   const { type, id } = useParams();
@@ -424,7 +424,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const seasonWatched = seasonEps.length > 0 && seasonEps.every((e) => e.user?.played);
   const markLabel = `Mark ${t.kind === 'show' ? 'the whole show ' : ''}as ${watched ? 'unwatched' : 'watched'}`;
   return (
-    <DlProvider t={t} enabled={canDownload} season={seasonShown}>
+    <DlProvider t={t} enabled={canDownload} season={seasonShown} play={gate.label ? undefined : (ep) => nav(playPath(t, ep ?? nextEp?.id))}>
     <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
@@ -468,7 +468,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </span>
           </div>
         )}
-        {coming && (
+        {t.listed && !isOut(t.listed) ? <p className="listed-day" data-testid="title-listed">Listed for {outLabel(t.listed)}</p> : coming && (
           <p className="title-coming" data-testid="title-coming">
             {coming}
           </p>
@@ -498,7 +498,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             }}
           >
             <span className="play-main">
-              {gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon' : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
+              {gate.label ? <span className="play-word">{comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon'}</span> : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
               {resumable && cta.left && !gate.label && !onWay ? (
                 <span className="play-progress" data-testid="play-left">
@@ -601,6 +601,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               <span>Share</span>
               <Icon name="share" size={20} />
             </Focusable>
+            <DlMenuRow gated={!!gate.label} onPick={() => setActionsOpen(false)} />
             {canDrop && (
               <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Offload">
                 <span>Offload</span>
@@ -786,7 +787,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
         {s.episodes.map((e, i) => {
           // not aired yet: the server's field (with its date), else the air date alone (a stale cached page / a Jellyfin-listed episode)
           const outAt = outLabel(e.airDate);
-          const notOut = isUnreleased(e) || (!e.unreleased && !isOut(e.airDate));
+          const notOut = isUnreleased(e) || (!e.unreleased && !e.listed && !isOut(e.airDate));
           const out = !notOut;
           const why = notOut ? (isUnreleased(e) ? e.unreleased!.label : `Not released yet — ${outAt}`) : '';
           const gated = gateProps(why, toast);
@@ -810,6 +811,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
                 <span className="card-title">{e.title}</span>
                 <span className="card-caption">{ecta.kind === 'resume' && ecta.left ? `Resume · ${ecta.left}` : formatRuntime(e.runtimeMin)}</span>
                 <p className="ep-overview">{e.overview}</p>
+                {out && e.listed && outAt && <span className="listed-day" data-testid={`episode-listed-${e.season}-${e.number}`}>Listed for {outAt}</span>}
                 {!out && (
                   <span className="ep-soon" data-testid={`episode-soon-${e.season}-${e.number}`}>
                     <Icon name="clock" size={14} /> {why}

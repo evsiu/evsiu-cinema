@@ -115,6 +115,8 @@ export interface Unreleased {
 export interface TitleSummary {
   /** set while the title is not out: Play / Get are disabled with this label (absent = no restriction) */
   unreleased?: Unreleased;
+  /** the listed day (YYYY-MM-DD) of something whose date can't be trusted: it plays as usual and the page mentions the day */
+  listed?: string;
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
   /** ISO date it came out (or comes out), when known: lets 'available' tell "just released" from "nobody has it" */
@@ -239,6 +241,8 @@ export interface Episode {
   jellyfinId?: string;
   /** set while the episode has not aired (and is not on the NAS) */
   unreleased?: Unreleased;
+  /** the listed day (YYYY-MM-DD) of something whose date can't be trusted: it plays as usual and the page mentions the day */
+  listed?: string;
 }
 
 export interface Season {

@@ -82,7 +82,8 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
-import { isUnreleased, tmdbUnreleased, unreleasedFrom } from '../../../shared/release-gate';
+import { episodeDateDoubtful, episodeGate, isUnreleased, tmdbFacts, tmdbUnreleased, unreleasedFrom, type FilmVerdict, type SonarrEpisodeDates } from '../../../shared/release-gate';
+import { sharedReleaseBook } from '../arr/release-book';
 import { Researcher, queueRowFailed, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
 import { COPIES_BROKEN_RUNG, DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUNG, prefilterConfigFromEnv, type PrefilterRequest } from '../pipeline/release-prefilter';
@@ -598,6 +599,10 @@ export class LiveCatalog {
     // round 9: Preparing / Requested checked against what Radarr / Sonarr really do (≤ 30 s old)
     this.truth = new ArrTruth({ radarr: cfg.keepTag.radarr, sonarr: cfg.keepTag.sonarr }, fetchImpl, envNum(process.env, 'ARR_TRUTH_SEC', 30) * 1000);
     this.truth.onChange = (keys) => this.onTruthChange(keys);
+    this.releases.attach(
+      { load: () => (this.state.kvPrune('home-release', Date.now() - 200 * 86_400_000), this.state.kvAll('home-release')), save: (k, v, at) => this.state.kvPut('home-release', k, v, at) },
+      async (tmdbId) => (this.seerr ? this.factsOf((await this.seerrDetails('movie', tmdbId)) as SeerrMovieDetails) : undefined),
+    );
     this.wanted = new WantedList({ load: () => (this.state.kvPrune('wanted', Date.now() - 200 * 86_400_000), this.state.kvAll('wanted')), save: (k, v, at) => this.state.kvPut('wanted', k, v, at) });
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
     // a re-search of a film goes through the app's checked pick + failover, not Radarr's unchecked MoviesSearch (when the app owns film search)
@@ -1859,6 +1864,8 @@ export class LiveCatalog {
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         crew = pickTitleCrew(d.credits?.crew ?? []).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.job ?? '', department: c.job === 'Director' ? 'Directing' : c.department === 'Writing' ? 'Writing' : 'Production', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
         tagline = d.tagline || undefined;
+        // every source's dates, so one wrong date does not decide alone (releaseGate reads them just below)
+        this.releases.noteFilm(pid.tmdbId, this.factsOf(d));
         collection = d.collection?.name;
         collectionTmdb = d.collection?.id;
         // two items for one TMDB id: the title page is about the one Seerr points at
@@ -1920,7 +1927,11 @@ export class LiveCatalog {
       base = { ...base, unreleased: undefined, jellyfinId: jfItem.Id, availability: { state: 'ready' }, badges: local.badges, user: local.user, addedOn: local.addedOn, cert: base.cert ?? local.cert, runtimeMin: base.runtimeMin ?? local.runtimeMin };
       if (!cast.length) ({ cast, crew } = creditsFromJellyfin(jfItem));
     }
-    if (!jfItem && pid.src === 'tmdb') base = this.truthify(base, await this.truth.index().catch(() => null));
+    if (!jfItem && pid.src === 'tmdb') {
+      const truth = await this.truth.index().catch(() => null);
+      base = this.truthify(base, truth);
+      if (pid.kind === 'movie' && base.unreleased) this.releases.refused(`movie:${pid.tmdbId}`, 'page', this.releases.film(pid.tmdbId, this.truth.releaseDates(truth, pid.tmdbId)), base.title);
+    }
     // a copy Jellyfin never probed (on-demand files on the streaming mount; every series item): Radarr / Sonarr's read of the
     // file(s) gives the 4K / Dolby Vision / Atmos labels. A real Jellyfin read wins; a page without a copy gets none.
     if (base.tmdbId && (base.availability.state === 'ready' || base.availability.state === 'partial') && noQualityBadges(base.badges)) {
@@ -1993,20 +2004,27 @@ export class LiveCatalog {
       const lastPlayed = eps.map((e, i) => (e.user?.played ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps[lastPlayed + 1] ?? eps[0])?.id;
     }
+    // out although TMDB's date is ahead: Sonarr's own air day has come, or a later episode of the season has aired
+    const episodeOut = (e: Episode, states: Map<string, { state: EpisodeState; ep?: SonarrEpisodeDates }> | null): boolean => {
+      if (showTmdb && e.season > 0 && episodeDateDoubtful(seasons?.find((q) => q.number === e.season)?.episodes ?? [], e.number, Date.now())) return true;
+      const own = states?.get(`${e.season}:${e.number}`)?.ep;
+      return !!own?.airDate && !episodeGate({ airDate: own.airDate, airDateUtc: own.airDateUtc }, Date.now()).unreleased;
+    };
     // Play on the show starts where this profile is in it (the Continue Watching rule), whatever Jellyfin's own list says
     const place = base.kind === 'show' && seasons ? this.progress.placeIn(s.userId, this.showKeys(jfItem, showTmdb)) : null;
     if (place && seasons) {
       const [sn, en] = place.kind === 'next' ? [place.season, place.episode] : [place.row.season!, place.row.episode!];
       const all = seasons.flatMap((q) => q.episodes).filter((e) => e.season > 0 || e.season === sn);
       const want = all.find((e) => e.season === sn && e.number === en) ?? (place.kind === 'next' && sn > 0 ? all.filter((e) => e.season > sn || (e.season === sn && e.number > en)).sort((a, b) => a.season - b.season || a.number - b.number)[0] : undefined);
-      if (want && !tmdbUnreleased(want.airDate, want.availability.state === 'ready' || want.availability.state === 'partial', Date.now())) nextEpisodeId = want.id;
+      if (want && !tmdbUnreleased(want.airDate, want.availability.state === 'ready' || want.availability.state === 'partial' || episodeOut(want, await epStatesP), Date.now())) nextEpisodeId = want.id;
     }
     // episodes that have not aired and are not on the NAS: Play / Get are disabled with "Not released yet — <date>" (TMDB / Sonarr air date)
     if (seasons) {
       const nowMs = Date.now();
+      const states = await epStatesP;
       seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => {
         const u = tmdbUnreleased(e.airDate, e.availability.state === 'ready' || e.availability.state === 'partial', nowMs);
-        return u ? { ...e, unreleased: u } : e;
+        return !u ? e : episodeOut(e, states) ? { ...e, listed: u.until } : { ...e, unreleased: u };
       }) }));
     }
     const src = jfItem?.MediaSources?.[0];
@@ -3027,6 +3045,11 @@ export class LiveCatalog {
     this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
+    // its date can't be trusted: the press is remembered, so the searches after this one do not wait for that date
+    if (pid.kind === 'movie' && this.releases.film(pid.tmdbId, this.truth.releaseDates(await this.truth.index().catch(() => null), pid.tmdbId)).uncertain) {
+      this.releases.mark(`movie:${pid.tmdbId}`);
+      this.researcher.forgetUnreleased();
+    }
     const actor = await this.seerrActor(s);
     // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
     // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
@@ -3068,6 +3091,18 @@ export class LiveCatalog {
       this.recentAsks.set(`${pid.kind}:${pid.tmdbId}`, Date.now());
     }
     return this.status(s, titleId);
+  }
+
+  /** is this film out? The usual gate, then Radarr's dates, TMDB's release list and the streaming services read together (filmVerdict) */
+  private async filmGate(tmdbId: number, seerrUserId?: number, details?: SeerrMovieDetails): Promise<FilmVerdict> {
+    const radarr = this.truth.releaseDates(await this.truth.index().catch(() => null), tmdbId);
+    const d = details ?? ((this.seerr ? await this.seerrDetails('movie', tmdbId, seerrUserId).catch(() => undefined) : undefined) as SeerrMovieDetails | undefined);
+    if (d) this.releases.noteFilm(tmdbId, this.factsOf(d));
+    return this.releases.film(tmdbId, radarr);
+  }
+  private readonly releases = sharedReleaseBook();
+  private factsOf(d: SeerrMovieDetails) {
+    return tmdbFacts(d.releaseDate, d.releases, d.watchProviders, d.status);
   }
 
   /** a show request without an episode: the episode it became (per profile and title), so a status poll without an episode follows it */
@@ -3580,6 +3615,11 @@ export class LiveCatalog {
   }
 
   /** an episode's air date from Seerr's season page: the date, null = listed without one (not announced), undefined = unknown (fail open) */
+  private async episodeDoubtful(s: Session, tmdb: number, season: number, episode: number): Promise<boolean> {
+    if (season < 1) return false;
+    const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
+    return episodeDateDoubtful((sd?.episodes ?? []).map((x) => ({ number: x.episodeNumber, airDate: x.airDate })), episode, Date.now());
+  }
   private async episodeAirDate(s: Session, tmdb: number, season: number, episode: number): Promise<string | null | undefined> {
     const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
     const e = sd?.episodes?.find((x) => x.episodeNumber === episode);
@@ -3604,7 +3644,11 @@ export class LiveCatalog {
       if (idx.has(TmdbIndex.key('movie', pid.tmdbId))) return skip('already in the library');
       const d = (await this.seerrDetails('movie', pid.tmdbId, s.seerrUserId).catch(() => undefined)) as SeerrMovieDetails | undefined;
       if (!d) return skip('no details');
-      if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) return skip('not released yet');
+      if (d.releaseDate && Date.parse(d.releaseDate) > Date.now()) {
+        // looked for anyway only when a source shows it is out (or a person said so); Radarr's own "available" can mean "announced"
+        const g = await this.filmGate(pid.tmdbId, s.seerrUserId, d);
+        if (g.unreleased || g.rule === 'as-listed') return skip('not released yet');
+      }
       // played here before and its NZB is still stored: Play hands that exact release back without any search (no indexer query spent now)
       if (await this.prefilter.knownLocal('radarr', `tmdb:${pid.tmdbId}`)) return skip('the release that played before is stored here');
       const imdb = (d as { externalIds?: { imdbId?: string } }).externalIds?.imdbId ?? (d as { imdbId?: string }).imdbId;
@@ -3619,7 +3663,7 @@ export class LiveCatalog {
     // from 00:09 to 08:07 UTC (it aired 17:00), each time spending indexer queries the resolve share then lacked for real plays
     const air = await this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode);
     if (air === null) return skip('no air date yet');
-    if (air !== undefined && Date.parse(air) > Date.now()) return skip('not aired yet');
+    if (air !== undefined && Date.parse(air) > Date.now() && !(await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode))) return skip('not aired yet');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy
@@ -5197,15 +5241,21 @@ export class LiveCatalog {
   }
 
   /**
-   * "Not released yet": Radarr's own verdict (cinema-only, minimumAvailability) wins over TMDB's date where Radarr knows the movie
-   * (same /movie list the truth index already holds: no extra call); on the NAS never gated. Identity-preserving when nothing changes.
+   * "Not released yet": the full verdict wins over TMDB's bare date where Radarr knows the movie or its page was opened before (dates
+   * already held: no extra call); on the NAS never gated. Identity-preserving when nothing changes.
    */
   private releaseGate<T extends TitleSummary>(t: T, idx: TruthIndex | null): T {
     const onNas = t.availability.state === 'ready' || t.availability.state === 'partial';
     if (onNas) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
     if (t.kind !== 'movie' || !t.tmdbId) return t;
-    const g = this.truth.releaseGate(idx, t.tmdbId);
-    if (!g) return t;
+    const dates = this.truth.releaseDates(idx, t.tmdbId);
+    if (!dates && !this.releases.knows(t.tmdbId)) return t;
+    const g = this.releases.film(t.tmdbId, dates);
+    if (g.uncertain || g.rule === 'asked') {
+      const { unreleased: u, ...rest } = t;
+      const listed = g.listed ?? u?.until;
+      return { ...rest, ...(listed ? { listed } : {}) } as T;
+    }
     const u = unreleasedFrom(g);
     if (!u) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
     return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label ? t : { ...t, unreleased: u };
@@ -5367,9 +5417,12 @@ export class LiveCatalog {
       giveBack();
       throw new HttpError(404, 'This show has no TVDB id, so Sonarr can’t find it');
     }
+    // out by another source than Sonarr: TMDB's air day has come, or its date can't be trusted (a later episode has aired)
+    const air = await withTimeout(this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode), 1500, undefined);
+    const out = !!air && (Date.parse(air) <= Date.now() || (await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode)));
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang });
+      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang, out });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;
