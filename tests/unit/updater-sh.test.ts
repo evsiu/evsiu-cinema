@@ -234,6 +234,18 @@ describe('updater.sh: after an update, the release\'s own updater connects the s
     await run('finish');
     expect(calls()).not.toMatch(/setup apply/);
   });
+  it('puts new quality profiles in first, also when the updater before this one already connected the services', async () => {
+    writeFileSync(join(box.status, 'setup-done'), 'v1.0.0\n');
+    await run('finish');
+    expect(calls()).not.toMatch(/recyclarr sync/); // no profiles file, nothing to do
+    mkdirSync(join(box.bundle, 'config'), { recursive: true });
+    writeFileSync(join(box.bundle, 'config/recyclarr.yml'), 'radarr: {}\n');
+    await run('finish');
+    expect(calls()).toMatch(/recyclarr sync[\s\S]*setup apply/);
+    writeFileSync(join(box.fake, 'calls'), '');
+    await run('finish');
+    expect(calls()).not.toMatch(/recyclarr sync|setup apply/);
+  });
   it('waits while someone is watching, or while a service is still starting', async () => {
     fake('logs', 'GET /api/stream/abc/seg-1.mp4 200\n');
     await run('finish');

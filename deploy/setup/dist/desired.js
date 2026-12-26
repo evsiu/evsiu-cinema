@@ -1,6 +1,9 @@
 // The desired state: every non-secret choice, with the defaults from deploy/SETTINGS.md. config/desired.json
 // (optional) is deep-merged over these defaults; arrays replace. Secrets are never here — only env var names.
 import { readFileSync, existsSync } from 'node:fs';
+/** what Radarr and Sonarr ship with, and our own first profile. None of them reads the language or the release group, so a
+ * French TV rip of a Japanese show counted as good (26 Dec 2026, Naruto on a friend's server). */
+export const OLD_PROFILES = ['Any', 'SD', 'HD-720p', 'HD-1080p', 'Ultra-HD', 'HD - 720p/1080p', 'Play now (WEB 2160p)'];
 export const DEFAULTS = {
     jellyfin: {
         url: 'http://jellyfin:8096',
@@ -32,9 +35,9 @@ export const DEFAULTS = {
         liveTv: { recordingPath: '/mnt/media/recordings', prePaddingSeconds: 60, postPaddingSeconds: 300, guideDays: 14 },
     },
     arr: [
-        { key: 'radarr', kind: 'radarr', url: 'http://radarr:7878', apiKeyEnv: 'RADARR_API_KEY', rootFolder: '/mnt/media/movies', qualityProfile: 'Play now (WEB 2160p)', category: 'movies', is4k: false },
+        { key: 'radarr', kind: 'radarr', url: 'http://radarr:7878', apiKeyEnv: 'RADARR_API_KEY', rootFolder: '/mnt/media/movies', qualityProfile: 'Best available (4K first)', replaceProfiles: OLD_PROFILES, category: 'movies', is4k: false },
         { key: 'radarr-4k', kind: 'radarr', url: 'http://radarr-4k:7878', apiKeyEnv: 'RADARR_4K_API_KEY', rootFolder: '/mnt/media/movies-4k', qualityProfile: 'Best quality (Remux 2160p)', category: 'movies-4k', is4k: true },
-        { key: 'sonarr', kind: 'sonarr', url: 'http://sonarr:8989', apiKeyEnv: 'SONARR_API_KEY', rootFolder: '/mnt/media/tv', qualityProfile: 'Play now (WEB 2160p)', category: 'tv', is4k: false },
+        { key: 'sonarr', kind: 'sonarr', url: 'http://sonarr:8989', apiKeyEnv: 'SONARR_API_KEY', rootFolder: '/mnt/media/tv', qualityProfile: 'Best available (4K first)', animeQualityProfile: 'Best available (anime)', replaceProfiles: OLD_PROFILES, category: 'tv', is4k: false },
         { key: 'sonarr-4k', kind: 'sonarr', url: 'http://sonarr-4k:8989', apiKeyEnv: 'SONARR_4K_API_KEY', rootFolder: '/mnt/media/tv-4k', qualityProfile: 'Best quality (Remux 2160p)', category: 'tv-4k', is4k: true },
     ],
     arrTuning: { viaApp: false, redownloadFailed: true, mediaInfo: true, extraFiles: true, rssSyncMinutes: null },

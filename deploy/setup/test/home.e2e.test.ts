@@ -101,6 +101,7 @@ describe('a friend\'s server', () => {
     stack.seerr.state.main.applicationTitle = 'Movie night';
     stack.seerr.state.main.defaultQuotas = { movie: { quotaLimit: 3, quotaDays: 7 }, tv: { quotaLimit: 1, quotaDays: 7 } };
     stack.jellyfin.state.encoding.H264Crf = 20;
+    Object.assign(stack.seerr.state.sonarr[0]!, { activeProfileId: 99, activeProfileName: 'My own', enableSeasonFolders: false });
     stack.others.bazarr.state.settings.general!.enabled_providers = ['gestdown', 'wizdom'];
 
     const r = await cli(stack, 'apply');
@@ -110,6 +111,7 @@ describe('a friend\'s server', () => {
     expect(stack.arr.sonarr.state.ix.rssSyncInterval).toBe(45);
     expect(stack.seerr.state.main).toMatchObject({ applicationTitle: 'Movie night', defaultQuotas: { movie: { quotaLimit: 3 } }, applicationUrl: '' });
     expect(stack.jellyfin.state.encoding.H264Crf).toBe(20);
+    expect(stack.seerr.state.sonarr[0]).toMatchObject({ activeProfileId: 99, activeProfileName: 'My own', enableSeasonFolders: false, activeAnimeProfileName: 'Best available (anime)', syncEnabled: false });
     expect(stack.others.bazarr.state.settings.general!.enabled_providers).toEqual(['gestdown', 'wizdom']);
     expect(r.out).toContain('kept your own movieFolderFormat');
 

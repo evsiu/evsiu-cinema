@@ -136,6 +136,7 @@
     <string name="record_failed">Couldn\u2019t change the recording</string>
     <string name="captions_off">Captions off</string>
     <string name="captions">Captions</string>
+    <string name="subtitle_untranslated">Couldn\u2019t translate the subtitles to %1$s. Trying again</string>
     <string name="subtitle_unavailable">That subtitle isn\u2019t available in this stream</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_off">Off</string>

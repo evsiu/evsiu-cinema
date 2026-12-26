@@ -1404,6 +1404,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showWindowed(base: String?) {
         windowed?.stop()
         windowed = base?.let { b -> WindowedSubtitles(b, { positionSec() }, {
+            val into = spec.subtitleTracks.firstOrNull { it.index == subtitleIndex }?.let { SubtitleMenu.madeInto(it) }
+            if (into != null) Toast.makeText(this, getString(R.string.subtitle_untranslated, into), Toast.LENGTH_LONG).show()
+        }, {
             if (it.isNotEmpty()) textShown()
             playerView.subtitleView?.setCues(it)
         }).also { it.start() } }
@@ -3036,6 +3039,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scheduleHide()
     }
 
+    /** a list's name, and under it what this copy lacks in the viewer's language */
+    private fun listTitle(name: Int, note: String?): String = listOfNotNull(getString(name), note).joinToString("\n")
+
     private fun showSubtitlePanel(others: Boolean = false) {
         if (isLive) return showCaptionsPanel()
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
@@ -3053,7 +3059,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // (an older web build doesn't save the choices: it keeps the size alone)
         items += if (spec.prefs.subtitleMode != null) getString(R.string.subtitle_options) to { showSubtitleOptions() } else subtitleSizeItem { showSubtitlePanel(others) }
         val on = rows.indexOfFirst { it.index == subtitleIndex }
-        showPanel(getString(R.string.subtitles), items, if (others && on < lists.main.size) 1 + lists.main.size else 1 + on)
+        showPanel(listTitle(R.string.subtitles, spec.subtitleNote), items, if (others && on < lists.main.size) 1 + lists.main.size else 1 + on)
     }
 
     private fun pickSubtitle(index: Int) {
@@ -3192,7 +3198,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val groups = AudioOrder.menu(spec.audioTracks, shown).map { playable[it] }
         warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
-            showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
+            showPanel(listTitle(R.string.audio, spec.audioNote), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
             return
         }
         val items = groups.map { g ->
@@ -3220,7 +3226,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             fxItem(R.string.fx_dialogue, prefs.fxDialogue) { prefs.fxDialogue = !prefs.fxDialogue }
             fxItem(R.string.fx_night, prefs.fxNight) { prefs.fxNight = !prefs.fxNight }
         }
-        showPanel(getString(R.string.audio), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
+        showPanel(listTitle(R.string.audio, spec.audioNote), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
     }
 
     /**

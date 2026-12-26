@@ -19,6 +19,16 @@ class SubtitleMenuTest {
     }
 
     @Test
+    fun knowsATranslatedTrackAndSaysWhatTheCopyLacks() {
+        assertEquals("English", SubtitleMenu.madeInto(t(900000, null, "English · Translated")))
+        assertNull(SubtitleMenu.madeInto(t(3, null, "French")))
+        val s = PlaySpec.parse("""{"url":"http://h/v","languageNotes":{"audio":"This copy has no English audio."}}""")
+        assertEquals("This copy has no English audio.", s.audioNote)
+        assertNull(s.subtitleNote)
+        assertNull(PlaySpec.parse("""{"url":"http://h/v"}""").audioNote)
+    }
+
+    @Test
     fun oneRowALanguageFirst() {
         val l = SubtitleMenu.split(listOf(t(1, "eng|", "English (Forced)"), t(2, "eng|", "English · Blu-ray (PGS)", "burn-in"), t(3, "eng|", "English", "vtt"), t(4, "spa|", "Spanish (SDH)")))
         assertEquals(listOf(3, 4), l.main.map { it.index })
