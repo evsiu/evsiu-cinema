@@ -36,6 +36,8 @@ export interface ReleaseSpec {
   /** the first article of these archive volumes carries no RAR / 7z signature (a junk upload under an archive name) */
   junkVolumes?: (name: string) => boolean;
   qualityWeight?: number;
+  /** the source the arr parsed (Radarr: "TELESYNC", "WEBDL-1080p") */
+  quality?: { quality?: { name?: string } };
   /** soft/hard rejection texts */
   rejections?: string[];
   /** the arr's custom formats on this release (names only matter) */
@@ -126,7 +128,7 @@ export class World {
 
   private row(r: Release) {
     const s = r.spec;
-    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000 + Number(/(\d+)$/.exec(r.guid)?.[1] ?? 0) * 7_340_032, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
+    return { ...(s.quality ? { quality: s.quality } : {}), guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000 + Number(/(\d+)$/.exec(r.guid)?.[1] ?? 0) * 7_340_032, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
   }
 
   fetchImpl = (async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
