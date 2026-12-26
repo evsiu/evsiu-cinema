@@ -107,6 +107,16 @@ describe('ReadyProbe', () => {
     expect(v).toMatchObject({ verdict: 'bad', healed: true });
     expect(healed[0]).toMatch(/ready-probe: short read/);
   });
+  it('a readable film that is not what its label says is a failed grab too; a label check that hangs or fails is no evidence', async () => {
+    const go = async (label: () => Promise<string | null>) => {
+      const healed: string[] = [];
+      const rp = new ReadyProbe(readyProbeConfigFromEnv({}), { instances: [{ name: 'sonarr', kind: 'sonarr', e: { url: 'http://s', apiKey: 'k' } }], fetchImpl: arrFetch(), probe: async () => ({ ok: true }), label, heal: async (_f, r) => { healed.push(r); } });
+      return { v: (await rp.check(q)).verdict, healed };
+    };
+    expect(await go(async () => 'label: label says 1080p, the picture is 1280x534')).toMatchObject({ v: 'bad', healed: [expect.stringContaining('label says 1080p')] });
+    expect(await go(async () => null)).toMatchObject({ v: 'ok', healed: [] });
+    expect(await go(async () => { throw new Error('x'); })).toMatchObject({ v: 'ok', healed: [] });
+  });
   it('a slow read or the time cap fails open (Ready), never heals', async () => {
     const slow = mk(async () => new Promise(() => undefined));
     const v = await slow.rp.check(q);
