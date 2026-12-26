@@ -205,6 +205,20 @@ describe('ReleaseTriage.select against the fake provider', () => {
     expect(w.grabbed.map((g) => g.guid)).toEqual([uhd.guid]);
   });
 
+  it('a better copy whose check ran past its time still wins when its answer is there before the choice is made (Mob Psycho 100, 26 Dec 2026)', async () => {
+    const { triage } = build({ topN: 3, batches: 3 });
+    const c = (title: string, rank: number) => ({ sig: title, guid: title, indexerId: 1, title, rank });
+    const late = c('Show.S01E01.1080p.WEB-DL-A', 0);
+    const weak = c('Show.S01E01.WEB-DL.H264-B', 1);
+    triage.triageOne = async (x) => {
+      const r = (verdict: 'healthy' | 'unknown', reason: string) => ({ sig: x.sig, verdict, reason, ms: 0, cached: false, sampled: 0, missing: 0, errors: 0 });
+      await new Promise((go) => setTimeout(go, x.sig === late.sig ? 20 : 120));
+      if (x.sig === late.sig) { setTimeout(() => triage.cache.set(late.sig, 'healthy', 'all present'), 40); return r('unknown', 'triage timed out'); }
+      return r('healthy', 'all present');
+    };
+    expect((await triage.select([late, weak], {})).pick?.title).toBe(late.title);
+  });
+
   it('titleRes reads the resolution a release name announces', () => {
     expect(titleRes('Dune.Part.Two.2024.2160p.WEB-DL.DV-FLUX')).toBe(2160);
     expect(titleRes('Show S01E01 1080p WEB h264')).toBe(1080);

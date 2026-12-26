@@ -16,7 +16,7 @@ import { envNumber, envOff } from '../envparse';
 import type { AuditSink } from '../state';
 import { homeFirst } from './release-market';
 import { marketOf } from './release-prefilter';
-import { bothAudioFirst, theatricalFirst, hardcodedSubs, releaseRes, type ReleaseRanker } from './release-rank';
+import { bothAudioFirst, theatricalFirst, hardcodedSubs, isUpscale, releaseRes, type ReleaseRanker } from './release-rank';
 
 export type ResolveReason = 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list';
 export const RESOLVE_REASONS: readonly ResolveReason[] = ['title-open', 'play-focus', 'next-episode', 'continue-watching', 'my-list'];
@@ -173,7 +173,7 @@ export class ResolveAhead {
       // quality first (Edison: speed never costs picture quality). The fast indexers' answer can lack the profile's top resolution while a
       // slow indexer has it (10 Dec: NZBgeek still "pending" at the 2.5 s deadline): wait for the late ones before choosing
       const top = this.d.hedge!.cfg?.topRes ?? 2160;
-      const bestRes = (xs: Hit[]): number => Math.max(0, ...xs.map((x) => releaseRes(x as Parameters<typeof releaseRes>[0])));
+      const bestRes = (xs: Hit[]): number => Math.max(0, ...xs.map((x) => isUpscale(x.title) ? 0 : releaseRes(x as Parameters<typeof releaseRes>[0])));
       if (bestRes(hits) < top && !res.complete) {
         const wait = this.d.hedge!.cfg?.topWaitMs ?? 20_000;
         const extra = await Promise.race([res.late.catch(() => [] as Hit[]), new Promise<Hit[]>((r) => { const t = setTimeout(() => r([]), wait); t.unref?.(); })]);
@@ -190,7 +190,8 @@ export class ResolveAhead {
         const rr = await this.d.ranker.rank(req.query.kind === 'tv' ? 'sonarr' : 'radarr', hits, { anime: req.anime, lang: req.lang }).catch(() => undefined);
         if (rr) hits = rr.list;
       }
-      if (!hits.length && res.perIndexer.length && res.perIndexer.every((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
+      // an indexer was not asked at all (a hold after someone's request, the day's allowance): that is no "not found", so nothing is remembered
+      if (!hits.length && res.perIndexer.some((x) => x.status === 'budget')) { this.counters.budgetDenied++; return { action: 'skipped', why: 'indexer budget', ms: this.now() - t0 }; }
       let cands = hits.map((h, rank) => toCand(h, rank));
       if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.query.kind === 'tv' ? 'sonarr' : 'radarr', cands, req.lang);
       if (film) cands = await theatricalFirst(this.d.ranker, cands);
