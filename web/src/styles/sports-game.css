@@ -2,7 +2,7 @@
    Chromium 85 safe: no aspect-ratio, :has, :is/:where, color-mix, inset shorthand, dvh, container queries; transform/opacity-only animation;
    backdrop-filter only off the TV. Sizes are rem: the root scales with the window; on the TV body text is >= 1.5rem. */
 .game-page { --gm-fs: 1.02rem; --gm-sm: .8rem; --gm-gap: 1.6rem; --gm-pad: 1.3rem 1.5rem; --gm-line: rgba(255,255,255,.09); padding: 0 0 6rem; }
-html.layout-tv .game-page { --gm-fs: 1.5rem; --gm-sm: 1.1rem; --gm-gap: 2.2rem; --gm-pad: 1.6rem 1.9rem; }
+html.layout-tv .game-page { --gm-fs: 1.15rem; --gm-sm: var(--tv-lab); --gm-gap: 1.7rem; --gm-pad: 1.2rem 1.4rem; }
 
 /* ---------- hero ---------- */
 .gm-hero { position: relative; overflow: hidden; padding: calc(var(--tab-h) + 3.2rem) var(--gutter) 2.4rem; background: #0b0b10;
@@ -172,7 +172,7 @@ html.layout-tv .game-page { --gm-fs: 1.5rem; --gm-sm: 1.1rem; --gm-gap: 2.2rem; 
   .gm-bx-row { grid-template-columns: 10rem repeat(var(--c), minmax(3.2rem, 1fr)); }
   .gm-info dl { grid-template-columns: 1fr; gap: .1rem; } .gm-info dd { margin-bottom: .5rem; }
 }
-html.layout-tv .gm-score { font-size: 7.4rem; }
+html.layout-tv .gm-score { font-size: 5.29rem; }
 html.layout-tv .gm-hero { padding-bottom: 3rem; }
 html.layout-tv .gm-pf { min-height: 12rem; }
 html.layout-tv .gm-wp { height: 18rem; }

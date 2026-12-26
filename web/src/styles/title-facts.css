@@ -38,14 +38,13 @@
 
 html.layout-tv .title-page .title-meta { --tm-h: 2rem; }
 /* one size along the line: "Ready" was smaller than the year beside it, the year bigger than everything */
-html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: max(var(--tv-lab), 1.45rem) !important; }
+html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: max(var(--tv-lab), 1.04rem) !important; }
 html.layout-tv .title-when > p { font-size: max(var(--tv-lab), 1em) !important; }
 @media (min-width: 761px) {
   html.layout-tv .title-when { flex-wrap: nowrap; white-space: nowrap; }
 }
-/* a Fire TV or a 720p page: the facts take the label size so the tags fit beside them; a lower logo keeps the whole page's top on the screen */
-@media (max-width: 1500px) {
-  html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: max(var(--tv-lab), 1.1rem) !important; }
+/* a Fire TV: a lower logo keeps the whole page's top on the screen */
+@media (max-width: 1100px) {
   html.layout-tv .title-page .title-logo { height: 8.5rem; width: 30rem; }
   html.layout-tv body .title-page .title-name { font-size: 3.4rem; line-height: 1.04; max-width: 48rem; }
 }

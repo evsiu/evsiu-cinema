@@ -242,6 +242,9 @@ export function nextFocusKey(cur: string, dir: Dir, commit = false): string | nu
     const c = collect(area, el, vert(dir));
     // side-by-side columns (Settings: its list beside the open page): past a column's end Up / Down never drop into the other one
     if (lane && area === scope && vert(dir)) c.cands = c.cands.filter((x) => !elementOf(x.key)?.closest('[data-nav-lane]'));
+    // the bar stays at the top while the page scrolls under it: read far enough down, the last control stands above it on the screen, and Down
+    // took the bar for the next row (Settings › About on a TV, 26 Dec 2026). Down never enters it from the page
+    if (dir === 'down' && !inChrome) c.cands = c.cands.filter((x) => !c.chrome.has(x.key));
     // the top bar is the row above the FIRST row only: while any row of the page lies above, Up takes that one
     const body = dir === 'up' && !inChrome ? c.cands.filter((x) => !c.chrome.has(x.key)) : c.cands;
     const opts = { viewportW: window.innerWidth, prefer, anchor };
@@ -532,6 +535,9 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
       }
     }
   }
+  // whatever fits on the page's first screen is seen from the page's top: scrolling to it only pushed the page's own name and search under the
+  // top bar (Collections and Downloads on a Fire TV, 26 Dec 2026)
+  if (pageTop !== null && pageTop > 0 && !scroller && el.getBoundingClientRect().bottom + window.scrollY <= window.innerHeight * 0.98) pageTop = 0;
   // --- writes ---
   if (railLeft !== null && track) animateScroll(track, 'x', railLeft);
   if (sheet) {

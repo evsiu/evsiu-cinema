@@ -63,19 +63,19 @@ html.kbd .lm-v2 .stx-lr[data-focused='true'], html.layout-tv .lm-v2 .stx-lr[data
 
 /* ---------- TV: read from the sofa (figures at the TV data floor, words at the label floor: layout-floors.css) ---------- */
 html.layout-tv .lm-v2 .stx-head { min-height: 3.2rem; }
-html.layout-tv .lm-v2 .stx-head h2 { font-size: 1.7rem; }
+html.layout-tv .lm-v2 .stx-head h2 { font-size: 1.21rem; }
 html.layout-tv .lm-v2 .stx-card { padding: 1.1rem .7rem .6rem; border-radius: 24px; }
 /* under a bracket the cards sit in a row: wide enough for a name at TV size */
 html.layout-tv .lm-v2 .stx-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr)); }
 html.layout-tv .lm-v2 .stx-card h3 { margin-bottom: .6rem; font-size: max(1.05rem, var(--tv-lab, 22px)); }
 html.layout-tv .lm-v2 .stx-lr { grid-template-columns: 2rem auto minmax(0, 1fr) auto; gap: .85rem; min-height: 3.4rem; padding: .35rem .7rem; }
-html.layout-tv .lm-v2 .stx-rk, html.layout-tv .lm-v2 .stx-val { font-size: max(1.75rem, var(--tv-dat, 28px)); }
-html.layout-tv .lm-v2 .stx-who b { font-size: max(1.4rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-rk, html.layout-tv .lm-v2 .stx-val { font-size: max(1.25rem, var(--tv-dat, 28px)); }
+html.layout-tv .lm-v2 .stx-who b { font-size: max(1rem, var(--tv-lab, 22px)); }
 html.layout-tv .lm-v2 .stx-who small { font-size: max(1.05rem, var(--tv-lab, 22px)); }
-html.layout-tv .lm-v2 .stx-lr.top .stx-who b { font-size: max(1.6rem, var(--tv-lab, 22px)); }
-html.layout-tv .lm-v2 .stx-lr.top .stx-val { font-size: max(2.2rem, var(--tv-dat, 28px)); }
+html.layout-tv .lm-v2 .stx-lr.top .stx-who b { font-size: max(1.14rem, var(--tv-lab, 22px)); }
+html.layout-tv .lm-v2 .stx-lr.top .stx-val { font-size: max(1.57rem, var(--tv-dat, 28px)); }
 html.layout-tv .lm-v2 .st-v2 .st-row { min-height: 3.6rem; }
-html.layout-tv .lm-v2 .st-v2 .st-title { font-size: 1.4rem; }
+html.layout-tv .lm-v2 .st-v2 .st-title { font-size: 1rem; }
 /* 720p: side by side is tight. The leaders drop their faces, the table its last-ten column, so names stay whole */
 @media (max-width: 1500px) {
   html.layout-tv .lm-v2 .stx-lr { grid-template-columns: 2rem minmax(0, 1fr) auto; }

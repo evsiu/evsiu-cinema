@@ -127,7 +127,7 @@ html.kbd body .sx2 .gl-panel .gl-act[data-focused='true'] { transform: scale(1.0
 /* TV: the label and data floors (layout-floors.css), and rows a little taller to carry them */
 html.layout-tv .gl-row { min-height: 4.4rem; grid-template-columns: 7.2rem minmax(0, 1fr) 7.8rem 15rem; column-gap: 1.1rem; }
 html.layout-tv .gl-row, html.layout-tv .gl-now { max-width: min(92rem, calc(100% - 2rem)); }
-html.layout-tv .gl-match, html.layout-tv .gl-score { font-size: max(1.5rem, var(--tv-dat, 1.5rem)); }
+html.layout-tv .gl-match, html.layout-tv .gl-score { font-size: max(1.07rem, var(--tv-dat, 1.07rem)); }
 html.layout-tv .gl-row .gl-time, html.layout-tv .gl-state, html.layout-tv .gl-dlabel, html.layout-tv .gl-earlier, html.layout-tv .gl-tag, html.layout-tv .gl-now span, html.layout-tv .gl-at { font-size: max(1.1rem, var(--tv-lab, 1.1rem)); }
 html.layout-tv .gl-day { grid-template-columns: 4.6rem minmax(0, 1fr); min-height: 7rem; }
 html.layout-tv .gl-earlier { margin-left: 4.6rem; height: 2rem; }

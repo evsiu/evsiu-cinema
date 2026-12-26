@@ -265,20 +265,20 @@ html:not(.layout-tv) .party-side, html:not(.layout-tv) .party-side .party-mark {
 /* the TV: everything read from the sofa (3 m away) */
 html.layout-tv .party-card { width: auto; max-width: 74rem; padding: 3.2rem 3.6rem 2.8rem; gap: 1.6rem; border-radius: 44px; }
 html.layout-tv .party-join .party-card { min-width: 40rem; }
-html.layout-tv .party-eyebrow { font-size: 1.15rem; }
-html.layout-tv .party-h1 { font-size: 3rem; }
-html.layout-tv .party-lead { font-size: 1.6rem; max-width: 36rem; }
-html.layout-tv .party-error { font-size: 1.4rem; }
-html.layout-tv .party-mark-name { font-size: 3.8rem; }
-html.layout-tv .party-mark-ep { font-size: 1.4rem; }
+html.layout-tv .party-eyebrow { font-size: var(--tv-lab, 22px); }
+html.layout-tv .party-h1 { font-size: 2.14rem; }
+html.layout-tv .party-lead { font-size: 1.14rem; max-width: 36rem; }
+html.layout-tv .party-error { font-size: 1rem; }
+html.layout-tv .party-mark-name { font-size: 2.71rem; }
+html.layout-tv .party-mark-ep { font-size: 1rem; }
 html.layout-tv .party-mark-logo img { max-width: 30rem; max-height: 9rem; }
 html.layout-tv .party-tv-qr { width: 19rem; height: 19rem; }
-html.layout-tv .party-tv-code { font-size: 5.4rem; }
-html.layout-tv .party-person { font-size: 1.45rem; padding: 0.4rem 1.2rem 0.4rem 0.4rem; }
-html.layout-tv .party-person i { width: 2.6rem; height: 2.6rem; font-size: 1.15rem; }
-html.layout-tv .party-people-text { font-size: 1.45rem; }
+html.layout-tv .party-tv-code { font-size: 3.86rem; }
+html.layout-tv .party-person { font-size: var(--tv-lab, 22px); padding: 0.4rem 1.2rem 0.4rem 0.4rem; }
+html.layout-tv .party-person i { width: 2.6rem; height: 2.6rem; font-size: var(--tv-lab, 22px); }
+html.layout-tv .party-people-text { font-size: var(--tv-lab, 22px); }
 html.layout-tv .party-actions { gap: 1.2rem; margin-top: 0.8rem; }
-html.layout-tv .party-actions .btn { font-size: 1.45rem; min-height: 3.6rem; padding: 0 2rem; }
+html.layout-tv .party-actions .btn { font-size: var(--tv-lab, 22px); min-height: 3.6rem; padding: 0 2rem; }
 
 /* ---- the phone remote (pages/PartyTv.tsx PartyRemotePage): small and to the point, the chat gets the room ---- */
 .party-remote { display: flex; flex-direction: column; gap: 0.8rem; padding: max(0.9rem, env(safe-area-inset-top)) 1rem max(0.6rem, env(safe-area-inset-bottom)); box-sizing: border-box; overflow: hidden; }
@@ -363,7 +363,7 @@ html.glass-lite .party-note-box, html.glass-lite .party-icon-btn, html.glass-lit
 @keyframes party-note-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .party-note-box { animation: party-note-out 0.01s linear 3.4s both; } }
 html.layout-tv .party-notes { left: calc(var(--gutter, 2rem) + 3.6rem * var(--tvs, 1) + 1.2rem); }
-html.layout-tv .party-note-box { font-size: 1.3rem; padding: 0.7rem 1.3rem; border-radius: 18px; }
+html.layout-tv .party-note-box { font-size: var(--tv-lab, 22px); padding: 0.7rem 1.3rem; border-radius: 18px; }
 @media (orientation: portrait) and (max-width: 760px) { .party-note-box { font-size: 0.8rem; padding: 0.4rem 0.75rem; } }
 .party-card .party-pick { width: 100%; }
 .party-card .party-pick h4 { font-size: 0.82rem; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.6; margin-top: 0.6rem; }

@@ -122,8 +122,8 @@ html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: n
 /* ---- the preparing card on a phone fills the screen: it is anchored at the top so a line that appears (the source, the speed) grows it downward instead of re-centring and nudging everything ---- */
 
 /* the floors' tokens, defined here as well as in sports-fit.css (that file only ships with the sports pages, and an undefined var() would drop the size) */
-html.layout-tv { --tv-lab: 22px; --tv-dat: 28px; }
-@media (max-width: 1500px) { html.layout-tv { --tv-lab: 15px; --tv-dat: 19px; } }
+html.layout-tv { --tv-lab: 15px; --tv-dat: 19px; }
+@media (min-width: 1101px) { html.layout-tv { --tv-lab: 1.04rem; --tv-dat: 1.32rem; } }
 
 /* ---- TV floors: 22 px labels / 28 px figures (15 / 19 at a 1280x720 viewport) from the --tv-lab / --tv-dat tokens in sports-fit.css ---- */
 html.layout-tv .poster-chip,
@@ -209,6 +209,7 @@ html.layout-tv .guide2 { margin-left: var(--gutter); margin-right: var(--gutter)
 
 /* ---- TV: the side margin is the 5% safe zone (96 px at 1080p, 64 px at 720p); 5rem alone left 80 px ---- */
 html.layout-tv { --gutter: max(5rem, 5vw); }
+@media (min-width: 1101px) { html.layout-tv { --gutter: 5vw; } } /* the edge a TV may cut off, no more: 96px at 1080p, 64px at 720p */
 
 /* ---- a Settings row's help line and the guide's programme text on a TV; the seasonal tile title may take a third line instead of clipping ---- */
 html.layout-tv .setting-label small { font-size: max(var(--tv-lab), 1em) !important; }
@@ -281,7 +282,7 @@ html.restoring, html.restoring #main { overflow-anchor: none; }
 
 /* TV floors for two blocks that were left at body size (r-b5 gate): brand-tile text marks and Settings > About build lines */
 html.layout-tv .brand-tile .bt-mark.art-text,
-html.layout-tv .brand-tile .brand-word.bt-mark { font-size: max(var(--tv-lab, 22px), 1.3rem); }
+html.layout-tv .brand-tile .brand-word.bt-mark { font-size: max(var(--tv-lab, 22px), 0.93rem); line-height: 1.35; }
 html.layout-tv .build-grid dt,
 html.layout-tv .build-grid dd,
 html.layout-tv .build-grid .mono,
@@ -289,7 +290,7 @@ html.layout-tv .build-state { font-size: max(var(--tv-lab, 22px), 1em); }
 
 /* Studio merge gate (r47): live clocks are figures (28 px on the TV, 19 at 1280); a league kicker with Studio's wide tracking wraps instead of running off a phone */
 html.layout-tv body .sx2 .gm-clockline.big,
-html.layout-tv body .sx2 .gx-mid.live { font-size: max(var(--tv-dat, 28px), 1.3rem) !important; }
+html.layout-tv body .sx2 .gx-mid.live { font-size: max(var(--tv-dat, 28px), 0.93rem) !important; }
 html:not(.layout-tv) body .sx2 .lm-title .lg-kicker { letter-spacing: 0.14em; white-space: normal; overflow-wrap: anywhere; }
 html.layout-tv body .sx2 .lm-title .lg-kicker { white-space: normal; overflow-wrap: anywhere; } /* the 720p TV label floor (15px) with the wide tracking no longer fits one line */
 

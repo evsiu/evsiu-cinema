@@ -7,7 +7,7 @@ html.layout-tv { --tab-h: 6.3rem; }
 /* a TV with a full 1280 or 1920 px page (Zidoo, Samsung, LG): the 22px floor left the bar's words at 2 % of the screen height, a quarter smaller than on a
    Fire TV (2.9 %, a 960 px page). Sized from the screen there: about 28px words in a 72px bar at 1080p (23 Dec 2026, Edison: "it feels a little small") */
 @media (min-width: 1101px) {
-  html.layout-tv { --tab-h: calc(6.3rem + 0.75vw); }
+  html.layout-tv { --tab-h: 6.6vw; }
   html.layout-tv .tabbar .tab { height: 3.15vw; font-size: 1.46vw; padding: 0 1.1vw; }
   html.layout-tv .tabbar .tab svg { width: 1.6vw; height: 1.6vw; }
   html.layout-tv .top-right .icon-btn, html.layout-tv .top-right .avatar-btn { width: 3.3vw; height: 3.3vw; }
@@ -16,7 +16,19 @@ html.layout-tv { --tab-h: 6.3rem; }
   html.layout-tv .tabbar-wrap .brand-word { font-size: 1.7vw; }
   html.layout-tv .tabbar-wrap .brand-seal { width: 3vw; height: 3vw; }
 }
+/* a 960 px page (Fire TV) is only 540 px tall: the words over the big picture sit a little lower and a service's own name takes one line, so a title never
+   reaches the top bar or the "Netflix" above it */
+@media (max-width: 1100px) {
+  html.layout-tv .home .hero, html.layout-tv .catalog .hero { padding-bottom: 9.2rem; }
+  html.layout-tv body .service-page .hero .hero-title { font-size: 3.3rem; }
+  html.layout-tv .service-page .hero { padding-bottom: 8.6rem; }
+  html.layout-tv .service-page .svc-header { top: calc(var(--tab-h) + 1.4rem); grid-template-columns: auto auto; align-items: baseline; }
+  html.layout-tv .service-page .svc-sub { grid-column: 2; grid-row: 1; }
+}
+/* a wide TV page: the first tiles under the big picture show whole */
+@media (min-width: 1101px) { html.layout-tv .home .hero, html.layout-tv .catalog .hero { height: 88vh; } }
 html.layout-tv .tabbar-wrap { padding-top: 3.4rem; }
+@media (min-width: 1101px) { html.layout-tv .tabbar-wrap { padding-top: 2.85vw; } }
 /* 8 tabs on the 960 px wide TV viewport: the label floor (--tv-lab) as the size and room between the labels (12 Dec, Edison:
    the Fire Stick top bar was "too cramped" at 1.4rem with 0.5rem sides) */
 html.layout-tv .tab { font-size: max(var(--tv-lab, 15px), 1.1rem); padding: 0.6rem 0.8rem; }

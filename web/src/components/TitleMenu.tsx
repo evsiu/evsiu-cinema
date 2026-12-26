@@ -11,8 +11,9 @@ import type { AudioRequestState, LanguagesFound, TitlePrefs } from '../../../sha
 import { LANG_REGIONS } from '../../../shared/lang-catalog';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
+import { isTvLayout } from '../app/layout';
 import { Icon } from './Icon';
-import { audioRequestNote, audioRows, langLabel as pickName, nextScale, pickerLists, placeMenu, scrollToFit, subtitleRequestNote, subtitleRows, type LangRow } from './titleMenuLogic';
+import { audioRequestNote, audioRows, langLabel as pickName, nextScale, pickerLists, placeMenu, scrollToFit, subtitleRequestNote, shortRows, subtitleRows, type LangRow } from './titleMenuLogic';
 
 export const MORE_KEY = 'TITLE-more-actions';
 
@@ -67,7 +68,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
     const el = panel.current;
     const inner = body.current;
     if (!el || !inner) return;
-    const floor = window.innerWidth <= 600 ? 0.72 : 0.55;
+    const floor = window.innerWidth <= 600 ? 0.72 : isTvLayout() ? 0.85 : 0.7;
     let k = 1;
     el.style.setProperty('--tm-k', '1');
     for (let i = 0; i < 12; i++) {
@@ -135,7 +136,9 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
   const set = (patch: TitlePrefs) => setSettings(withTitlePref(settings, titleId, patch));
   const aud = audioRows(audioCodes, eff.audioLang, originalOf(titleId) ?? original);
   const sub = subtitleRows(subtitleCodes, eff.subtitleLang);
-  const firstAud = Math.max(0, aud.findIndex((o) => o.on));
+  const audShort = shortRows(aud, settings.defaultAudioLang);
+  const subShort = shortRows(sub, settings.defaultSubtitleLang);
+  const firstAud = Math.max(0, audShort.shown.findIndex((o) => o.on));
   const canAdd = !!itemId && !!canAddAudio && !!source.requestAudio && !!audioCodes;
   // a pick in the picker: the title's language from now on; on the server it is also fetched (audio: another copy's audio lined up with
   // ours; subtitles: a real track from the subtitle sites, a translated one meanwhile). Not on the server yet: the copy fetched carries it.
@@ -144,6 +147,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
     setPick(null);
     setQuery('');
     setTimeout(() => setFocus(kind === 'audio' ? 'TMENU-first' : 'TMENU-sub-more'), 40);
+    if ((kind === 'audio' ? audioCodes : subtitleCodes)?.includes(lang)) return setReq(undefined); // the title has it already: a choice, nothing to fetch
     const ask = kind === 'audio' ? (canAdd ? source.requestAudio : undefined) : itemId ? source.requestSubtitle : undefined;
     if (!ask) return setReq({ kind, lang, pref: true });
     setReq({ kind, lang });
@@ -214,6 +218,9 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
                   const fp = found[pick];
                   const f = Array.isArray(fp) ? fp : undefined;
                   const L = pickerLists({ have: pick === 'audio' ? audioCodes : subtitleCodes, found: f, original: originalOf(titleId) ?? original, yours: pick === 'audio' ? settings.defaultAudioLang : settings.defaultSubtitleLang, region, query });
+                  const rest = (pick === 'audio' ? audShort : subShort).rest;
+                  const q = query.trim().toLowerCase();
+                  const inFile = q ? rest.filter((o) => o.label.toLowerCase().includes(q)) : rest;
                   const opt = (o: { v: string; label: string }, i: number, first?: boolean) => (
                     <Focusable key={o.v} focusKey={first && i === 0 ? 'TMENU-pick-first' : undefined} className="tmenu-chip tmenu-add" label={`${pick === 'audio' ? 'Audio' : 'Subtitles'}: ${o.label}`} onEnter={() => choose(pick, o.v)} testId={`lang-pick-${o.v}`}>
                       <span>{o.label}</span>
@@ -221,10 +228,16 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
                   );
                   return (
                     <>
+                      {!!inFile.length && (
+                        <div className="tmenu-pick-sec" data-testid="lang-picker-infile">
+                          <p className="tmenu-sub">Already in this title</p>
+                          <div className="tmenu-chips">{inFile.map((o, i) => opt(o, i, true))}</div>
+                        </div>
+                      )}
                       {!query && (
                         <div className="tmenu-pick-sec" data-testid="lang-picker-found">
                           <p className="tmenu-sub">{found[pick] === 'checking' ? 'For this title · checking what copies carry…' : 'For this title'}</p>
-                          <div className="tmenu-chips">{L.top.map((o, i) => opt(o, i, true))}</div>
+                          <div className="tmenu-chips">{L.top.map((o, i) => opt(o, i, !inFile.length))}</div>
                         </div>
                       )}
                       {!query && (
@@ -248,7 +261,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
             <section className="tmenu-col tmenu-col-aud" aria-label="Audio language" data-testid="playback-prefs">
                 <h3 className="tmenu-h">Audio language</h3>
                 <div className="tmenu-chips" data-testid="pref-audioLang">
-                  {aud.map((o, i) => chip(o, 'audioLang', 'Audio', i === firstAud ? 'TMENU-first' : undefined))}
+                  {audShort.shown.map((o, i) => chip(o, 'audioLang', 'Audio', i === firstAud ? 'TMENU-first' : undefined))}
                   <Focusable className="tmenu-chip tmenu-more" onEnter={() => setPick('audio')} testId="audio-more" label="More audio languages">
                     <Icon name="plus" size={16} />
                     <span>More</span>
@@ -259,7 +272,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
               <section className="tmenu-col tmenu-col-sub" aria-label="Subtitles">
                 <h3 className="tmenu-h">Subtitles</h3>
                 <div className="tmenu-chips" data-testid="pref-subtitleLang">
-                  {sub.map((o) => chip(o, 'subtitleLang', 'Subtitles'))}
+                  {subShort.shown.map((o) => chip(o, 'subtitleLang', 'Subtitles'))}
                   <Focusable className="tmenu-chip tmenu-more" focusKey="TMENU-sub-more" onEnter={() => setPick('sub')} testId="sub-more" label="More subtitle languages">
                     <Icon name="plus" size={16} />
                     <span>More</span>

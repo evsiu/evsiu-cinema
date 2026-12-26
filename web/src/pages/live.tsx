@@ -261,8 +261,8 @@ interface Geo {
 // and text keep the same proportions as the rest of the page instead of staying 14 px boxes on a big screen (12 Dec 2026, Edison: "sizing and spacing seem off")
 const remScale = () => Math.max(1, Math.round((parseFloat(getComputedStyle(document.documentElement).fontSize) || 14) / 14 * 20) / 20);
 // TV (20 Dec 2026, Edison on the Zidoo: "live is still super cramped"): rows tall enough for a title and a time line at the TV text
-// size with air around them, and a channel column wide enough for a real 16:9 logo plus a four-digit number (1001 ran into the first programme)
-const geo = (k = remScale()): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 96, headH: 44, slotH: 34 } : isTvLayout() ? { rowH: 88, slotPx: 320, chW: 232, headH: 44, slotH: 38 } : { rowH: Math.round(70 * k), slotPx: Math.round(260 * k), chW: Math.round(150 * k), headH: Math.round(48 * k), slotH: Math.round(40 * k) });
+// size with air around them (measured in the page's own type size since 26 Dec: a Fire TV's 960px page got rows twice as big as the Zidoo's), and a channel column wide enough for a real 16:9 logo plus a four-digit number (1001 ran into the first programme)
+const geo = (k = remScale()): Geo => (isPhone() ? { rowH: 64, slotPx: 168, chW: 96, headH: 44, slotH: 34 } : isTvLayout() ? { rowH: Math.round(59 * k), slotPx: Math.round(200 * k), chW: Math.round(145 * k), headH: Math.round(28 * k), slotH: Math.round(24 * k) } : { rowH: Math.round(70 * k), slotPx: Math.round(260 * k), chW: Math.round(150 * k), headH: Math.round(48 * k), slotH: Math.round(40 * k) });
 
 export const GuideGrid = memo(function GuideGrid({ channels, onOpen, onSheet }: { channels: LiveChannel[]; onOpen: (ch: LiveChannel, p: LiveProgram) => void; /** the programme details sheet itself (a press on a programme that is on now plays it instead) */ onSheet?: (ch: LiveChannel, p: LiveProgram) => void }) {
   const [k, setK] = useState(remScale);

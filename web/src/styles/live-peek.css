@@ -71,7 +71,7 @@ html.layout-tv .guide-peek {
   padding: 1rem 1.3rem 1.1rem;
   border-radius: 1.4rem;
 }
-html.layout-tv .gpk-title { font-size: max(var(--tv-dat), 1.25rem) !important; }
+html.layout-tv .gpk-title { font-size: max(var(--tv-dat), 0.89rem) !important; }
 html.layout-tv .gpk-meta { font-size: max(var(--tv-lab), 0.9rem) !important; }
 html.layout-tv .gpk-ov { font-size: max(var(--tv-lab), 0.92rem) !important; }
 /* TVs and low-end devices: no backdrop blur. The fill (opaque: at 96 % the cell titles behind still showed through the card's text) and the

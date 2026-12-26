@@ -22,8 +22,8 @@ html:not(.glass-lite) .ad-btn:focus-visible { background: var(--pg-focus-fill); 
 /* how far through the ad: a hairline, white on a faint track, drawn with scaleX (no layout per update) */
 .ad-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.14); overflow: hidden; }
 .ad-bar span { display: block; height: 100%; background: rgba(255,255,255,.86); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
-html.layout-tv .ad-tag, html.layout-tv .ad-btn { font-size: 20px; padding: 10px 22px; }
-html.layout-tv .ad-foot { font-size: 18px; padding: 10px 22px; }
+html.layout-tv .ad-tag, html.layout-tv .ad-btn { font-size: 0.89rem; padding: 0.45rem 0.98rem; }
+html.layout-tv .ad-foot { font-size: 0.8rem; padding: 0.45rem 0.98rem; }
 html.layout-tv .ad-hud { top: 5vh; right: 5vw; }
 html.layout-tv .ad-foot { left: 5vw; bottom: 6vh; }
 @media (prefers-reduced-motion: reduce) { .ad-bar span, .ad-btn { transition: none; } }

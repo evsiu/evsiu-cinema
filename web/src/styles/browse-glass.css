@@ -43,7 +43,7 @@ html.layout-tv .list-head { margin-top: calc(var(--tab-h) + 3rem); }
 }
 .list-head .lh-tools { display: flex; align-items: center; gap: 0.8rem; flex: 0 1 auto; min-width: 0; }
 .list-head .page-find { width: 22rem; max-width: 100%; min-width: 0; }
-html.layout-tv .list-head .page-find { width: 30rem; font-size: 22px; padding: 0.7rem 1.4rem; }
+html.layout-tv .list-head .page-find { width: 30rem; font-size: 0.98rem; padding: 0.7rem 1.4rem; }
 .list-head .hub-top { display: flex; align-items: center; gap: 0.8rem; padding: 0; margin: 0; }
 .list-head .hub-search { margin: 0; }
 .list-head .hub-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: inherit; font: inherit; padding: 0; }
@@ -89,7 +89,7 @@ html.layout-tv .list-head .lh-sub { font-size: var(--tv-lab, 22px); }
 .pill-lane .pl-track::-webkit-scrollbar { display: none; }
 .pill-lane .lane-pill { flex: 0 0 auto; font-weight: 400; white-space: nowrap; padding: 0.55rem 1.25rem; }
 html.layout-tv .pill-lane .pl-label { font-size: var(--tv-lab, 22px); width: 10rem; }
-html.layout-tv .pill-lane .lane-pill { font-size: max(1.35rem, var(--tv-lab, 22px)); padding: 0.6rem 1.5rem; }
+html.layout-tv .pill-lane .lane-pill { font-size: max(0.96rem, var(--tv-lab, 22px)); padding: 0.6rem 1.5rem; }
 @media (max-width: 760px) {
   html:not(.layout-tv) .pill-lane { flex-direction: column; align-items: stretch; gap: 0.2rem; }
   html:not(.layout-tv) .pill-lane .pl-label { width: auto; }
