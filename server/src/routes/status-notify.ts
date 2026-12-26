@@ -17,6 +17,7 @@ import { readdir } from 'node:fs/promises';
 import { API, type StatusResponse } from '../../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../../shared/protect';
 import { linkSportsToGuide } from '../../../shared/live/guide';
+import { SEARCH_DOWN } from '../../../shared/search-state';
 import { arrHasRelease, stageFromArr, topQueueItem, withStage } from '../../../shared/prepare-stage';
 import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress';
 import type { AppNotification, HomeData, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
@@ -186,6 +187,8 @@ export interface Round8 {
   /** one episode's status with the same Sonarr detail (a failed copy, the next attempt, the real download %) */
   episodeStatus(s: Session, titleId: string, episodeId: string): Promise<StatusResponse>;
   /** a request just went out for this title / episode: start the Preparing clock now */
+  /** the titles that found nothing because search was down (or an indexer paused) are looked for again now */
+  searchAgain(): void;
   trackStart(titleId: string, episodeId?: string): void;
   /** the Ready probe (ready-probe.ts), set by app.ts once the healer exists */
   setReadyProbe(p: ReadyProbe | undefined): void;
@@ -353,11 +356,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!nf) return r;
     if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
     // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
-    const message = nf.rungs?.includes(INDEXERS_DOWN_RUNG)
-      ? 'Your indexers aren’t answering right now, so this can’t be fetched yet. It is tried again automatically; tap Notify me to hear when it is ready.'
+    const searchDown = !!nf.rungs?.includes(INDEXERS_DOWN_RUNG);
+    const message = searchDown
+      ? SEARCH_DOWN
       // 14 Dec 2026, Clayface: "taken down" while live copies sat on an indexer out for its daily limit
       : nf.rungs?.includes(INDEXERS_PAUSED_RUNG)
-      ? 'One of your indexers is paused right now (it reached its daily limit), and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
+      ? 'One of your indexers is paused right now and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG) && nf.rungs?.includes(LQ_SKIPPED_RUNG)
       ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG)
@@ -365,7 +369,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       : nf.rungs?.includes(COPIES_BROKEN_RUNG)
       ? 'The only copies of this on your indexers are damaged and can’t be played. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
-    return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
+    return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message, ...(searchDown ? { stage: 'indexers-down' as const } : {}) }, notFound: { since: nf.since, tried: nf.tries, message, ...(searchDown ? { searchDown } : {}) } };
   };
   const status = async (s: Session, titleId: string, heal = false): Promise<StatusResponse> => {
     const r = withNotFound(await probed(await overlay(await catalog.status(s, titleId, heal), titleId), titleId), trackKey(titleId));
@@ -463,8 +467,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     }
     return n;
   };
+  const watchRound = noOverlap(watchTakedowns);
   if (env.NODE_ENV !== 'test' && (env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
-    const tw = setInterval(noOverlap(watchTakedowns), Math.max(60, Number(env.TAKEDOWN_WATCH_EVERY_SEC ?? 300)) * 1000);
+    const tw = setInterval(watchRound, Math.max(60, Number(env.TAKEDOWN_WATCH_EVERY_SEC ?? 300)) * 1000);
     tw.unref();
   }
 
@@ -750,6 +755,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     episodeStatus,
     timings,
     setReadyProbe: (p) => { readyProbe = p; readyGate = p ? new ReadyGate(p, Number(env.READY_VERIFY_WAIT_MS ?? 1200)) : undefined; },
+    searchAgain: watchRound,
     trackStart: (titleId, episodeId) => {
       const key = trackKey(titleId, episodeId);
       gate.begin(key); // background AltMount work (verifier, proven re-checks, blocklist probes, healer sweeps) yields until this one is Ready

@@ -241,7 +241,7 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     scenario = 'indexers-down';
     const s = await waitStage('indexers-down');
     expect(s.event.stalled).toBe(true);
-    expect(s.event.message).toContain('search service is waking up');
+    expect(s.event.message).toContain('Search is down');
   });
 
   it('download client down (NzbDav) → stalled', async () => {

@@ -1,3 +1,5 @@
+import { SEARCH_DOWN } from '../../../shared/search-state';
+import { useSearchDown } from './useSearchDown';
 import { toggleMyList, useListed } from '../data/myList';
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
@@ -245,6 +247,8 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(t).state === 'preparing' || preparingHere(t.id));
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
+  // nothing new can be found right now: said here, before anyone presses Play and waits
+  const searchDown = useSearchDown(source, !playable && !gate.label);
   const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
   // Play / Resume / Watch again: the label, wheel and time left come from one rule (shared/resume.ts playCta)
   const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? t.user?.played : undefined, runtimeSec });
@@ -629,7 +633,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </Focusable>
           </FocusSection>
         </Modal>
-        {onWay && !gate.label && (
+        {searchDown && (
+          <p className="title-onway" role="status" data-testid="title-search-down">
+            {SEARCH_DOWN}
+          </p>
+        )}
+        {onWay && !gate.label && !searchDown && (
           <p className="title-onway" role="status" data-testid="title-onway">
             {notifying ? 'You can keep browsing. We’ll tell you when it’s ready.' : 'Finding a copy. You can keep browsing; it keeps going.'}
           </p>
