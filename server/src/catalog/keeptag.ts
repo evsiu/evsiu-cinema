@@ -40,7 +40,7 @@ export class KeepTagSync {
   }
 
   private async call<T>(arr: { url: string; apiKey: string }, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<T> {
-    const res = await this.fetchImpl(`${arr.url}${path}`, { method, headers: { 'X-Api-Key': arr.apiKey, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const res = await this.fetchImpl(`${arr.url}${path}`, { method, headers: { 'X-Api-Key': arr.apiKey, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000) });
     if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
     const t = await res.text();
     return (t ? JSON.parse(t) : undefined) as T;
