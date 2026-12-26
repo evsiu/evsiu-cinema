@@ -155,3 +155,11 @@ html.glass-lite #main *::after { backdrop-filter: none !important; -webkit-backd
 
 /* a scroll that is being animated by a key (nav/scrollAnim.ts) must not also be re-anchored by the engine when a row above it is built */
 html.layout-tv, html.layout-tv #main { overflow-anchor: none; }
+
+/* "Update" in the top bar (TabBar.tsx; the TV app used to float a capsule over the gear and the profile picture, 26 Dec 2026): the same
+   height and line as the round buttons beside it. A page too narrow for the word (Fire TV, 960 px) shows a green dot on the gear instead */
+.dot-update { background: #30d158; }
+@media (min-width: 1101px) {
+  html.layout-tv .top-right .top-update { width: auto; height: 3.3vw; padding: 0 1.1vw; border-radius: 999px; font-size: max(var(--tv-lab), 1.15vw); color: var(--ink); white-space: nowrap; }
+  html.layout-tv .top-update + .icon-btn .dot-update { display: none; }
+}

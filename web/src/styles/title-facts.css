@@ -1,0 +1,67 @@
+/* A show or film page's words above the buttons (Title.tsx TitleFactsLine): one line of facts and tags, one quiet line under it (next
+   episode, leaves), then the buttons, at even distances (26 Dec 2026, Edison: the details "is two lines not one", "it feels cluttered").
+   One line without measuring: a row may wrap, but it is one row tall, so what doesn't fit moves to a row nobody sees, always whole. */
+.title-page .title-meta {
+  --tm-h: 1.6rem;
+  --tm-gap: 0.55rem;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  width: calc(100vw - 2 * var(--gutter)); /* past the text column: the picture beside it is free */
+  max-width: none;
+  margin: 0;
+  font-size: 1.02rem;
+  color: var(--ink1);
+}
+.tm-facts { display: flex; flex: none; align-items: center; gap: 0.55rem; max-width: 100%; height: var(--tm-h); white-space: nowrap; overflow: hidden; }
+.tm-facts > .avail { flex: none; }
+.tm-facts > .avail-unreleased .avail-mark { display: none; }
+.tm-facts > .tm-bit { flex: none; }
+.tm-facts > .tm-genres { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; } /* only the genres give way */
+.tm-facts > .tm-bit::before { content: '·'; margin-right: 0.55rem; color: var(--ink3); }
+.tm-tags { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4rem var(--tm-gap); height: var(--tm-h); overflow: hidden; }
+.title-page .tm-tags > * { flex: none; height: var(--tm-h); min-height: 0; white-space: nowrap; padding-top: 0; padding-bottom: 0; }
+.title-page .tm-tags > .badge { padding-left: 0.5rem; padding-right: 0.5rem; font-size: 0.8rem; color: var(--ink); }
+.title-page .tm-tags > .tm-score { margin: 0 0.25rem; }
+/* over a bright picture (a white jersey, snow) the faint tint left the words unreadable: a dark plate under them */
+:root:not([data-theme='day']) body .title-page .tm-tags > .badge { background: rgba(16, 20, 30, 0.62); }
+
+.title-when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 1.4rem; margin: 0.75rem 0 0; font-size: 1rem; line-height: 1.4; }
+.title-when > p { margin: 0; font-size: inherit; font-weight: 400; }
+.title-coming { color: var(--ink1); }
+.title-coming::before { content: ''; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: #30d158; vertical-align: 0.08em; }
+
+.title-page .title-hero > .title-actions { margin-top: 1.5rem; margin-bottom: 1.5rem; }
+
+/* "Finding a copy…" stands between the buttons and the story: room on both sides */
+.title-page .title-hero > .title-onway { margin: 0 0 1rem; }
+
+html.layout-tv .title-page .title-meta { --tm-h: 2rem; }
+/* one size along the line: "Ready" was smaller than the year beside it, the year bigger than everything */
+html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: max(var(--tv-lab), 1.45rem) !important; }
+html.layout-tv .title-when > p { font-size: max(var(--tv-lab), 1em) !important; }
+@media (min-width: 761px) {
+  html.layout-tv .title-when { flex-wrap: nowrap; white-space: nowrap; }
+}
+/* a Fire TV or a 720p page: the facts take the label size so the tags fit beside them; a lower logo keeps the whole page's top on the screen */
+@media (max-width: 1500px) {
+  html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: max(var(--tv-lab), 1.1rem) !important; }
+  html.layout-tv .title-page .title-logo { height: 8.5rem; width: 30rem; }
+  html.layout-tv body .title-page .title-name { font-size: 3.4rem; line-height: 1.04; max-width: 48rem; }
+}
+/* the title never reaches the top bar, however much stands under it */
+@media (min-width: 761px) { .title-page .title-hero { padding-top: calc(var(--tab-h) + 1.8rem); } }
+
+/* an upright tablet and a phone: two tidy lines, facts then tags */
+@media (max-width: 1000px) {
+  html:not(.layout-tv) .title-page .title-meta { flex-direction: column; align-items: stretch; gap: 0.45rem; }
+  html:not(.layout-tv) .tm-tags { flex: none; }
+}
+@media (max-width: 760px) {
+  .title-page .title-meta { --tm-gap: 0.4rem; }
+  .tm-facts { gap: 0.4rem; }
+  .tm-facts > .tm-bit::before { margin-right: 0.4rem; }
+  .title-page .title-hero > .title-actions { margin-top: 1.1rem; margin-bottom: 1.1rem; }
+  /* "Not released yet" under the buttons, not between them (it pushed the last one onto a third row) */
+  .title-page .title-actions > .unreleased-note { order: 9; flex: 1 0 100%; margin: 0; padding-left: 0; }
+}

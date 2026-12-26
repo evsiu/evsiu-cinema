@@ -115,9 +115,6 @@ html[data-lite] * { -webkit-backdrop-filter: none !important; backdrop-filter: n
 /* approved rating box (variant A): the same outlined box as the other badges, amber rim and star, white figure */
 .tm-score { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--ink); box-shadow: none; border: 0; background: none; padding: 0; } /* plain star and number, no box (user request) */
 .tm-score i { color: #f5c518; font-style: normal; }
-/* availability ("Leaves the NAS in 4 days") sits on its own line under the facts */
-.leaving-line { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0.5rem 0 1.1rem; padding: 0 var(--gutter); }
-.title-hero .leaving-line { padding: 0; }
 
 /* ---- a card's title and caption never grow wider than the card (they ellipsize inside it) ---- */
 .card-meta .card-title, .card-meta .card-caption { max-width: 100%; min-width: 0; }

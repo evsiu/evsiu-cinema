@@ -56,11 +56,19 @@ class MainActivity : TvActivity(), PageHost {
     private var pendingPath: String? = null
     private val events: (String) -> Unit = { json -> deliver(json) }
 
-    /** "Update available (vX)": a small capsule over the page while the NAS has a newer build (Menu or a tap opens it) */
+    /** the page shows the offer in its top bar (web TabBar.tsx): the capsule floated over the gear and the profile picture there */
+    private var updateInBar = false
+
+    fun setUpdateInBar(on: Boolean) {
+        updateInBar = on
+        updateState(Updater.state)
+    }
+
+    /** "Update available (vX)": a small capsule over a page that has no place for it (an older server's); Menu or a tap opens it */
     private val updateState: (Updater.State) -> Unit = { s ->
         if (::updatePill.isInitialized) {
             val offer = (s as? Updater.State.Available)?.info
-            updatePill.visibility = if (offer != null) View.VISIBLE else View.GONE
+            updatePill.visibility = if (offer != null && !updateInBar) View.VISIBLE else View.GONE
             if (offer != null) {
                 val v = AppUpdate.offeredVersion(offer.versionName, BuildConfig.VERSION_NAME)
                 updatePill.text = if (v.isEmpty()) getString(R.string.update_pill_plain) else getString(R.string.update_pill, v)

@@ -49,6 +49,8 @@ import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
 import '../styles/action-row.css';
+import '../styles/title-facts.css';
+import { titleTags } from '../../../shared/title-tags';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -153,7 +155,6 @@ const peekedBackdrop = new Map<string, string>();
 
 /** The title page's hero from a TitleSummary (backdrop, logo/name, meta, badges, overview) with inert action shapes. */
 function TitlePeek({ t }: { t: TitleSummary }) {
-  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
   const onWay = !isPlayable(t.availability) && shownAvailability(t).state === 'preparing';
   const rawBd = artRaw(t.backdrop);
@@ -185,18 +186,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <div className="title-meta">
-          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
-          {metaBits.map((m) => (
-            <span key={m} className="tm-bit">
-              {m}
-            </span>
-          ))}
-          {t.cert && <Badge>{t.cert}</Badge>}
-          {badges.map((b) => (
-            <Badge key={b}>{b}</Badge>
-          ))}
-        </div>
+        <TitleFactsLine t={t} bits={metaBits} />
         <div className="title-actions peek-actions" aria-hidden="true">
           <span className={`btn btn-capsule btn-play-wide${isUnreleased(t) ? ' is-unavailable' : ''}`}>
             <span className="play-main">
@@ -212,6 +202,41 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         </div>
         <p className="title-credits" />
       </section>
+    </div>
+  );
+}
+
+/**
+ * The line under the title: Ready · year · genres · length, then the age rating, score and picture / sound tags. One line on every screen
+ * with the room (title-facts.css); a tag that doesn't fit is left out whole, last ones first, and stays listed under "Picture and sound"
+ * lower on the page. A phone and an upright tablet get two tidy lines: facts, tags.
+ */
+function TitleFactsLine({ t, bits }: { t: TitleSummary & Pick<TitleDetail, 'facts'>; bits: string[] }) {
+  const langs = langBadge(t.facts?.spokenLanguages);
+  return (
+    <div className="title-meta" data-testid="title-meta">
+      <div className="tm-facts">
+        {/* not out yet: the short form here ("Coming Nov 20"), the full sentence stands beside the button */}
+        <AvailabilityMark a={shownAvailability(t)} long={!isUnreleased(t)} unreleased={t.unreleased} />
+        {bits.map((m) => (
+          <span key={m} className={`tm-bit${m === t.genres.slice(0, 2).join(', ') ? ' tm-genres' : ''}`}>
+            {m}
+          </span>
+        ))}
+      </div>
+      <div className="tm-tags">
+        {t.cert && <Badge>{t.cert}</Badge>}
+        {t.facts?.score ? (
+          <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
+            <i aria-hidden="true">★</i>
+            {t.facts.score.toFixed(1)}
+          </span>
+        ) : null}
+        {titleTags(t.badges).map((b) => (
+          <Badge key={b}>{b}</Badge>
+        ))}
+        {langs && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langs}</span>}
+      </div>
     </div>
   );
 }
@@ -413,7 +438,6 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   };
 
   const directors = t.crew.filter((c) => c.department === 'Directing');
-  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
@@ -441,37 +465,17 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <div className="title-meta">
-          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
-          {metaBits.map((m) => (
-            <span key={m} className="tm-bit">
-              {m}
-            </span>
-          ))}
-          {t.cert && <Badge>{t.cert}</Badge>}
-          {t.facts?.score ? (
-            <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
-              <i aria-hidden="true">★</i>
-              {t.facts.score.toFixed(1)}
-            </span>
-          ) : null}
-          {badges.map((b) => (
-            <Badge key={b}>{b}</Badge>
-          ))}
-          {langBadge(t.facts?.spokenLanguages) && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langBadge(t.facts?.spokenLanguages)}</span>}
-        </div>
-        {/* availability on its own line under the facts, never run on after the badges */}
-        {leaves && (
-          <div className="leaving-line">
-            <span className="leaving" data-testid="title-nas-leaves" title={leaves.why}>
-              {leaves.episode ? `${leaves.episode} leaves` : 'Leaves'} {leavesPhrase(Date.parse(leaves.at), Date.now())}
-            </span>
+        <TitleFactsLine t={t} bits={metaBits} />
+        {/* what happens next and when it goes: one quiet line, never stacked */}
+        {(coming || leaves) && (
+          <div className="title-when">
+            {coming && <p className="title-coming" data-testid="title-coming">{coming}</p>}
+            {leaves && (
+              <p className="leaving" data-testid="title-nas-leaves" title={leaves.why}>
+                {leaves.episode ? `${leaves.episode.replace(' · ', ' ')} leaves` : 'Leaves'} {leavesPhrase(Date.parse(leaves.at), Date.now())}
+              </p>
+            )}
           </div>
-        )}
-        {coming && (
-          <p className="title-coming" data-testid="title-coming">
-            {coming}
-          </p>
         )}
         <FocusSection focusKey="TITLE-actions" className={`title-actions${resumable && !gate.label ? ' has-restart' : ''}`} row top>
           <MetalPill><Focusable
@@ -896,6 +900,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
       ['Subtitles', t.subtitleLanguages.join(', ') || undefined],
     ],
     [
+      ['Picture and sound', titleTags(t.badges).filter((b) => !['CC', 'SDH', 'AD'].includes(b)).join(', ') || undefined],
       ['Accessibility', access.join(', ') || undefined],
       ['Collection', t.collection],
       ['Genres', t.genres.join(', ') || undefined],
