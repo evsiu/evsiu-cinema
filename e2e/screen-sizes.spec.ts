@@ -145,7 +145,17 @@ test('a team page on a TV: the player picture stands clear of the facts, the tab
     await page.locator('[data-testid^="st-"]:not([data-testid^="st-pic"]):not([data-testid^="st-group"])').first().click();
     await expect(page.getByTestId('team-name')).toBeVisible();
     await page.waitForTimeout(1200);
+    const edge = await page.evaluate(() => document.querySelector('[data-testid^="tp-tab-"]')!.getBoundingClientRect().left / innerWidth);
+    expect(edge, `${s.name}: the page starts where every other page does`).toBeLessThan(0.075);
+    const tools = (await page.getByTestId('team-follow').boundingBox())!;
+    const chips = (await page.locator('.tm-who .pp-chips').boundingBox())!;
+    expect(tools.y - chips.y - chips.height, `${s.name}: Follow has air above it`).toBeGreaterThan(6);
+    const rec = (await page.getByTestId('team-record').boundingBox())!;
+    expect(Math.abs(rec.y + rec.height / 2 - tools.y - tools.height / 2), `${s.name}: Follow and Record stand on one line`).toBeLessThan(1.5);
     const hits = await page.evaluate(() => {
+      // which team is next depends on the day: the longest kind of name has to fit as well
+      const next = document.querySelector('.tm-nextcard b');
+      if (next) next.textContent = '@ Washington Commanders Football';
       const face = document.querySelector('.pe-team-face');
       if (!face || !face.getClientRects().length) return [];
       const f = face.getBoundingClientRect();

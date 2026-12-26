@@ -37,8 +37,14 @@ html.layout-tv .pe-pog-h { font-size: var(--tv-lab, 22px); }
 /* a TV: between the name and the next game by share of the screen, so neither ever reaches it */
 html.layout-tv .pe-team-face { right: 30.5vw; width: 12vw; height: 17.5vw; bottom: 1.4vw; }
 @media (min-width: 1241px) { html.layout-tv body .sx2 .tm-who { max-width: 36vw; } }
-html.layout-tv body .sx2 .tm-who [data-focus-section] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
-html.layout-tv body .sx2 .tm-who [data-focus-section] > * { margin: 0; }
+/* the next game stops short of the face: a long opponent's name takes a second line there */
+@media (min-width: 1241px) {
+  html:not(.layout-tv) .pe-team-face { right: max(32rem, calc((100vw - 1480px) / 2 + 290px)); }
+  html:not(.layout-tv) body .sx2 .tm-nextcard { max-width: max(272px, calc(31rem - max(var(--pad-x), (100vw - 1480px) / 2))); }
+}
+html.layout-tv body .sx2 .tm-nextcard { min-width: 0; max-width: 24.5vw; }
+html.layout-tv body .sx2 .tm-who [data-sk="TEAM-tools"] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+html.layout-tv body .sx2 .tm-who [data-sk="TEAM-tools"] > * { margin: 0; }
 
 @media (max-width: 760px) {
   .pe-faces { gap: .5rem; margin-top: .8rem; }
