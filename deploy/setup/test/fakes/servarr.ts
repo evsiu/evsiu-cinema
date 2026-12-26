@@ -29,7 +29,13 @@ const notificationSchema = () => [
     implementation: 'MediaBrowser', implementationName: 'Emby / Jellyfin', configContract: 'MediaBrowserSettings', tags: [], presets: [],
     fields: [f(0, 'host', ''), f(1, 'port', 8096), f(2, 'useSsl', false, 'normal', 'checkbox'), f(3, 'urlBase', ''), f(4, 'apiKey', '', 'apiKey'), f(5, 'notify', false, 'normal', 'checkbox'), f(6, 'updateLibrary', false, 'normal', 'checkbox'), f(7, 'mapFrom', ''), f(8, 'mapTo', '')],
   },
+  webhookSchema(),
 ];
+
+const webhookSchema = () => ({
+  implementation: 'Webhook', implementationName: 'Webhook', configContract: 'WebhookSettings', tags: [], presets: [],
+  fields: [f(0, 'url', ''), f(1, 'method', 1, 'normal', 'select'), f(2, 'username', '', 'userName'), f(3, 'password', '', 'password', 'password'), f(4, 'headers', [], 'normal', 'keyValueList')],
+});
 
 const appSchema = () => [
   { implementation: 'Radarr', implementationName: 'Radarr', configContract: 'RadarrSettings', syncLevel: 'fullSync', tags: [], presets: [], fields: [f(0, 'prowlarrUrl', 'http://localhost:9696'), f(1, 'baseUrl', 'http://localhost:7878'), f(2, 'apiKey', '', 'apiKey'), f(5, 'syncCategories', [2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080, 2090], 'normal', 'select'), f(6, 'syncRejectBlocklistedTorrentHashesWhileGrabbing', false, 'normal', 'checkbox')] },
@@ -69,9 +75,18 @@ function mergeFields(stored: Field[] | undefined, incoming: Field[] | undefined)
   return (incoming ?? []).map((x) => (x.value === '********' && prev.has(x.name) ? { ...x, value: prev.get(x.name)!.value } : x));
 }
 
+/** what goes to the app is tried while it is saved, forceSave or not, as Radarr and Sonarr do (Install workflow, 26 Dec 2026) */
+async function connects(r: Res): Promise<void> {
+  const f = Object.fromEntries((r.fields ?? []).map((x) => [x.name, x.value])) as Record<string, any>;
+  let res: Promise<Response> | undefined;
+  if (r.implementation === 'Sabnzbd' && f.urlBase === '/api/hooks/sab') res = fetch(`http://${f.host}:${f.port}${f.urlBase}/api?mode=version`);
+  if (r.implementation === 'Webhook') res = fetch(f.url, { method: 'POST', headers: { 'content-type': 'application/json', ...Object.fromEntries((f.headers ?? []).map((h: { key: string; value: string }) => [h.key, h.value])) }, body: '{"eventType":"Test"}' });
+  if (res && !(await res.catch(() => null))?.ok) throw new HttpStatus(400, [{ isWarning: false, errorMessage: 'Unable to connect' }]);
+}
+
 export interface ServarrFake {
   server: FakeServer;
-  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res };
+  state: { tags: Res[]; rootfolders: Res[]; downloadclients: Res[]; notifications: Res[]; delayprofiles: Res[]; qualityprofiles: Res[]; titles: Res[]; applications: Res[]; indexerproxies: Res[]; indexers: Res[]; mm: Res; naming: Res; dcc: Res; ix: Res };
 }
 
 export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKey: string, opts: { qualityProfiles?: string[] } = {}): ServarrFake {
@@ -84,6 +99,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     notifications: [],
     delayprofiles: [{ id: 1, enableUsenet: true, enableTorrent: true, preferredProtocol: 'usenet', usenetDelay: 0, torrentDelay: 0, bypassIfHighestQuality: true, bypassIfAboveCustomFormatScore: false, minimumCustomFormatScore: 0, order: 2147483647, tags: [] }],
     qualityprofiles: [{ id: 1, name: 'Any' }, ...(opts.qualityProfiles ?? []).map((n) => ({ id: id(), name: n }))],
+    titles: [],
     applications: [],
     indexerproxies: [],
     indexers: [],
@@ -95,22 +111,25 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
       kind === 'radarr'
         ? { id: 1, renameMovies: false, replaceIllegalCharacters: true, colonReplacementFormat: 'delete', standardMovieFormat: '{Movie Title} ({Release Year}) {Quality Full}', movieFolderFormat: '{Movie Title} ({Release Year})' }
         : { id: 1, renameEpisodes: false, replaceIllegalCharacters: true, colonReplacementFormat: 0, customColonReplacementFormat: '', multiEpisodeStyle: 0, standardEpisodeFormat: '{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}', dailyEpisodeFormat: '{Series Title} - {Air-Date} - {Episode Title} {Quality Full}', animeEpisodeFormat: '{Series Title} - S{season:00}E{episode:00} - {Episode Title} {Quality Full}', seriesFolderFormat: '{Series Title}', seasonFolderFormat: 'Season {season}', specialsFolderFormat: 'Specials' },
+    ix: { id: 1, minimumAge: 0, maximumSize: 0, retention: 0, rssSyncInterval: kind === 'radarr' ? 30 : 15 },
     dcc: kind === 'radarr' ? { id: 1, downloadClientWorkingFolders: '_UNPACK_|_FAILED_', enableCompletedDownloadHandling: true, checkForFinishedDownloadInterval: 1, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true } : { id: 1, downloadClientWorkingFolders: '_UNPACK_|_FAILED_', enableCompletedDownloadHandling: true, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true },
   };
   s.auth = (r: FakeReq) => r.headers['x-api-key'] === apiKey;
 
   const collection = (path: string, list: Res[], o: { maskFields?: boolean; schema?: () => Res[] | Record<string, unknown>[] } = {}) => {
     s.on('GET', `${v}/${path}`, () => ({ json: list.map((x) => (o.maskFields ? mask(x) : x)) }));
-    s.on('POST', `${v}/${path}`, (r) => {
+    s.on('POST', `${v}/${path}`, async (r) => {
       const item = { ...r.json, id: id() } as Res;
+      await connects(item);
       if (path === 'tag' && list.some((t) => t.label === item.label)) throw new HttpStatus(400, [{ errorMessage: 'tag exists' }]);
       list.push(item);
       return { json: o.maskFields ? mask(item) : item };
     });
     if (spec.ops.some((x) => x.key === `PUT ${v}/${path}/{id}`)) {
-      s.on('PUT', `${v}/${path}/{id}`, (r) => {
+      s.on('PUT', `${v}/${path}/{id}`, async (r) => {
         const i = list.findIndex((x) => String(x.id) === r.params.id);
         if (i < 0) throw new HttpStatus(404);
+        await connects(r.json as Res);
         const next = { ...r.json, id: list[i]!.id } as Res;
         if (next.fields) next.fields = mergeFields(list[i]!.fields, next.fields);
         list[i] = next;
@@ -160,7 +179,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
     state.delayprofiles[i] = { ...r.json, id: state.delayprofiles[i]!.id };
     return { json: state.delayprofiles[i] };
   });
-  const singleton = (path: string, key: 'mm' | 'naming' | 'dcc') => {
+  const singleton = (path: string, key: 'mm' | 'naming' | 'dcc' | 'ix') => {
     s.on('GET', `${v}/${path}`, () => ({ json: state[key] }));
     s.on('PUT', `${v}/${path}/{id}`, (r) => {
       state[key] = { ...state[key], ...r.json, id: state[key].id };
@@ -170,6 +189,14 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
   singleton('config/mediamanagement', 'mm');
   singleton('config/naming', 'naming');
   singleton('config/downloadclient', 'dcc');
+  singleton('config/indexer', 'ix');
   s.on('GET', `${v}/qualityprofile`, () => ({ json: state.qualityprofiles }));
+  const titles = kind === 'radarr' ? 'movie' : 'series';
+  s.on('GET', `${v}/${titles}`, () => ({ json: state.titles }));
+  s.on('PUT', `${v}/${titles}/editor`, (r) => {
+    const ids = (kind === 'radarr' ? r.json.movieIds : r.json.seriesIds) as number[];
+    for (const t of state.titles) if (ids.includes(t.id)) t.qualityProfileId = r.json.qualityProfileId;
+    return { json: state.titles.filter((t) => ids.includes(t.id)) };
+  });
   return { server: s, state };
 }

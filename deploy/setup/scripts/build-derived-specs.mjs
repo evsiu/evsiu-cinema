@@ -216,7 +216,7 @@ out('bazarr', {
       post: {
         requestBody: form({
           type: 'object', minProperties: 1, additionalProperties: false,
-          patternProperties: { '^settings-(general|radarr|sonarr|opensubtitlescom|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$': { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] } },
+          patternProperties: { '^settings-(general|radarr|sonarr|opensubtitlescom|subf2m|auth|subsync|translator|proxy|analytics|backup)-[a-z0-9_]+$': { anyOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }] } },
           properties: { 'languages-enabled': { type: 'array', items: { type: 'string', pattern: '^[a-z]{2,3}$' } }, 'languages-profiles': { type: 'string', 'x-json-content': bazarrProfile }, 'notifications-providers': { type: 'array', items: str } },
         }),
         responses: { 204: { description: 'saved' } },
@@ -257,7 +257,11 @@ out('cleanuparr', {
 // ---------------------------------------------------------------- evsiu Media BFF
 out('evsiu', {
   openapi: '3.0.3',
-  info: info('evsiu Media BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz)'),
-  paths: { '/healthz': { get: { responses: ok() } } },
+  info: info('evsiu Media BFF', 'round 7', 'server/src/app.ts in this repository (GET /healthz, the arr hooks)'),
+  paths: {
+    '/healthz': { get: { responses: ok() } },
+    '/api/hooks/sab/api': { get: { parameters: ['mode', 'output', 'apikey'].map((name) => ({ name, in: 'query', schema: str })), responses: ok() } },
+    '/api/hooks/arr': { post: { requestBody: json({ type: 'object', properties: { eventType: str } }), responses: ok() } },
+  },
 });
 console.log('derived specs written');

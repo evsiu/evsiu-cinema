@@ -160,7 +160,7 @@ export function maintainerrFake(spec: SpecValidator) {
 export function bazarrFake(spec: SpecValidator, apiKey: string) {
   const s = new FakeServer('bazarr', spec);
   const state = {
-    settings: { general: { use_radarr: false, use_sonarr: false, serie_default_enabled: false, serie_default_profile: '', movie_default_enabled: false, movie_default_profile: '', enabled_providers: [] as string[] }, radarr: { ip: '127.0.0.1', port: 7878, base_url: '/', ssl: false, apikey: '' }, sonarr: { ip: '127.0.0.1', port: 8989, base_url: '/', ssl: false, apikey: '' } } as Record<string, Record<string, unknown>>,
+    settings: { general: { use_radarr: false, use_sonarr: false, serie_default_enabled: false, serie_default_profile: '', movie_default_enabled: false, movie_default_profile: '', enabled_providers: [] as string[], adaptive_searching: true }, radarr: { ip: '127.0.0.1', port: 7878, base_url: '/', ssl: false, apikey: '' }, sonarr: { ip: '127.0.0.1', port: 8989, base_url: '/', ssl: false, apikey: '' } } as Record<string, Record<string, unknown>>,
     profiles: [] as any[],
     enabled: [] as string[],
   };
@@ -250,8 +250,12 @@ export function cleanuparrFake(spec: SpecValidator) {
 
 export function evsiuFake(spec: SpecValidator) {
   const s = new FakeServer('evsiu-cinema', spec);
+  /** running: false = not started yet; token: the ARR_WEBHOOK_TOKEN it was started with */
+  const state = { running: true, token: undefined as string | undefined };
   s.on('GET', '/healthz', () => ({ json: { ok: true, mode: 'live' } }));
-  return { server: s };
+  s.on('GET', '/api/hooks/sab/api', () => (state.running ? { json: { version: '4.5.0' } } : { status: 502, json: {} }));
+  s.on('POST', '/api/hooks/arr', (r) => (state.running && (state.token === undefined || r.headers['x-evsiu-hook'] === state.token) ? { json: { ok: true, test: true } } : { status: 401, json: { error: 'bad token' } }));
+  return { server: s, state };
 }
 
 // AltMount v0.3.2: /api/* against its published OpenAPI document, /live + /sabnzbd/api against the derived one.

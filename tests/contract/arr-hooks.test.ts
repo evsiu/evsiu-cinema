@@ -54,6 +54,14 @@ describe('POST /api/hooks/arr', () => {
     expect(other.statusCode).toBe(421);
   });
 
+  it("lets AltMount's API and the app's own NZBs through by the container name too (friends' Radarr and Sonarr call evsiu-cinema:8080)", async () => {
+    const from = { host: 'evsiu-cinema:8080' };
+    const urls = ['/api/hooks/sab/api?mode=version', `/api/hooks/nzb/x.nzb?token=${TOKEN}`, `/api/hooks/nzb-fresh/x.nzb?token=${TOKEN}`, `/api/hooks/nzb-spot/x.nzb?token=${TOKEN}`];
+    for (const url of urls) expect((await app.inject({ method: 'GET', url, headers: from })).statusCode, url).not.toBe(421);
+    for (const url of ['/api/hooks/sab/other', '/api/hooks/nzb-spot/../profiles', '/api/hooks/sab/apiary'])
+      expect((await app.inject({ method: 'GET', url, headers: from })).statusCode, url).toBe(421);
+  });
+
   it('limits the body', async () => {
     const big = { eventType: 'Health', message: 'x'.repeat(200_000) };
     expect((await post(big)).statusCode).toBe(413);

@@ -12,6 +12,7 @@ import { isSportsLive } from '../../../shared/sports-ads';
 import { AIM_REST_MS, AIM_STEP_SEC, aimNeeded, aimUrl } from '../../../shared/seek-aim';
 import { inYourOrder } from '../../../shared/track-order';
 import { SubtitleColumn } from './SubtitleColumn';
+import { languageNotes } from '../../../shared/subs/language-notes';
 import { effectivePrefs, subtitleMode, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
@@ -28,7 +29,7 @@ import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, typ
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
 import type { AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
-import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose } from './subs';
+import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose, type SubsWait } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
@@ -1074,7 +1075,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const [countdown, setCountdown] = useState<number | null>(null);
   const [stillWatching, setStillWatching] = useState(false);
   /** the picked subtitles' first cues are still on their way (a cold stretch of the file): a small "Subtitles loading" note */
-  const [subsWaiting, setSubsWaiting] = useState(false);
+  const [subsWaiting, setSubsWaiting] = useState<SubsWait>(false);
+  /** the translated track whose failure was already said out loud (once per pick, then the pill alone) */
+  const saidUntranslated = useRef(-1);
   /** the last episode (or the last aired one) ended: a card says so and offers something else, instead of the player just closing */
   const [finale, setFinale] = useState(false);
   const isEpisode = !session.live && !session.preview && /^S\d+ · E\d+/.test(session.subtitle ?? '');
@@ -2769,6 +2772,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
 
   /** the lists: your language on top, then English (shared/track-order.ts), never the language last picked */
   const mine = yourLanguage(settings);
+  /** what this copy doesn't carry in your language, said in the lists (shared/subs/language-notes.ts) */
+  const notes = languageNotes(session, mine);
   const subRows = inYourOrder(session.subtitleTracks.filter((t) => !t.dup), mine, true);
   /** audio choices: the session's own list, else whatever tracks the stream itself carries (a live channel with several languages) */
   const audioRows: { index: number; label: string }[] =
@@ -2802,6 +2807,14 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       },
     });
   };
+  /** the picked subtitles are a translation the server couldn't make: said, and asked for again, never shown in the language they came from */
+  const madeSub = session.subtitleTracks.find((t) => t.index === sub && t.translated);
+  const cantTranslate = subsWaiting === 'untranslated' && madeSub ? `Couldn’t translate the subtitles to ${madeSub.label.replace(/ · Translated$/, '')}. Trying again` : null;
+  useEffect(() => {
+    if (!cantTranslate || saidUntranslated.current === sub) return;
+    saidUntranslated.current = sub;
+    toast(cantTranslate, 'err');
+  }, [cantTranslate, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickSub = (index: number) => {
     closeSoon();
     if (index !== -1) lastSub.current = index;
@@ -2816,7 +2829,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     if (sitting.burnFor(session.itemId) !== null) void swapSession({ audioIndex: audio, burn: null }, (e) => toast(`Couldn’t turn off those subtitles — ${e.message || 'try again'}`, 'err'));
   };
   const subtitleColumn = (first: boolean) => (
-    <SubtitleColumn rows={subRows} sub={sub} live={!!session.live} first={first} settings={settings} setSettings={setSettings} onPick={(t) => (t?.format === 'burn-in' ? setBurnAsk(t.index) : pickSub(t ? t.index : -1))} />
+    <SubtitleColumn note={notes.subtitles} rows={subRows} sub={sub} live={!!session.live} first={first} settings={settings} setSettings={setSettings} onPick={(t) => (t?.format === 'burn-in' ? setBurnAsk(t.index) : pickSub(t ? t.index : -1))} />
   );
   /** Make-before-break: the last picture stays on screen (a still of the current frame) until the new stream is playing, so
    *  an audio or quality switch never flashes black. Tainted/blank frames just skip the still. */
@@ -3437,7 +3450,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </span>
           )}
           {wdts && <span className="pill" data-testid="wdts-status">Subtitles on for 15 s</span>}
-          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">Subtitles loading</span>}
+          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">{cantTranslate ?? 'Subtitles loading'}</span>}
         </div>
       </div>
 
@@ -3817,6 +3830,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                   {a.label}
                 </Focusable>
               ))}
+              {notes.audio && <p className="vp-note" data-testid="audio-lang-note">{notes.audio}</p>}
               {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
               <h3>Sound</h3>
               <Focusable className={`vp-opt${fx.dialogue ? ' on' : ''}`} disabled={!fxAvail.ok} selected={fx.dialogue} onEnter={() => fxAvail.ok && setFx({ ...fx, dialogue: !fx.dialogue })}>
@@ -3859,6 +3873,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                 {a.label}
               </Focusable>
             ))}
+            {notes.audio && <p className="vp-note" data-testid="audio-lang-note">{notes.audio}</p>}
             {audioRows.length === 0 && <p className="vp-note">{session.live ? 'This channel has one audio track.' : 'This title has one audio track.'}</p>}
           </div>
           {subtitleColumn(false)}

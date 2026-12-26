@@ -79,7 +79,7 @@ class CueWindowsTests {
     }
 
     @Test
-    fun aLateServerIsAskedAgainAndGivenUpAfterFive() {
+    fun aLateServerIsAskedAgainFiveTimesThenAfterARest() {
         val c = CueWindows("b")
         var now = 0L
         repeat(CueWindows.MAX_TRIES) {
@@ -89,6 +89,8 @@ class CueWindowsTests {
             now += CueWindows.RETRY_MS
         }
         assertEquals(false, 0 in c.wanted(0.0, now))
+        assertEquals(true, 0 in c.wanted(0.0, now + CueWindows.REST_MS))
+        c.failed(0, now + CueWindows.REST_MS)
         c.seeked()
         assertEquals(true, 0 in c.wanted(0.0, now))
     }

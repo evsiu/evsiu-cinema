@@ -73,7 +73,8 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    mem_limit: 2g
+    # a ceiling, not what it takes: below 3 GB its own cache of recent pieces shrinks to almost nothing
+    mem_limit: ${ALTMOUNT_MEM_LIMIT:-3g}
 
   # mounts AltMount's WebDAV at remote/altmount for everyone else
   rclone:
@@ -97,12 +98,14 @@ services:
         source: ${EVSIU_DATA}/remote
         target: /mnt/remote
         bind: { propagation: rshared }
+      # rclone keeps its cache to itself (root, 0700); the loop below lets the app read the notes on what is cached, nothing else
       - ${EVSIU_DATA}/cache/rclone:/cache
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
         mkdir -p /mnt/remote/altmount;
         fusermount3 -uz /mnt/remote/altmount 2>/dev/null || fusermount -uz /mnt/remote/altmount 2>/dev/null || true;
+        (while :; do chmod -R a+rX /cache/vfsMeta 2>/dev/null; sleep 30; done) &
         exec rclone mount usenet: /mnt/remote/altmount
         --allow-other --links --use-cookies
         --uid ${PUID:-1000} --gid ${PGID:-1000} --umask 002
@@ -132,6 +135,8 @@ services:
       # faster play starts and jumps: a thin wrapper around Jellyfin's own ffmpeg (deploy/truenas/jellyfin-ffmpeg/ffmpeg says
       # what it changes). Off without a restart: create the file <data>/config/jellyfin/evsiu-ffmpeg/off
       JELLYFIN_FFMPEG: ${JELLYFIN_FFMPEG:-/evsiu-ffmpeg/ffmpeg}
+    # conversions go to <data>/cache/jellyfin/transcodes (setup sets it); this small memory folder is only for an install whose
+    # setup hasn't run since: 12 minutes of a 4K film are more than 2 GB, and then the conversion stopped
     tmpfs: ["/transcode:size=2g,mode=1777"]
     volumes:
       - ${EVSIU_DATA}/config/jellyfin:/config
@@ -221,7 +226,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
-    mem_limit: 512m
+    mem_limit: 768m
 
   prowlarr:
     <<: *base
@@ -246,7 +251,7 @@ services:
     environment: { TZ: "${TZ:-UTC}", LOG_LEVEL: info }
     mem_limit: 1g
 
-  # quality profiles ("Play now", "Best quality"): run once by install.sh, then daily
+  # quality profiles ("Best available", "Best quality"): run once by install.sh, after each update that changes them, then daily
   recyclarr:
     <<: *base
     image: ghcr.io/recyclarr/recyclarr:${RECYCLARR_TAG:?run ./install.sh}
@@ -313,6 +318,13 @@ services:
       RADARR_API_KEY: ${RADARR_API_KEY}
       SONARR_URL: http://sonarr:8989
       SONARR_API_KEY: ${SONARR_API_KEY}
+      # Radarr and Sonarr tell the app about every grab and import (setup makes the token and the connection), and fetch NZBs the
+      # app has already checked, stored or found on Spotnet from it, at its name on this network
+      ARR_WEBHOOK_TOKEN: ${ARR_WEBHOOK_TOKEN:-}
+      LOCAL_NZB_URL: http://evsiu-cinema:8080
+      # the app starts every film search itself, its checked pick first; seerr = Seerr makes Radarr grab at once, unchecked
+      MOVIE_SEARCH_OWNER: ${MOVIE_SEARCH_OWNER:-app}
+      SEERR_WITHDRAW_ON_CANCEL: ${SEERR_WITHDRAW_ON_CANCEL:-on}
       # Watch replay on finished games (setup writes the key after Sportarr's first start; SPORTS_REPLAY=off hides it)
       SPORTARR_URL: http://sportarr:1867
       SPORTARR_API_KEY: ${SPORTARR_API_KEY:-}
@@ -321,6 +333,14 @@ services:
       PROWLARR_API_KEY: ${PROWLARR_API_KEY}
       ALTMOUNT_URL: http://altmount:8080
       ALTMOUNT_API_KEY: ${ALTMOUNT_API_KEY}
+      # AltMount's own copies of the NZBs (read only): a film fetched before comes back without asking the indexer, and files are
+      # checked against Usenet's own list instead of being read through the stream folder
+      INTEGRITY_NZB_DIR: /altmount/.nzbs
+      # a new file that turns out damaged is hidden and another copy is fetched (on Edison's server since 6 Dec 2026; for friends his
+      # choice of 26 Dec). dry = only noted in the log
+      VERIFY_MODE: ${VERIFY_MODE:-on}
+      VERIFY_GRACE_MIN: ${VERIFY_GRACE_MIN:-60}
+      INDEXER_CAP_RESOLVE: ${INDEXER_CAP_RESOLVE:-525}
       NNTP_HOST: ${USENET_HOST:-}
       NNTP_PORT: ${USENET_PORT:-563}
       NNTP_USER: ${USENET_USER:-}
@@ -348,6 +368,10 @@ services:
       JANITOR_ROOTS: /mnt/media/movies,/mnt/media/tv,/mnt/media/movies-4k,/mnt/media/tv-4k
       WARM_ROOTS: /mnt/remote
       RCLONE_MOUNT_ROOT: /mnt/remote/altmount
+      # which parts of a title are cached already: a start or jump there doesn't wait to find out
+      RCLONE_VFS_META_DIR: /rclone-cache/vfsMeta/usenet
+      # a download to a phone or tablet nobody started leaves after this many days
+      DOWNLOAD_UNSTARTED_DAYS: ${DOWNLOAD_UNSTARTED_DAYS:-30}
       HEADSTORE_DIR: /heads
       HEADSTORE_GB: ${HEADSTORE_GB:-20}
       # the storage plan (install.sh / Settings > Setup > Storage and speed; shared/storage-plan.ts)
@@ -370,6 +394,8 @@ services:
       - ${EVSIU_DATA}/cache/evsiu:/cache
       - ${EVSIU_DATA}/cache/heads:/heads
       - ${EVSIU_DATA}/apk:/apk:ro
+      - ${EVSIU_DATA}/config/altmount:/altmount:ro
+      - ${EVSIU_DATA}/cache/rclone:/rclone-cache:ro
       - *remote
       # the arrs' library (read only): the Ready probe and the library healer check the imported file at the path Sonarr/Radarr
       # report. Without it every fresh copy looked missing and was thrown away (16 Dec 2026).
@@ -458,6 +484,9 @@ services:
     environment:
       EVSIU_ENV: /work/home/.env
       EVSIU_APPDATA: /appdata
+      # this is a friend's own server: deploy/setup/src/home.ts, and the owner's changes are kept (choices.ts)
+      EVSIU_STACK: home
+      ARR_WEBHOOK_TOKEN: ${ARR_WEBHOOK_TOKEN:-}
       # Jellyfin converts video with the graphics this computer has (Intel, AMD, or the processor)
       HWACCEL: ${HWACCEL:-auto}
       PUID: ${PUID:-1000}

@@ -18,7 +18,7 @@ import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
+import { API, SESSION_HEADER, VIEWER_LANG_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
@@ -244,8 +244,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: [...(process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean), ...(cfg.guestUrl ? [cfg.guestUrl] : [])] });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
-    // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
-    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
+    // the arrs call these from their containers, by the app's own container name, and each call carries a secret (the webhook token, or
+    // AltMount's key, which AltMount checks): the host check does not apply to them
+    if (/^\/api\/hooks\/sab\/api(\?|$)/.test(req.url)) return;
+    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb(-fresh|-spot)?\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
     if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
     if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
   });
@@ -262,7 +264,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const origin = req.headers.origin;
       if (!origin || !(cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(origin))) return;
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
-      reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, ${VIEWER_LANG_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
       reply.header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length, x-evsiu-partial, x-evsiu-snapshot, server-timing');
       if (req.method === 'OPTIONS') return reply.code(204).send();
     });
@@ -664,6 +666,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (guestReq(req) && !invited(s.userId)) throw new HttpError(403, 'This profile isn’t available here', undefined, 'guest_only');
     s.lastSeen = now;
     catalog.sessions.touch(s);
+    if (req.headers[VIEWER_LANG_HEADER]) catalog.noteViewerLang(s.userId, req.headers[VIEWER_LANG_HEADER]);
     s.ip = ip(req);
     s.remote = guestReq(req) || networkOf(s.ip, cfg.lanCidrs) !== 'lan';
     if (!lastLive && !liveWarmQueued) { liveWarmQueued = true; setTimeout(() => warmLive(s), 3_000).unref(); }   // first request after a restart (sessions survive it): warm Live too
@@ -2278,7 +2281,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const wholeSrc = fileSrc ?? urlSrc;
       if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
       const win = tw[2] === undefined ? null : Number(tw[2]);
-      const vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      let vtt: string | null;
+      try {
+        vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      } catch (e) {
+        // the translator is down or gave the text back as it was: said as it is, the old language is never shown under this one's name
+        req.log.warn({ from: tr.fromLang, to, why: (e as Error).message }, 'subtitle translation failed');
+        return reply.code(502).send({ error: 'These subtitles couldn’t be translated', code: 'subs_translate_failed' });
+      }
       if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
