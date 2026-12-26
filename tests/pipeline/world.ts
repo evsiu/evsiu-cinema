@@ -36,6 +36,8 @@ export interface ReleaseSpec {
   /** the first article of these archive volumes carries no RAR / 7z signature (a junk upload under an archive name) */
   junkVolumes?: (name: string) => boolean;
   qualityWeight?: number;
+  /** the source the arr parsed (Radarr: "TELESYNC", "WEBDL-1080p") */
+  quality?: { quality?: { name?: string } };
   /** soft/hard rejection texts */
   rejections?: string[];
   /** the arr's custom formats on this release (names only matter) */
@@ -71,6 +73,8 @@ export class World {
   grabbed: { guid: string; via: 'release' | 'push'; at: number; itemId?: number }[] = [];
   blocklist: { sourceTitle: string; episodeIds?: number[]; movieId?: number; message?: string; date?: string }[] = [];
   history: Record<string, unknown>[] = [];
+  /** what the fake Radarr says about a film (dates); one not listed here has none, so it counts as out */
+  movies = new Map<number, Record<string, unknown>>();
   /** route knobs */
   searchDelayMs = 0;
   searchFails = false;
@@ -126,7 +130,7 @@ export class World {
 
   private row(r: Release) {
     const s = r.spec;
-    return { guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000 + Number(/(\d+)$/.exec(r.guid)?.[1] ?? 0) * 7_340_032, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
+    return { ...(s.quality ? { quality: s.quality } : {}), guid: r.guid, indexerId: r.indexerId, indexer: s.indexer ?? 'NZBgeek', title: r.title, size: s.size ?? 1_500_000_000 + Number(/(\d+)$/.exec(r.guid)?.[1] ?? 0) * 7_340_032, protocol: s.protocol ?? 'usenet', approved: s.approved ?? !s.rejected, rejected: s.rejected ?? false, downloadAllowed: true, rejections: s.rejections ?? (s.rejected ? ['Quality not wanted'] : []), releaseGroup: s.group ?? null, fullSeason: s.fullSeason ?? false, qualityWeight: s.qualityWeight ?? 10, downloadUrl: r.dl, publishDate: new Date(Date.now() - (s.ageHours ?? 5) * 3_600_000).toISOString(), ageHours: s.ageHours ?? 5, ...(s.customFormats ? { customFormats: s.customFormats } : {}) };
   }
 
   fetchImpl = (async (url: string, init?: { method?: string; body?: string; headers?: Record<string, string> }) => {
@@ -135,6 +139,8 @@ export class World {
     const body = init?.body ? JSON.parse(init.body) : undefined;
     this.calls.push({ at: this.now(), method, path: u.pathname, query: u.search, body, host: u.host });
     const json = (j: unknown, status = 200) => new Response(JSON.stringify(j), { status });
+    const film = /\/api\/v3\/movie\/(\d+)$/.exec(new URL(url).pathname);
+    if (film) return new Response(JSON.stringify({ id: Number(film[1]), monitored: true, hasFile: false, ...this.movies.get(Number(film[1])) }), { status: 200 });
     if (u.host === 'prowlarr:9696' && /\/download$/.test(u.pathname)) {
       const rel = [...this.releases.values()].find((r) => u.searchParams.get('link') === r.dl.split('link=')[1]!.split('&')[0]);
       this.nzbFetches++;

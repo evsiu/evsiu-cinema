@@ -3,6 +3,7 @@
 // Read-only by default. Secrets are read from env / the arr config.xml / AltMount's config.yaml and never printed.
 import { readFileSync } from 'node:fs';
 import { arrCall } from '../arr/arrhttp';
+import { movieGate, type RadarrMovieDates } from '../../../shared/release-gate';
 import { classifyEntry, blocklistRetryConfigFromEnv, type BlocklistArr, type BlocklistEntry, type HealNoteStore, type ArticleProber, type ProbeResult } from './blocklist-audit';
 import { NntpClient, nntpConfigFromEnv, type NntpConfig } from '../usenet/nntp';
 import { NntpArticleProber, probePolicyFromEnv } from '../usenet/nntp-prober';
@@ -55,8 +56,9 @@ async function listAll(fetchImpl: typeof fetch, a: BlocklistArr): Promise<Blockl
 async function searchAgain(fetchImpl: typeof fetch, a: BlocklistArr, e: BlocklistEntry): Promise<string> {
   if (a.kind === 'radarr') {
     if (!e.movieId) return 'no movie id';
-    const m = await arrCall<{ monitored?: boolean; hasFile?: boolean }>(fetchImpl, a.e, 'GET', `/api/v3/movie/${e.movieId}`);
+    const m = await arrCall<{ monitored?: boolean; hasFile?: boolean } & RadarrMovieDates>(fetchImpl, a.e, 'GET', `/api/v3/movie/${e.movieId}`);
     if (!m.monitored || m.hasFile) return 'un-blocklisted (title not wanted: no search)';
+    if (movieGate(m, Date.now()).unreleased) return 'un-blocklisted (not released yet: no search)';
     await arrCall(fetchImpl, a.e, 'POST', '/api/v3/command', {}, { name: 'MoviesSearch', movieIds: [e.movieId] });
     return 'un-blocklisted + MoviesSearch';
   }

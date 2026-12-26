@@ -9,6 +9,9 @@ import { MONTHS } from './release';
 //   inCinemas / digitalRelease / physicalRelease (ISO dates), status (tba | announced | inCinemas | released | deleted).
 //   Semantics (Radarr MovieService): announced → always available; inCinemas → once inCinemas has passed; released → once a digital or
 //   physical release has passed (without either: 90 days after inCinemas).
+//   Only the last one counts here, whatever the movie's own setting says: a film is out once it is out for HOME viewing. minimumAvailability
+//   is a per-server setting, and Radarr skips its availability check for a search someone asked for, so neither can be relied on
+//   (Edison, 26 Dec 2026: a friend's server loaded a cinema recording of a film still in cinemas).
 // Sonarr EpisodeResource: airDate (the calendar day), airDateUtc, hasFile, monitored. airDateUtc is only that day plus the SERIES' usual air
 //   time, so it is wrong for an episode that drops at another hour (Harry Potter, 25 Dec 2026: out at 3 AM ET, Sonarr said 8 PM ET, which in
 //   UTC is even the next day). The day decides, never the hour, and the day shown is airDate.
@@ -37,6 +40,7 @@ export interface ReleaseGate {
 
 const ms = (s?: string | null): number => (s ? Date.parse(s) || 0 : 0);
 const NINETY_DAYS = 90 * 86_400_000;
+const isoDay = (t: number): string => new Date(t).toISOString().slice(0, 10);
 
 /** "2026-11-20" → "Nov 20, 2026" (UTC; deterministic on server and in the browser) */
 export function formatReleaseDate(iso?: string): string {
@@ -48,33 +52,35 @@ export function formatReleaseDate(iso?: string): string {
 /** the message the Prepare screen shows */
 export const notReleasedMessage = (date?: string): string => (date ? `Not released yet — ${formatReleaseDate(date)}` : 'Not released yet');
 
-/** the day a movie becomes available under its minimumAvailability (undefined: unknown); only future days are interesting to callers */
-function movieAvailableAt(m: RadarrMovieDates): number | undefined {
-  const cinema = ms(m.inCinemas);
-  const web = [ms(m.digitalRelease), ms(m.physicalRelease)].filter(Boolean);
-  const earliestWeb = web.length ? Math.min(...web) : 0;
-  const mode = (m.minimumAvailability ?? 'released').toLowerCase();
-  if (mode === 'announced') return 0;
-  if (mode === 'incinemas') return cinema || earliestWeb || undefined;
-  // 'released'
-  if (earliestWeb) return earliestWeb;
+/** the day a film is out for home viewing: its first digital / disc release, else 90 days after cinemas (undefined: no date known) */
+function homeReleaseAt(home: number[], cinema: number): number | undefined {
+  const known = home.filter(Boolean);
+  if (known.length) return Math.min(...known);
   return cinema ? cinema + NINETY_DAYS : undefined;
 }
 
 export function movieGate(m: RadarrMovieDates | undefined, now: number): ReleaseGate {
   if (!m || m.hasFile) return { unreleased: false };
-  const at = movieAvailableAt(m);
-  // Radarr's own verdict wins when it says "available" (isAvailable true); it says false only for a date still ahead
-  if (m.isAvailable === true) return { unreleased: false };
-  if (m.isAvailable === false) {
-    // the day, when a date ahead is known
-    const ahead = [ms(m.inCinemas), ms(m.digitalRelease), ms(m.physicalRelease), at ?? 0].filter((x) => x > now);
-    const day = at && at > now ? at : ahead.length ? Math.min(...ahead) : undefined;
-    return { unreleased: true, date: day ? new Date(day).toISOString().slice(0, 10) : undefined };
-  }
-  // isAvailable absent (older Radarr / a trimmed row): decide from the dates
-  if (at !== undefined && at > now) return { unreleased: true, date: new Date(at).toISOString().slice(0, 10) };
+  const at = homeReleaseAt([ms(m.digitalRelease), ms(m.physicalRelease)], ms(m.inCinemas));
+  if (at !== undefined && at > now) return { unreleased: true, date: isoDay(at) };
+  // no date says "still ahead", but Radarr does (isAvailable false): believed. Its "available" is not proof (see the top of this file)
+  if (m.isAvailable === false) return { unreleased: true, date: undefined };
+  // no date at all, and Radarr knows the film is not out
+  if (at === undefined && /^(tba|announced|inCinemas)$/i.test(m.status ?? '')) return { unreleased: true, date: undefined };
   return { unreleased: false };
+}
+
+/** TMDB's release list of a film (Seerr's movie detail carries it): type 1-3 cinemas, 4 digital, 5 disc, 6 TV */
+export type TmdbReleases = { results?: { release_dates?: { type?: number; release_date?: string }[] }[] };
+
+/** the same rule from TMDB's dates, for a film Radarr does not know yet. Only a bare date and no list: that date decides */
+export function tmdbHomeGate(releaseDate: string | undefined | null, releases: TmdbReleases | undefined, now: number): ReleaseGate {
+  const rows = (releases?.results ?? []).flatMap((r) => r.release_dates ?? []).filter((x) => ms(x.release_date));
+  if (!rows.length) return tmdbDateGate(releaseDate, now);
+  const of = (min: number, max: number) => rows.filter((x) => (x.type ?? 0) >= min && (x.type ?? 0) <= max).map((x) => ms(x.release_date));
+  const cinemas = of(1, 3);
+  const at = homeReleaseAt(of(4, 6), cinemas.length ? Math.min(...cinemas) : ms(releaseDate));
+  return at !== undefined && at > now ? { unreleased: true, date: isoDay(at) } : { unreleased: false };
 }
 
 export function episodeGate(e: SonarrEpisodeDates | undefined, now: number): ReleaseGate {

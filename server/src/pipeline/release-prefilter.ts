@@ -13,7 +13,8 @@
 // The record is rebuilt from Sonarr's blocklist (the source of truth, GET /api/v3/blocklist) and kept in the state DB (kv 'dead-releases'),
 // bounded to 300 entries. Movies use the same code against Radarr (scope: all movies; PREFILTER_MIN_FAILS_MOVIES, default 3).
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
-import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes } from './release-rank';
+import { bothAudioFirst, dvOnlyRescue, hardcodedSubs, releaseRes, theatreCopy } from './release-rank';
+import { homeGateOf } from '../arr/home-release';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
@@ -600,9 +601,18 @@ export class ReleasePrefilter {
     await this.arrAutoSearch(req);
   }
 
+  /** a film that is not out for home viewing: nothing is searched, pushed or grabbed for it, whoever asks (every install, any Radarr setting) */
+  private async notOutYet(req: PrefilterRequest): Promise<boolean> {
+    if (req.kind !== 'radarr') return false;
+    const g = await homeGateOf(this.fetchImpl, req.e, req.itemId, this.now());
+    if (g.unreleased) this.audit('release.prefilter.not-released', req.label, true, { app: req.app, ...(g.date ? { date: g.date } : {}) });
+    return g.unreleased;
+  }
+
   /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
   private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
     if (req.stillWanted && !(await req.stillWanted())) return;
+    if (await this.notOutYet(req)) return;
     const body = req.kind === 'sonarr' ? { name: 'EpisodeSearch', episodeIds: [req.itemId] } : { name: 'MoviesSearch', movieIds: [req.itemId] };
     await arrCall<unknown>(this.fetchImpl, req.e, 'POST', '/api/v3/command', {}, body, 10_000);
     this.audit('release.prefilter.arr-search', req.label, true, { app: req.app, why: 'ladder found nothing in its window; the arr keeps searching' });
@@ -774,6 +784,12 @@ export class ReleasePrefilter {
       }
     }
     // every way a copy gets here (search, late answer, ladder, resolve-ahead, replacing a bad file) goes through this one place
+    if (req.kind === 'radarr') {
+      const kept = cands.filter((c) => !theatreCopy({ title: c.title }));
+      if (kept.length < cands.length) this.audit('release.prefilter.theatre-copy', req.label, true, { app: req.app, dropped: cands.length - kept.length });
+      if (!kept.length) return { lastErr: 'only cinema recordings' };
+      cands = order = kept;
+    }
     if (req.bothAudio) cands = await bothAudioFirst(this.d.ranker, req.kind, cands, req.lang);
     if (tri) {
       // copies from an indexer that is refusing NZB downloads right now (its cap: Usenet-Crawler 429, 12 Dec 2026) go last: the window spends
@@ -855,6 +871,7 @@ export class ReleasePrefilter {
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
     const r0 = { ...req, consumer: req.consumer ?? 'heal', noRetryMark: true } as PrefilterRequest;
     try {
+      if (await this.notOutYet(req)) return { handled: true, via: 'none', reason: 'not released yet' };
       if (tri) {
         const blocklisted = await this.refresh(r0, true).catch(() => new Set<string>());
         const cands = tri.book.get(itemKey).filter((c) => !blocklisted.has(c.title.toLowerCase()) && !this.grabbedBefore(itemKey, { guid: c.guid, title: c.title, size: c.size }) && tri.verdictOf(c.sig)?.verdict !== 'dead');
@@ -907,6 +924,7 @@ export class ReleasePrefilter {
     };
     if (!this.enabled) return { handled: false, action: 'skipped', reason: 'RELEASE_PREFILTER=off' };
     try {
+      if (await this.notOutYet(req)) return { ...skip('skipped', 'not released yet'), handled: true };
       const blocklisted = await this.refresh(req);
       const scope = this.scopeOf(req);
       const ledger = this.d.ledger?.enabled ? this.d.ledger : undefined;
@@ -992,6 +1010,10 @@ export class ReleasePrefilter {
         return skip('fallback', `interactive search failed: ${String(err).slice(0, 100)}`, { searchMs: this.now() - searchT0 });
       }
       const searchMs = this.now() - searchT0;
+      // cinema recordings leave here, where the arr's own name for the source (CAM, TELESYNC) is still known: a title alone may not say it
+      const noTheatre = (rows: ArrRelease[]): ArrRelease[] => (req.kind === 'radarr' ? rows.filter((r) => !theatreCopy(r)) : rows);
+      list = noTheatre(list);
+      lateArr = lateArr?.then(noTheatre);
       // hits found through Prowlarr never saw the quality profile: put them in the arr's own order (release-rank.ts) before anything is chosen
       const ranker = this.d.ranker?.enabled ? this.d.ranker : undefined;
       let langPromoted: string | undefined;

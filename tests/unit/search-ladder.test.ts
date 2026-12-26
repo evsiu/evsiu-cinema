@@ -4,6 +4,7 @@ import { HedgedSearch, hedgeConfigFromEnv } from '../../server/src/pipeline/hedg
 import { DeadReleaseMemory, ReleasePrefilter, prefilterConfigFromEnv, type PrefilterOutcome, type PrefilterRequest } from '../../server/src/pipeline/release-prefilter';
 import { NotFoundBook, SearchLadder, ladderConfigFromEnv, softRejection } from '../../server/src/pipeline/search-ladder';
 import { SharedIndexerBudget } from '../../server/src/pipeline/indexer-budget';
+import { theatreCopy } from '../../server/src/pipeline/release-rank';
 import { PROWLARR, SONARR, RADARR, World } from '../pipeline/world';
 
 let w: World;
@@ -159,6 +160,29 @@ describe('known low-quality groups (12 Dec 2026, Clayface)', () => {
   });
 });
 
+describe('a film still in cinemas (26 Dec 2026)', () => {
+  const soon = () => new Date(Date.now() - 8 * 86_400_000).toISOString();
+  it('nothing is searched or grabbed, whatever Radarr\'s own availability setting says; not by its automatic search either', async () => {
+    for (const minimumAvailability of ['announced', 'inCinemas', 'released']) {
+      w.movies.set(55, { minimumAvailability, isAvailable: true, inCinemas: soon() });
+      w.add(55, { title: 'Old.Film.2019.2160p.WEB-DL-GRP' });
+      const { pf } = build();
+      expect(await pf.searchAndGrab(MOVIE)).toMatchObject({ handled: true, action: 'skipped', reason: 'not released yet' });
+      await pf.autoSearch(MOVIE);
+      expect(await pf.replaceNext(MOVIE)).toMatchObject({ handled: true, via: 'none' });
+    }
+    expect(w.grabbed).toHaveLength(0);
+    expect(w.prowlarrSearches).toHaveLength(0);
+    expect(w.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+  it('the same film is fetched once its home release has come', async () => {
+    w.movies.set(55, { minimumAvailability: 'released', inCinemas: soon(), digitalRelease: soon() });
+    const r = w.add(55, { title: 'Old.Film.2019.2160p.WEB-DL-GRP' });
+    expect((await build().pf.searchAndGrab(MOVIE)).action).toBe('grabbed');
+    expect(w.grabbed.map((g) => g.guid)).toEqual([r.guid]);
+  });
+});
+
 describe('best available (12 Dec 2026, Edison: an old film that only exists in bad quality)', () => {
   const NW = (q: string) => [`${q} is not wanted in profile`];
   it('only DVD / 720p copies: the 720p one is checked live and grabbed, flagged lowerQuality', async () => {
@@ -168,6 +192,25 @@ describe('best available (12 Dec 2026, Edison: an old film that only exists in b
     const out = await pf.searchAndGrab(MOVIE);
     expect(out).toMatchObject({ action: 'grabbed', lowerQuality: true, rungs: expect.arrayContaining(['best-available']) });
     expect(w.grabbed.map((g) => g.guid)).toEqual([hd.guid]);
+  });
+
+  it('never a cinema recording or a screener, by Radarr\'s source name or by the tag in the title (Doomsday, 26 Dec 2026)', async () => {
+    for (const [title, q] of [['Old.Film.2019.1080p.TELESYNC.x264-X', 'TELESYNC'], ['Old.Film.2019.1080p.x264-X', 'CAM'], ['Old.Film.2019.1080p.HDTS.x264-X', 'WEBDL-1080p'], ['Old.Film.2019.DVDSCR.x264-X', 'DVDSCR']] as const) w.add(55, { arrOnly: true, title, quality: { quality: { name: q } }, rejected: true, rejections: NW(q) });
+    const out = await build().pf.searchAndGrab(MOVIE);
+    expect(out.action).toBe('not-found');
+    expect(w.grabbed).toHaveLength(0);
+    expect(w.calls.some((c) => c.method === 'POST' && /release/.test(c.path))).toBe(false);
+  });
+
+  it('not even one the arr itself accepts', async () => {
+    w.add(55, { title: 'Old.Film.2019.2160p.HDCAM.x265-X' });
+    await build().pf.searchAndGrab(MOVIE);
+    expect(w.grabbed).toHaveLength(0);
+  });
+
+  it('films whose own name is one of the short tags are not mistaken for one', () => {
+    for (const title of ['Cam.2018.1080p.NF.WEB-DL.DDP5.1.x264-NTG', 'TS.2019.2160p.WEB-DL-GRP', '1917.2019.2160p.UHD.BluRay-GRP', 'Cam 1080p WEB-DL']) expect(theatreCopy({ title }), title).toBe(false);
+    for (const title of ['Cam.2018.1080p.HDTS.x264-X', 'A Film (2026) 1080p TELESYNC', 'A.Film.2026.TS.x264-X', 'A.Film.2026.HQ.CAM-X']) expect(theatreCopy({ title }), title).toBe(true);
   });
 
   it('a dead 720p is skipped for the live DVD copy; a live allowed 1080p always wins', async () => {

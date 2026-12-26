@@ -714,6 +714,24 @@ export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => 
  * (or "taken down" once the few allowed copies were gone). A copy refused for its quality alone may be taken, but only as the ladder's last
  * rung (nothing allowed is alive) and never a disc image, an upscale or a known low-quality group. Highest resolution first.
  */
+/** filmed in a cinema, or a leaked pre-release screener: Radarr's own source names, and the tags such copies carry */
+const THEATRE_QUALITY = /^(CAM|TELESYNC|TELECINE|WORKPRINT|DVDSCR|REGIONAL)$/i;
+const THEATRE_TAG = /\b(HD|HQ)?CAM(RIP)?\b|\b(HD)?TS(RIP)?\b|TELESYNC|\b(HD)?TC\b|TELECINE|\b(DVD|BD|WEB)?SCR(EENER)?\b|\bPDVD\b|\bPREDVD(RIP)?\b|\bWORKPRINT\b/i;
+/** tags no film is called, so they count anywhere in a name */
+const THEATRE_SURE = /\b(HD|HQ)CAM(RIP)?\b|\bCAMRIP\b|\bHDTS\b|TELESYNC|TELECINE|\bDVDSCR\b/i;
+
+/**
+ * A copy of a film recorded in a cinema (or a screener): never fetched, not even as the last resort. The short tags (CAM, TS, TC, SCR) only
+ * count after the year, because films are called that too ("Cam", 2018).
+ */
+export function theatreCopy(r: Pick<ArrRelease, 'title' | 'quality'>): boolean {
+  if (THEATRE_QUALITY.test(r.quality?.quality?.name ?? '')) return true;
+  const t = (r.title ?? '').replace(/[._()[\]-]/g, ' ');
+  if (THEATRE_SURE.test(t)) return true;
+  const year = [...t.matchAll(/\b(?:19|20)\d\d\b/g)].pop();
+  return !!year && THEATRE_TAG.test(t.slice(year.index + 4));
+}
+
 export function bestAvailable(r: ArrRelease): boolean {
   if (r.rejected !== true || r.downloadAllowed === false) return false;
   if (String(r.protocol ?? 'usenet').toLowerCase() !== 'usenet') return false;
@@ -724,6 +742,7 @@ export function bestAvailable(r: ArrRelease): boolean {
   const q = r.quality?.quality?.name ?? '';
   const t = r.title ?? '';
   if (/BR-?DISK|DVD-?R\b|Raw-HD|Unknown/i.test(q) || /\b(DVD[59]|ISO|VIDEO_TS|BDMV|COMPLETE[ .]BLU-?RAY|DVDR)\b/i.test(t)) return false;
+  if (theatreCopy(r)) return false;
   if (/upscal|\bAI[ .-]?(enhanced|upscale)|\b(HC|HARDSUB)\b/i.test(t)) return false;
   return true;
 }

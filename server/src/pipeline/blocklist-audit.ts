@@ -25,6 +25,7 @@
 // Hard facts that are never overridden: the healer's own manual failures for corruption / malware / degraded files, and arr messages about
 // passwords, viruses, executables, samples. A manual failure our healer made for a TIMEOUT is re-verifiable (heal notes, see HealNoteStore).
 import { arrCall } from '../arr/arrhttp';
+import { releasedMovieIds } from '../arr/home-release';
 import { envMode, envNumber } from '../envparse';
 import type { ArrEndpoint } from '../arr/arrstatus';
 import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget';
@@ -393,6 +394,7 @@ export class BlocklistAuditor {
     }
     // the Researcher spaces its own searches 10 minutes apart; one un-blocklist is already rate limited, so ask the arr directly when it declined
     if (outcome === 'off' || outcome === 'error' || outcome === 'rate-limited' || outcome === 'unknown') {
+      if (a.kind === 'radarr' && !(w.ids = await releasedMovieIds(this.fetchImpl, a.e, w.ids)).length) return 'not-released';
       // this direct search bypasses the Researcher's own spacing, so it must be paid from the shared indexer budget
       const t = (this.d.budget ?? sharedIndexerBudget()).take('audit');
       if (!t.ok) {
