@@ -16,6 +16,11 @@ object SubtitleMenu {
     /** a track's name without the file format: it says nothing to a viewer */
     fun name(t: TrackSpec): String = t.label.replace(FORMAT, "").trim().ifEmpty { t.label.ifEmpty { t.language } }
 
+    private const val MADE = " · Translated"
+
+    /** the language a translated track (shared/subs/translated.ts) was made into; null for the copy's own tracks */
+    fun madeInto(t: TrackSpec): String? = if (t.label.endsWith(MADE)) t.label.removeSuffix(MADE) else null
+
     /** `rows`: what this stream can show. A web build that sends no `group` gets the one flat list, as before */
     fun split(rows: List<TrackSpec>): Lists {
         fun rank(t: TrackSpec) = (if (PARTIAL.containsMatchIn(t.label)) 2 else 0) + (if (t.format == "burn-in") 1 else 0)

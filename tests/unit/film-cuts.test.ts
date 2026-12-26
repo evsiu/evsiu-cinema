@@ -155,6 +155,18 @@ describe('Play on another version', () => {
     expect([...r.copies.all(), ...r.known.all()].map((x) => x.value).join(), 'links carry a key: never stored').not.toContain('http');
   });
 
+  it('a French copy of a Japanese film comes after one with subtitles for the viewer, and is still taken when it is the only one', async () => {
+    const french = 'Film.2001.EXTENDED.MULTi.2160p.BluRay-FR';
+    const take = async (hits: string[]) => {
+      const r = rig({ hits });
+      r.cuts.want({ ...film, market: { original: 'ja', yours: ['en'] } }, 'extended');
+      await r.settle(r.cuts, 'extended');
+      return r.sent;
+    };
+    expect(await take([french, 'Film.2001.EXTENDED.1080p.BluRay-C'])).toEqual(['Film.2001.EXTENDED.1080p.BluRay-C']);
+    expect(await take([french])).toEqual([french]);
+  });
+
   it('a broken copy is removed and the next one tried', async () => {
     const r = rig({ hits: LOTR, broken: /2160p/ });
     r.cuts.want(film, 'extended');
