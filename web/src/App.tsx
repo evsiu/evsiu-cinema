@@ -324,7 +324,7 @@ function Shell() {
       )}
       {!bare && <TabBar />}
       {!bare && <RouteBack />}
-      {!bare && <OfflineLine />}
+      {(!bare || loc.pathname.startsWith('/profiles')) && <OfflineLine serverOnly={bare} />}
       {!bare && <PageBackdrop />}
       {!bare && <TilePreviewLayer />}
       <div className="sidebar-scrim" aria-hidden="true" onClick={() => sidebar.close()} />

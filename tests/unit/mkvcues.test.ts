@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { byteAtSec, readCueIndex } from '../../server/src/playback/mkvcues';
+import { byteAtSec, parseCuePoints, readCueIndex } from '../../server/src/playback/mkvcues';
 import { Warmer } from '../../server/src/playback/warm';
 
 const hasFfmpeg = (() => {
@@ -78,5 +78,16 @@ describe.skipIf(!hasFfmpeg)('mkv cues on a real file', () => {
     expect(Math.abs(linear - want)).toBeGreaterThan(100 * 1024); // the average-bitrate guess misses
     expect(Math.abs(w.playheadByte('p')! - want)).toBeLessThan(4096);
     w.stop('p');
+  });
+});
+
+describe('a damaged index', () => {
+  it('a number that claims a gigantic length is skipped, not counted up to', () => {
+    // CuePoint { CueTime with a claimed length of 2^48 bytes }
+    const time = Buffer.from([0xb3, 0x01, 0x01, 0, 0, 0, 0, 0, 0]);
+    const point = Buffer.concat([Buffer.from([0xbb, 0x80 | time.length]), time]);
+    const t0 = Date.now();
+    expect(parseCuePoints(point, 0, 1_000_000)).toEqual({ t: [], b: [] });
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 });

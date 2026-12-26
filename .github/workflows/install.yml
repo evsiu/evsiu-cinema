@@ -55,6 +55,8 @@ jobs:
           grep -q 'Services connected' /tmp/install.txt
       - name: Is it usable?
         run: sudo tests/install-e2e/check.sh
+      - name: Freeze the app, does it come back by itself?
+        run: sudo tests/install-e2e/freeze.sh
       - name: Paste it again, now with accounts
         run: sudo tests/install-e2e/rerun.sh
       - name: Still usable after a restart of Docker
@@ -159,8 +161,30 @@ jobs:
           & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
           wsl -d evsiu -u root --exec bash /mnt/c/check.sh; if ($LASTEXITCODE) { $bad = 1 }
           exit $bad
+      # (the daily run installs the newest release, which only has this once it ships)
+      - name: Freeze the app, does it come back by itself?
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: |
+          (Get-Content -Raw tests/install-e2e/freeze.sh) -replace "`r", '' | Set-Content -NoNewline -Encoding ASCII C:\freeze.sh
+          wsl -d evsiu -u root --exec bash /mnt/c/freeze.sh
+          exit $LASTEXITCODE
+      # every thread of the app stopped, so it can't help itself, and a port that leads nowhere: the "evsiu Media" task's business
+      - name: Gets going again when the app hangs, and when the port points at an old address
+        run: |
+          $log = "$env:ProgramData\evsiu\keep-running.log"
+          netsh interface portproxy set v4tov4 listenaddress=0.0.0.0 listenport=8095 connectaddress=10.99.99.99 connectport=8095
+          Start-Sleep 150
+          & tests/install-e2e/windows.ps1; $bad = $LASTEXITCODE
+          wsl -d evsiu -u root --exec docker exec evsiu-cinema sh -c 'kill -STOP $(pidof node)'
+          $until = (Get-Date).AddMinutes(16)
+          do { Start-Sleep 30; $done = (Test-Path $log) -and (Select-String -Quiet -Path $log -Pattern 'answers again') } until ($done -or (Get-Date) -gt $until)
+          Start-Sleep 60
+          if (Test-Path $log) { Get-Content $log } else { 'no log'; $bad = 1 }
+          & tests/install-e2e/windows.ps1; if ($LASTEXITCODE) { $bad = 1 }
+          exit $bad
       - if: failure()
         run: |
           Get-ScheduledTask 'evsiu Media' | Get-ScheduledTaskInfo
           netsh interface portproxy show all
+          Get-Content "$env:ProgramData\evsiu\keep-running.log" -ErrorAction SilentlyContinue
           wsl -d evsiu -u root --exec sh -c 'ip -4 -o addr; docker ps -a'

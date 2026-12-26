@@ -41,6 +41,8 @@ function readSize(buf: Buffer, at: number): [number, number] | null {
 }
 
 function uint(buf: Buffer, at: number, len: number): number {
+  // a number is at most 8 bytes: a damaged file can claim any length, and counting up to it never ended
+  if (len > 8 || at + len > buf.length) return -1;
   let v = 0;
   for (let i = 0; i < len; i++) v = v * 256 + buf[at + i];
   return v;
@@ -114,7 +116,7 @@ export async function readCueIndex(read: ReadBytes, sizeBytes: number, maxCuesBy
         if (target === ID.CUES && pos >= 0) cuesAt = segStart + pos;
       }
     } else if (id === ID.INFO) {
-      for (const [iid, idata, isize] of children(head, data, data + size)) if (iid === ID.SCALE) scaleNs = uint(head, idata, isize) || scaleNs;
+      for (const [iid, idata, isize] of children(head, data, data + size)) if (iid === ID.SCALE) scaleNs = Math.max(0, uint(head, idata, isize)) || scaleNs;
     } else if (id === 0x1f43b675) break; // the first Cluster: the header is over
   }
   if (cuesAt < 0 || cuesAt >= sizeBytes) return null;

@@ -89,6 +89,15 @@ test('tizen: the installed app runs the server’s own version, and its own copy
   expect(await apps()).toHaveLength(1);
   await page.unroute(start);
 
+  // a server that hangs (it takes every connection and never answers): the packaged copy says so, then opens once it is back
+  let hung = true;
+  await page.route(`${baseURL}/**`, (r) => (hung ? undefined : r.continue()));
+  await page.reload({ waitUntil: 'commit' });
+  await expect(page.getByTestId('server-silent')).toBeVisible({ timeout: 40_000 });
+  hung = false;
+  await expect(page.getByTestId('profile-edison')).toBeVisible({ timeout: 25_000 });
+  await page.unroute(`${baseURL}/**`);
+
   // the server went away between start.js and the app: the packaged copy
   await page.route(/\/tv\/samsung\/assets\/app-/, (r) => r.abort());
   await page.reload();
