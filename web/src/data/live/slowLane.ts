@@ -2,7 +2,9 @@
 // seconds while their sources answer, so six of them at once left none: the address changed and the old page stayed up, or the new one sat on
 // its spinner (24 Dec 2026, the live app after opening all leagues). These requests now share four; two are always free for the page being
 // opened. The newest goes first: it belongs to the page on screen. Over https (HTTP/2) there is no such limit and nothing waits here.
-const SLOW = /^\/api\/(sports|preview|yt)(\/|$|\?)/;
+// The Sports page's own list (/api/sports, one request) is not among them: asked for again after "slow down" or a restart, it stood behind four
+// slow scoreboards and the whole page stayed grey (26 Dec 2026).
+const SLOW = /^\/api\/(sports\/|(preview|yt)(\/|$|\?))/;
 export const isSlow = (path: string): boolean => SLOW.test(path);
 
 export class Lane {

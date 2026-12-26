@@ -11,6 +11,8 @@ async function open(page: Page, odd: (t: Record<string, unknown>) => Record<stri
   await page.goto(url);
   await expect(page.getByTestId('title-page')).toBeVisible();
 }
+// (the player and the page may still be reading a title when a test ends)
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 const film = (x: Record<string, unknown>) => (t: Record<string, unknown>) => ({ ...t, availability: { state: 'ondemand' }, unreleased: undefined, ...x });
 const FILM = '/title/movie/tmdb-movie-900001';
 const SHOW = '/title/show/tmdb-tv-900101';
