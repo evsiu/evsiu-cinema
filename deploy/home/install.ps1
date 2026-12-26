@@ -4,14 +4,17 @@
 #
 # The server needs Linux, so this adds Windows' own Linux (WSL) with one small system called "evsiu", and runs the normal
 # installer (install.sh) in it. Then it does what Windows needs on top: other devices at home can reach the app, and it starts
-# again when you sign in to Windows. Paste the same line again any time: it keeps your keys and data.
+# again when you sign in to Windows. Paste the same line again any time: it keeps your keys and data, and it can move
+# everything to another drive.
 # Remove it: SELF-HOSTING.md, "On a Windows PC". Plain ASCII, and works in the PowerShell 5.1 every Windows has.
 
 function Install-EvsiuMedia {
   $ErrorActionPreference = 'Stop'
   $name = 'evsiu'
   $base = if ($env:EVSIU_INSTALL_BASE) { $env:EVSIU_INSTALL_BASE } else { 'https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home' }
+  $moved = $false
   $yes = [bool]$env:EVSIU_YES          # take every suggested answer (used by the automatic test)
+  $task_ = 'evsiu Media'
   $home_ = Join-Path $env:ProgramData 'evsiu'
   $env:WSL_UTF8 = '1'                  # wsl.exe writes UTF-16 otherwise
 
@@ -20,6 +23,79 @@ function Install-EvsiuMedia {
   function Note($t) { Write-Host '  !   ' -ForegroundColor Yellow -NoNewline; Write-Host $t }
   # wsl.exe, quietly: its exit code in $script:wslExit, its words returned
   function Wsl-Quiet { $ErrorActionPreference = 'Continue'; $o = (& wsl.exe @args 2>&1 | Out-String); $script:wslExit = $LASTEXITCODE; $o }
+
+  # the drives it can live on: built-in or USB disks in Windows' own format (Linux's disk is one big file on it)
+  function Get-Drives {
+    foreach ($v in @(Get-Volume | Where-Object { $_.DriveLetter -and "$($_.DriveType)" -eq 'Fixed' -and "$($_.FileSystemType)" -in 'NTFS', 'ReFS' } | Sort-Object DriveLetter)) {
+      $bus = try { "$((Get-Partition -DriveLetter $v.DriveLetter -ErrorAction Stop | Get-Disk -ErrorAction Stop).BusType)" } catch { '' }
+      [pscustomobject]@{ Letter = "$($v.DriveLetter)".ToUpper(); Free = [math]::Floor($v.SizeRemaining / 1GB); Usb = $bus -eq 'USB' }
+    }
+  }
+  # Windows' own drive when it has the room (it is usually the fast one), else the built-in drive with the most
+  function Get-Suggested($drives) {
+    $c = $drives | Where-Object { $_.Letter -eq $sys }
+    if ($c -and $c.Free -ge 100) { return $sys }
+    $d = @($drives | Where-Object { -not $_.Usb }) + @($c) | Where-Object { $_ } | Sort-Object Free -Descending | Select-Object -First 1
+    if ($d) { $d.Letter } else { $drives[0].Letter }
+  }
+  function Read-Drive($drives, $default, $question) {
+    if ($env:EVSIU_DRIVE) {
+      $a = $env:EVSIU_DRIVE.Substring(0, 1).ToUpper()
+      if (@($drives | ForEach-Object { $_.Letter }) -notcontains $a) { throw "It can't live on ${a}: (it needs a disk in this PC, formatted as NTFS, with enough free space)." }
+      return $a
+    }
+    if ($yes -or @($drives).Count -lt 2) { return $default }
+    Write-Host ''
+    foreach ($d in $drives) { Write-Host "    $($d.Letter):  $($d.Free) GB free$(if ($d.Usb) { ' (USB: it has to stay plugged in)' })" }
+    while ($true) {
+      $a = ("$(Read-Host "  $question [$default]")".Trim() -replace '[:\\/]+$', '').ToUpper()
+      if (-not $a) { return $default }
+      if (@($drives | ForEach-Object { $_.Letter }) -contains $a) { return $a }
+      Note "Type one of these letters: $(($drives | ForEach-Object { $_.Letter }) -join ', ')"
+    }
+  }
+  # where its Linux is now ($null: not here yet)
+  function Get-Place {
+    $k = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.PSObject.Properties['DistributionName'] -and $_.DistributionName -eq $name } | Select-Object -First 1
+    if (-not $k) { return $null }
+    $dir = $k.BasePath -replace '^\\\\\?\\', ''
+    $file = if ($k.PSObject.Properties['VhdFileName'] -and $k.VhdFileName) { $k.VhdFileName } else { 'ext4.vhdx' }
+    $f = Get-Item -LiteralPath (Join-Path $dir $file) -ErrorAction SilentlyContinue
+    [pscustomobject]@{ Letter = $dir.Substring(0, 1).ToUpper(); Size = $(if ($f) { [math]::Ceiling($f.Length / 1GB) } else { 0 }) }
+  }
+  # an empty folder for it on that drive, for you and administrators only (it holds your keys)
+  function New-Place($letter) {
+    foreach ($n in 'evsiu', 'evsiu-2', 'evsiu-3', 'evsiu-4') {
+      $dir = "${letter}:\$n"
+      if ((Test-Path -LiteralPath $dir) -and (Get-ChildItem -LiteralPath $dir -Force | Select-Object -First 1)) { continue }
+      New-Item -ItemType Directory -Force $dir | Out-Null
+      & icacls.exe $dir /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' "*$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value):(OI)(CI)F" | Out-Null
+      return $dir
+    }
+    throw "${letter}:\evsiu already has something in it. Move that away, then paste the line again."
+  }
+  function Move-Linux($letter, $place) {
+    $to = New-Place $letter
+    Say "Moving it from $($place.Letter): to ${letter}: ($($place.Size) GB)"
+    Write-Host '  This can take a while. Keep this window open and the PC awake.'
+    Stop-ScheduledTask -TaskName $task_ -ErrorAction SilentlyContinue   # it would start Linux again
+    Start-Sleep 3
+    $null = Wsl-Quiet -d $name -u root --exec sh -c 'systemctl stop docker.socket docker; sync'
+    $null = Wsl-Quiet --terminate $name
+    Start-Sleep 5
+    $o = Wsl-Quiet --manage $name --move $to
+    if ($script:wslExit -ne 0) {
+      # its disk can stay held until all of WSL stops
+      $null = Wsl-Quiet --shutdown
+      Start-Sleep 10
+      $o = Wsl-Quiet --manage $name --move $to
+    }
+    if ($script:wslExit -ne 0) {
+      Start-ScheduledTask -TaskName $task_ -ErrorAction SilentlyContinue
+      throw "Windows couldn't move it: $($o.Trim())`nIt is still on $($place.Letter): and nothing is lost. Run  wsl --update , restart Windows, then paste the line again."
+    }
+    Ok "It lives in $to now"
+  }
 
   # ---- administrator (the Linux part, the firewall and the start-up task need it)
   $me = New-Object Security.Principal.WindowsPrincipal ([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -40,11 +116,18 @@ function Install-EvsiuMedia {
   if (-not $pc.HypervisorPresent -and -not $virt) {
     throw "Virtualization is switched off on this PC, and Linux needs it. Turn it on in the PC's BIOS/UEFI settings (often called Intel VT-x, AMD-V or SVM; https://aka.ms/enablevirtualization shows how), then paste the line again."
   }
-  $free = [math]::Floor((Get-PSDrive ($env:SystemDrive[0])).Free / 1GB)
-  if ($free -lt 25) { throw "Only $free GB free on $env:SystemDrive. It needs at least 25 GB (100 GB is comfortable). Free some space, then paste the line again." }
+  $sys = "$($env:SystemDrive[0])".ToUpper()
+  $drives = @(Get-Drives)
+  $place = Get-Place
+  $free = ($drives | Measure-Object Free -Maximum).Maximum
+  if (-not $place) {   # already here: the drive can be full, moving it is the way out
+    if (-not $free -or $free -lt 25) { throw "Only $([int]$free) GB free on this PC's drives. It needs at least 25 GB (100 GB is comfortable). Free some space, then paste the line again." }
+    $c = $drives | Where-Object { $_.Letter -eq $sys }
+    if ($c -and $c.Free -lt 5) { throw "Only $($c.Free) GB free on ${sys}:. Windows itself needs about 5 GB there to add Linux, also when the rest goes on another drive. Free some space, then paste the line again." }
+  }
   $ram = [math]::Round($pc.TotalPhysicalMemory / 1GB)
   if ($ram -lt 15) { Note "$ram GB of memory: Windows gives Linux half of it. 16 GB or more is comfortable." }
-  Ok "$free GB free, $ram GB memory"
+  Ok "$(($drives | ForEach-Object { "$($_.Letter): $($_.Free) GB free" }) -join ', '), $ram GB memory"
 
   # ---- Windows' own Linux
   Say 'Getting Linux ready (WSL, a part of Windows)'
@@ -63,13 +146,25 @@ function Install-EvsiuMedia {
   }
   $have = (Wsl-Quiet --list --quiet) -split "`r?`n" | ForEach-Object { $_.Trim() }
   if ($have -notcontains $name) {
-    Write-Host '  Downloading a small Ubuntu for it...'
-    $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch
-    if ($script:wslExit -ne 0) { $null = Wsl-Quiet --update; $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch }
+    $fit = @($drives | Where-Object { $_.Free -ge 25 })
+    $letter = Read-Drive $fit (Get-Suggested $fit) 'Which drive should everything go on?'
+    $where = @()
+    if ($letter -ne $sys) { $where = @('--location', (New-Place $letter)) }
+    Write-Host "  Downloading a small Ubuntu for it, onto ${letter}:..."
+    $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where
+    if ($script:wslExit -ne 0) { $null = Wsl-Quiet --update; $o = Wsl-Quiet --install -d Ubuntu-24.04 --name $name --no-launch @where }
     if ($script:wslExit -ne 0) { throw "Couldn't add Linux: $($o.Trim())`nRestart Windows, then paste the line again." }
+  } elseif ($place) {
+    # already here: it can move to another drive that has the room, with everything in it
+    $fit = @($drives | Where-Object { $_.Letter -eq $place.Letter -or $_.Free -ge $place.Size + 10 })
+    $letter = Read-Drive $fit $place.Letter "It is on $($place.Letter): and takes $($place.Size) GB. Enter keeps it there, another letter moves it"
+    if ($letter -ne $place.Letter) { Move-Linux $letter $place; $moved = $true }
   }
   $o = Wsl-Quiet -d $name -u root --exec uname -r
   if ($script:wslExit -ne 0) { throw "Linux doesn't start on this PC: $($o.Trim())`nRestart Windows, then paste the line again." }
+  $place = Get-Place
+  # the installer reads this drive's free space (Linux itself only sees a disk that claims 1 TB)
+  if ($place) { $null = Wsl-Quiet -d $name -u root --exec sh -c "echo $($place.Letter.ToLower()) > /etc/evsiu-drive" }
   Ok 'Linux is ready'
 
   # ---- keep it running, and reachable from the other devices at home
@@ -108,7 +203,7 @@ while ($true) {
   $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
   $script_ = Join-Path $home_ 'keep-running.ps1'
   $task = @{
-    TaskName  = 'evsiu Media'
+    TaskName  = $task_
     Action    = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$script_`""
     Trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
     Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
@@ -127,6 +222,12 @@ while ($true) {
   # ---- the normal installer, inside it
   $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -ErrorAction SilentlyContinue | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
   $lan = if ($route) { (Get-NetIPAddress -InterfaceIndex $route.InterfaceIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress } else { 'localhost' }
+  if ($moved -and (Wsl-Quiet -d $name -u root --exec docker ps -aq --filter label=com.docker.compose.project=evsiu).Trim()) {
+    Say "Moved. Everything is as it was: give it a few minutes to start, then open  http://localhost:$port"
+    Write-Host '  To change your answers too, paste the line once more.'
+    Write-Host ''
+    return
+  }
   $inside = @("EVSIU_WINDOWS=$($env:COMPUTERNAME.ToLower())", "EVSIU_HOST_IP=$lan")
   foreach ($k in 'EVSIU_REF', 'EVSIU_GITHUB_TOKEN') { $v = [Environment]::GetEnvironmentVariable($k); if ($v) { $inside += "$k=$v" } }
   # a private copy: the key goes along as a header (named here, filled in inside Linux, so it never shows in a command)
