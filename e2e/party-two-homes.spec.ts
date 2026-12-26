@@ -310,16 +310,19 @@ test('a TV joins without typing: it shows a code, a phone sends the party, and t
   });
   await phone.goto(`/together/pair?c=${code}`);
   await phone.getByTestId('party-pair-link').fill(link);
-  // the link filled the code in: another one typed after it takes its place (the old one stayed, and was sent)
-  await phone.getByTestId('party-pair-code').press('End');
-  await phone.keyboard.insertText('YYYYYY');
-  await expect(phone.getByTestId('party-pair-code')).toHaveValue('YYYYYY');
   // a wrong code is refused and says so
   await phone.getByTestId('party-pair-code').fill('ZZZZZZ');
   await expect(phone.getByTestId('party-pair-send')).toBeEnabled();
   await expect(phone.getByTestId('party-pair-code')).toHaveValue('ZZZZZZ');
   await phone.getByTestId('party-pair-send').click();
   await expect(phone.getByTestId('party-pair-error')).toContainText('No TV');
+  // another code typed beside a full one takes its place, on either side (the old one stayed, and was sent)
+  await phone.getByTestId('party-pair-code').press('End');
+  await phone.keyboard.insertText('YYYYYY');
+  await expect(phone.getByTestId('party-pair-code')).toHaveValue('YYYYYY');
+  await phone.getByTestId('party-pair-code').press('Home');
+  await phone.keyboard.insertText('XXXXXX');
+  await expect(phone.getByTestId('party-pair-code')).toHaveValue('XXXXXX');
   // the TV is listed by name too; send to it
   await phone.getByTestId('party-pair-tv').first().click();
   await expect(phone.getByTestId('party-pair-sent')).toContainText('The Long Meridian');

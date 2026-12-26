@@ -123,7 +123,8 @@ export function PartyPairPage() {
   const [code, setCode] = useState(() => (new URLSearchParams(loc.search).get('c') ?? '').toUpperCase());
   // read on the way down as well (onInputCapture): when the pasted link opens in the very moment of typing, the page redraws between the two
   // halves of the event, the field is put back to the old code, and onChange is never told: the party then went to that old code's TV
-  const typeCode = (v: string) => setCode((was) => typedCode(was, v));
+  // (against the code on screen, not the newest state: both halves of one event must come to the same answer)
+  const typeCode = (v: string) => setCode(typedCode(code, v));
   const [link, setLink] = useState('');
   const [tvs, setTvs] = useState<{ code: string; name: string }[]>([]);
   const [err, setErr] = useState('');
