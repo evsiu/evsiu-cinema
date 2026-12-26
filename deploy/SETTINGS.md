@@ -188,7 +188,7 @@ Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised 
 | `--vfs-cache-max-size 200G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G` | | J | holds whole pre-warmed remuxes for the evening line |
 | `--vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M` | | J | README; fixed chunks match NzbDav's article fetches |
 | `--buffer-size 64M --vfs-read-ahead 256M` | | J | README decision. NzbDav's guide suggests `--buffer-size 0M` to avoid double caching; 64 MB × open files is bounded anonymous memory (~0.5 GB, inside rclone's 2 GB limit) |
-| `--dir-cache-time 30s --poll-interval 0` | | J | new imports appear within 30 s; WebDAV has no change polling |
+| `--dir-cache-time 1s --poll-interval 0` | | J | a new file shows up within a second (at 30 s every fetch could wait 30 s at "Adding it to the library"); WebDAV has no change polling |
 | **`--links`**, **`--use-cookies`** | | F | **required by NzbDav** (symlinks; no re-auth per request — NzbDav setup guide). *Missing from the flags in docs/playback.md; added here* |
 | `--allow-other --uid 568 --gid 568 --umask 002` | | F | other containers (568) must read the mount |
 

@@ -17,6 +17,7 @@ import { arrCall, type ArrQuery } from '../arr/arrhttp';
 import { airsLaterToday } from '../../../shared/release-gate';
 import { sharedReleaseBook } from '../arr/release-book';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
+import type { TmdbPlace } from './episode-order';
 import { isJapaneseAnime } from './release-rank';
 
 export interface SonarrEpisode {
@@ -60,8 +61,16 @@ export interface EpisodeGetConfig {
  * assumption this file has always made) and the (season, episode) match is the only one. For an anime series TMDB often
  * splits or merges seasons differently, so when the exact pair is missing the absolute number (the count of earlier
  * TMDB episodes + this one, supplied by the caller) picks the episode. Specials (season 0) never match by absolute.
+ * When TMDB's numbers run on across seasons (episode-order.ts: Naruto Shippuden S4 is E72-E88) the exact pair is never right, whatever the
+ * show's type: the running number is the absolute one, and without absolute numbers the episode's place in the season decides.
  */
-export function resolveEpisode(eps: SonarrEpisode[], season: number, episode: number, anime: boolean, absolute?: number): SonarrEpisode | undefined {
+export function resolveEpisode(eps: SonarrEpisode[], season: number, episode: number, anime: boolean, place?: TmdbPlace): SonarrEpisode | undefined {
+  const absolute = place?.absolute;
+  if (place?.running) {
+    const at = eps.filter((x) => x.seasonNumber > 0 && x.absoluteEpisodeNumber === absolute);
+    if (at.length) return at.length === 1 ? at[0] : undefined;
+    return eps.find((x) => x.seasonNumber === season && x.episodeNumber === place.inSeason);
+  }
   const exact = eps.find((x) => x.seasonNumber === season && x.episodeNumber === episode);
   if (exact || !anime || !absolute || absolute < 1 || season === 0) return exact;
   const hits = eps.filter((x) => x.seasonNumber > 0 && x.absoluteEpisodeNumber === absolute);
@@ -185,7 +194,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, absolute?: number, opts: { noteKey?: string; audioLang?: string; out?: boolean } = {}): Promise<{ seriesId: number; episodeId: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, place?: TmdbPlace, opts: { noteKey?: string; audioLang?: string; out?: boolean } = {}): Promise<{ seriesId: number; episodeId: number; /** its numbers in Sonarr, and so in the file's name and in Jellyfin */ season: number; episode: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
     if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
@@ -199,12 +208,13 @@ export class EpisodeGetter {
     // a just-added series gets its episode list from Sonarr's refresh a moment later
     for (let i = 0; i < (added ? 12 : 1) && !ep; i++) {
       if (i) await this.sleep(750);
-      ep = (await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId, seasonNumber: season })).find((x) => x.episodeNumber === episode);
+      if (!place?.running) ep = (await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId, seasonNumber: season })).find((x) => x.seasonNumber === season && x.episodeNumber === episode);
       // anime: TMDB's season/episode may not exist in TVDB's order; fall back to the absolute number over the whole series
-      if (!ep && s.seriesType === 'anime' && absolute) ep = resolveEpisode(await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId }), season, episode, true, absolute);
+      if (!ep && place && (place.running || s.seriesType === 'anime')) ep = resolveEpisode(await this.call<SonarrEpisode[]>(e, 'GET', '/api/v3/episode', { seriesId }), season, episode, s.seriesType === 'anime', place);
     }
-    if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode}${absolute && s.seriesType === 'anime' ? ` (absolute ${absolute})` : ''} for this show`), { status: 404 });
-    if (ep.hasFile) return { seriesId, episodeId: ep.id, added, alreadyHad: true, wasMonitored: !!ep.monitored };
+    if (!ep) throw Object.assign(new Error(`Sonarr has no S${season}E${episode}${place && (place.running || s.seriesType === 'anime') ? ` (absolute ${place.absolute})` : ''} for this show`), { status: 404 });
+    const at = { season: ep.seasonNumber, episode: ep.episodeNumber };
+    if (ep.hasFile) return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: true, wasMonitored: !!ep.monitored };
     if (!ep.monitored) await this.call<unknown>(e, 'PUT', '/api/v3/episode/monitor', {}, { episodeIds: [ep.id], monitored: true });
     // the SERIES must be monitored too, or Sonarr refuses every release for it ("[Permanent] Series is not monitored"). Sonarr turns a series
     // added with addOptions.monitor 'none' off by itself during its post-add refresh (9 Dec, Frieren: the known-good release pushed back
@@ -215,13 +225,13 @@ export class EpisodeGetter {
     // (`out`: TMDB's air day has come, or the date can't be trusted: remembered under Sonarr's id for the re-searches)
     if (opts.out) sharedReleaseBook().mark(`ep:${ep.id}`);
     const gate = sharedReleaseBook().episode(ep);
-    if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
+    if (gate.unreleased) return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };
     // already on its way (a whole-show / season request or an earlier Get grabbed it): a second search would only spend indexer queries and,
     // when every result is the release already grabbed, end in a false "not found". The queue row is the arr's own truth; any read error
     // falls through to the normal search.
-    if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
+    if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
     const pre = await this.checkedSearch(e, s, ep, tvdbId, season, episode, opts);
-    return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(airsLaterToday(ep, Date.now()) ? { airsLater: true } : {}), ...(pre ? { prefilter: pre } : {}) };
+    return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(airsLaterToday(ep, Date.now()) ? { airsLater: true } : {}), ...(pre ? { prefilter: pre } : {}) };
   }
 
   /**
@@ -229,11 +239,13 @@ export class EpisodeGetter {
    * Sonarr's own EpisodeSearch only when that did not handle it (off, nothing usable in its window, any hiccup)
    */
   private async checkedSearch(e: ArrEndpoint, s: SonarrSeries, ep: SonarrEpisode, tvdbId: number, season: number, episode: number, opts: { noteKey?: string; audioLang?: string }): Promise<PrefilterOutcome | undefined> {
+    // `season` / `episode` are the app's numbers (the key a copy checked ahead is kept under); releases are named and judged by Sonarr's
+    const [sn, en] = [ep.seasonNumber, ep.episodeNumber];
     const seriesId = s.id!;
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
-      const tag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
-      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season, episode, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, bothAudio: isJapaneseAnime(s), ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
+      const tag = `S${String(sn).padStart(2, '0')}E${String(en).padStart(2, '0')}`;
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season: sn, episode: en, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, bothAudio: isJapaneseAnime(s), ...(opts.audioLang ? { lang: { want: opts.audioLang, original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name } } : {}) });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return pre;
@@ -265,14 +277,14 @@ export class EpisodeGetter {
    * or the arr's own search brings it back, and — only when the caller says it is safe (the library does not hold it yet) —
    * delete the file Sonarr already imported. Nothing else of the show is touched.
    */
-  async cancelEpisode(tvdbId: number, season: number, episode: number, opts: { absolute?: number; deleteFile: boolean }): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean; downloadIds: string[] }> {
+  async cancelEpisode(tvdbId: number, season: number, episode: number, opts: { place?: TmdbPlace; deleteFile: boolean }): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean; downloadIds: string[] }> {
     const e = this.ep();
     const none = { found: false, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, fileDeleted: false, downloadIds: [] as string[] };
     if (!e) return none;
     const s = await this.series(tvdbId);
     if (!s?.id) return none;
     const all = await this.call<(SonarrEpisode & { episodeFileId?: number })[]>(e, 'GET', '/api/v3/episode', { seriesId: s.id });
-    const ep = resolveEpisode(all, season, episode, s.seriesType === 'anime', opts.absolute) as (SonarrEpisode & { episodeFileId?: number }) | undefined;
+    const ep = resolveEpisode(all, season, episode, s.seriesType === 'anime', opts.place) as (SonarrEpisode & { episodeFileId?: number }) | undefined;
     if (!ep) return none;
     const out = { ...none, found: true, downloadIds: [] as string[] };
     // un-monitor first: nothing may start a new search for it while the rest is cleaned up

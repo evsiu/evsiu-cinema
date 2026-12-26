@@ -207,6 +207,14 @@ export class Snapshots<T> {
   }
 }
 
+/**
+ * Did `at` happen less than `ms` ago? A time ahead of the clock counts as no: when the clock is set back (Windows does this to its Linux after
+ * sleep; a friend's log had 15 in one afternoon, 25 Dec 2026) a plain `now - at < ms` holds a throttle shut until the clock has caught up.
+ */
+export function within(at: number | undefined, ms: number, now = Date.now()): boolean {
+  return at !== undefined && now >= at && now - at < ms;
+}
+
 /** A number from the environment (falls back on anything that isn't a finite number). */
 export function envNum(env: NodeJS.ProcessEnv, k: string, d: number): number {
   const v = Number(env[k]);
