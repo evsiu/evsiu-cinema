@@ -5,7 +5,7 @@ them; Prowlarr, AltMount and rclone are resolution-agnostic (they move whatever 
 
 | Lane in the app | Seerr | Radarr / Sonarr instance | Profile (config/recyclarr.yml) | Root folder |
 |---|---|---|---|---|
-| **Play now** (default) | regular server, **Default server** on | `radarr` / `sonarr` | Play now (WEB 2160p) — 4K WEB-DL, HDR10+, DD+ Atmos | `/mnt/media/movies`, `/mnt/media/tv` |
+| **Play now** (default) | regular server, **Default server** on | `radarr` / `sonarr` | Best available (4K first) — 4K, then 1080p, own language; anime: Best available (anime) | `/mnt/media/movies`, `/mnt/media/tv` |
 | **Best quality** | **4K server** on | `radarr-4k` / `sonarr-4k` | Best quality (Remux 2160p) — UHD remux, TrueHD Atmos / DTS:X | `/mnt/media/movies-4k`, `/mnt/media/tv-4k` (= `LIBRARY_4K_PATHS`) |
 | 8K (optional) | the same 4K server, profile override | `radarr-4k` / `sonarr-4k` | 8K (optional) | same as Best |
 
@@ -13,7 +13,7 @@ them; Prowlarr, AltMount and rclone are resolution-agnostic (they move whatever 
 
 Radarr (and the same for Sonarr):
 
-1. **Radarr (Play now)** — Default server ✓, 4K server ✗, quality profile *Play now (WEB 2160p)*, minimum
+1. **Radarr (Play now)** — Default server ✓, 4K server ✗, quality profile *Best available (4K first)*, minimum
    availability *Released*, tags as you use them (the BFF's pre-warm tag, see MAINTAINERR.md), **Enable scan** ✓.
 2. **Radarr 4K (Best quality)** — Default server ✓ (default *for 4K*), **4K server ✓**, quality profile *Best quality
    (Remux 2160p)*, root `/mnt/media/movies-4k`, Enable scan ✓.
