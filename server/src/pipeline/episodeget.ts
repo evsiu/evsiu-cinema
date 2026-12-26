@@ -212,7 +212,7 @@ export class EpisodeGetter {
     // episode is wanted. Read fresh: the add's own answer predates that refresh.
     await this.ensureSeriesMonitored(e, seriesId).catch(() => undefined);
     // not aired yet: it stays monitored (Sonarr grabs it when it airs, and the wanted sweeper searches it) but no search is issued now
-    // (`out`: a person marked it as out, or TMDB's air day has come: remembered under Sonarr's id for the re-searches)
+    // (`out`: TMDB's air day has come, or the date can't be trusted: remembered under Sonarr's id for the re-searches)
     if (opts.out) sharedReleaseBook().mark(`ep:${ep.id}`);
     const gate = sharedReleaseBook().episode(ep);
     if (gate.unreleased) return { seriesId, episodeId: ep.id, added, alreadyHad: false, wasMonitored: !!ep.monitored, unreleased: { date: gate.date } };

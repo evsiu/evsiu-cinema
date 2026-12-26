@@ -11,14 +11,15 @@ When it says "not out", one wrong or missing date must not decide alone, so `fil
 | Streaming services (TMDB / JustWatch, through Seerr) | services that stream it now; "buy" is ignored, stores list pre-orders there |
 
 1. A home date that has passed, or a service that streams it: **out**.
-2. Every cinema date is ahead or in the last 90 days: still **not out**, and it can't be marked as out.
-3. The dates are missing, still ahead, or in conflict: **not out**, with an "It’s already out" button (`POST /api/mark-out`), which starts the fetch.
+2. Every cinema date is ahead or in the last 90 days (in any country): **not out**, as the usual gate says.
+3. The date is late (its cinema run ended over 90 days ago), missing although TMDB calls the film released, or in conflict: **Play works as usual** and the page mentions the listed day in small text. Pressing Play is remembered, so later searches don't wait for that date. When nobody has a copy, the waiting screen says so.
+4. Nothing speaks against the date: **not out**, as the usual gate says.
 
 A copy on an indexer is never evidence of a release.
 
-Episodes: the air day decides (TMDB's or Sonarr's, whichever has come); any episode can be marked as already out.
+Episodes: the air day decides (TMDB's or Sonarr's, whichever has come). An episode dated ahead although a later one of its season has aired plays as usual too, with the listed day under it.
 
-**Why was a title refused?** `GET /api/admin/release-checks` (admin) lists the last 300 refused films: the sources read, the date each gave and the rule that stopped it, plus everything marked as out.
+**Why was a title refused?** `GET /api/admin/release-checks` (admin) lists the last 300 refused films: the sources read, the date each gave and the rule that stopped it, plus the films Play was pressed on despite their date.
 
 ## Cinema recordings
 

@@ -85,9 +85,10 @@ export function movieGate(m: RadarrMovieDates | undefined, now: number): Release
 
 /** which rule decided (kept with every refusal, so a wrong one can be explained later) */
 export type FilmRule =
-  | 'as-listed' | 'home-date-passed' | 'on-streaming' | 'marked-out' // out
-  | 'only-in-cinemas' | 'before-cinemas' // not out, and every source agrees: cannot be marked as out
-  | 'cinema-dates-disagree' | 'home-date-ahead' | 'no-date'; // not out, but the dates may be wrong
+  | 'as-listed' | 'home-date-passed' | 'on-streaming' | 'asked' // out
+  | 'only-in-cinemas' | 'before-cinemas' // not out, and every source agrees: as listed
+  | 'date-ahead' | 'no-date' // not out, and nothing says otherwise
+  | 'cinema-dates-disagree' | 'late-date' | 'released-without-date'; // the date can't be trusted: it plays as usual
 
 /** what TMDB says about a film's release (tmdbFacts) */
 export interface TmdbFacts {
@@ -97,6 +98,10 @@ export interface TmdbFacts {
   home?: string;
   /** first cinema date (a festival premiere only when there is nothing else) */
   cinema?: string;
+  /** the last cinema date anywhere, when it differs (countries open a film months apart) */
+  cinemaLast?: string;
+  /** TMDB's own status is "Released" */
+  released?: boolean;
   /** services that stream it now, as part of a subscription */
   streaming?: string[];
 }
@@ -112,8 +117,10 @@ export interface FilmVerdict extends ReleaseGate {
   sources: SourceAnswer[];
   /** every source shows it is still only in cinemas, or not even there */
   cinemaOnly?: boolean;
-  /** not out, but the dates are missing, wrong or in conflict: a person may say it is already out */
-  canMark?: boolean;
+  /** the usual gate says "not out", but the date is late, missing or in conflict: Play is offered, and pressing it fetches as usual */
+  uncertain?: boolean;
+  /** uncertain or asked for anyway: the day that was listed */
+  listed?: string;
 }
 
 /** TMDB's release list of a film (Seerr's movie detail carries it): type 1 premiere, 2-3 cinemas, 4 digital, 5 disc, 6 TV */
@@ -121,34 +128,37 @@ export type TmdbReleases = { results?: { release_dates?: { type?: number; releas
 /** Seerr's watchProviders (TMDB / JustWatch). `buy` is not read: a store lists a pre-order there before the film is out */
 export type WatchProviders = { iso_3166_1?: string; flatrate?: { name?: string }[] }[];
 
-export function tmdbFacts(releaseDate: string | undefined | null, releases?: TmdbReleases, providers?: WatchProviders): TmdbFacts {
+export function tmdbFacts(releaseDate: string | undefined | null, releases?: TmdbReleases, providers?: WatchProviders, status?: string): TmdbFacts {
   const rows = (releases?.results ?? []).flatMap((r) => r.release_dates ?? []).filter((x) => ms(x.release_date));
+  const days = (...types: number[]) => rows.filter((x) => types.includes(x.type ?? 0)).map((x) => ms(x.release_date));
   const first = (...types: number[]) => {
-    const at = rows.filter((x) => types.includes(x.type ?? 0)).map((x) => ms(x.release_date));
+    const at = days(...types);
     return at.length ? isoDay(Math.min(...at)) : undefined;
   };
   const home = first(4, 5, 6);
   const listed = first(2, 3) ?? first(1);
   const day = ms(releaseDate) ? isoDay(ms(releaseDate)) : undefined;
-  const cinema = listed ?? (rows.length && !home ? day : undefined);
+  // a bare date of an unknown kind is as likely the cinema date
+  const cinema = listed ?? (home ? undefined : day);
+  const last = days(2, 3).length ? isoDay(Math.max(...days(2, 3))) : undefined;
   const streaming = [...new Set((Array.isArray(providers) ? providers : []).flatMap((p) => p.flatrate ?? []).map((x) => x.name ?? '').filter(Boolean))].slice(0, 5);
-  return { ...(day ? { date: day } : {}), ...(home ? { home } : {}), ...(cinema ? { cinema } : {}), ...(streaming.length ? { streaming } : {}) };
+  return { ...(day ? { date: day } : {}), ...(home ? { home } : {}), ...(cinema ? { cinema } : {}), ...(last && last !== cinema ? { cinemaLast: last } : {}), ...(/^released$/i.test(status ?? '') ? { released: true } : {}), ...(streaming.length ? { streaming } : {}) };
 }
 
-/** is this film out, by everything known about it? `marked`: a person said it is (counts only where the dates may be wrong) */
-export function filmVerdict(r: RadarrMovieDates | undefined | null, t: TmdbFacts | undefined | null, marked: boolean, now: number): FilmVerdict {
+/** is this film out, by everything known about it? `asked`: Play was pressed on it while its date could not be trusted */
+export function filmVerdict(r: RadarrMovieDates | undefined | null, t: TmdbFacts | undefined | null, asked: boolean, now: number): FilmVerdict {
   const first = (...d: (string | null | undefined)[]) => { const at = d.map(ms).filter(Boolean); return at.length ? Math.min(...at) : 0; };
   const sources: SourceAnswer[] = [];
   const rHome = first(r?.digitalRelease, r?.physicalRelease);
   if (r) sources.push({ source: 'Radarr', ...(rHome ? { home: isoDay(rHome) } : {}), ...(ms(r.inCinemas) ? { cinema: isoDay(ms(r.inCinemas)) } : {}), note: [r.status ? `status ${r.status}` : '', r.isAvailable === undefined ? '' : r.isAvailable ? 'available' : 'not available'].filter(Boolean).join(', ') || undefined });
-  if (t) sources.push({ source: 'TMDB', ...(t.home ? { home: t.home } : {}), ...(t.cinema ? { cinema: t.cinema } : {}), ...(!t.home && !t.cinema && t.date ? { note: `${t.date}, kind of release not given` } : {}) });
+  if (t) sources.push({ source: 'TMDB', ...(t.home ? { home: t.home } : {}), ...(t.cinema ? { cinema: t.cinema } : {}), ...(t.released ? { note: 'status Released' } : {}) });
   if (t) sources.push({ source: 'Streaming services', note: t.streaming?.length ? t.streaming.join(', ') : 'none' });
 
   const home = first(r?.digitalRelease, r?.physicalRelease, t?.home);
   const homeOut = home > 0 && home <= now;
   const cinemas = [ms(r?.inCinemas), ms(t?.cinema)].filter(Boolean);
   const recent = cinemas.filter((x) => x + NINETY_DAYS > now);
-  const cinemaOnly = !homeOut && !t?.streaming?.length && (cinemas.length ? recent.length === cinemas.length : !home && /^inCinemas$/i.test(r?.status ?? ''));
+  const cinemaOnly = !homeOut && !t?.streaming?.length && (cinemas.length ? recent.length === cinemas.length || ms(t?.cinemaLast) + NINETY_DAYS > now : /^inCinemas$/i.test(r?.status ?? ''));
   const out = (rule: FilmRule): FilmVerdict => ({ unreleased: false, rule, sources, ...(cinemaOnly ? { cinemaOnly } : {}) });
 
   const gate = r ? movieGate(r, now) : tmdbDateGate(t?.date, now);
@@ -156,22 +166,33 @@ export function filmVerdict(r: RadarrMovieDates | undefined | null, t: TmdbFacts
   if (homeOut) return out('home-date-passed');
   if (t?.streaming?.length) return out('on-streaming');
   if (cinemaOnly) return { ...gate, rule: recent.length && Math.min(...recent) > now ? 'before-cinemas' : 'only-in-cinemas', sources, cinemaOnly };
-  if (marked) return out('marked-out');
-  return { ...gate, rule: recent.length ? 'cinema-dates-disagree' : gate.date ? 'home-date-ahead' : 'no-date', sources, canMark: true };
+  // something has to speak against the date: its cinema run is long over, or TMDB calls it released. Else every source agrees: not out
+  if (!cinemas.length && !t?.released) return { ...gate, rule: gate.date ? 'date-ahead' : 'no-date', sources };
+  const listed = gate.date ? { listed: gate.date } : {};
+  if (asked) return { ...out('asked'), ...listed };
+  return { ...gate, rule: recent.length ? 'cinema-dates-disagree' : gate.date ? 'late-date' : 'released-without-date', sources, uncertain: true, ...listed };
 }
 
 const RULE_TEXT: Record<FilmRule, string> = {
   'as-listed': 'Its listed date has passed.',
   'home-date-passed': 'A source lists a digital, disc or TV release that has passed.',
   'on-streaming': 'A streaming service has it now.',
-  'marked-out': 'Someone marked it as already out.',
+  asked: 'Its date could not be trusted and someone pressed Play.',
   'only-in-cinemas': 'Every source that has a date says it is still only in cinemas.',
   'before-cinemas': 'It has not reached cinemas yet.',
   'cinema-dates-disagree': 'The sources disagree about its cinema date.',
-  'home-date-ahead': 'Its listed release is still ahead.',
+  'date-ahead': 'Its listed release is still ahead.',
   'no-date': 'No source has a release date for it.',
+  'late-date': 'Its listed date is still ahead, but another source says it came out.',
+  'released-without-date': 'TMDB calls it released, but no source has a date.',
 };
 export const ruleText = (rule: FilmRule): string => RULE_TEXT[rule];
+
+/** an episode dated ahead although a later one of its season has aired: that date can't be trusted */
+export function episodeDateDoubtful(season: { number: number; airDate?: string | null }[], number: number, now: number): boolean {
+  const own = season.find((x) => x.number === number);
+  return ms(own?.airDate) > now && season.some((x) => x.number > number && ms(x.airDate) > 0 && ms(x.airDate) <= now);
+}
 
 export function episodeGate(e: SonarrEpisodeDates | undefined, now: number): ReleaseGate {
   if (!e || e.hasFile) return { unreleased: false };
@@ -193,13 +214,11 @@ export function tmdbDateGate(releaseDate: string | undefined | null, now: number
 export interface UnreleasedInfo {
   until?: string;
   label: string;
-  /** the date may be wrong: a person may say it is already out */
-  canMark?: boolean;
 }
 
 /** a gate that says "not out" → the DTO field (undefined when the title is out) */
-export function unreleasedFrom(g: ReleaseGate & { canMark?: boolean }): UnreleasedInfo | undefined {
-  return g.unreleased ? { ...(g.date ? { until: g.date } : {}), label: notReleasedMessage(g.date), ...(g.canMark ? { canMark: true } : {}) } : undefined;
+export function unreleasedFrom(g: ReleaseGate): UnreleasedInfo | undefined {
+  return g.unreleased ? { ...(g.date ? { until: g.date } : {}), label: notReleasedMessage(g.date) } : undefined;
 }
 
 /**

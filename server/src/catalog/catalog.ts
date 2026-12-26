@@ -40,7 +40,7 @@ import { personScore, rankAndGroup } from '../../../shared/search/rank';
 import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, labelOfDepartment, mergeSameRole, pickTitleCrew, posthumousClass, sortCredits, summarizePerson, type CreditClass } from '../../../shared/people';
 import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
-  BrowseFilters, BrowseResult, Credit, Episode, Genre, MarkOutResult, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
+  BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
   SportsEvent, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
 } from '../../../shared/types';
 import type { Config } from '../config';
@@ -82,7 +82,7 @@ import { envNum, Snapshots, withTimeout, type SnapshotValue } from '../speed';
 import { span } from '../trace';
 import { EpisodeGetter, episodeGetConfigFromEnv, parseTmdbEpisode, startEpisodeIdFor, type EpisodeState } from '../pipeline/episodeget';
 import { ArrTruth, type TruthIndex } from '../arr/arrtruth';
-import { episodeGate, isUnreleased, tmdbFacts, tmdbUnreleased, unreleasedFrom, type FilmVerdict, type SonarrEpisodeDates } from '../../../shared/release-gate';
+import { episodeDateDoubtful, episodeGate, isUnreleased, tmdbFacts, tmdbUnreleased, unreleasedFrom, type FilmVerdict, type SonarrEpisodeDates } from '../../../shared/release-gate';
 import { sharedReleaseBook } from '../arr/release-book';
 import { Researcher, queueRowFailed, researchConfigFromEnv } from '../pipeline/research';
 import { Coalescer } from '../pipeline/prepare-gate';
@@ -2004,9 +2004,9 @@ export class LiveCatalog {
       const lastPlayed = eps.map((e, i) => (e.user?.played ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
       nextEpisodeId = (eps.find((e) => e.user?.progress) ?? eps[lastPlayed + 1] ?? eps[0])?.id;
     }
-    // out although TMDB's date is ahead: a person marked it, or Sonarr's own air day has come
+    // out although TMDB's date is ahead: Sonarr's own air day has come, or a later episode of the season has aired
     const episodeOut = (e: Episode, states: Map<string, { state: EpisodeState; ep?: SonarrEpisodeDates }> | null): boolean => {
-      if (showTmdb && this.releases.marked(`tv:${showTmdb}:${e.season}:${e.number}`)) return true;
+      if (showTmdb && e.season > 0 && episodeDateDoubtful(seasons?.find((q) => q.number === e.season)?.episodes ?? [], e.number, Date.now())) return true;
       const own = states?.get(`${e.season}:${e.number}`)?.ep;
       return !!own?.airDate && !episodeGate({ airDate: own.airDate, airDateUtc: own.airDateUtc }, Date.now()).unreleased;
     };
@@ -2023,8 +2023,8 @@ export class LiveCatalog {
       const nowMs = Date.now();
       const states = await epStatesP;
       seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => {
-        const u = tmdbUnreleased(e.airDate, e.availability.state === 'ready' || e.availability.state === 'partial' || episodeOut(e, states), nowMs);
-        return u ? { ...e, unreleased: { ...u, ...(showTmdb && this.episodes.enabled ? { canMark: true } : {}) } } : e;
+        const u = tmdbUnreleased(e.airDate, e.availability.state === 'ready' || e.availability.state === 'partial', nowMs);
+        return !u ? e : episodeOut(e, states) ? { ...e, listed: u.until } : { ...e, unreleased: u };
       }) }));
     }
     const src = jfItem?.MediaSources?.[0];
@@ -3045,6 +3045,11 @@ export class LiveCatalog {
     this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
+    // its date can't be trusted: the press is remembered, so the searches after this one do not wait for that date
+    if (pid.kind === 'movie' && this.releases.film(pid.tmdbId, this.truth.releaseDates(await this.truth.index().catch(() => null), pid.tmdbId)).uncertain) {
+      this.releases.mark(`movie:${pid.tmdbId}`);
+      this.researcher.forgetUnreleased();
+    }
     const actor = await this.seerrActor(s);
     // the source search starts now, while Seerr adds the film to Radarr (2-5 s, 10 Dec 2026): the pre-filter then waits for this verified
     // pick instead of searching after the add. Not when another audio language was asked for (the full search ranks by language)
@@ -3097,37 +3102,7 @@ export class LiveCatalog {
   }
   private readonly releases = sharedReleaseBook();
   private factsOf(d: SeerrMovieDetails) {
-    return tmdbFacts(d.releaseDate, d.releases, d.watchProviders);
-  }
-
-  /**
-   * "It's already out" on a title or episode whose listed date is wrong: remembered, and its fetch starts at once. A film every source shows is
-   * still only in cinemas (or not even there) is not marked, and the answer says why.
-   */
-  async markOut(s: Session, titleId: string, episodeId?: string): Promise<MarkOutResult> {
-    const pid = parseTitleId(titleId);
-    if (!pid || pid.src !== 'tmdb') throw new HttpError(400, 'Only TMDB titles can be marked');
-    if (s.profile.isKids) throw new HttpError(403, 'Not available on a kids profile');
-    let key: string;
-    if (pid.kind === 'movie') {
-      key = `movie:${pid.tmdbId}`;
-      const gate = await this.filmGate(pid.tmdbId, s.seerrUserId);
-      if (!gate.sources.length) throw new HttpError(503, 'The release dates couldn’t be checked just now. Try again in a moment.');
-      if (gate.cinemaOnly) {
-        this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'release.mark-refused', target: titleId, ok: true, detail: { ...this.releases.refused(key, 'mark', gate) } });
-        return { out: false, message: gate.rule === 'before-cinemas' ? 'It hasn’t reached cinemas yet' : 'Still only in cinemas' };
-      }
-      if (gate.unreleased) this.releases.mark(key);
-    } else {
-      const ep = parseTmdbEpisode(episodeId);
-      if (!ep || ep.tmdb !== pid.tmdbId) throw new HttpError(400, 'A show is marked one episode at a time');
-      key = `tv:${ep.tmdb}:${ep.season}:${ep.episode}`;
-      this.releases.mark(key);
-    }
-    this.researcher.forgetUnreleased();
-    this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'release.marked-out', target: episodeId ?? titleId, ok: true });
-    await this.request(s, titleId, undefined, pid.kind === 'tv' ? episodeId : undefined);
-    return { out: true };
+    return tmdbFacts(d.releaseDate, d.releases, d.watchProviders, d.status);
   }
 
   /** a show request without an episode: the episode it became (per profile and title), so a status poll without an episode follows it */
@@ -3640,6 +3615,11 @@ export class LiveCatalog {
   }
 
   /** an episode's air date from Seerr's season page: the date, null = listed without one (not announced), undefined = unknown (fail open) */
+  private async episodeDoubtful(s: Session, tmdb: number, season: number, episode: number): Promise<boolean> {
+    if (season < 1) return false;
+    const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
+    return episodeDateDoubtful((sd?.episodes ?? []).map((x) => ({ number: x.episodeNumber, airDate: x.airDate })), episode, Date.now());
+  }
   private async episodeAirDate(s: Session, tmdb: number, season: number, episode: number): Promise<string | null | undefined> {
     const sd = await this.cs?.season(tmdb, season, s.seerrUserId).catch(() => undefined);
     const e = sd?.episodes?.find((x) => x.episodeNumber === episode);
@@ -3682,9 +3662,8 @@ export class LiveCatalog {
     // an episode that has not aired has no copy anywhere: 11 Dec 2026 the next-episode resolve asked for Percy Jackson S03E07 every 10 min
     // from 00:09 to 08:07 UTC (it aired 17:00), each time spending indexer queries the resolve share then lacked for real plays
     const air = await this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode);
-    const marked = this.releases.marked(`tv:${ep.tmdb}:${ep.season}:${ep.episode}`);
-    if (air === null && !marked) return skip('no air date yet');
-    if (air && !marked && Date.parse(air) > Date.now()) return skip('not aired yet');
+    if (air === null) return skip('no air date yet');
+    if (air !== undefined && Date.parse(air) > Date.now() && !(await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode))) return skip('not aired yet');
     const tvdb = await this.tvdbFor(s, ep.tmdb);
     if (!tvdb) return skip('no TheTVDB id');
     // the show's names: an ID search must come back as this show's episode, not another show's SxxEyy
@@ -5271,9 +5250,15 @@ export class LiveCatalog {
     if (t.kind !== 'movie' || !t.tmdbId) return t;
     const dates = this.truth.releaseDates(idx, t.tmdbId);
     if (!dates && !this.releases.knows(t.tmdbId)) return t;
-    const u = unreleasedFrom(this.releases.film(t.tmdbId, dates));
+    const g = this.releases.film(t.tmdbId, dates);
+    if (g.uncertain || g.rule === 'asked') {
+      const { unreleased: u, ...rest } = t;
+      const listed = g.listed ?? u?.until;
+      return { ...rest, ...(listed ? { listed } : {}) } as T;
+    }
+    const u = unreleasedFrom(g);
     if (!u) return t.unreleased ? ((({ unreleased: _u, ...rest }) => rest)(t) as T) : t;
-    return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label && t.unreleased.canMark === u.canMark ? t : { ...t, unreleased: u };
+    return t.unreleased && t.unreleased.until === u.until && t.unreleased.label === u.label ? t : { ...t, unreleased: u };
   }
 
   /** a title's arr state changed (removed, unmonitored, queue item deleted, or fetching again): drop what showed it */
@@ -5432,9 +5417,9 @@ export class LiveCatalog {
       giveBack();
       throw new HttpError(404, 'This show has no TVDB id, so Sonarr can’t find it');
     }
-    // out by another source than Sonarr: marked by a person, or TMDB's air day has come
+    // out by another source than Sonarr: TMDB's air day has come, or its date can't be trusted (a later episode has aired)
     const air = await withTimeout(this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode), 1500, undefined);
-    const out = this.releases.marked(`tv:${ep.tmdb}:${ep.season}:${ep.episode}`) || (!!air && Date.parse(air) <= Date.now());
+    const out = !!air && (Date.parse(air) <= Date.now() || (await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode)));
     let r;
     try {
       r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.absoluteFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang, out });

@@ -110,19 +110,13 @@ export interface Unreleased {
   until?: string;
   /** "Not released yet — Nov 20, 2026" / "Not released yet" */
   label: string;
-  /** the date may be wrong: the page offers "It’s already out" */
-  canMark?: boolean;
-}
-
-/** POST /api/mark-out: `out` = the title counts as out now and its fetch has started; else why not */
-export interface MarkOutResult {
-  out: boolean;
-  message?: string;
 }
 
 export interface TitleSummary {
   /** set while the title is not out: Play / Get are disabled with this label (absent = no restriction) */
   unreleased?: Unreleased;
+  /** the listed day (YYYY-MM-DD) of something whose date can't be trusted: it plays as usual and the page mentions the day */
+  listed?: string;
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
   /** ISO date it came out (or comes out), when known: lets 'available' tell "just released" from "nobody has it" */
@@ -247,6 +241,8 @@ export interface Episode {
   jellyfinId?: string;
   /** set while the episode has not aired (and is not on the NAS) */
   unreleased?: Unreleased;
+  /** the listed day (YYYY-MM-DD) of something whose date can't be trusted: it plays as usual and the page mentions the day */
+  listed?: string;
 }
 
 export interface Season {
@@ -1607,8 +1603,6 @@ export interface CinemaSource {
 
 
   /** live: "Notify me when it's ready" (a BFF watch; in-app and Web Push) and its cancel (DELETE /api/notify/:id) */
-  /** "It’s already out": the listed date is wrong. Refused (with the reason) for a film the sources show is still only in cinemas */
-  markOut?(title: TitleSummary, episodeId?: string): Promise<MarkOutResult>;
   /** stop a pending fetch and keep nothing (Preparing screen "Cancel"); resolves with what was undone */
   cancelPrepare?(title: TitleSummary, opts?: { episodeId?: string; season?: number }): Promise<{ kept: boolean; fileDeleted: boolean; keptInLibrary?: number }>;
   notifyWhenReady?(title: TitleSummary, opts?: { season?: number; episodeId?: string }): Promise<'push' | 'in-app'>;

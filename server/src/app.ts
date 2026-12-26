@@ -1164,7 +1164,6 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     r8?.trackStart(req.body.titleId, req.body.episodeId);
     return catalog.request(session(req), req.body.titleId, req.body.seasons, req.body.episodeId, lang);
   });
-  app.post<{ Body: { titleId?: string; episodeId?: string } }>(API.markOut, async (req) => catalog.markOut(session(req), String(req.body?.titleId ?? ''), typeof req.body?.episodeId === 'string' ? req.body.episodeId : undefined));
   app.get<{ Params: { id: string }; Querystring: { episode?: string; heal?: string; wait?: string; sig?: string } }>('/api/status/:id', async (req) => {
     const s = session(req);
     const read = (): Promise<StatusResponse> => {

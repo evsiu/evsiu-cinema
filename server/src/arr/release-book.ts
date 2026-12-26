@@ -1,4 +1,4 @@
-// What the app knows about release dates beyond Radarr's and Sonarr's own: TMDB's facts per film, titles a person marked as already out, and
+// What the app knows about release dates beyond Radarr's and Sonarr's own: TMDB's facts per film, titles someone pressed Play on although their date could not be trusted, and
 // why each refused title was refused. One shared book, so the page, the request, the re-searches and the sweeper all give the same answer.
 import { episodeGate, filmVerdict, ruleText, type FilmVerdict, type RadarrMovieDates, type ReleaseGate, type SonarrEpisodeDates, type SourceAnswer, type TmdbFacts } from '../../../shared/release-gate';
 
@@ -9,13 +9,13 @@ export interface BookStore {
 export interface Refusal {
   key: string;
   title?: string;
-  /** where it was refused: 'page', 'search', 'sweep', 'mark' */
+  /** where it was refused: 'page', 'search', 'sweep' */
   by: string;
   at: string;
   rule: string;
   why: string;
   date?: string;
-  canMark: boolean;
+  uncertain: boolean;
   sources: SourceAnswer[];
 }
 
@@ -86,7 +86,7 @@ export class ReleaseBook {
 
   // ---------- why a title was refused ----------
   refused(key: string, by: string, v: FilmVerdict, title?: string): Refusal {
-    const r: Refusal = { key, ...(title ? { title } : {}), by, at: new Date(this.now()).toISOString(), rule: v.rule, why: ruleText(v.rule), ...(v.date ? { date: v.date } : {}), canMark: !!v.canMark, sources: v.sources };
+    const r: Refusal = { key, ...(title ? { title } : {}), by, at: new Date(this.now()).toISOString(), rule: v.rule, why: ruleText(v.rule), ...(v.date ? { date: v.date } : {}), uncertain: !!v.uncertain, sources: v.sources };
     const old = this.refusals.get(key);
     this.refusals.delete(key);
     this.refusals.set(key, r);
@@ -95,8 +95,8 @@ export class ReleaseBook {
     if (!old || old.rule !== r.rule || old.by !== r.by || JSON.stringify(old.sources) !== JSON.stringify(r.sources)) this.put(`no:${key}`, r);
     return r;
   }
-  view(): { refused: Refusal[]; marked: { key: string; at: string }[] } {
-    return { refused: [...this.refusals.values()].reverse(), marked: [...this.marks].map(([key, at]) => ({ key, at: new Date(at).toISOString() })).reverse() };
+  view(): { refused: Refusal[]; asked: { key: string; at: string }[] } {
+    return { refused: [...this.refusals.values()].reverse(), asked: [...this.marks].map(([key, at]) => ({ key, at: new Date(at).toISOString() })).reverse() };
   }
 }
 
