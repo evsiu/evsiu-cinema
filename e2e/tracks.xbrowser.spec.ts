@@ -2,7 +2,7 @@
 // and subtitles work for all devices"; "English subtitles should always be on the top of the list, and audio lists right?").
 // The page is the real one against the real server code with fake upstreams (tests/live-fake); the film is a real one with a tone per
 // language (tests/helpers/realfilm.ts), so the test listens for the right tone and looks for the drawn letters.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { hasFfmpeg, VOICES } from '../tests/helpers/realfilm';
 import { closeFilm, open, time } from './support/realplay';
 
@@ -69,6 +69,9 @@ async function panel(page: Page) {
   await expect(p).toBeVisible();
   return p;
 }
+/** press a line of the list. The list closes by itself 1.4 s after the last pick: on a slow machine it was seen open and gone before the press, and the
+ * press then waited for it until the film was over (27 Dec 2026), so it is opened again as a person would */
+const choose = (page: Page, line: (p: Locator) => Locator) => expect(async () => line(await panel(page)).click({ timeout: 4_000 })).toPass({ timeout: 30_000 });
 const languages = async (page: Page, subs: boolean) =>
   (await (await panel(page)).locator(subs ? '.vp-opt[data-testid^="sub-"]:not([data-testid="sub-off"])' : '.vp-opt:not([data-testid^="sub-"])').allInnerTexts())
     .map((t) => /English|Portuguese|Japanese|French/.exec(t)?.[0]).filter(Boolean);
@@ -81,7 +84,7 @@ test('the sound that is picked is the sound that is heard, English first in both
   expect(await languages(page, true)).toEqual(['English', 'French', 'Japanese', 'Portuguese']);
   for (const [name, code] of [['Japanese', 'jpn'], ['Portuguese', 'por'], ['English', 'eng']] as const) {
     const before = await time(page);
-    await (await panel(page)).locator('.vp-opt:not([data-testid^="sub-"])').filter({ hasText: name }).first().click();
+    await choose(page, (p) => p.locator('.vp-opt:not([data-testid^="sub-"])').filter({ hasText: name }).first());
     await hears(page, code);
     // at the same spot, still running, and English still leads the list
     const after = await time(page);
@@ -165,7 +168,7 @@ test('the subtitles that are picked are drawn: text, styled and Blu-ray, at once
   page.on('requestfailed', (r) => said.push(`failed ${r.url()} ${r.failure()?.errorText}`));
   page.on('response', (r) => { if (/libass|octopus|whole\.ass/.test(r.url())) said.push(`${r.status()} ${r.url()}`); });
   await open(page);
-  const pick = async (id: string) => (await panel(page)).getByTestId(id).click();
+  const pick = (id: string) => choose(page, (p) => p.getByTestId(id));
   await pick('sub-eng');
   await expect.poll(() => cueText(page), { timeout: 10_000 }).toContain('eng line');
   await pick('sub-por');
@@ -209,7 +212,7 @@ test('styled subtitles whose drawing breaks: the plain lines come back, and it i
   });
   await open(page);
   await expect.poll(() => time(page)).toBeGreaterThan(2.5); // the line is on screen from 2 s
-  await (await panel(page)).getByTestId('sub-fre-ass').click();
+  await choose(page, (p) => p.getByTestId('sub-fre-ass'));
   const seen = () => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
   // drawn, lost, the plain line again, drawn again
   await expect.poll(async () => (await seen()).map((x) => x.split(' ')[0]).filter((x) => x === 'drawn').length, { timeout: 25_000 }).toBe(2).catch(async (e: Error) => { throw new Error(`${e.message}\n${(await seen()).join(', ')}`); });
