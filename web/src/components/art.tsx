@@ -10,6 +10,7 @@ import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
+import { noteLeft } from '../art/quiet';
 import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, revealDone } from '../art/reveal';
 
 startScrollWatch();
@@ -255,6 +256,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     start(first);
     return () => void letGo();
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // its page was left while it was still loading: the browser would finish it anyway (art/quiet.ts)
+  useEffect(() => {
+    const im = el.current;
+    return () => noteLeft(im);
+  }, [src]);
 
   const token = useRef({ near: false });
   const startedAt = useRef(0);

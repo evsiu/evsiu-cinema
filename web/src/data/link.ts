@@ -15,6 +15,9 @@ const PASSIVE_MIN_BYTES = 512 * 1024;
 const LINE_FAST_MS = 30 * 60_000;
 const LINE_SLOW_MS = 2 * 60 * 60_000;
 
+/** a line measured this recently is not measured again before a play */
+const LINE_JUST_MS = 2 * 60_000;
+
 class LinkSampler {
   private est = new ThroughputEstimator(0.3, PASSIVE_MIN_BYTES, 80);
   private at = 0;
@@ -59,6 +62,7 @@ class LinkSampler {
     return Date.now() - this.at < FRESH_MS ? this.est.mbps : null;
   }
 
+  private probing: AbortController | null = null;
   private line: { mbps: number; at: number } | null = null;
   /** The line as a real transfer measured it, never a guess from artwork (files out of the cache look like a very fast line). */
   get lineMbps(): number | null {
@@ -66,12 +70,23 @@ class LinkSampler {
     return Date.now() - this.line.at < (this.line.mbps < 40 ? LINE_SLOW_MS : LINE_FAST_MS) ? this.line.mbps : null;
   }
 
+  /** The line as measured moments ago: recent enough to lower a picture on (an old one may be another network). */
+  get justMeasured(): number | null {
+    return this.line && Date.now() - this.line.at < LINE_JUST_MS ? this.line.mbps : null;
+  }
+  /** a play from a title page opened now needs no measurement of its own */
+  get lineIsRecent(): boolean {
+    return !!this.line && Date.now() - this.line.at < FRESH_MS;
+  }
+
   /**
    * Small active probe: ≤ 1 s of reading / ≤ 4 MB. The server stops SENDING after a second, but what the network had queued by then kept
    * coming for 2-5 s on a phone away from home, with the film waiting (23 Dec), so the reading stops after a second too.
    */
   async probe(url: string, headers: Record<string, string>): Promise<number | null> {
-    const stop = new AbortController();
+    // one at a time: the title page's, still running when Play is pressed, would take half the line from the player's
+    this.probing?.abort();
+    const stop = (this.probing = new AbortController());
     // nothing at all in 3 s: no answer, never a hung start
     let timer = setTimeout(() => stop.abort(), 3000);
     let bytes = 0;
@@ -97,6 +112,8 @@ class LinkSampler {
     } finally {
       clearTimeout(timer);
     }
+    if (this.probing !== stop) return null;
+    this.probing = null;
     if (bytes < PROBE_MIN_BYTES) return null;
     // an active probe is the ground truth: it replaces whatever small passive samples (posters) guessed
     const mbps = (bytes * 8) / (Math.max(last - t0, 80) / 1000) / 1e6;
