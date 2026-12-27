@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
 import { prefetchPage, tabAhead, warmChunk } from '../data/pages';
 import { savingData } from '../app/netinfo';
+import { perfSnapshot } from '../app/perfmetrics';
 import { imageQueue } from '../art/loader';
 import { isTvLayout } from '../app/layout';
 import { goTab } from '../nav/tabs';
@@ -73,9 +74,12 @@ export function TabBar() {
     const left = ['/movies', '/shows', '/live', '/sports', '/mylist'];
     // then the code of the pages opened from there; a TV reads it when the ring rests on a tile (data/prefetch.ts), so moving is never held up
     const code = isTvLayout() || savingData() ? [] : ['/title/', '/settings', '/service/', '/genre/', '/browse'];
+    // Movies and Shows open like Home does, small and first. The rest (code and boards, some 45 requests) waits until the start itself is over: 6 s after
+    // its first card. A slow start used to have all of it land on top of its own requests (e2e/b9-perf.live.spec.ts)
+    const over = () => performance.now() > (perfSnapshot().firstCard ?? Infinity) + 6000 || performance.now() > 20_000;
     let t = setTimeout(function next() {
       // what is on screen goes first: pictures still loading, or a page out of sight
-      const busy = document.hidden || imageQueue.running > 0;
+      const busy = document.hidden || imageQueue.running > 0 || (left.length < 4 && !over());
       const p = busy ? undefined : left.shift();
       if (p) tabAhead(source, p, { favoriteTeams: source.getSettings().favoriteTeams }, !isTvLayout());
       else if (!busy) warmChunk(code.shift()!);
