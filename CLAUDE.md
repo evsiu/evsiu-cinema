@@ -30,6 +30,7 @@ Edison and his friends ask in general terms ("we need a new feature"). That alwa
 
 ## Never slower than before (27 Dec 2026)
 Every pull request runs against the version before it, press by press (`.github/workflows/speed.yml`, `scripts/speed-gate.mjs`), and fails when one got slower. Fix the slowdown; never loosen the limits. Only a slowdown Edison wants (a new animation) goes through, with a line in the pull request's description: `Slower on purpose: what and why`.
+- Both builds look at the same made-up library (the new one's `tests/live-fake` and `fakes.ts`), and only what really comes over the network counts.
 - Compare two builds yourself: `node scripts/speed-gate.mjs --base <dir> --head . --device phone --net away` (also `tv`, `desktop`).
 - A new page: `registerChunk` in `web/src/App.tsx`, `registerAhead` in the page, and `to=` on the control that opens it, so it is ready before the press ends.
 

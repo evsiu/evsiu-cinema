@@ -8,8 +8,9 @@
 // new animation) is let through by a line in the pull request's description: `Slower on purpose: <what and why>` (passed in as SLOWER_ON_PURPOSE).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { appendFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { compare, median, WHOLE_WALK } from './speed-gate-rules.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).map((a, i, all) => (a.startsWith('--') ? [a.slice(2), all[i + 1] ?? ''] : null)).filter(Boolean));
@@ -31,8 +32,30 @@ if (!device) throw new Error(`--device: one of ${Object.keys(DEVICES).join(', ')
 // a phone outside the house: 8 Mbit/s, 80 ms
 const NET = args.net === 'away' ? { offline: false, latency: 80, downloadThroughput: 1_000_000, uploadThroughput: 500_000 } : null;
 
+/**
+ * Both builds look at the same made-up library. Each checkout has its own, and a change to its pictures counted as a slower app (27 Dec 2026:
+ * posters drawn at their real shape were 1.5 MB "more download"). The version before keeps its own when it can't run with the new one.
+ */
+const WORLD = ['tests/live-fake', 'tests/contract/fakes.ts'];
+const copyWorld = (from, to) => WORLD.forEach((f) => cpSync(join(from, f), join(to, f), { recursive: true }));
+async function serveBase(b, head) {
+  const own = mkdtempSync(join(tmpdir(), 'speed-world-'));
+  copyWorld(b.dir, own);
+  try {
+    copyWorld(head.dir, b.dir);
+    await serve(b, 45_000);
+  } catch {
+    console.log('The version before does not run with the new made-up library: it keeps its own.');
+    copyWorld(own, b.dir);
+    await serve(b);
+  } finally {
+    copyWorld(own, b.dir);
+    rmSync(own, { recursive: true, force: true });
+  }
+}
+
 const started = [];
-async function serve({ name, dir, port }) {
+async function serve({ name, dir, port }, ms = 90_000) {
   const p = spawn('npx', ['tsx', 'tests/live-fake/run.ts'], {
     cwd: dir,
     detached: true,
@@ -40,7 +63,7 @@ async function serve({ name, dir, port }) {
     env: { ...process.env, LIVE_PORT: String(port), REAL_IMAGES: '1', NODE_ENV: 'test', STREAM_AVAILABLE_ONLY: '0', FAKE_LAT_API: '15', FAKE_LAT_PBI: '100', FAKE_LAT_STREAM: '3' },
   });
   started.push(p);
-  for (const end = Date.now() + 90_000; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false)) return;
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (await fetch(`http://127.0.0.1:${port}/healthz`).then((r) => r.ok, () => false)) return;
   throw new Error(`${name} (${dir}) did not start`);
 }
 
@@ -99,6 +122,14 @@ async function walk(browser, port, into) {
   const timed = new Set();
   cdp.on('Network.requestWillBeSent', (e) => /\/api\/(preview|probe|stream|yt)\b/.test(e.request.url) && timed.add(e.requestId));
   cdp.on('Network.dataReceived', (e) => (bytes += timed.has(e.requestId) ? 0 : e.encodedDataLength));
+  // (what the browser already holds is not asked for: a page's code got ready ahead shows up again as a request that costs nothing)
+  const held = new Set();
+  const fromCache = (e) => {
+    if (open.has(e.requestId) && !held.has(e.requestId)) requests--;
+    held.add(e.requestId);
+  };
+  cdp.on('Network.requestServedFromCache', fromCache);
+  cdp.on('Network.responseReceived', (e) => e.response.fromDiskCache && fromCache(e));
   const over = (e) => open.delete(e.requestId);
   cdp.on('Network.loadingFinished', over);
   cdp.on('Network.loadingFailed', over);
@@ -242,7 +273,7 @@ const taken = { base: {}, head: {} };
 let slower = [];
 const save = () => args.out && writeFileSync(args.out, JSON.stringify({ device: DEVICE, net: args.net ?? 'home', taken, slower }, null, 1));
 try {
-  await Promise.all(builds.map(serve));
+  await Promise.all([serveBase(builds[0], builds[1]), serve(builds[1])]);
   let turn = 0;
   const round = async (n) => {
     for (let i = 0; i < n; i++, turn++)
