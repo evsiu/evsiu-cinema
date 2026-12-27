@@ -117,6 +117,8 @@ export interface TriageCandidate {
   bothAudio?: boolean;
   /** packed for another country's viewers (release-market.ts): never taken while a better-ranked copy of ours is still being checked */
   elsewhere?: boolean;
+  /** the last resort: a copy the arr refuses for its quality alone is taken all the same (open-profile.ts) */
+  anyQuality?: boolean;
   /** a film's theatrical copy put ahead of another version it equals: waited for the same way */
   theatrical?: boolean;
   /** the NZB document itself, when it is stored here (local-nzb.ts): no indexer fetch, no indexer budget */

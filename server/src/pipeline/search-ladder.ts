@@ -91,7 +91,7 @@ export class SearchLadder implements SearchLadderHook {
   }
   private now = (): number => (this.d.now ?? Date.now)();
 
-  async run(req: PrefilterRequest, ctx: { list: ArrRelease[]; tried: Set<string>; accept: (c: TriageCandidate[], rung: string) => Promise<boolean>; startedAt?: number }): Promise<{ found: boolean; rungs: string[]; ms: number }> {
+  async run(req: PrefilterRequest, ctx: { list: ArrRelease[]; tried: Set<string>; accept: (c: TriageCandidate[], rung: string) => Promise<boolean>; startedAt?: number; waiting?: () => boolean; pushRefused?: () => ArrRelease[] }): Promise<{ found: boolean; rungs: string[]; ms: number }> {
     this.counters.runs++;
     const t0 = this.now();
     const deadline = (ctx.startedAt ?? t0) + this.cfg.deadlineMs;
@@ -132,8 +132,9 @@ export class SearchLadder implements SearchLadderHook {
 
     // 1. the hedged search's late indexers
     if (hedge && left() > 0) {
-      const q = episode ? { kind: 'tv' as const, tvdbId: i.tvdbId, imdbId: i.imdbId, season, episode: ep } : { kind: 'movie' as const, tmdbId: i.tmdbId, imdbId: i.imdbId };
-      if (await rungAccept('id-late', hedge.lateFor(q))) return finish(true);
+      // (the very query the search asked: with its names and absolute number, or nothing is found under it)
+      const q = queryOf(req);
+      if (q && (await rungAccept('id-late', hedge.lateFor(q)))) return finish(true);
     }
     // 1b. Spotnet (spotnet.ts): listings read from Usenet itself, no indexer query. Re-posts of taken-down films often live only there
     // (15 Dec 2026, Clayface: every NZBgeek copy gone, a working 2160p KyoGo re-post listed on Spotnet)
@@ -184,11 +185,16 @@ export class SearchLadder implements SearchLadderHook {
     if (this.cfg.bestAvailable !== false) {
       // an episode of an old show may exist only inside a season pack: single episodes first, then packs, each by resolution
       const pack = (r: ArrRelease): number => (episode && (r.fullSeason || looksLikePack(r.title ?? '')) ? 1 : 0);
-      const low = ctx.list.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r)).sort((a, b) => pack(a.r) - pack(b.r) || releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
-      // some of them made for another country's viewers: the x265 copies made for these viewers may stand in (chooseAndGrab decides)
+      // the arr's own rows first; a copy it refused when it was pushed joins with the arr's reading of its quality
+      const pushed = (ctx.pushRefused?.() ?? []).filter((r, k, a) => !refused.has(triageSig(r)) && a.findIndex((x) => triageSig(x) === triageSig(r)) === k);
+      const rows = [...ctx.list, ...pushed];
+      const low = rows.map((r, k) => ({ r, k })).filter(({ r }) => bestAvailable(r)).sort((a, b) => pack(a.r) - pack(b.r) || releaseRes(b.r) - releaseRes(a.r) || a.k - b.k).map((x) => x.r);
+      // one made for another country's viewers is among them, or waits from an earlier step (the profile may allow it: a French web copy):
+      // the x265 copies made for these viewers may stand in (chooseAndGrab decides)
       const m = marketOn() ? marketOf(req) : undefined;
-      if (m && low.some((r) => madeForElsewhere(r.title, m))) low.push(...readableX265(ctx.list.filter((r) => !pack(r) && !madeForElsewhere(r.title, m))));
-      if (low.length && (await rungAccept('best-available', low))) return finish(true);
+      if (m && (ctx.waiting?.() || low.some((r) => madeForElsewhere(r.title, m)))) low.push(...readableX265(rows.filter((r) => !pack(r) && !madeForElsewhere(r.title, m))));
+      for (const r of pushed) ctx.tried.delete(triageSig(r));
+      if (low.length && (await rungAccept('best-available', low, { anyQuality: true }))) return finish(true);
     }
     // copies from known low-quality groups are never fetched; noted so the answer says they were skipped instead of claiming nothing is
     // left at all (12 Dec 2026, Clayface: the one live 4K copy was from a group on the LQ list)
