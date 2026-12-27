@@ -1,6 +1,6 @@
 // Artwork: procedural SVG (mock) or proxied images (live) at the exact display width, with a BlurHash placeholder,
 // lazy loading and a global cap on concurrent image downloads so a TV's network/decoder isn't flooded.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
@@ -154,7 +154,7 @@ type Fallback = Extract<ImageRef, { kind: 'proc' }>['variant'] | 'text' | 'none'
  *    procedural art (or the alt text for logos) — never a blank or stuck placeholder;
  *  - the BlurHash shows while it loads; the request width is measured (never a small image upscaled).
  */
-export function Art({ image, alt = '', className = '', eager, w, fb = 'still', under, onFallback }: { image?: ImageRef; /** called with true when the picture failed and the placeholder is showing, false when the real one is back */ onFallback?: (placeholder: boolean) => void; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback; /** a picture already on screen to keep showing until this one has loaded */ under?: string }) {
+export function Art({ image, alt = '', className = '', eager, w, fb = 'still', under, onFallback, asked }: { /** eager art: the address it asked for, for code that reads the same picture (one request, not two) */ asked?: MutableRefObject<string | undefined>; image?: ImageRef; /** called with true when the picture failed and the placeholder is showing, false when the real one is back */ onFallback?: (placeholder: boolean) => void; alt?: string; className?: string; eager?: boolean; w?: number; fb?: Fallback; /** a picture already on screen to keep showing until this one has loaded */ under?: string }) {
   const raw = imageUrl(image);
   const remote = !!raw && image?.kind === 'url';
   const [src, setSrc] = useState<string | undefined>(remote ? undefined : raw);
@@ -246,6 +246,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     setFailed(false);
     const mw = measureWidth(el.current, w);
     const first = sizedUrl(raw, mw);
+    if (asked) asked.current = first;
     if (fb === 'text' && el.current) {
       if (el.current.closest('.title-logo')) logoWidth.title = mw;
       else if (el.current.closest('.hero-logo')) logoWidth.hero = mw;
