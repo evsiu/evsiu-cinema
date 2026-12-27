@@ -30,6 +30,10 @@ export type { BaseItemDto, UserDto, MediaSegmentDto, PlaybackInfoResponse, UserI
 
 const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemFields.ProviderIds, ItemFields.DateCreated, ItemFields.MediaStreams, ItemFields.Path];
 
+/** the hidden library of one version of a film is called this and its folder ("Film version evsiu-cut-383498-extended-..."; the first build had one "Film versions") */
+export const VERSION_LIBRARY = 'Film version';
+export const isVersionLibrary = (name: string | null | undefined): boolean => name === `${VERSION_LIBRARY}s` || !!name?.startsWith(`${VERSION_LIBRARY} evsiu-cut-`);
+
 /**
  * A library that is not part of the film / series catalogue: Jellyfin's Live TV recordings (DVR) and the Sports libraries. Their items
  * are Movie / Series to Jellyfin ("Live: SportsCenter", a recording with no year), but they have their own pages (Live TV → Recordings,
@@ -37,9 +41,17 @@ const LIST_FIELDS: ItemFields[] = [ItemFields.Overview, ItemFields.Genres, ItemF
  */
 export function isNonCatalogFolder(f: { Name?: string | null; CollectionType?: string | null; Locations?: string[] | null }): boolean {
   if ((f.Locations ?? []).some((l) => /(^|[\\/])livetv[\\/]recordings([\\/]|$)/i.test(l))) return true;
+  // the other versions of a film (pipeline/cuts.ts): played from the film's own page
+  if (isVersionLibrary(f.Name)) return true;
   if (!f.CollectionType && /^recordings$/i.test((f.Name ?? '').trim())) return true;
   return isSportsFolder(f);
 }
+
+/**
+ * A file in the folder of a fetched version. Known by its path too: Jellyfin 12.4 goes on answering with the item of a library that was taken
+ * away until its next full scan, and then no library folder says any more that it is not a film of the catalogue.
+ */
+export const isVersionFile = (path: string | null | undefined): boolean => /[\\/]evsiu-cut-[^\\/]+[\\/]/.test(path ?? '');
 
 /** a film or an episode (not a channel, a programme, a recording entry or a loose video) */
 export const isCatalogKind = (i: Pick<BaseItemDto, 'Type'>): boolean => i.Type === BaseItemKind.Movie || i.Type === BaseItemKind.Episode;
@@ -438,9 +450,61 @@ export class JellyfinAdapter {
   async refreshLibraries(kind: 'movie' | 'tv'): Promise<number> {
     const folders = (await getLibraryStructureApi(this.serverApi()).getVirtualFolders()).data;
     const want = kind === 'movie' ? 'movies' : 'tvshows';
-    const ids = folders.filter((f) => f.CollectionType === want && f.ItemId).map((f) => f.ItemId!);
+    const ids = folders.filter((f) => f.CollectionType === want && f.ItemId && !isVersionLibrary(f.Name)).map((f) => f.ItemId!);
     for (const itemId of ids) await getLibraryApi(this.serverApi()).refreshItem({ itemId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.Default });
     return ids.length;
+  }
+
+  /**
+   * List one version of a film (pipeline/cuts.ts): the video in `<root>/<folder>` gets a small library of its own, waited for until it is read.
+   * One library for the whole folder failed on the first real server (26 Dec 2026): `root` holds every download no arr imports, Jellyfin read 34
+   * old ones first and the version was not listed within the minute. Nor does Jellyfin pick up a path added to a library that exists.
+   */
+  async listVersion(root: string, folder: string, waitMs = 90_000): Promise<{ itemId: string; runtimeSec?: number } | undefined> {
+    const api = getLibraryStructureApi(this.serverApi());
+    const name = `${VERSION_LIBRARY} ${folder}`;
+    const path = `${root}/${folder}`;
+    await api.addVirtualFolder({
+      name, collectionType: 'movies', paths: [path], refreshLibrary: false,
+      addVirtualFolderDto: { LibraryOptions: { Enabled: true, EnableRealtimeMonitor: false, EnableInternetProviders: false, EnableChapterImageExtraction: false, ExtractChapterImagesDuringLibraryScan: false, EnableTrickplayImageExtraction: false, SaveLocalMetadata: false, PathInfos: [{ Path: path }] } },
+    });
+    // its item must be known as "not the catalogue" from the start
+    this.nonCatalogCache = null;
+    const end = Date.now() + waitMs;
+    let parentId: string | undefined;
+    let askedAt = 0;
+    while (Date.now() < end) {
+      parentId ??= (await api.getVirtualFolders()).data.find((f) => f.Name === name)?.ItemId ?? undefined;
+      if (parentId) {
+        // asked again now and then: a scan that was already running can swallow the first one
+        if (Date.now() - askedAt > 20_000) {
+          askedAt = Date.now();
+          await getLibraryApi(this.serverApi()).refreshItem({ itemId: parentId, metadataRefreshMode: MetadataRefreshMode.Default, imageRefreshMode: MetadataRefreshMode.None });
+        }
+        const items = (await getLibraryApi(this.serverApi()).getItems({ parentId, recursive: true, includeItemTypes: [BaseItemKind.Movie, BaseItemKind.Video], fields: [ItemFields.Path], limit: 20 })).data.Items ?? [];
+        // listed before it was read: its length and tracks follow a moment later. Extras beside the film: the longest one is the film
+        const it = items.filter((x) => x.Id && x.RunTimeTicks).sort((a, b) => b.RunTimeTicks! - a.RunTimeTicks!)[0];
+        if (it) return { itemId: it.Id!, runtimeSec: it.RunTimeTicks! / 1e7 };
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return undefined;
+  }
+
+  /** take these versions' libraries away, or with `keep` every version's library but those (left by a restart in the middle of a fetch) */
+  async unlistVersions(o: { folders: string[] } | { keep: string[] }): Promise<void> {
+    const api = getLibraryStructureApi(this.serverApi());
+    const has = (xs: string[], name: string) => xs.some((x) => name === `${VERSION_LIBRARY} ${x}`);
+    const gone = (await api.getVirtualFolders()).data.map((f) => f.Name ?? '').filter((n) => isVersionLibrary(n) && ('keep' in o ? !has(o.keep, n) : has(o.folders, n)));
+    for (const name of gone) await api.removeVirtualFolder({ name, refreshLibrary: false });
+    if (gone.length) this.nonCatalogCache = null;
+  }
+
+  /** the last time anyone played an item, and whether someone has it open */
+  async lastPlay(itemId: string): Promise<{ now: boolean; last: number | null }> {
+    const [open, users] = await Promise.all([this.playingItemIds(), this.listUsers()]);
+    const times = await Promise.all(users.filter((u) => u.Id).map((u) => this.userData(this.cfg.jellyfinApiKey ?? '', u.Id!, itemId).then((d) => Date.parse(d.LastPlayedDate ?? '') || 0)));
+    return { now: open.has(itemId), last: Math.max(0, ...times) || null };
   }
 
   /**
@@ -561,6 +625,7 @@ export class JellyfinAdapter {
   async inCatalog(item: BaseItemDto): Promise<boolean> {
     if (!isCatalogKind(item)) return false;
     if (!item.Path) return true;
+    if (isVersionFile(item.Path)) return false;
     const roots = await this.nonCatalogRoots().catch(() => [] as string[]);
     return !underAny(item.Path, roots);
   }
@@ -569,7 +634,7 @@ export class JellyfinAdapter {
   private async catalogOnly(items: BaseItemDto[]): Promise<BaseItemDto[]> {
     if (!items.some((i) => i.Path)) return items;
     const roots = await this.nonCatalogRoots().catch(() => [] as string[]);
-    return roots.length ? items.filter((i) => !underAny(i.Path, roots)) : items;
+    return items.filter((i) => !isVersionFile(i.Path) && !underAny(i.Path, roots));
   }
 
   /** "Remove from Continue Watching": reset the resume position. */

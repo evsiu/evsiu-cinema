@@ -35,7 +35,7 @@ body .hero .hero-title, body .title-hero h1, body .title-name, body .title-page 
   font-family: var(--font-display); font-weight: 300; letter-spacing: -0.015em;
 }
 body .hero .hero-title { font-size: 5.4rem; }
-html.layout-tv body .hero .hero-title { font-size: 6.6rem; overflow-wrap: normal; } /* at 6.6rem a one-word title wider than its 36rem box ("UNABOMBER") was cut mid-word; a TV has room for it to run on */
+html.layout-tv body .hero .hero-title { font-size: 4.3rem; overflow-wrap: normal; } /* at 6.6rem a one-word title wider than its 36rem box ("UNABOMBER") was cut mid-word; a TV has room for it to run on */
 @media (max-width: 760px) { body .hero .hero-title { font-size: 3.4rem; } }
 
 /* quality / rating tags: a soft tinted plate instead of a white outline box */
@@ -53,5 +53,5 @@ html.layout-tv .set-rail { top: calc(var(--tab-h) + 1.8rem); background: rgba(20
 html.layout-tv .sg-rail.set-rail { background: rgb(18, 21, 30) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
 html.layout-tv .sg-rail.set-rail::before { content: ''; position: absolute; left: -1.5rem; right: -1.5rem; top: -1.9rem; height: 1.9rem; background: rgb(11, 13, 19); pointer-events: none; }
 /* zm: search suggestions on the TV: the title was smaller than its own subtitle */
-html.layout-tv .typeahead-item .ta-label { font-size: 1.5rem; }
-html.layout-tv .typeahead-item .ta-ready { font-size: 1.25rem; }
+html.layout-tv .typeahead-item .ta-label { font-size: var(--tv-lab, 22px); }
+html.layout-tv .typeahead-item .ta-ready { font-size: var(--tv-lab, 22px); }

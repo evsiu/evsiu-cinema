@@ -98,7 +98,7 @@ describe('prepare stage with arr indexers in back-off', () => {
   it('a completed 0-report search while indexers are in back-off is NOT "no release"', () => {
     const r = stageFromArr(snap([{ source: 'IndexerSearchCheck', type: 'warning', message: 'All search-capable indexers are temporarily unavailable due to recent indexer errors' }]));
     expect(r!.stage).toBe('indexers-down');
-    expect(r!.message).toMatch(/not a missing title/);
+    expect(r!.message).toMatch(/^Search is down/);
   });
   it('the same search with healthy indexers is "no release"', () => {
     expect(stageFromArr(snap([]))!.stage).toBe('no-release');

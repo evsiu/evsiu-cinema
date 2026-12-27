@@ -1,3 +1,5 @@
+import { SEARCH_DOWN } from '../../../shared/search-state';
+import { useSearchDown } from './useSearchDown';
 import { toggleMyList, useListed } from '../data/myList';
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
 import { leavesPhrase } from '../../../shared/janitor-policy';
@@ -13,6 +15,9 @@ import { fastLoad, preloadHls, warmPlay } from '../player/warmup';
 import { resolvePlayFocus, resolveTitleAhead } from '../data/resolve';
 import { Modal } from '../components/ui';
 import { TitleMenu } from '../components/TitleMenu';
+import { OtherCopyRow } from '../components/OtherCopyRow';
+import { CutPicker } from '../components/CutPicker';
+import { asCut, cutNow } from '../data/cuts';
 import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
@@ -35,6 +40,7 @@ import { useSubtiles } from '../components/useSubtiles';
 import type { SubtileCtxMap } from '../components/subtileRegistry';
 import { proc } from '../art/procedural';
 import { FxArt, PosterCard, playPath } from '../components/cards';
+import { SlideRow } from '../components/SlideRow';
 /** the same play page, opening with a watch party across homes (Player: wp=1) */
 const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
 /** a TV hosts from its lobby (pages/PartyTv.tsx): the QR for phones shows there, before the picture takes the screen */
@@ -49,6 +55,8 @@ import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMenuRow, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
 import '../styles/action-row.css';
+import '../styles/title-facts.css';
+import { titleTags } from '../../../shared/title-tags';
 import { serviceById } from '../../../shared/catalog/services';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { Icon } from '../components/Icon';
@@ -109,11 +117,18 @@ export function TitlePage() {
     const key = `more:${kind}:${id}`;
     if (!(card && isOnNas(card)) && !peekPage(key)) void loadPage(key, () => source.getMoreLikeThis(kind, id)).catch(() => undefined);
   }, [kind, id, source]);
+  // a film nobody has looked up yet: its other versions join the page when they are known
+  useEffect(() => {
+    if (!data?.cutsPending || !source.findCuts) return;
+    let on = true;
+    source.findCuts(id!).then((r) => on && r.cuts && (invalidateTitle(kind, id!), reload()), () => undefined);
+    return () => void (on = false);
+  }, [data?.cutsPending, kind, id, source, reload]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
   // (asked for on this device a moment ago: polled too, the details in hand may be from before Play)
-  const state = data && shownAvailability(data).state;
+  const state = data && (data.cuts?.some((c) => c.availability?.state === 'preparing') ? 'preparing' : shownAvailability(data).state);
   useEffect(() => {
     if (!titlePollActive(state)) return;
     let attempt = 0;
@@ -153,7 +168,6 @@ const peekedBackdrop = new Map<string, string>();
 
 /** The title page's hero from a TitleSummary (backdrop, logo/name, meta, badges, overview) with inert action shapes. */
 function TitlePeek({ t }: { t: TitleSummary }) {
-  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : ''].filter(Boolean);
   const onWay = !isPlayable(t.availability) && shownAvailability(t).state === 'preparing';
   const rawBd = artRaw(t.backdrop);
@@ -185,18 +199,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <div className="title-meta">
-          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
-          {metaBits.map((m) => (
-            <span key={m} className="tm-bit">
-              {m}
-            </span>
-          ))}
-          {t.cert && <Badge>{t.cert}</Badge>}
-          {badges.map((b) => (
-            <Badge key={b}>{b}</Badge>
-          ))}
-        </div>
+        <TitleFactsLine t={t} bits={metaBits} />
         <div className="title-actions peek-actions" aria-hidden="true">
           <span className={`btn btn-capsule btn-play-wide${isUnreleased(t) ? ' is-unavailable' : ''}`}>
             <span className="play-main">
@@ -212,6 +215,41 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         </div>
         <p className="title-credits" />
       </section>
+    </div>
+  );
+}
+
+/**
+ * The line under the title: Ready · year · genres · length, then the age rating, score and picture / sound tags. One line on every screen
+ * with the room (title-facts.css); a tag that doesn't fit is left out whole, last ones first, and stays listed under "Picture and sound"
+ * lower on the page. A phone and an upright tablet get two tidy lines: facts, tags.
+ */
+function TitleFactsLine({ t, bits }: { t: TitleSummary & Pick<TitleDetail, 'facts'>; bits: string[] }) {
+  const langs = langBadge(t.facts?.spokenLanguages);
+  return (
+    <div className="title-meta" data-testid="title-meta">
+      <div className="tm-facts">
+        {/* not out yet: the short form here ("Coming Nov 20"), the full sentence stands beside the button */}
+        <AvailabilityMark a={shownAvailability(t)} long={!isUnreleased(t)} unreleased={t.unreleased} />
+        {bits.map((m) => (
+          <span key={m} className={`tm-bit${m === t.genres.slice(0, 2).join(', ') ? ' tm-genres' : ''}`}>
+            {m}
+          </span>
+        ))}
+      </div>
+      <div className="tm-tags">
+        {t.cert && <Badge>{t.cert}</Badge>}
+        {t.facts?.score ? (
+          <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
+            <i aria-hidden="true">★</i>
+            {t.facts.score.toFixed(1)}
+          </span>
+        ) : null}
+        {titleTags(t.badges).map((b) => (
+          <Badge key={b}>{b}</Badge>
+        ))}
+        {langs && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langs}</span>}
+      </div>
     </div>
   );
 }
@@ -239,15 +277,21 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   useEffect(() => whenPicturesIn(() => void source.measureLine?.()), [source, t.id]);
   useEffect(() => { resolveTitleAhead(source, t); }, [t.id, t.nextEpisodeId, t.availability.state]); // eslint-disable-line react-hooks/exhaustive-deps
   // Edison (11 Dec 2026): visiting a page never fetches a film (no clutter on the NAS); only Play / Get does
-  const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? t.user?.progress : undefined);
-  const playable = isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready');
+  // the film's versions: which one Play starts (`p` = the film as that version). A page that came without them asks once
+  const [cut, setCut] = usePageState('cut', '', true);
+  const theCut = cutNow(t, cut);
+  const p = asCut(t, theCut);
+  const progress = nextEp?.user?.progress ?? (t.kind === 'movie' ? p.user?.progress : undefined);
+  const playable = isPlayable(p.availability) && (!nextEp || nextEp.availability.state === 'ready');
   /** what Play would start is being fetched: the button says so and opens the waiting screen again */
-  const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(t).state === 'preparing' || preparingHere(t.id));
+  const onWay = !playable && !isUnreleased(nextEp ?? t) && (nextEp?.availability.state === 'preparing' || shownAvailability(p).state === 'preparing' || preparingHere(p.id));
   // not out yet (the title, or the episode Play would start): Play / Get / Download / versions are greyed with the reason, never a silent no-op
   const gate = useGate(isUnreleased(nextEp) ? nextEp : t);
-  const runtimeSec = (nextEp?.runtimeMin ?? t.runtimeMin ?? 0) * 60;
+  // nothing new can be found right now: said here, before anyone presses Play and waits
+  const searchDown = useSearchDown(source, !playable && !gate.label);
+  const runtimeSec = (nextEp?.runtimeMin ?? p.runtimeMin ?? 0) * 60;
   // Play / Resume / Watch again: the label, wheel and time left come from one rule (shared/resume.ts playCta)
-  const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? t.user?.played : undefined, runtimeSec });
+  const cta = useCta({ progress, played: nextEp ? nextEp.user?.played : t.kind === 'movie' ? p.user?.played : undefined, runtimeSec });
   const resumable = cta.kind === 'resume';
   const playLabel = ctaLabel(cta, t.kind === 'show' && nextEp ? `S${nextEp.season} E${nextEp.number}` : '');
 
@@ -413,11 +457,11 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   };
 
   const directors = t.crew.filter((c) => c.department === 'Directing');
-  const badges = (t.badges ?? []).map((b) => (b === 'Atmos' ? 'Dolby Atmos' : b));
-  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && t.runtimeMin ? formatRuntime(t.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
+  const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && p.runtimeMin ? formatRuntime(p.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   const coming = comingLine(t.kind, t.facts);
+  const listedDay = t.listed && !isOut(t.listed) ? outLabel(t.listed) : undefined;
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   const seasonNow = t.seasons?.find((x) => x.number === seasonShown);
   const seasonEps = seasonNow?.episodes.filter(aired) ?? [];
@@ -441,37 +485,17 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <div className="title-meta">
-          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
-          {metaBits.map((m) => (
-            <span key={m} className="tm-bit">
-              {m}
-            </span>
-          ))}
-          {t.cert && <Badge>{t.cert}</Badge>}
-          {t.facts?.score ? (
-            <span className="tm-score" data-testid="title-score" title={`TMDB · ${t.facts.votes?.toLocaleString('en-US') ?? ''} votes`}>
-              <i aria-hidden="true">★</i>
-              {t.facts.score.toFixed(1)}
-            </span>
-          ) : null}
-          {badges.map((b) => (
-            <Badge key={b}>{b}</Badge>
-          ))}
-          {langBadge(t.facts?.spokenLanguages) && <span className="badge outline" data-testid="title-langs" title={t.facts?.spokenLanguages.join(', ')}>{langBadge(t.facts?.spokenLanguages)}</span>}
-        </div>
-        {/* availability on its own line under the facts, never run on after the badges */}
-        {leaves && (
-          <div className="leaving-line">
-            <span className="leaving" data-testid="title-nas-leaves" title={leaves.why}>
-              {leaves.episode ? `${leaves.episode} leaves` : 'Leaves'} {leavesPhrase(Date.parse(leaves.at), Date.now())}
-            </span>
+        <TitleFactsLine t={t} bits={metaBits} />
+        {/* what happens next and when it goes: one quiet line, never stacked */}
+        {(listedDay || coming || leaves) && (
+          <div className="title-when">
+            {listedDay ? <p className="listed-day" data-testid="title-listed">Listed for {listedDay}</p> : coming && <p className="title-coming" data-testid="title-coming">{coming}</p>}
+            {leaves && (
+              <p className="leaving" data-testid="title-nas-leaves" title={leaves.why}>
+                {leaves.episode ? `${leaves.episode.replace(' · ', ' ')} leaves` : 'Leaves'} {leavesPhrase(Date.parse(leaves.at), Date.now())}
+              </p>
+            )}
           </div>
-        )}
-        {t.listed && !isOut(t.listed) ? <p className="listed-day" data-testid="title-listed">Listed for {outLabel(t.listed)}</p> : coming && (
-          <p className="title-coming" data-testid="title-coming">
-            {coming}
-          </p>
         )}
         <FocusSection focusKey="TITLE-actions" className={`title-actions${resumable && !gate.label ? ' has-restart' : ''}`} row top>
           <MetalPill><Focusable
@@ -480,7 +504,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             onEnter={() => {
               // chunks only: a hint now would race /api/play into a second PlaybackInfo
               if (fastLoad()) preloadHls();
-              nav(playPath(t, nextEp?.id));
+              nav(playPath(p, nextEp?.id));
             }}
             {...gate.props}
             testId="title-play"
@@ -491,6 +515,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 if (!document.activeElement?.closest('[data-testid="title-play"]')) return;
                 // a Ready title only: its head + PlaybackInfo into the BFF's RAM from the NAS's own disk, player + hls.js
                 // chunks loaded (player/warmup.ts). Never a request / download (round 9).
+                if (p.id !== t.id) return;
                 if (!gate.label && isPlayable(t.availability) && (!nextEp || nextEp.availability.state === 'ready')) warmPlay(source, t.id, nextEp?.id);
                 // not on the NAS: Play focused is intent, so the release is resolved (again, if the open was long ago); still nothing is fetched
                 else if (!gate.label) resolvePlayFocus(source, t);
@@ -509,8 +534,9 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </span>
           </Focusable></MetalPill>
           <UnreleasedNote label={gate.label} testId="title-unreleased" />
+          {theCut && !gate.label && <CutPicker cuts={t.cuts!} now={theCut} onPick={setCut} />}
           {resumable && !gate.label && (
-            <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(t, nextEp?.id, { restart: true }))} testId="title-restart">
+            <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(p, nextEp?.id, { restart: true }))} testId="title-restart">
               <Icon name="restart" size={20} />
               <span className="from-start-word">Start from beginning</span>
             </Focusable>
@@ -534,10 +560,10 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
           {!gate.label && (
             // a watch party on this title, on this device (a show: the episode Play would start). A TV opens its lobby (QR for phones) first
             <Focusable className="btn btn-circle" label="Watch party" focusKey="TITLE-party" onEnter={() => {
-              const here = withParty(playPath(t, nextEp?.id));
+              const here = withParty(playPath(p, nextEp?.id));
               if (!isTvClient()) return nav(here);
               // (the lobby is for parties across homes: without a relay the player starts this server's own kind)
-              void import('../party/session').then((m) => m.partyRelay()).then((r) => nav(r ? partyLobby(t, nextEp?.id) : here));
+              void import('../party/session').then((m) => m.partyRelay()).then((r) => nav(r ? partyLobby(p, nextEp?.id) : here));
             }} testId="title-party" title="Watch party">
               <Icon name="people" size={22} />
             </Focusable>
@@ -581,6 +607,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               <span>{listed ? 'Remove from My List' : 'Add to My List'}</span>
               <Icon name={listed ? 'check' : 'plus'} size={20} />
             </Focusable>
+            {t.audioLangCodes && <OtherCopyRow itemId={nextEp?.jellyfinId ?? t.jellyfinId} audio={t.audioLangCodes} subtitles={t.subtitleLangCodes} />}
             {notifier && (notifying || onWay || t.availability.state === 'requested' || t.availability.state === 'preparing') && (
               <Focusable className={`tmenu-row${notifying ? ' on' : ''}`} label={notifying ? 'Cancel notify me' : 'Notify me when it’s ready'} selected={notifying} onEnter={toggleNotify} testId="menu-notify">
                 <span>{notifying ? 'Cancel notify me' : 'Notify me when it’s ready'}</span>
@@ -629,7 +656,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </Focusable>
           </FocusSection>
         </Modal>
-        {onWay && !gate.label && (
+        {searchDown && (
+          <p className="title-onway" role="status" data-testid="title-search-down">
+            {SEARCH_DOWN}
+          </p>
+        )}
+        {onWay && !gate.label && !searchDown && (
           <p className="title-onway" role="status" data-testid="title-onway">
             {notifying ? 'You can keep browsing. We’ll tell you when it’s ready.' : 'Finding a copy. You can keep browsing; it keeps going.'}
           </p>
@@ -671,6 +703,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         )}
         {t.extras.length > 0 && (
           <TitleSection title="Trailers & Extras" id="extras">
+            <SlideRow className="of-land">
             <FocusSection focusKey="EXTRAS" className="row-track flat" row>
               {t.extras.map((x, i) => (
                 <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
@@ -687,10 +720,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 </Focusable>
               ))}
             </FocusSection>
+            </SlideRow>
           </TitleSection>
         )}
         {t.videos && t.videos.length > 0 && (
           <TitleSection title="Teasers, Clips & More" id="videos">
+            <SlideRow className="of-land">
             <FocusSection focusKey="VIDEOS" className="row-track flat" row testId="videos">
               {t.videos.map((v, i) => (
                 <Focusable key={v.key} as="div" focusKey={`VIDEOS-${i}`} className="card land-card fx video-card" onEnter={() => setVideo({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
@@ -705,6 +740,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 </Focusable>
               ))}
             </FocusSection>
+            </SlideRow>
           </TitleSection>
         )}
         {t.cast.length + t.crew.length > 0 && (
@@ -783,6 +819,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
   return (
     <div className="episodes">
       <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
+      <SlideRow className="of-land">
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
           // not aired yet: the server's field (with its date), else the air date alone (a stale cached page / a Jellyfin-listed episode)
@@ -833,6 +870,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
           );
         })}
       </FocusSection>
+      </SlideRow>
     </div>
   );
 }
@@ -857,6 +895,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
       )}
       <div key={g.key} className="cast-group" data-testid={`cast-group-${g.key}`}>
         {groups.length === 1 && <h3 className="cast-group-h">{g.heading}</h3>}
+        <SlideRow className="of-people">
         <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
           {g.items.map((c, i) => (
             <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
@@ -868,6 +907,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
             </Focusable>
           ))}
         </FocusSection>
+        </SlideRow>
       </div>
     </div>
   );
@@ -875,11 +915,13 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
 
 export function Shelf({ items, focusKey }: { items: TitleSummary[]; focusKey: string }) {
   return (
+    <SlideRow className="of-posters">
     <FocusSection focusKey={focusKey} className="row-track flat" row>
       {items.map((x, i) => (
         <PosterCard key={x.id} t={x} focusKey={`${focusKey}-${i}`} />
       ))}
     </FocusSection>
+    </SlideRow>
   );
 }
 
@@ -898,6 +940,7 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
       ['Subtitles', t.subtitleLanguages.join(', ') || undefined],
     ],
     [
+      ['Picture and sound', titleTags(t.badges).filter((b) => !['CC', 'SDH', 'AD'].includes(b)).join(', ') || undefined],
       ['Accessibility', access.join(', ') || undefined],
       ['Collection', t.collection],
       ['Genres', t.genres.join(', ') || undefined],

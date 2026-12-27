@@ -294,22 +294,6 @@ html.kbd .setting.is-focused,
   font-weight: 500;
   color: var(--ink);
 }
-.title-coming {
-  margin: 0.2rem 0 0.9rem;
-  font-size: 1.05rem;
-  font-weight: 500;
-  color: var(--ink1);
-}
-.title-coming::before {
-  content: '';
-  display: inline-block;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-right: 0.6rem;
-  border-radius: 50%;
-  background: #30d158;
-  box-shadow: 0 0 0 3px rgba(48, 209, 88, 0.22);
-}
 .details-grid .facts-col,
 .info-grid .facts-col {
   grid-column: 1 / -1;

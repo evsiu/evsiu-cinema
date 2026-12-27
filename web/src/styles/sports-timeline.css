@@ -76,7 +76,7 @@
 }
 html.layout-tv .tl-tile { width: 21rem; }
 html.layout-tv .tl-tile.k-live { width: 25rem; }
-html.layout-tv .tl-h { font-size: 1.6rem; }
+html.layout-tv .tl-h { font-size: 1.14rem; }
 html.layout-tv .tl-rail { scroll-snap-type: none; }
 html.layout-tv .tl-dot::after { animation: none; }
 @media (prefers-reduced-motion: reduce) { .tl-dot { animation: none; } .tl-tile { transition: none; } }

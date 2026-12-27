@@ -159,9 +159,9 @@ html.layout-tv .sx2 .b4-lead-tag, html.layout-tv .sx2 .b4-lead-periods span, htm
 html.layout-tv .sx2 .b4-share-n b, html.layout-tv .sx2 .b4-share-n span, html.layout-tv .sx2 .b4-run-t, html.layout-tv .sx2 .b4-run-w, html.layout-tv .sx2 .b4-qb-head, html.layout-tv .sx2 .b4-qb-l, html.layout-tv .sx2 .b4-qb-m,
 html.layout-tv .sx2 .b4-zl, html.layout-tv .sx2 .b4-zrow.head, html.layout-tv .sx2 .b4-zc small, html.layout-tv .sx2 .b4-diet, html.layout-tv .sx2 .b4-bx-row.head b, html.layout-tv .sx2 .b4-bx-name small, html.layout-tv .sx2 .b4-dnp,
 html.layout-tv .sx2 .b4-start b, html.layout-tv .sx2 .b4-field-ends, html.layout-tv .sx2 .b4-ld-set > em, html.layout-tv .sx2 .b4-ld-p b, html.layout-tv .sx2 .b4-ld-p b small, html.layout-tv .sx2 .b4-ld-p > span,
-html.layout-tv .sx2 .b4-sc-k, html.layout-tv .sx2 .b4-sc-x b, html.layout-tv .sx2 .b4-sc-x b small, html.layout-tv .sx2 .b4-sc-x > span, html.layout-tv .sx2 .b4-mod .gm-h small { font-size: max(1.4rem, var(--tv-lab)); }
-html.layout-tv .sx2 .b4-lead-axis, html.layout-tv .sx2 .b4-tile strong, html.layout-tv .sx2 .b4-run b, html.layout-tv .sx2 .b4-qb-v, html.layout-tv .sx2 .b4-zc b, html.layout-tv .sx2 .b4-bx-row em, html.layout-tv .sx2 .b4-sc-s b { font-size: max(1.75rem, var(--tv-dat)); }
-html.layout-tv .sx2 .b4-tile strong { font-size: max(2.6rem, var(--tv-dat)); }
+html.layout-tv .sx2 .b4-sc-k, html.layout-tv .sx2 .b4-sc-x b, html.layout-tv .sx2 .b4-sc-x b small, html.layout-tv .sx2 .b4-sc-x > span, html.layout-tv .sx2 .b4-mod .gm-h small { font-size: max(1rem, var(--tv-lab)); }
+html.layout-tv .sx2 .b4-lead-axis, html.layout-tv .sx2 .b4-tile strong, html.layout-tv .sx2 .b4-run b, html.layout-tv .sx2 .b4-qb-v, html.layout-tv .sx2 .b4-zc b, html.layout-tv .sx2 .b4-bx-row em, html.layout-tv .sx2 .b4-sc-s b { font-size: max(1.25rem, var(--tv-dat)); }
+html.layout-tv .sx2 .b4-tile strong { font-size: max(1.86rem, var(--tv-dat)); }
 html.layout-tv .sx2 .b4-zc, html.layout-tv .sx2 .b4-zc b { height: 3rem; line-height: 3rem; }
 html.layout-tv .sx2 .b4-bx-row { min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-run { grid-template-columns: 7rem auto 1fr; }
@@ -263,15 +263,15 @@ html.layout-tv .sx2 .b4-zrow { grid-template-columns: minmax(10rem, 1.1fr) minma
 }
 
 /* TV */
-html.layout-tv .sx2 .b4-pp-name, html.layout-tv .sx2 .b4-pp-gb, html.layout-tv .sx2 .b4-pp-cut, html.layout-tv .sx2 .b4-pp-bye, html.layout-tv .sx2 .b4-dp-n, html.layout-tv .sx2 .b4-dp-name, html.layout-tv .sx2 .b4-dp-name small, html.layout-tv .sx2 .b4-dp-pos h4 small, html.layout-tv .sx2 .b4-inj-chip, html.layout-tv .sx2 .b4-inj-who, html.layout-tv .sx2 .b4-inj-who small, html.layout-tv .sx2 .b4-inj-what, html.layout-tv .sx2 .b4-inj-note, html.layout-tv .sx2 .b4-rk-l, html.layout-tv .sx2 .b4-rk-r, html.layout-tv .sx2 .b4-rk-r small, html.layout-tv .sx2 .b4-elo-n span, html.layout-tv .sx2 .b4-ctable .pp-tr span small, html.layout-tv .sx2 .b4-gtable .pp-tr span small { font-size: max(1.4rem, var(--tv-lab)); }
-html.layout-tv .sx2 .b4-pp-seed, html.layout-tv .sx2 .b4-pp-rec, html.layout-tv .sx2 .b4-dp-pos h4 b, html.layout-tv .sx2 .b4-rk-v, html.layout-tv .sx2 .b4-cb b, html.layout-tv .sx2 .b4-gl-b b, html.layout-tv .sx2 .b4-cb span, html.layout-tv .sx2 .b4-note b, html.layout-tv .sx2 .b4-yr { font-size: max(1.75rem, var(--tv-dat)); }
-html.layout-tv .sx2 .b4-elo-n strong { font-size: max(2.6rem, var(--tv-dat)); }
+html.layout-tv .sx2 .b4-pp-name, html.layout-tv .sx2 .b4-pp-gb, html.layout-tv .sx2 .b4-pp-cut, html.layout-tv .sx2 .b4-pp-bye, html.layout-tv .sx2 .b4-dp-n, html.layout-tv .sx2 .b4-dp-name, html.layout-tv .sx2 .b4-dp-name small, html.layout-tv .sx2 .b4-dp-pos h4 small, html.layout-tv .sx2 .b4-inj-chip, html.layout-tv .sx2 .b4-inj-who, html.layout-tv .sx2 .b4-inj-who small, html.layout-tv .sx2 .b4-inj-what, html.layout-tv .sx2 .b4-inj-note, html.layout-tv .sx2 .b4-rk-l, html.layout-tv .sx2 .b4-rk-r, html.layout-tv .sx2 .b4-rk-r small, html.layout-tv .sx2 .b4-elo-n span, html.layout-tv .sx2 .b4-ctable .pp-tr span small, html.layout-tv .sx2 .b4-gtable .pp-tr span small { font-size: max(1rem, var(--tv-lab)); }
+html.layout-tv .sx2 .b4-pp-seed, html.layout-tv .sx2 .b4-pp-rec, html.layout-tv .sx2 .b4-dp-pos h4 b, html.layout-tv .sx2 .b4-rk-v, html.layout-tv .sx2 .b4-cb b, html.layout-tv .sx2 .b4-gl-b b, html.layout-tv .sx2 .b4-cb span, html.layout-tv .sx2 .b4-note b, html.layout-tv .sx2 .b4-yr { font-size: max(1.25rem, var(--tv-dat)); }
+html.layout-tv .sx2 .b4-elo-n strong { font-size: max(1.86rem, var(--tv-dat)); }
 html.layout-tv .sx2 .b4-pp-row { min-height: 3.6rem; grid-template-columns: 3rem minmax(0, 1fr) auto 7rem; }
 html.layout-tv .sx2 .b4-dp-grid { grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); }
 html.layout-tv .sx2 .b4-dp-a { min-height: 3.4rem; grid-template-columns: 7rem minmax(0, 1fr) auto; }
 html.layout-tv .sx2 .b4-inj-row { grid-template-columns: 15rem minmax(0, 1fr) minmax(0, 1.3fr); min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-rk-row { grid-template-columns: minmax(14rem, 1.2fr) minmax(0, 2fr) 7rem 9rem; min-height: 3.4rem; }
 html.layout-tv .sx2 .b4-cb-list, html.layout-tv .sx2 .b4-gl-bars { height: 12rem; }
-html.layout-tv .sx2 .b4-cb, html.layout-tv .sx2 .b4-gl-b { flex-basis: 48px; max-width: 80px; }
+html.layout-tv .sx2 .b4-cb, html.layout-tv .sx2 .b4-gl-b { flex-basis: 2.14rem; max-width: 3.56rem; }
 /* TV: the season-year chips of the player game log are bare figures, so they meet the 28px data floor (they were 24px) */
-html.layout-tv body .sx2 .chip.sm.b4-yr { font-size: max(1.75rem, var(--tv-dat)) !important; height: auto; min-height: 2.6rem; }
+html.layout-tv body .sx2 .chip.sm.b4-yr { font-size: max(1.25rem, var(--tv-dat)) !important; height: auto; min-height: 2.6rem; }

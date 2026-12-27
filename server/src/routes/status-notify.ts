@@ -17,6 +17,7 @@ import { readdir } from 'node:fs/promises';
 import { API, type StatusResponse } from '../../../shared/api';
 import { keepOptionsFromEnv, keepSet } from '../../../shared/protect';
 import { linkSportsToGuide } from '../../../shared/live/guide';
+import { SEARCH_DOWN } from '../../../shared/search-state';
 import { arrHasRelease, stageFromArr, topQueueItem, withStage } from '../../../shared/prepare-stage';
 import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress';
 import type { AppNotification, HomeData, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
@@ -30,6 +31,7 @@ import { HttpError } from '../errors';
 import { auditProgress, auditRunning, lastAudit, runCatalogAudit } from '../catalog/catalog-audit';
 import { MaintainerrClient } from '../upstream/maintainerr';
 import { fromJellyfin, parseTitleId } from '../catalog/map';
+import { parseCutId } from '../../../shared/cuts';
 import { PrepareTracker } from '../pipeline/prepare-track';
 import { PrepareTimings, attemptsFromHistory } from '../pipeline/prepare-timings';
 import { prepareGate, type PrepareGate } from '../pipeline/prepare-gate';
@@ -186,6 +188,8 @@ export interface Round8 {
   /** one episode's status with the same Sonarr detail (a failed copy, the next attempt, the real download %) */
   episodeStatus(s: Session, titleId: string, episodeId: string): Promise<StatusResponse>;
   /** a request just went out for this title / episode: start the Preparing clock now */
+  /** the titles that found nothing because search was down (or an indexer paused) are looked for again now */
+  searchAgain(): void;
   trackStart(titleId: string, episodeId?: string): void;
   /** the Ready probe (ready-probe.ts), set by app.ts once the healer exists */
   setReadyProbe(p: ReadyProbe | undefined): void;
@@ -218,15 +222,20 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
 
   // transient arr failures hold the last good state instead of resetting or failing (arr-degraded.ts)
   const degraded = new ArrDegraded(degradedOptionsFromEnv(env));
+  /** the episode's numbers in Sonarr: what its queue, history and file are looked up by */
+  const arrEpisode = (episodeId: string | undefined) => {
+    const ep = parseTmdbEpisode(episodeId);
+    return ep ? catalog.order.toLibrary(ep.tmdb, { season: ep.season, episode: ep.episode }) : undefined;
+  };
   const overlay = async (r: StatusResponse, titleId: string, episodeId?: string): Promise<StatusResponse> => {
     const pid = parseTitleId(titleId);
     if (!arr.enabled || !pid || pid.src !== 'tmdb' || r.event.step === 'ready' || r.event.step === 'failed') return r;
-    const ep = parseTmdbEpisode(episodeId);
+    const ep = arrEpisode(episodeId);
     const key = trackKey(titleId, episodeId);
     if (!degraded.due(key)) return degraded.hold(key, r);
     let snap: Awaited<ReturnType<typeof arr.snapshot>>;
     try {
-      snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep ? { season: ep.season, episode: ep.episode } : undefined);
+      snap = await arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep);
     } catch (e) {
       degraded.fail(key, e instanceof ArrReadError ? e.app : pid.kind === 'movie' ? 'Radarr' : 'Sonarr', e instanceof ArrReadError ? e.reason : 'it did not answer');
       return degraded.hold(key, r);
@@ -299,9 +308,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       // the arr's own history says which releases were tried, for how long and why each one failed
       const { titleId, episodeId } = keyParts(key);
       const pid = parseTitleId(titleId);
-      const ep = parseTmdbEpisode(episodeId);
+      const ep = arrEpisode(episodeId);
       if (!pid || pid.src !== 'tmdb' || !arr.enabled) return;
-      void arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep ? { season: ep.season, episode: ep.episode } : undefined)
+      void arr.snapshot(pid.kind === 'movie' ? 'movie' : 'tv', pid.tmdbId, ep)
         .then((snap) => { if (snap) timings.setAttempts(rec, attemptsFromHistory(snap.history)); })
         .catch(() => undefined);
     },
@@ -329,7 +338,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!tracker.pendingReady(key)) return r; // already there when asked: nothing was waited for
     const pid = parseTitleId(titleId);
     if (!pid || pid.src !== 'tmdb') return r;
-    const ep = parseTmdbEpisode(episodeId);
+    const ep = arrEpisode(episodeId);
     const v = await readyGate.verdict(key, { kind: pid.kind === 'movie' ? 'movie' : 'tv', tmdbId: pid.tmdbId, season: ep?.season, episode: ep?.episode });
     if (!v) { readyGate.verifyingServed++; return verifyingStatus(r); }
     if (v.verdict !== 'bad') return r;
@@ -353,11 +362,12 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (!nf) return r;
     if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
     // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
-    const message = nf.rungs?.includes(INDEXERS_DOWN_RUNG)
-      ? 'Your indexers aren’t answering right now, so this can’t be fetched yet. It is tried again automatically; tap Notify me to hear when it is ready.'
+    const searchDown = !!nf.rungs?.includes(INDEXERS_DOWN_RUNG);
+    const message = searchDown
+      ? SEARCH_DOWN
       // 14 Dec 2026, Clayface: "taken down" while live copies sat on an indexer out for its daily limit
       : nf.rungs?.includes(INDEXERS_PAUSED_RUNG)
-      ? 'One of your indexers is paused right now (it reached its daily limit), and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
+      ? 'One of your indexers is paused right now and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG) && nf.rungs?.includes(LQ_SKIPPED_RUNG)
       ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : nf.rungs?.includes(TAKEN_DOWN_RUNG)
@@ -365,9 +375,15 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       : nf.rungs?.includes(COPIES_BROKEN_RUNG)
       ? 'The only copies of this on your indexers are damaged and can’t be played. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
       : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
-    return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message }, notFound: { since: nf.since, tried: nf.tries, message } };
+    return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message, ...(searchDown ? { stage: 'indexers-down' as const } : {}) }, notFound: { since: nf.since, tried: nf.tries, message, ...(searchDown ? { searchDown } : {}) } };
   };
   const status = async (s: Session, titleId: string, heal = false): Promise<StatusResponse> => {
+    // another version of a film never goes through the arrs: its own state is all there is (pipeline/cuts.ts)
+    if (parseCutId(titleId)) {
+      const c = await catalog.status(s, titleId, heal);
+      if (c.event.step === 'ready' || c.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);
+      return c;
+    }
     const r = withNotFound(await probed(await overlay(await catalog.status(s, titleId, heal), titleId), titleId), trackKey(titleId));
     observe(titleId, r);
     if (r.event.step === 'ready' || r.event.step === 'failed') catalog.forgetRequest(s.userId, titleId);
@@ -463,8 +479,9 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     }
     return n;
   };
+  const watchRound = noOverlap(watchTakedowns);
   if (env.NODE_ENV !== 'test' && (env.TAKEDOWN_WATCH ?? 'on').toLowerCase() !== 'off') {
-    const tw = setInterval(noOverlap(watchTakedowns), Math.max(60, Number(env.TAKEDOWN_WATCH_EVERY_SEC ?? 300)) * 1000);
+    const tw = setInterval(watchRound, Math.max(60, Number(env.TAKEDOWN_WATCH_EVERY_SEC ?? 300)) * 1000);
     tw.unref();
   }
 
@@ -750,6 +767,7 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     episodeStatus,
     timings,
     setReadyProbe: (p) => { readyProbe = p; readyGate = p ? new ReadyGate(p, Number(env.READY_VERIFY_WAIT_MS ?? 1200)) : undefined; },
+    searchAgain: watchRound,
     trackStart: (titleId, episodeId) => {
       const key = trackKey(titleId, episodeId);
       gate.begin(key); // background AltMount work (verifier, proven re-checks, blocklist probes, healer sweeps) yields until this one is Ready

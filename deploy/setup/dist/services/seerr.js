@@ -3,6 +3,7 @@
 import { change, note, envOrThrow, hostPort } from '../framework.js';
 import { subsetDiff } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
+import { settle } from '../choices.js';
 // server/lib/permissions.ts @ v3.5.0
 export const P = {
     ADMIN: 2,
@@ -19,7 +20,7 @@ export const P = {
 };
 export const ROLE_PERMISSIONS = {
     admin: P.ADMIN,
-    // everyone in the house: request + auto-approve, both lanes (regular = Play now, 4K = Best quality)
+    // everyone in the house: request + auto-approve, both lanes (regular = Best available, 4K = Best quality)
     family: P.REQUEST | P.AUTO_APPROVE | P.REQUEST_4K | P.AUTO_APPROVE_4K | P.VIEW_ISSUES | P.CREATE_ISSUES | P.RECENT_VIEW,
     // kids: regular lane only, every request waits for a parent
     kids: P.REQUEST_MOVIE | P.REQUEST_TV,
@@ -70,7 +71,7 @@ export const seerrService = {
             changes.push(change('seerr', 'API key', 'write-env', ['SEERR_API_KEY ← Seerr Settings → General'], async () => setAndPersist(ctx.env, 'SEERR_API_KEY', apiKey)));
         }
         const wantMain = {
-            applicationTitle: 'evsiu requests',
+            applicationTitle: s.applicationTitle,
             applicationUrl: s.applicationUrl,
             defaultPermissions: ROLE_PERMISSIONS[s.defaultRole],
             defaultQuotas: { movie: { quotaLimit: s.quotas.movie.limit, quotaDays: s.quotas.movie.days }, tv: { quotaLimit: s.quotas.tv.limit, quotaDays: s.quotas.tv.days } },
@@ -83,10 +84,19 @@ export const seerrService = {
             streamingRegion: s.region,
             cacheImages: false,
         };
-        const mDiff = subsetDiff(main, wantMain);
+        const { want: setMain, diffs: mDiff } = settle(ctx, 'seerr', 'main settings', main, wantMain, {
+            configured: pub.initialized,
+            was: {
+                applicationTitle: ['evsiu requests'],
+                applicationUrl: ['https://requests.evsiu.com'],
+                defaultQuotas: [{ movie: { quotaLimit: 10, quotaDays: 7 }, tv: { quotaLimit: 4, quotaDays: 7 } }],
+                discoverRegion: ['US'],
+                streamingRegion: ['US'],
+            },
+        });
         if (mDiff.length)
             changes.push(change('seerr', 'main settings', 'update', mDiff, async () => {
-                await c.post('/api/v1/settings/main', { json: wantMain });
+                await c.post('/api/v1/settings/main', { json: setMain });
             }));
         // Jellyfin connection (API key instead of the admin's password session)
         const jfKey = get(ctx.env, 'JELLYFIN_API_KEY_SEERR');
@@ -122,15 +132,18 @@ export const seerrService = {
                     await c.put(`/api/v1/settings/jellyfin/library/${encodeURIComponent(l.id)}`, { json: { enabled: true } });
             }));
         }
-        // Radarr / Sonarr servers: regular = Play now (default), 4K = Best quality
+        // Radarr / Sonarr servers: regular = Best available (default), 4K = Best quality
+        // the app starts every film search itself, with its checked pick first (MOVIE_SEARCH_OWNER, deploy/home/compose.yml): Seerr only adds the film
+        const appSearches = ctx.desired.arrTuning.viaApp && get(ctx.env, 'MOVIE_SEARCH_OWNER', 'app').toLowerCase() === 'app';
         for (const kind of ['radarr', 'sonarr']) {
             const existing = (await c.get(`/api/v1/settings/${kind}`)).body;
             for (const inst of ctx.desired.arr.filter((a) => a.kind === kind)) {
                 const name = `${kind === 'radarr' ? 'Radarr' : 'Sonarr'}${inst.is4k ? ' 4K' : ''}`;
                 const profiles = ctx.state.arrQualityProfiles[inst.key] ?? [];
                 const profile = profiles.find((p) => p.name === inst.qualityProfile);
+                const anime = profiles.find((p) => p.name === inst.animeQualityProfile) ?? profile;
                 const cur = existing.find((x) => x.name === name);
-                if (!profile) {
+                if (!profile || !anime) {
                     note(ctx, 'seerr', 'blocked', `${name}: quality profile "${inst.qualityProfile}" not found in ${inst.key} (Recyclarr sync, then re-run)`);
                     if (!cur && ctx.mode === 'plan')
                         changes.push(change('seerr', `${kind} server ${name}`, 'create', ['after Recyclarr creates the quality profile'], async () => { }));
@@ -150,25 +163,38 @@ export const seerrService = {
                     is4k: inst.is4k,
                     isDefault: true,
                     externalUrl: '',
-                    syncEnabled: true,
-                    preventSearch: false,
+                    syncEnabled: s.syncEnabled,
+                    preventSearch: appSearches && kind === 'radarr' && !inst.is4k,
                     tagRequests: false,
                     tags: [],
                 };
                 if (kind === 'radarr')
                     want.minimumAvailability = 'released';
                 else
-                    Object.assign(want, { activeAnimeProfileId: profile.id, activeAnimeProfileName: profile.name, activeAnimeDirectory: inst.rootFolder, seriesType: 'standard', animeSeriesType: 'anime', enableSeasonFolders: true, monitorNewItems: 'none' });
+                    Object.assign(want, { activeAnimeProfileId: anime.id, activeAnimeProfileName: anime.name, activeAnimeDirectory: inst.rootFolder, seriesType: 'standard', animeSeriesType: 'anime', enableSeasonFolders: true, monitorNewItems: 'none' });
                 if (!cur) {
                     changes.push(change('seerr', `${kind} server ${name}`, 'create', [`${hp.host}:${hp.port}`, `profile: ${profile.name}`, `root: ${inst.rootFolder}`, `4K server: ${inst.is4k}`], async () => {
                         await c.post(`/api/v1/settings/${kind}`, { json: want });
                     }));
                 }
                 else {
-                    const d = subsetDiff(cur, want, { forceSecrets: ctx.forceSecrets });
+                    const old = profiles.filter((p) => inst.replaceProfiles?.includes(p.name));
+                    const { want: set, diffs: d } = settle(ctx, 'seerr', `${kind} server ${name}`, cur, want, {
+                        configured: pub.initialized,
+                        forceSecrets: ctx.forceSecrets,
+                        always: ['name', 'hostname', 'port', 'apiKey', 'useSsl', 'baseUrl', 'is4k'],
+                        was: {
+                            activeProfileId: old.map((p) => p.id),
+                            activeProfileName: old.map((p) => p.name),
+                            activeAnimeProfileId: old.map((p) => p.id),
+                            activeAnimeProfileName: old.map((p) => p.name),
+                            syncEnabled: [true],
+                            preventSearch: [false],
+                        },
+                    });
                     if (d.length)
                         changes.push(change('seerr', `${kind} server ${name}`, 'update', d, async () => {
-                            await c.put(`/api/v1/settings/${kind}/${cur.id}`, { json: { ...cur, ...want } });
+                            await c.put(`/api/v1/settings/${kind}/${cur.id}`, { json: { ...cur, ...set } });
                         }));
                 }
             }
@@ -188,7 +214,7 @@ export const seerrService = {
             const name = u.jellyfinUsername ?? u.displayName ?? '';
             const role = s.roles[name] ?? s.defaultRole;
             const want = ROLE_PERMISSIONS[role];
-            if (u.permissions !== want) {
+            if (settle(ctx, 'seerr', 'permissions', { [name]: u.permissions }, { [name]: want }, { configured: pub.initialized, was: { [name]: [P.REQUEST] } }).diffs.length) {
                 changes.push(change('seerr', `permissions ${name}`, 'update', [`role ${role}: ${u.permissions} → ${want}`], async () => {
                     await c.post(`/api/v1/user/${u.id}/settings/permissions`, { json: { permissions: want } });
                 }));

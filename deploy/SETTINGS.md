@@ -148,7 +148,7 @@ if not.
 ### Radarr / Radarr-4K / Sonarr / Sonarr-4K
 | Setting | Value | F/J | Reason |
 |---|---|---|---|
-| Quality profiles | Recyclarr, round-6 `config/recyclarr.yml`: *Play now (WEB 2160p)* (HDR10+ boost, DD+ Atmos), *Best quality (Remux 2160p)* (TrueHD Atmos > DTS:X > …), *8K (optional)* | F | TRaSH ids checked by the app's unit tests (contracts/trash-ids.json) |
+| Quality profiles | Recyclarr, round-6 `config/recyclarr.yml`: *Best available (4K first)* and *Best available (anime)* (4K then 1080p, release groups, the title's own language), *Best quality (Remux 2160p)* (TrueHD Atmos > DTS:X > …), *8K (optional)* | F | TRaSH ids checked by the app's unit tests (contracts/trash-ids.json) |
 | Download client 1 | **NzbDav** as SABnzbd, `nzbdav:3000`, priority **1**, category movies / movies-4k / tv / tv-4k — or **AltMount** as SABnzbd, `altmount:8080`, URL base `/sabnzbd` when `USENET_BACKEND=altmount` | F | NzbDav's setup guide; AltMount v0.3.2 source (`app.Use("/sabnzbd")`); Usenet is the fast lane |
 | Download client 2 | **qBittorrent** at `gluetun:8080`, priority **2**, same categories | J | fallback when Usenet has nothing |
 | Delay profile | Usenet preferred, Usenet delay 0, torrent delay **10 min** (regular) / **60 min** (4K), bypass if highest quality | J | give Usenet a head start without making "Play now" wait long; remuxes are pre-warmed hours ahead anyway |
@@ -188,7 +188,7 @@ Sportarr, *full sync*. Every torrent indexer gets **Minimum Seeders 3** (raised 
 | `--vfs-cache-max-size 200G --vfs-cache-max-age 48h --vfs-cache-min-free-space 20G` | | J | holds whole pre-warmed remuxes for the evening line |
 | `--vfs-read-chunk-size 32M --vfs-read-chunk-size-limit 32M` | | J | README; fixed chunks match NzbDav's article fetches |
 | `--buffer-size 64M --vfs-read-ahead 256M` | | J | README decision. NzbDav's guide suggests `--buffer-size 0M` to avoid double caching; 64 MB × open files is bounded anonymous memory (~0.5 GB, inside rclone's 2 GB limit) |
-| `--dir-cache-time 30s --poll-interval 0` | | J | new imports appear within 30 s; WebDAV has no change polling |
+| `--dir-cache-time 1s --poll-interval 0` | | J | a new file shows up within a second (at 30 s every fetch could wait 30 s at "Adding it to the library"); WebDAV has no change polling |
 | **`--links`**, **`--use-cookies`** | | F | **required by NzbDav** (symlinks; no re-auth per request — NzbDav setup guide). *Missing from the flags in docs/playback.md; added here* |
 | `--allow-other --uid 568 --gid 568 --umask 002` | | F | other containers (568) must read the mount |
 

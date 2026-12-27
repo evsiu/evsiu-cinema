@@ -134,6 +134,8 @@ export interface HealerDeps {
    * tell. Set → the sweep never reads through the mount while somebody watches. Unset (tests, no NNTP) → mount reads as before.
    */
   articles?: (local: string, points: number) => Promise<ProbeResult | null>;
+  /** a fresh film whose real details contradict its label (label-check.ts): the reason, or null */
+  label?: (f: LibFile) => Promise<string | null>;
   /** knows which files AltMount imported with missing segments (default: none) */
   degraded?: DegradedDetector;
   /** records WHY each release was marked failed, so the blocklist auditor can tell corruption (stays) from a timeout heal (re-verifiable) */
@@ -431,6 +433,14 @@ export class Healer {
       }
       res.degraded = degradedWork.length;
       const work: { f: LibFile; reason: string; degraded?: boolean }[] = [...dead.map((x) => ({ f: x.f, reason: x.reason })), ...degradedWork];
+      // files that read fine but are not what their label promised; films a person fetched are also checked before they are called Ready
+      if (this.d.label) {
+        for (const f of all.filter((x) => x.kind === 'radarr' && this.now() - x.importedAt > 3 * 60_000 && this.now() - x.importedAt < 86_400_000)) {
+          if (work.some((x) => x.f.path === f.path)) continue;
+          const reason = await this.d.label(f).catch(() => null);
+          if (reason) work.push({ f, reason });
+        }
+      }
       const touched = new Set<'movie' | 'tv'>();
       const keys: string[] = [];
       for (const { f, reason, degraded: isDegraded } of work.slice(0, 6)) {
@@ -599,6 +609,18 @@ export class Healer {
     })().finally(() => this.healing.delete(f.path));
     this.healing.set(f.path, p);
     return p;
+  }
+
+  /** take one file out of the library, nothing else: no blocklist entry, no search ("Get another copy" grabs the next one itself) */
+  async dropFile(f: LibFile): Promise<void> {
+    const inst = this.d.instances.find((i) => i.name === f.app);
+    if (!inst) throw new Error(`unknown app ${f.app}`);
+    const m = await this.mountCheck();
+    if (!m.ok) throw new MountDownError(m.reason ?? 'unhealthy');
+    await this.call(inst.e, 'DELETE', `/api/v3/${f.kind === 'sonarr' ? 'episodefile' : 'moviefile'}/${f.fileId}`);
+    const kind = f.kind === 'radarr' ? 'movie' : 'tv';
+    void this.d.refreshLibrary?.(kind).catch(() => undefined);
+    if (f.tmdbId) this.d.afterHeal?.([`${kind}:${f.tmdbId}`]);
   }
 
   private async doHeal(f: LibFile, reason: string): Promise<void> {

@@ -112,6 +112,13 @@ describe('the lights: what each service really does', () => {
     expect(await s.get('prowlarr')).toMatchObject({ state: 'bad', detail: expect.stringContaining('NZBgeek, Crawler paused by Prowlarr') });
     expect(await s.get('indexer')).toMatchObject({ state: 'bad', paused: ['NZBgeek', 'Crawler'] });
   });
+  it('the VPN has a light only on a server that uses one', async () => {
+    const at = (vpn?: () => Promise<{ up: boolean; why: string }> | undefined) => new ServiceHealth(() => undefined, (async () => json({})) as typeof fetch, 1, vpn).all().then((l) => l.find((x) => x.id === 'vpn'));
+    expect(await at()).toBeUndefined();
+    expect(await at(() => undefined)).toBeUndefined();
+    expect(await at(async () => ({ up: true, why: 'ok' }))).toMatchObject({ state: 'ok' });
+    expect(await at(async () => ({ up: false, why: 'no answer' }))).toMatchObject({ state: 'bad', label: 'VPN' });
+  });
   it('one of two paused: yellow, and says which', async () => {
     const s = stack((u) => (u.endsWith('/indexerstatus') ? json([{ indexerId: 2, disabledTill: soon() }]) : undefined));
     expect((await s.get('prowlarr'))?.state).toBe('warn');

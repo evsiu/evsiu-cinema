@@ -486,7 +486,7 @@ exit 0`);
       expect(t).toContain(`RCLONE_MOUNT_ROOT=${mount}`);
       // the app compose sent to TrueNAS: pinned images, the shared mount, the round-1 rclone flags
       const create = readFileSync(join(st, 'create.json'), 'utf8');
-      for (const s of ['ghcr.io/javi11/altmount:v0.3.2', 'rclone/rclone:1.75.2', 'ghcr.io/maintainerr/maintainerr:3.30.1', 'ghcr.io/cleanuparr/cleanuparr:2.10.11', 'ghcr.io/flaresolverr/flaresolverr:v3.5.2', 'propagation: rshared', '--vfs-cache-max-size 200G', '--dir-cache-time 10s', '--links --use-cookies']) expect(create).toContain(s);
+      for (const s of ['ghcr.io/javi11/altmount:v0.3.2', 'rclone/rclone:1.75.2', 'ghcr.io/maintainerr/maintainerr:3.30.1', 'ghcr.io/cleanuparr/cleanuparr:2.10.11', 'ghcr.io/flaresolverr/flaresolverr:v3.5.2', 'propagation: rshared', '--vfs-cache-max-size 200G', '--dir-cache-time 1s', '--links --use-cookies']) expect(create).toContain(s);
       expect(create).not.toContain('OBSCURED-PASS'); // the obscured WebDAV password lives in rclone.env (0600) only
       // the ix-arr update: only radarr + sonarr got the volume; rollback written
       const upd = readFileSync(join(st, 'arr-update.json'), 'utf8');

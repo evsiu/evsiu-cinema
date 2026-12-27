@@ -14,6 +14,7 @@ export const API = {
   genre: (id: string) => `/api/genre/${encodeURIComponent(id)}`,
   title: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}`,
   similar: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}/similar`,
+  cuts: (id: string) => `/api/title/movie/${encodeURIComponent(id)}/cuts`,
   person: (id: string) => `/api/person/${encodeURIComponent(id)}`,
   personCollaborators: (id: string) => `/api/person/${encodeURIComponent(id)}/collaborators`,
   search: '/api/search',
@@ -53,6 +54,7 @@ export const API = {
   sportsOpen: '/api/sports/open',
   /** Watch replay: GET ?league=&id= → ReplayState; POST ReplayRequest starts fetching a finished game (shared/replay.ts) */
   sportsReplay: '/api/sports/replay',
+  searchState: '/api/search/state',
   /** Sports v2 › Recording: the household's recording rules (teams, playoffs, days kept) and what they scheduled */
   sportsAutoRec: '/api/sports/autorec',
   ads: '/api/ads',
@@ -182,6 +184,8 @@ export const API = {
 export type ApiErrorCode = 'mfa_required' | 'mfa_enrol' | 'stream_limit' | 'rate_limited';
 
 export const SESSION_HEADER = 'x-evsiu-session';
+/** the language the signed-in profile watches in, on requests that change or start something (a copy is picked for it) */
+export const VIEWER_LANG_HEADER = 'x-evsiu-lang';
 /** the guest device key (server/src/security/guest.ts): which invited profiles this browser may see at the guest entrance */
 export const GUEST_HEADER = 'x-evsiu-guest';
 
@@ -274,7 +278,7 @@ export interface StatusResponse {
    * Optional, backwards compatible. The search (every indexer, alternate titles, year +/-1, season pack ...) found nothing usable within ~30 s.
    * The item stays monitored and is searched again on a schedule; `step` is 'failed' with an honest message and the client may offer "notify me".
    */
-  notFound?: { since: number; tried: number; message: string };
+  notFound?: { since: number; tried: number; message: string; /** nothing was looked for: search itself is down */ searchDown?: boolean };
 }
 
 export interface FaultBody {

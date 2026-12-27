@@ -39,7 +39,7 @@ Coverage is counted at the bottom.
 | 2.3 | Trailer | e2e features › "trailer plays from the title page" | ✔ |
 | 2.4 | Rate (not for me / like / love) | e2e features › "rate a title: thumbs toggle and persist" | ✔ |
 | 2.5 | Share | e2e features › "share copies the title link" | ✔ |
-| 2.6 | Episodes: season picker, per-episode progress | e2e cinema › episodes test; c bff › "title detail for an owned show includes seasons/episodes" | ✔ |
+| 2.6 | Episodes: season picker, per-episode progress | e2e cinema › episodes test; e2e title-slide (‹ › buttons on the row); c bff › "title detail for an owned show includes seasons/episodes" | ✔ |
 | 2.7 | Cast & Crew, More Like This, Details (audio/subtitle languages) | e2e round4 › sections; c bff › movie detail merges | ✔ |
 | 2.8 | Person page: filmography split On evsiu / On demand | c bff › "person page… splits filmography"; e2e cinema › search → person | ✔ |
 | 2.9 | Natural-language search ("90s sci-fi", "movies with …", "directed by …", "short comedies", "on my nas") | u parse › 15 tests; u search › 14 tests; c bff › 3 search tests | ✔ |
@@ -59,6 +59,7 @@ Coverage is counted at the bottom.
 | 3.5 | Subtitles: WebVTT, PGS on canvas, ASS via libass; image formats burned in only after a warning | e2e round2 › subtitles test; u round3 › PGS decoder tests; c round3 › "no subtitle unless picked…" | ✔ |
 | 3.5b | Subtitles in any app language: a "Translated" track per missing language, made window by window from the title's best real text track (Google Translate, or an OpenAI-compatible model via SUB_TRANSLATE_URL/KEY/MODEL; SUB_TRANSLATE=off); real tracks always win | u translated-subs; c translated-subs | ✔ |
 | 3.5c | Extra audio language (Settings › Language): new titles whose file lacks it get that language from a second copy (Prowlarr → AltMount "Default", never imported by Radarr/Sonarr), lined up by audio cross-correlation (speed + offset, refused unless 5 of 8 probes agree within 40 ms) and played through the HLS audio sidecar; COMPANIONS=off, COMPANION_PER_DAY (20) | u audiosync, companions; c companions | ✔ |
+| 3.5d | Versions of a film (extended, director's, final cut ...): one page per film, a small dropdown beside Play only when there is a choice, Play starts the theatrical one unless another copy is clearly better; a version is fetched when Play is pressed on it (Prowlarr → AltMount "Default", listed by Jellyfin in a small hidden library of its own), keeps its own place, carries on from Continue Watching and leaves on the films' clock; not offered to kids profiles; CUTS=off | u film-cuts, anime-both-audio (theatrical first); c film-cuts; e2e film-cuts (remote, mouse, four screen sizes) | ✔ |
 | 3.6 | Audio track picker | e2e round2 › player test; c round6 › "an explicit choice from the player wins" | ✔ |
 | 3.7 | Next-episode card with countdown; autoplay | e2e cinema › "episodes: next-episode card with countdown at the credits" | ✔ |
 | 3.8 | "Still watching?" | e2e features › "Still watching? after N autoplayed episodes" | ✔ |

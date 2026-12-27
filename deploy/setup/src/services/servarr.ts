@@ -3,8 +3,10 @@ import type { ArrInstance } from '../desired.js';
 import { type Ctx, type Change, type Service, change, note, envOrThrow, hostPort } from '../framework.js';
 import { subsetDiff, fieldsDiff, applyFields, type ArrField } from '../diff.js';
 import { get } from '../env.js';
+import { settle } from '../choices.js';
 import { TRASH_NAMING } from './trash-naming.js';
 import { backend } from '../backend.js';
+import { appPassesNzbs, appTakesEvents, putOff } from '../app-link.js';
 
 interface Resource {
   id?: number;
@@ -15,6 +17,13 @@ interface Resource {
 }
 
 const KEEP_TAGS = ['prewarm', 'evsiu-keep'];
+
+/** the arrs' webhook in the app (server/src/routes/status-notify.ts): what they tell it, as on Edison's server */
+export const APP_WEBHOOK = 'evsiu-media';
+export const APP_EVENTS = {
+  radarr: { onGrab: true, onDownload: true, onUpgrade: true, onHealthIssue: true, onManualInteractionRequired: true, onMovieAdded: true, onMovieFileDelete: true, onMovieDelete: false, onMovieFileDeleteForUpgrade: false, onRename: false, onHealthRestored: false },
+  sonarr: { onGrab: true, onDownload: true, onUpgrade: true, onHealthIssue: true, onManualInteractionRequired: true, onSeriesAdd: true, onEpisodeFileDelete: true, onImportComplete: false, onSeriesDelete: false, onEpisodeFileDeleteForUpgrade: false, onRename: false, onHealthRestored: false },
+};
 
 export function nzbdavHost(ctx: Ctx): string {
   return get(ctx.env, 'NZBDAV_HOST', 'nzbdav');
@@ -28,6 +37,8 @@ export function servarrService(inst: ArrInstance): Service {
     async plan(ctx: Ctx): Promise<Change[]> {
       const apiKey = envOrThrow(ctx, inst.apiKeyEnv);
       const c = ctx.clientFactory(svc, inst.url, { 'X-Api-Key': apiKey });
+      const tune = ctx.desired.arrTuning;
+      const app = hostPort(ctx.desired.evsiu.url);
       const changes: Change[] = [];
       await c.get('/api/v3/system/status');
 
@@ -60,18 +71,31 @@ export function servarrService(inst: ArrInstance): Service {
       const catField = isRadarr ? 'movieCategory' : 'tvCategory';
       const be = backend(ctx.env, ctx.desired);
       const qb = hostPort(ctx.desired.qbittorrent.url);
+      const configured = clients.some((x) => x.name === be.label);
       const stale = clients.find((x) => x.name === be.otherLabel);
       if (stale) {
         changes.push(change(svc, `download client ${be.otherLabel}`, 'delete', [`USENET_BACKEND=${be.name}: ${be.otherLabel} is no longer used`], async () => {
           await c.delete(`/api/v3/downloadclient/${stale.id}`);
         }));
       }
+      const viaApp = tune.viaApp && be.name === 'altmount';
+      let throughApp = viaApp;
+      if (viaApp) {
+        ctx.state.waitsForApp ??= [];
+        const now = clients.find((x) => x.name === be.label);
+        const already = now?.fields?.some((f) => f.name === 'urlBase' && f.value === '/api/hooks/sab');
+        if (!already && !(await appPassesNzbs(ctx, envOrThrow(ctx, be.apiKeyEnv)))) {
+          throughApp = false;
+          putOff(ctx, svc, 'downloads through the app');
+        }
+      }
+      const sab = throughApp ? { host: app.host, port: app.port, urlBase: '/api/hooks/sab' } : { host: be.host, port: be.port, urlBase: be.urlBase };
       const wanted: { name: string; implementation: string; priority: number; fields: Record<string, unknown> }[] = [
         {
           name: be.label,
           implementation: 'Sabnzbd',
           priority: 1,
-          fields: { host: be.host, port: be.port, useSsl: false, urlBase: be.urlBase, apiKey: envOrThrow(ctx, be.apiKeyEnv), [catField]: inst.category },
+          fields: { ...sab, useSsl: false, apiKey: envOrThrow(ctx, be.apiKeyEnv), [catField]: inst.category },
         },
         {
           name: 'qBittorrent (Mullvad)',
@@ -133,9 +157,9 @@ export function servarrService(inst: ArrInstance): Service {
         bypassIfAboveCustomFormatScore: false,
       };
       if (def) {
-        const diffs = subsetDiff(def, wantDelay);
+        const { want, diffs } = settle(ctx, svc, 'delay profile', def, wantDelay, { configured });
         if (diffs.length) changes.push(change(svc, 'delay profile (default)', 'update', diffs, async () => {
-          await c.put(`/api/v3/delayprofile/${def.id}`, { json: { ...def, ...wantDelay } });
+          await c.put(`/api/v3/delayprofile/${def.id}`, { json: { ...def, ...want } });
         }));
       }
 
@@ -144,8 +168,8 @@ export function servarrService(inst: ArrInstance): Service {
       const wantMm: Record<string, unknown> = {
         copyUsingHardlinks: true,
         downloadPropersAndRepacks: 'preferAndUpgrade',
-        enableMediaInfo: true,
-        importExtraFiles: true,
+        enableMediaInfo: tune.mediaInfo,
+        importExtraFiles: tune.extraFiles,
         extraFileExtensions: 'srt,ass,ssa,sub,idx,sup',
         deleteEmptyFolders: true,
         recycleBin: '',
@@ -157,9 +181,9 @@ export function servarrService(inst: ArrInstance): Service {
         [isRadarr ? 'autoUnmonitorPreviouslyDownloadedMovies' : 'autoUnmonitorPreviouslyDownloadedEpisodes']: false,
         [isRadarr ? 'createEmptyMovieFolders' : 'createEmptySeriesFolders']: false,
       };
-      const mmDiff = subsetDiff(mm, wantMm);
+      const { want: setMm, diffs: mmDiff } = settle(ctx, svc, 'media management', mm, wantMm, { configured, was: { enableMediaInfo: [true], importExtraFiles: [true] } });
       if (mmDiff.length) changes.push(change(svc, 'media management', 'update', mmDiff, async () => {
-        await c.put(`/api/v3/config/mediamanagement/${mm.id}`, { json: { ...mm, ...wantMm } });
+        await c.put(`/api/v3/config/mediamanagement/${mm.id}`, { json: { ...mm, ...setMm } });
       }));
 
       // naming (TRaSH, Jellyfin variants)
@@ -177,19 +201,32 @@ export function servarrService(inst: ArrInstance): Service {
             seriesFolderFormat: TRASH_NAMING.sonarr.series,
             seasonFolderFormat: TRASH_NAMING.sonarr.season,
           };
-      const nDiff = subsetDiff(naming, wantNaming);
+      const { want: setNaming, diffs: nDiff } = settle(ctx, svc, 'naming', naming, wantNaming, { configured });
       if (nDiff.length) changes.push(change(svc, 'naming', 'update', nDiff, async () => {
-        await c.put(`/api/v3/config/naming/${naming.id}`, { json: { ...naming, ...wantNaming } });
+        await c.put(`/api/v3/config/naming/${naming.id}`, { json: { ...naming, ...setNaming } });
       }));
 
       // completed download handling
       const dcc = (await c.get<Resource>('/api/v3/config/downloadclient')).body;
-      const wantDcc: Record<string, unknown> = { enableCompletedDownloadHandling: true, autoRedownloadFailed: true, autoRedownloadFailedFromInteractiveSearch: true };
+      const wantDcc: Record<string, unknown> = { enableCompletedDownloadHandling: true, autoRedownloadFailed: tune.redownloadFailed, autoRedownloadFailedFromInteractiveSearch: tune.redownloadFailed };
       if (isRadarr) wantDcc.checkForFinishedDownloadInterval = 1;
-      const dDiff = subsetDiff(dcc, wantDcc);
+      const { want: setDcc, diffs: dDiff } = settle(ctx, svc, 'completed download handling', dcc, wantDcc, {
+        configured,
+        was: { autoRedownloadFailed: [true], autoRedownloadFailedFromInteractiveSearch: [true] },
+        always: ['enableCompletedDownloadHandling'],
+      });
       if (dDiff.length) changes.push(change(svc, 'completed download handling', 'update', dDiff, async () => {
-        await c.put(`/api/v3/config/downloadclient/${dcc.id}`, { json: { ...dcc, ...wantDcc } });
+        await c.put(`/api/v3/config/downloadclient/${dcc.id}`, { json: { ...dcc, ...setDcc } });
       }));
+
+      // the RSS feeds
+      if (tune.rssSyncMinutes !== null) {
+        const ix = (await c.get<Resource>('/api/v3/config/indexer')).body;
+        const { want, diffs } = settle(ctx, svc, 'indexer options', ix, { rssSyncInterval: tune.rssSyncMinutes }, { configured, was: { rssSyncInterval: [15, 30, 60] } });
+        if (diffs.length) changes.push(change(svc, 'indexer options', 'update', diffs, async () => {
+          await c.put(`/api/v3/config/indexer/${ix.id}`, { json: { ...ix, ...want } });
+        }));
+      }
 
       // Connect → Jellyfin library refresh
       const jfKey = get(ctx.env, 'JELLYFIN_API_KEY_ARR');
@@ -222,11 +259,56 @@ export function servarrService(inst: ArrInstance): Service {
         }));
       }
 
+      // Connect → the app: it hears of every grab and import at once instead of asking for them. Only the pair the app reads.
+      if (viaApp && !inst.is4k) {
+        const token = envOrThrow(ctx, 'ARR_WEBHOOK_TOKEN');
+        const wantFields = { url: `${ctx.desired.evsiu.url}/api/hooks/arr`, method: 1, headers: [{ key: 'X-Evsiu-Hook', value: token }] };
+        const wantEvents = APP_EVENTS[inst.kind];
+        const have = notifications.find((n) => n.name === APP_WEBHOOK);
+        const same = have && !fieldsDiff(have.fields, wantFields).length;
+        if (!same && !(await appTakesEvents(ctx, token))) {
+          putOff(ctx, svc, 'telling the app about new files');
+        } else if (!have) {
+          changes.push(change(svc, `connect ${APP_WEBHOOK}`, 'create', ['implementation: Webhook', `url: ${wantFields.url}`, 'header X-Evsiu-Hook: ‹secret›'], async () => {
+            const tpl = (await c.get<Resource[]>('/api/v3/notification/schema')).body.find((s) => s.implementation === 'Webhook');
+            if (!tpl) throw new Error(`${svc}: Webhook connection type missing`);
+            const body: Record<string, unknown> = { ...tpl, ...wantEvents, name: APP_WEBHOOK, tags: [], fields: applyFields(tpl.fields ?? [], wantFields) };
+            delete body.id;
+            delete body.presets;
+            await c.post('/api/v3/notification', { json: body, query: { forceSave: true } });
+          }));
+        } else {
+          const diffs = [...subsetDiff(have, wantEvents), ...fieldsDiff(have.fields, wantFields).map((d) => ({ ...d, secret: d.secret || d.path === 'fields.headers' }))];
+          if (diffs.length) changes.push(change(svc, `connect ${APP_WEBHOOK}`, 'update', diffs, async () => {
+            await c.put(`/api/v3/notification/${have.id}`, { json: { ...have, ...wantEvents, fields: applyFields(have.fields ?? [], wantFields) }, query: { forceSave: true } });
+          }));
+        }
+      }
+
       // quality profiles come from Recyclarr; Seerr needs them by name
       const profiles = (await c.get<{ id: number; name: string }[]>('/api/v3/qualityprofile')).body;
       ctx.state.arrQualityProfiles[svc] = profiles.map((p) => ({ id: p.id, name: p.name }));
-      if (!profiles.some((p) => p.name === inst.qualityProfile)) {
-        note(ctx, svc, 'blocked', `quality profile "${inst.qualityProfile}" missing — run: docker compose run --rm recyclarr sync`);
+      const idOf = (name?: string) => profiles.find((p) => p.name === name)?.id;
+      for (const name of [inst.qualityProfile, inst.animeQualityProfile]) {
+        if (name && !idOf(name)) note(ctx, svc, 'blocked', `quality profile "${name}" missing — run: docker compose run --rm recyclarr sync`);
+      }
+
+      // titles added before the profiles above existed move over to them (only the setting: nothing is searched or replaced)
+      const old = new Set(profiles.filter((p) => inst.replaceProfiles?.includes(p.name)).map((p) => p.id));
+      if (old.size) {
+        const [path, ids] = isRadarr ? ['movie', 'movieIds'] : ['series', 'seriesIds'];
+        const titles = (await c.get<{ id: number; qualityProfileId: number; seriesType?: string }[]>(`/api/v3/${path}`)).body.filter((t) => old.has(t.qualityProfileId));
+        const animeName = inst.animeQualityProfile ?? inst.qualityProfile;
+        for (const [name, list] of [
+          [inst.qualityProfile, titles.filter((t) => t.seriesType !== 'anime')],
+          [animeName, titles.filter((t) => t.seriesType === 'anime')],
+        ] as const) {
+          const to = idOf(name);
+          if (!to || !list.length) continue;
+          changes.push(change(svc, `titles on "${name}"`, 'update', [`${list.length} ${path === 'movie' ? 'films' : 'shows'} on an older profile → ${name}`], async () => {
+            await c.put(`/api/v3/${path}/editor`, { json: { [ids]: list.map((t) => t.id), qualityProfileId: to } });
+          }));
+        }
       }
       return changes;
     },

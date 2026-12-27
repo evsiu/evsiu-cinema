@@ -73,7 +73,7 @@ body .sx2 .b3-h { font-size: 2.4rem; }
 body .sx2 .b3-sec-h { position: relative; }
 body .sx2 .b3-sec-h .b3-h { position: relative; padding-bottom: 0.7rem; }
 body .sx2 .b3-sec-h .b3-h::after { content: ''; position: absolute; left: 0; bottom: 0; width: 3.5rem; height: 2px; background: linear-gradient(90deg, var(--st-accent), transparent); }
-html.layout-tv body .sx2 .b3-h { font-size: 2.5rem; }
+html.layout-tv body .sx2 .b3-h { font-size: 1.79rem; }
 
 /* ---------- Home: the live hero cards ---------- */
 body .sx2 .st-hero-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem; padding: 3.4rem 2.2rem 0.6rem; margin: -3rem -2.2rem 0; overflow: visible; }
@@ -105,8 +105,8 @@ body .sx2 .st-hero-row:empty { display: none; }
 .st-pbp { display: flex; flex-wrap: wrap; line-height: 1.4; height: 1.4em; overflow: hidden; }
 .st-pbp > span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-pbp > span + span::before { content: "\00a0·\00a0"; }
-html.layout-tv .st-bdg, html.layout-tv .st-sc small, html.layout-tv .st-pbp { font-size: max(1.4rem, var(--tv-lab)); }
-html.layout-tv .st-clk { font-size: max(2.1rem, var(--tv-dat)); }
+html.layout-tv .st-bdg, html.layout-tv .st-sc small, html.layout-tv .st-pbp { font-size: max(1rem, var(--tv-lab)); }
+html.layout-tv .st-clk { font-size: max(1.5rem, var(--tv-dat)); }
 
 /* the other things in the band: glass plates (Up next) */
 body .sx2 .st-upnext-h { margin-top: 0.4rem; }

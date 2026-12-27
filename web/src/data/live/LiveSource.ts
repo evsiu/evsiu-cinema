@@ -1,13 +1,15 @@
 // LiveSource: the same CinemaSource interface backed by the BFF (server/), which talks to Jellyfin + Seerr.
+import type { SearchState } from '../../../../shared/search-state';
 import { isSlow, Lane } from './slowLane';
 import { notePlay } from '../../app/feelFacts';
 import type { TestCommand } from '../../../../shared/testmode';
 import type { AutoRecRules, AutoRecStatus } from '../../../../shared/sports-autorec';
 import type { ReplayRequest, ReplayState } from '../../../../shared/replay';
 import { takeEarly } from '../../app/early';
+import { watched } from '../../app/reach';
 import { clearPersistedPages } from '../pages';
 import type { DownloadView } from '../../../../shared/downloads';
-import { API, GUEST_HEADER, SESSION_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
+import { API, GUEST_HEADER, SESSION_HEADER, VIEWER_LANG_HEADER, type LoginResponse, type PositionInfo, type PrepareCancelResult, type StatusResponse } from '../../../../shared/api';
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
@@ -24,7 +26,7 @@ import { reauth } from '../../app/reauth';
 import { Prewarmer, type PrewarmReason, type PrewarmResult } from '../../../../shared/prewarm';
 import type { IndexEntry } from '../../../../shared/search/local-index';
 import type { MediaCaps } from '../../../../shared/quality/caps';
-import type { AdInfo, AudioRequestState, LanguagesFound } from '../../../../shared/types';
+import type { AdInfo, AudioRequestState, LanguagesFound, OtherCopyState } from '../../../../shared/types';
 import type { GameDetail, TeamPage, PlayerPage, F1Season, Scoreboard, SportNewsItem, SportClip, Standings, LeagueLeaders } from '../../../../shared/sports';
 import type { ExtraQuery, SportsExtra } from '../../../../shared/sports-data';
 import type {
@@ -40,7 +42,7 @@ import { CAST_CAPS } from '../../player/castCaps';
 import { nextLookMs, pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
-import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang } from '../../../../shared/title-prefs';
+import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang, yourLanguage } from '../../../../shared/title-prefs';
 import { LiveTogether } from './together';
 import { ackReport, noteReport, pending, queueReport, type QueuedReport } from '../progress-queue';
 import { adminScoped } from '../../../../shared/links';
@@ -176,6 +178,7 @@ export class LiveSource implements CinemaSource {
     // round 10: a GET while the BFF restarts (an update: the container is down for a few seconds) waits for it to come
     // back instead of showing "Can't reach your cinema": connection refused / 503, retried for up to ~10 s
     const get = !init.method || init.method.toUpperCase() === 'GET';
+    if (!get && !admin && this.session) headers[VIEWER_LANG_HEADER] = yourLanguage(this.getSettings());
     // big pages asked for again (the 24 h guide is 2.5 MB of JSON, Home ~0.6 MB): the last answer is kept with its ETag and an unchanged
     // page comes back as a 304 the app answers from memory - no download, no JSON.parse, and the SAME object, so the page cache's
     // sameData() is a reference check instead of two full JSON.stringify passes (speed pass, 8 Dec 2026)
@@ -190,8 +193,8 @@ export class LiveSource implements CinemaSource {
       try {
         const e = early;
         early = undefined;
-        const ask = () => fetch(url, { ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } });
-        res = e ? await e : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
+        const ask = () => watched((signal) => fetch(url, { ...(signal ? { signal } : {}), ...req, ...(memo ? { cache: 'no-store' as RequestCache } : {}), headers: { ...headers, ...(init.headers as Record<string, string>) } }), this.base, get);
+        res = e ? await watched(() => e, this.base, get) : get && isSlow(path) && !url.startsWith('https:') && location.protocol !== 'https:' ? await this.slow.run(ask) : await ask();
         if (res.status === 304 && memo) {
           this.memo.delete(memoKey);
           this.memo.set(memoKey, memo);
@@ -404,11 +407,20 @@ export class LiveSource implements CinemaSource {
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
   }
+  findCuts(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>> {
+    return this.call(API.cuts(id));
+  }
   requestAudio(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
   }
   audioRequest(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/audio-request/${encodeURIComponent(itemId)}?lang=${encodeURIComponent(lang)}`);
+  }
+  requestOtherCopy(itemId: string): Promise<OtherCopyState> {
+    return this.call<OtherCopyState>(`/api/other-copy/${encodeURIComponent(itemId)}`, { method: 'POST', body: '{}' });
+  }
+  otherCopy(itemId: string): Promise<OtherCopyState> {
+    return this.call<OtherCopyState>(`/api/other-copy/${encodeURIComponent(itemId)}`);
   }
   requestSubtitle(itemId: string, lang: string): Promise<AudioRequestState> {
     return this.call<AudioRequestState>(`/api/subtitle-request/${encodeURIComponent(itemId)}`, { method: 'POST', body: JSON.stringify({ lang }) });
@@ -675,6 +687,10 @@ export class LiveSource implements CinemaSource {
   }
   setupTest(group: string, values: Record<string, string>): Promise<{ ok: boolean; detail: string }> {
     return this.call('/api/admin/setup/test', { method: 'POST', body: JSON.stringify({ group, values }) });
+  }
+  /** is search itself down (nothing new can be found or fetched)? */
+  searchState(): Promise<SearchState> {
+    return this.call(API.searchState, { background: true });
   }
   /** the real state of every service, and what needs the admin's attention (server/src/setup/health.ts) */
   setupHealth(): Promise<import('../../pages/useSetupHealth').SetupHealth> {

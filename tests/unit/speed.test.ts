@@ -1,7 +1,7 @@
 // Round 9 · server-speed building blocks: deadlines, circuit breaker, in-flight dedupe, SWR snapshots, the planner's
 // prefetch (no category waterfall) and deadline (a cold page is bounded), SWR seeding for persisted caches.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CircuitBreaker, CircuitOpenError, Inflight, Snapshots, withTimeout } from '../../server/src/speed';
+import { within, CircuitBreaker, CircuitOpenError, Inflight, Snapshots, withTimeout } from '../../server/src/speed';
 import { planHome, type CatalogBackend, type DiscoverQuery } from '../../shared/catalog/plan';
 import type { Candidate } from '../../shared/catalog/merge';
 import { SwrCache } from '../../shared/swr';
@@ -158,5 +158,14 @@ describe('planner: prefetch and deadline', () => {
     expect(partial).toBe(1);
     expect(rows.some((r) => r.id === 'top10-all')).toBe(true);
     expect(rows.some((r) => r.id.startsWith('cat-') && r.id !== 'cat-international')).toBe(false);
+  });
+});
+
+describe('within (throttles on the way to Ready)', () => {
+  it('holds for the time asked, and a clock set back opens it instead of holding it shut (25 Dec 2026, a friend’s Windows)', () => {
+    expect(within(undefined, 8_000, 5)).toBe(false);
+    expect(within(100_000, 8_000, 107_999)).toBe(true);
+    expect(within(100_000, 8_000, 108_000)).toBe(false);
+    expect(within(100_000, 8_000, 40_000)).toBe(false);
   });
 });

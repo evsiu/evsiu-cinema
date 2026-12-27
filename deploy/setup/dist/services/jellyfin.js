@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { change, note, envOrThrow } from '../framework.js';
 import { subsetDiff, deepEqual } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
+import { settle } from '../choices.js';
 const AUTH_BASE = 'MediaBrowser Client="evsiu-setup", Device="evsiu-setup", DeviceId="evsiu-setup-cli", Version="1.0.0"';
 /**
  * What this computer's graphics can do for Jellyfin. HWACCEL=auto (the home stack): Intel → Quick Sync, AMD → VAAPI, and
@@ -27,7 +28,7 @@ export function hwAccel(composeFiles, mode = process.env.HWACCEL, vendorFile = '
     }
     return vendor === '0x8086' ? 'qsv' : vendor === '0x1002' ? 'vaapi' : 'none';
 }
-export function encodingOptions(accel = 'qsv') {
+export function encodingOptions(accel = 'qsv', transcodePath = '/transcode') {
     return {
         HardwareAccelerationType: accel,
         QsvDevice: '/dev/dri/renderD128',
@@ -48,7 +49,7 @@ export function encodingOptions(accel = 'qsv') {
         TonemappingAlgorithm: 'bt2390',
         TonemappingMode: 'auto',
         TonemappingRange: 'auto',
-        TranscodingTempPath: '/transcode',
+        TranscodingTempPath: transcodePath,
         EnableThrottling: true,
         ThrottleDelaySeconds: 180,
         EnableSegmentDeletion: true,
@@ -65,6 +66,10 @@ export function encodingOptions(accel = 'qsv') {
         EncodingThreadCount: -1,
     };
 }
+/** what this computer's graphics decide: not a choice kept from the owner (HWACCEL in .env is) */
+const FROM_HARDWARE = ['HardwareAccelerationType', 'QsvDevice', 'VaapiDevice', 'EnableHardwareEncoding', 'EnableIntelLowPowerH264HwEncoder', 'EnableIntelLowPowerHevcHwEncoder', 'AllowHevcEncoding', 'EnableVppTonemapping'];
+/** each of these reads every title from start to end, through Usenet for the ones that are streamed: never left on by accident */
+const READS_WHOLE_FILES = ['EnableLUFSScan', 'EnableTrickplayImageExtraction', 'ExtractTrickplayImagesDuringLibraryScan', 'EnableChapterImageExtraction', 'ExtractChapterImagesDuringLibraryScan', 'DisabledMediaSegmentProviders'];
 export function serverConfiguration(ctx) {
     const j = ctx.desired.jellyfin;
     return {
@@ -119,7 +124,7 @@ export function libraryOptions(ctx, profile, localOnly = false) {
         // On-demand libraries live on Usenet behind the rclone mount: anything that reads whole files would download
         // them (trickplay, chapter images, LUFS loudness scan, intro fingerprinting). Real-time monitoring does not work on
         // NFS/FUSE anyway; Radarr/Sonarr/Sportarr "Connect → Jellyfin" refreshes after each import instead.
-        EnableRealtimeMonitor: false,
+        EnableRealtimeMonitor: j.realtimeMonitor && !keep,
         EnableLUFSScan: false,
         EnableTrickplayImageExtraction: keep,
         ExtractTrickplayImagesDuringLibraryScan: keep,
@@ -197,22 +202,23 @@ export const jellyfinService = {
                 }));
             }
         }
+        const configured = keys.some((k) => k.AccessToken === get(ctx.env, 'JELLYFIN_API_KEY'));
         // server configuration
         const sc = (await c.get('/System/Configuration')).body;
         const wantSc = serverConfiguration(ctx);
-        const scDiff = subsetDiff(sc, wantSc);
+        const { want: setSc, diffs: scDiff } = settle(ctx, 'jellyfin', 'server configuration', sc, wantSc, { configured, was: { RemoteClientBitrateLimit: [16_000_000] } });
         if (scDiff.length)
             changes.push(change('jellyfin', 'server configuration', 'update', scDiff, async () => {
-                const merged = { ...sc, ...wantSc, TrickplayOptions: { ...(sc.TrickplayOptions ?? {}), ...wantSc.TrickplayOptions } };
+                const merged = { ...sc, ...setSc, TrickplayOptions: { ...(sc.TrickplayOptions ?? {}), ...(setSc.TrickplayOptions ?? {}) } };
                 await c.post('/System/Configuration', { json: merged });
             }));
         // transcoding (the graphics this computer has: QSV, low-power encoders, VPP tone mapping, tmpfs /transcode)
         const enc = (await c.get('/System/Configuration/encoding')).body;
-        const wantEnc = encodingOptions(hwAccel(get(ctx.env, 'COMPOSE_FILE')));
-        const encDiff = subsetDiff(enc, wantEnc, { unorderedArrays: true });
+        const wantEnc = encodingOptions(hwAccel(get(ctx.env, 'COMPOSE_FILE')), j.transcodePath);
+        const { want: setEnc, diffs: encDiff } = settle(ctx, 'jellyfin', 'transcoding', enc, wantEnc, { unorderedArrays: true, configured, was: { TranscodingTempPath: ['/transcode'] }, always: FROM_HARDWARE });
         if (encDiff.length)
             changes.push(change('jellyfin', 'transcoding (encoding options)', 'update', encDiff, async () => {
-                await c.post('/System/Configuration/encoding', { json: { ...enc, ...wantEnc } });
+                await c.post('/System/Configuration/encoding', { json: { ...enc, ...setEnc } });
             }));
         // libraries
         const folders = (await c.get('/Library/VirtualFolders')).body;
@@ -236,24 +242,24 @@ export const jellyfinService = {
                     await c.post('/Library/VirtualFolders/Paths', { query: { refreshLibrary: false }, json: { Name: lib.name, PathInfo: { Path: p } } });
                 }));
             }
-            const optDiff = subsetDiff(f.LibraryOptions ?? {}, want, { unorderedArrays: true });
+            const { want: setOpt, diffs: optDiff } = settle(ctx, 'jellyfin', `library "${lib.name}"`, f.LibraryOptions ?? {}, want, { unorderedArrays: true, configured, was: { EnableRealtimeMonitor: [false] }, always: READS_WHOLE_FILES });
             const fetching = lib.localOnly ? localTypesWithFetchers(f.LibraryOptions) : [];
             const typeNote = fetching.length ? [{ path: 'TypeOptions', from: `internet lookups on for ${fetching.join(', ')}`, to: 'off (names from the files)', secret: false }] : [];
             if (optDiff.length || fetching.length)
                 changes.push(change('jellyfin', `library "${lib.name}" options`, 'update', [...optDiff, ...typeNote], async () => {
                     const cur = (f.LibraryOptions ?? {});
                     const typeOptions = fetching.length ? [...(cur.TypeOptions ?? []).filter((o) => !LOCAL_TYPES.includes(o.Type)), ...localTypeOptions()] : cur.TypeOptions;
-                    await c.post('/Library/VirtualFolders/LibraryOptions', { json: { Id: dashedGuid(f.ItemId), LibraryOptions: { ...cur, ...want, ...(typeOptions ? { TypeOptions: typeOptions } : {}) } } });
+                    await c.post('/Library/VirtualFolders/LibraryOptions', { json: { Id: dashedGuid(f.ItemId), LibraryOptions: { ...cur, ...setOpt, ...(typeOptions ? { TypeOptions: typeOptions } : {}) } } });
                 }));
         }
         // Live TV: recording path + padding; tuners and guide only when configured in .env (placeholders otherwise)
         const ltv = (await c.get('/System/Configuration/livetv')).body;
         const wantLtv = { RecordingPath: j.liveTv.recordingPath, PrePaddingSeconds: j.liveTv.prePaddingSeconds, PostPaddingSeconds: j.liveTv.postPaddingSeconds, SaveRecordingNFO: true, SaveRecordingImages: true, GuideDays: j.liveTv.guideDays };
-        const ltvDiff = subsetDiff(ltv, wantLtv);
+        const { want: setLtv, diffs: ltvDiff } = settle(ctx, 'jellyfin', 'Live TV options', ltv, wantLtv, { configured, always: ['RecordingPath'] });
         if (ltvDiff.length)
             changes.push(change('jellyfin', 'Live TV / DVR options', 'update', ltvDiff, async () => {
                 const fresh = (await c.get('/System/Configuration/livetv')).body;
-                await c.post('/System/Configuration/livetv', { json: { ...fresh, ...wantLtv } });
+                await c.post('/System/Configuration/livetv', { json: { ...fresh, ...setLtv } });
             }));
         const tuners = ltv.TunerHosts ?? [];
         const hdhr = get(ctx.env, 'HDHOMERUN_URL');

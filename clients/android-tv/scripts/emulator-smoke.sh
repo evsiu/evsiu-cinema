@@ -249,6 +249,23 @@ case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
 sleep 2
 curl -fs -X POST "http://127.0.0.1:4319/__fake/deaf?on=0" > /dev/null
 
+# the next episode's sound may only open once the last one's is closed (26 Dec 2026, core/SoundStreams.kt): HDMI carries one Dolby stream
+adb logcat -c || true
+sounds() { adb logcat -d -s EvsiuPlayer:I 2>/dev/null | tr -d '\r' | grep -oE 'sound: opened, [0-9]+ of another player'; }
+adb shell am start -a android.intent.action.VIEW -d "evsiu://play?q=low%20tide%20season%201%20episode%201" $PKG > /dev/null
+for i in $(seq 1 40); do [ -n "$(sounds)" ] && break; sleep 1; done
+sleep 5
+before=$(sounds | wc -l)
+adb shell input keyevent 87
+for i in $(seq 1 40); do [ "$(sounds | wc -l)" -gt "$before" ] && break; sleep 1; done
+sleep 2; shot 7d-next-episode
+if [ "$before" -eq 0 ] || [ "$(sounds | wc -l)" -le "$before" ]; then note "FAIL: no next episode with sound to look at ($(sounds | tr '\n' '|')): $(top_activity) | $(screen_text)"; fail=1
+elif sounds | grep -qv ', 0 of'; then note "FAIL: the next episode's sound opened over the last one's: $(sounds | tr '\n' '|')"; fail=1
+else note "ok: the next episode's sound opened after the last one's had closed"; fi
+adb shell input keyevent 4; sleep 1
+case "$(top_activity)" in *PlayerActivity*) adb shell input keyevent 4;; esac
+sleep 2
+
 # audio and subtitle switching in the native player, with a two-language film
 bash "$(dirname "$0")/emulator-languages.sh" "$OUT" "$PKG" || fail=1
 
@@ -268,6 +285,23 @@ if sudo -n iptables -I $BLOCK > "$OUT/iptables.txt" 2>&1; then
   case "$log" in *"server is back"*"check: fine"*|*"check: fine"*"server is back"*) note "ok: the page opened by itself once the server was back: $log";; *) note "FAIL: the app did not come back by itself: $log | $(screen_text)"; fail=1;; esac
 else
   note "warn: this machine has no firewall to stop the server with: $(head -c 200 "$OUT/iptables.txt")"
+fi
+
+# the server takes the connection but never answers (a friend's PC, 26 Dec 2026: the TV stayed black): a stopped process does just that
+hung=$(ss -ltnpH 'sport = :4319' | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+adb shell am force-stop $PKG
+if [ -n "$hung" ] && kill -STOP "$hung"; then
+  adb logcat -c || true
+  adb shell am start -W -n $PKG/com.evsiu.cinema.tv.MainActivity > /dev/null; sleep 22
+  shot 7f-server-hung; away=$(screen_text)
+  kill -CONT "$hung"
+  sleep 36
+  shot 7g-server-answers
+  log=$(adb logcat -d -s EvsiuPage:I 2>/dev/null | tr -d '\r' | grep -oE '(server is (back|silent)|check: .*|rescue: .*)' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+  case "$away" in *"reach your evsiu Media server"*) note "ok: the app says that a hung server doesn't answer";; *) note "FAIL: a hung server left the screen without a word: $away | $log"; fail=1;; esac
+  case "$log" in *"check: fine"*"server is back"*) note "ok: the page opened by itself once the hung server answered: $log";; *) note "FAIL: the app did not come back from a hung server: $log | $(screen_text)"; fail=1;; esac
+else
+  note "warn: could not find the server's process to stop it"
 fi
 
 # the "Install unknown apps" switch the self-updater sends people to (Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES)

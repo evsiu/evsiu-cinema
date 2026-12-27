@@ -18,9 +18,11 @@ import fastifyCompress from '@fastify/compress';
 import { Readable } from 'node:stream';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import { API, SESSION_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
+import { API, SESSION_HEADER, VIEWER_LANG_HEADER, type ConfigResponse, type LoginRequest, type MyListRequest, type FaultBody, type ReportBody, type RequestBody } from '../../shared/api';
+import type { SearchState } from '../../shared/search-state';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
+import { Cuts, cutsOn } from './pipeline/cuts';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -75,11 +77,15 @@ import { registerRound8, type Round8 } from './routes/status-notify';
 import { registerAlexa, type AlexaDeps } from './voice/alexa';
 import { AltMountDetector, altMountConfigFromEnv } from './pipeline/degraded';
 import { ArticleProbe } from './pipeline/article-probe';
-import { Healer, healerConfigFromEnv } from './pipeline/healer';
+import { CopySwap, requestFor } from './pipeline/copy-swap';
+import { Healer, healerConfigFromEnv, type LibFile } from './pipeline/healer';
+import { LabelCheck, labelCheckMode } from './pipeline/label-check';
+import { keepTheatreFormat } from './arr/theatre-format';
 import { sharedIndexerBudget } from './pipeline/indexer-budget';
 import { RepostFeed, repostFeedConfigFromEnv, type WatchItem } from './pipeline/repost-feed';
 import { MountGuard, mountRootsFromEnv } from './pipeline/mount-guard';
 import { IndexerKeeper, keeperConfigFromEnv } from './pipeline/indexer-keeper';
+import { ProwlarrKeeper } from './pipeline/prowlarr-keeper';
 import { WantedSweeper, wantedConfigFromEnv } from './pipeline/wanted';
 import { StuckImportWatchdog, stuckConfigFromEnv } from './pipeline/stuck-import';
 import { BlocklistAuditor, blocklistRetryConfigFromEnv, kvHealNotes, kvRetryStore } from './pipeline/blocklist-audit';
@@ -112,7 +118,7 @@ import { execFile } from 'node:child_process';
 import { registerApkRoutes } from '../../clients/server/apk-routes';
 import { registerPreviews, type PreviewService } from './playback/previews';
 import { brotliCompressSync, constants as zc, gzipSync } from 'node:zlib';
-import { directHosts, egressFetch, reachable, restreamGuard, splitFetch, VpnCheck } from './live/egress';
+import { directHosts, egressFetch, outsideViaVpn, reachable, restreamGuard, splitFetch, VpnCheck } from './live/egress';
 import { PlutoSession, plutoFetch, plutoIdOf } from './live/pluto';
 import { LiveHistory, PREVIEW_MAX_BW, PrimeCache, trimMasterToTile, startSegmentUrls, WarmLimiter, planRace, raceCandidates, resolveCandidate, type ResolveDeps, type Resolved } from './live/livestart';
 import { capMaster, pruneDominated } from './live/streamrank';
@@ -231,6 +237,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const fetchImpl = deps.fetchImpl ?? fetch;
   // third-party streaming hosts are reached only through the VPN proxy (EGRESS_PROXY); unset = direct (dev / tests)
   const rawEgress = egressFetch(deps.fetchImpl ? undefined : process.env.EGRESS_PROXY, fetchImpl);
+  // NZB downloads and the binsearch lookup: our own services directly, the indexer sites only through the VPN when there is one
+  const indexerFetch = outsideViaVpn(rawEgress, fetchImpl, [process.env.PROWLARR_URL, process.env.ALTMOUNT_URL, process.env.SONARR_URL, process.env.RADARR_URL]);
   // Pluto TV channels sit in the lineup under our own address (server/src/live/pluto.ts); this fetch swaps it for Pluto's stitcher
   let pluto: { session: PlutoSession; selfHost: string } | undefined;
   // re-streams of paid channels (ESPN, the live CNN) are fetched only while a VPN is really up (server/src/live/egress.ts VpnCheck)
@@ -244,8 +252,10 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   const hostOk = hostAllowList({ publicUrl: cfg.publicUrl, tunnelHosts: cfg.tunnelHosts, corsOrigins: cfg.corsOrigins, extra: [...(process.env.ALLOWED_HOSTS ?? '').split(',').map((x) => x.trim()).filter(Boolean), ...(cfg.guestUrl ? [cfg.guestUrl] : [])] });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
-    // the arr webhooks come from the arr containers by their own host name and carry a secret: the host check does not apply to them
-    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
+    // the arrs call these from their containers, by the app's own container name, and each call carries a secret (the webhook token, or
+    // AltMount's key, which AltMount checks): the host check does not apply to them
+    if (/^\/api\/hooks\/sab\/api(\?|$)/.test(req.url)) return;
+    if (process.env.ARR_WEBHOOK_TOKEN && (/^\/api\/hooks\/(arr|restart-guard|keep-set)(\?|$)/.test(req.url) || /^\/api\/hooks\/nzb(-fresh|-spot)?\/[^/?]+\.nzb(\?|$)/.test(req.url))) return;
     if (!hostOk(req.headers.host) || (req.headers['x-forwarded-host'] && !hostOk(String(req.headers['x-forwarded-host']).split(',')[0]))) return reply.code(421).send({ error: 'Unknown host name', code: 'bad_host' });
     if (crossSiteWrite(req.headers, req.method, cfg.corsOrigins) && !req.url.startsWith('/api/stream/')) return reply.code(403).send({ error: 'Cross-site request refused', code: 'cross_site' });
   });
@@ -262,7 +272,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const origin = req.headers.origin;
       if (!origin || !(cfg.corsOrigins.includes('*') || cfg.corsOrigins.includes(origin))) return;
       reply.header('Access-Control-Allow-Origin', origin).header('Vary', 'Origin');
-      reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+      reply.header('Access-Control-Allow-Headers', `content-type, ${SESSION_HEADER}, ${VIEWER_LANG_HEADER}, range`).header('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
       reply.header('Access-Control-Expose-Headers', 'content-range, accept-ranges, content-length, x-evsiu-partial, x-evsiu-snapshot, server-timing');
       if (req.method === 'OPTIONS') return reply.code(204).send();
     });
@@ -340,7 +350,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
       cat.companions = new Companions(compCfg, {
-        fetchImpl,
+        fetchImpl: indexerFetch,
         kvAll: () => cat.state.kvAll('companion'),
         kvPut: (k, v) => cat.state.kvPut('companion', k, v),
         log: (msg, d) => app.log.info({ ...d }, `[companion] ${msg}`),
@@ -348,6 +358,19 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       const compTick = setInterval(() => void cat.companionSweep().catch(() => 0), 15 * 60_000);
       compTick.unref();
       app.addHook('onReady', async () => { setTimeout(() => void cat.companionSweep().catch(() => 0), 120_000).unref(); });
+    }
+    // a film's other versions, fetched when Play is pressed on one (pipeline/cuts.ts; CUTS=off)
+    if (cutsOn(compCfg) && cfg.jellyfinApiKey && process.env.NODE_ENV !== 'test') {
+      const table = (ns: string) => ({ all: () => cat.state.kvAll(ns), put: (k: string, v: string) => cat.state.kvPut(ns, k, v), remove: (k: string) => cat.state.kvDelete(ns, k) });
+      cat.cuts = new Cuts({ ...compCfg, enabled: true }, {
+        fetchImpl,
+        known: table('cuts-known'),
+        copies: table('cuts-copy'),
+        listItem: (root, folder) => cat.jf.listVersion(root, folder),
+        unlist: (o) => cat.jf.unlistVersions(o),
+        playing: (id) => cat.jf.lastPlay(id),
+        log: (msg, d) => app.log.info({ ...d }, `[versions] ${msg}`),
+      });
     }
     // round 9: warm the shared catalog caches as soon as the server listens, then every CATALOG_WARM_MIN
     app.addHook('onReady', async () => {
@@ -415,7 +438,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       catalog.liveDirect = (name) => org.urlFor(name);
       catalog.liveTv.realName = (listed, number) => org.realName(listed, number);
       org.vpnUp = () => vpnCheck.up();
-      catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; } };
+      catalog.liveVpn = { only: (name) => org.vpnOnly(name), up: () => vpnCheck.up(), ensure: (ms) => vpnCheck.ensure(ms), get version() { return vpnCheck.version; }, ...(vpnCheck.configured ? { check: async () => (await vpnCheck.ensure(60_000), vpnCheck.status()) } : {}) };
       app.addHook('onReady', async () => vpnCheck.start());
       app.addHook('onClose', async () => vpnCheck.stop());
       catalog.liveBad = (name) => org.markBad(name);
@@ -521,7 +544,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
       }
     }
     imageCache = new ImageCache(cfg, fetchImpl, () => jf.authHeader(cfg.jellyfinApiKey), (line) => app.log.warn(line), new RecStills({ dir: join(cfg.cacheDir, 'recstills'), jellyfinUrl: cfg.jellyfinUrl, auth: () => jf.authHeader(cfg.jellyfinApiKey), log: (line) => app.log.warn(line) }));
-    previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify);
+    previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify, indexerFetch);
   } else {
     // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
     registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
@@ -594,7 +617,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   return { app, catalog };
 }
 
-function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl, alexaVerify?: AlexaDeps['verify']): PreviewService {
+function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, images: ImageCache, fetchImpl: typeof fetch, signer: Signer, janitorArrs?: ArrInstance[], egress: typeof fetch = fetchImpl, alexaVerify?: AlexaDeps['verify'], indexerFetch: typeof fetch = fetchImpl): PreviewService {
   const guard = new LoginGuard();
   const sseTokens = new TokenStore<string>(60_000);
   const limiter = new RateLimiter();
@@ -664,6 +687,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (guestReq(req) && !invited(s.userId)) throw new HttpError(403, 'This profile isn’t available here', undefined, 'guest_only');
     s.lastSeen = now;
     catalog.sessions.touch(s);
+    if (req.headers[VIEWER_LANG_HEADER]) catalog.noteViewerLang(s.userId, req.headers[VIEWER_LANG_HEADER]);
     s.ip = ip(req);
     s.remote = guestReq(req) || networkOf(s.ip, cfg.lanCidrs) !== 'lan';
     if (!lastLive && !liveWarmQueued) { liveWarmQueued = true; setTimeout(() => warmLive(s), 3_000).unref(); }   // first request after a restart (sessions survive it): warm Live too
@@ -819,6 +843,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // ephemeral library: "Leaves the NAS in 3 days"
     return jan ? jan.annotate(t8) : t8;
   });
+  // a film's versions, when its page came without them (pipeline/cuts.ts: one indexer search at most)
+  app.get<{ Params: { id: string } }>('/api/title/movie/:id/cuts', async (req) => catalog.findCuts(session(req), req.params.id));
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
@@ -1388,6 +1414,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return { ok: true, ...(cmd.kind === 'shell' ? { id: cmd.id } : {}) };
   });
   // "..." menu > a language the file doesn't have: get its audio from another copy, lined up with ours (pipeline/companions.ts)
+  let copySwap: CopySwap | undefined;
   const audioLang = (l: unknown) => {
     const v = String(l ?? '').trim().toLowerCase();
     if (!/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(v)) throw new HttpError(400, 'bad language');
@@ -1400,6 +1427,16 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string }; Querystring: { lang?: string } }>('/api/audio-request/:id', async (req) => {
     session(req);
     return catalog.companions?.status(req.params.id, audioLang(req.query.lang)) ?? { status: 'none' };
+  });
+  // "..." menu > Get another copy: this one has nothing in the viewer's language (pipeline/copy-swap.ts)
+  app.post<{ Params: { id: string } }>('/api/other-copy/:id', async (req) => {
+    const s = session(req);
+    if (!copySwap) throw new HttpError(503, 'Radarr or Sonarr is not set up on this server');
+    return copySwap.start(req.params.id, catalog.viewerLangs(s.userId));
+  });
+  app.get<{ Params: { id: string } }>('/api/other-copy/:id', async (req) => {
+    session(req);
+    return copySwap?.status(req.params.id) ?? { status: 'none' };
   });
   // "..." menu > subtitles in a language the file doesn't have: a real track from the subtitle sites (pipeline/subrequests.ts)
   app.post<{ Params: { id: string }; Body: { lang?: string } }>('/api/subtitle-request/:id', async (req) => {
@@ -1457,7 +1494,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   // Settings > Setup (admin): enter / test keys, stored sealed next to the state database; automatic updates on/off
   const setupStore = new SetupStore(dirname(cfg.stateFile), secret);
   // one check of every service for Settings › Setup and System health alike
-  const services = new ServiceHealth((n) => setupStore.get(n) ?? serverValue(n), fetchImpl);
+  const services = new ServiceHealth((n) => setupStore.get(n) ?? serverValue(n), fetchImpl, undefined, () => catalog.liveVpn?.check?.());
   registerSetupRoutes(app, cfg, catalog, {
     adminSession: r5.adminSession,
     ip,
@@ -1470,6 +1507,24 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     restart: canSelfRestart() ? () => process.kill(process.pid, 'SIGTERM') : undefined,
   });
   r8 = registerRound8(app, cfg, catalog, { session: (req) => session(req), fetchImpl, services });
+  let onSearchBack: (() => Promise<void>) | undefined;
+  const prowlarrKeeper = new ProwlarrKeeper({
+    endpoint: () => {
+      const url = setupStore.get('PROWLARR_URL') ?? serverValue('PROWLARR_URL');
+      const key = setupStore.get('PROWLARR_API_KEY') ?? serverValue('PROWLARR_API_KEY');
+      return url && key ? { url, key } : undefined;
+    },
+    fetchImpl,
+    onBack: () => onSearchBack?.(),
+    log: (msg, detail) => app.log.info(detail ?? {}, msg),
+  });
+  if (process.env.NODE_ENV !== 'test' && keeperConfigFromEnv().enabled) app.addHook('onReady', async () => prowlarrKeeper.start());
+  app.addHook('onClose', async () => prowlarrKeeper.stop());
+  app.get(API.searchState, async (req): Promise<SearchState> => {
+    session(req);
+    const down = prowlarrKeeper.down();
+    return down ? { downSince: down.since } : {};
+  });
   // Alexa voice control (docs/alexa.md): the /alexa/* endpoints exist only with ALEXA_ENABLED=1 and the skill secrets; /api/voice/* and /api/alexa/status are always there
   registerAlexa(app, cfg, catalog, { session: (req) => session(req), ip, fetchImpl, verify: alexaVerify });
   // downloads & offline licences: the device keeps the bytes, this keeps who has what and when it ends
@@ -1558,6 +1613,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         // the app's own reports count as plays too (a row keyed to the Jellyfin item)
         lastPlayedInApp: (ids) => Math.max(0, ...cat.state.ledger.all().filter((r) => r.itemId && ids.includes(r.itemId) && (r.positionSec > 0 || r.played)).map((r) => r.updatedAt)) || null,
       }) ?? undefined,
+      versions: cat.cuts,
       fetchImpl,
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
@@ -1600,12 +1656,32 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     });
     const mountOk = async () => (await mountGuard.check()).ok;
     const healNotes = kvHealNotes({ all: () => (cat.state.kvPrune('heal-notes', Date.now() - 90 * 86_400_000), cat.state.kvAll('heal-notes')), put: (k, v, at) => cat.state.kvPut('heal-notes', k, v, at) });
+    // a fetched film's real details against its label (label-check.ts, LABEL_CHECK=on|dry|off)
+    cat.state.kvPrune('label-check', Date.now() - 90 * 86_400_000);
+    const labels = new LabelCheck(labelCheckMode(), {
+      instances: arrs,
+      fetchImpl,
+      hasSpare: (name, id) => !!cat.prefilter?.hasSpare(name, 'radarr', id),
+      isProven: (f) => !!cat.proven?.isProvenFile(f),
+      store: { get: (k) => cat.state.kvAll('label-check').find((r) => r.key === k)?.value, put: (k, v) => cat.state.kvPut('label-check', k, v) },
+      audit: cat.state.audit,
+    });
+    // Radarr's own searches refuse cinema recordings too (theatre-format.ts)
+    if ((process.env.THEATRE_FORMAT ?? 'on').toLowerCase() !== 'off' && process.env.NODE_ENV !== 'test') {
+      const radarrs = arrs.filter((a) => a.kind === 'radarr').map((a) => ({ name: a.name, e: a.e }));
+      const url4k = process.env.RADARR_4K_URL?.replace(/\/$/, '');
+      if (url4k && process.env.RADARR_4K_API_KEY) radarrs.push({ name: 'radarr-4k', e: { url: url4k, apiKey: process.env.RADARR_4K_API_KEY } });
+      let keeper: ReturnType<typeof keepTheatreFormat> | undefined;
+      app.addHook('onReady', async () => { keeper = keepTheatreFormat(radarrs, fetchImpl, (msg, detail) => app.log.info(detail, msg)); });
+      app.addHook('onClose', async () => keeper?.stop());
+    }
     // library healer: finds files Usenet took down after import, blocklists the release, removes the dead file, searches again
     const healer = new Healer(healerConfigFromEnv(), {
       instances: arrs,
       fetchImpl,
       // files AltMount imported with missing segments (ALTMOUNT_URL / ALTMOUNT_API_KEY; unset = disabled)
       degraded: new AltMountDetector(altMountConfigFromEnv(), fetchImpl, Date.now, undefined, (msg, detail) => app.log.info(detail ?? {}, msg)),
+      label: (f) => labels.refuse(f),
       refreshLibrary: (kind) => cat.jf.refreshLibraries(kind),
       notes: healNotes,
       busy: () => prepareGate().busy(),
@@ -1645,7 +1721,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       app.addHook('onClose', async () => triNntp.close());
       const triage = new ReleaseTriage(triCfg, {
         src: triNntp,
-        fetchImpl,
+        fetchImpl: indexerFetch,
         prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined,
         store: { load: () => (cat.state.kvPrune('triage-verdicts', Date.now() - triCfg.ttlDeadMs), cat.state.kvAll('triage-verdicts')), save: (k, v, at) => cat.state.kvPut('triage-verdicts', k, v, at), remove: (k) => void cat.state.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('triage-verdicts', k) },
         audit: cat.state.audit,
@@ -1795,7 +1871,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('ranker', ranker);
     // resolve-ahead (resolve-ahead.ts, RESOLVE_AHEAD=off|dry|on): search + triage only, for what a person is about to play; Play then grabs the verified release at once
     {
-      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker });
+      const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker, onHits: (tmdb, hits, best) => cat.cuts?.hear(tmdb, hits, best) });
+      cat.cuts?.attach({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, ranker, triage: () => cat.prefilter.triage });
       cat.attachResolver(resolver);
     }
     // Settings > Can't get (catalog/gaps.ts, CANT_GET=off): titles nobody could supply, why, re-checked when an indexer / provider changes
@@ -1829,7 +1906,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       };
       const gaps = new GapBook({
         probe,
-        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, fetchImpl),
+        elsewhere: (process.env.CANT_GET_ELSEWHERE ?? 'on').toLowerCase() === 'off' ? undefined : (r) => binsearchLookup(r, indexerFetch),
         sources: async () => {
           if (!prowlarr) return undefined;
           const res = await fetchImpl(`${prowlarr.url}/api/v1/indexer`, { headers: { 'X-Api-Key': prowlarr.apiKey, accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
@@ -1915,7 +1992,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
     }
     const nntpProber = nntp
-      ? new NntpArticleProber({ src: nntp, fetchImpl, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
+      ? new NntpArticleProber({ src: nntp, fetchImpl: indexerFetch, prowlarr: process.env.PROWLARR_URL && process.env.PROWLARR_API_KEY ? { url: process.env.PROWLARR_URL.replace(/\/$/, ''), apiKey: process.env.PROWLARR_API_KEY } : undefined, policy: probePolicyFromEnv(), log: (msg, detail) => app.log.info(detail ?? {}, msg) })
       : undefined;
     const auditor = new BlocklistAuditor(blocklistRetryConfigFromEnv(), {
       instances: arrs,
@@ -1935,6 +2012,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     app.decorate('indexerKeeper', keeper);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => keeper.start());
     app.addHook('onClose', async () => keeper.stop());
+    // Prowlarr's own pause (prowlarr-keeper.ts): ended as soon as the indexers can be reached again, then everything behind it starts at once
+    onSearchBack = async () => {
+      services.clear();
+      (app as unknown as { hedge?: HedgedSearch }).hedge?.unpark();
+      await keeper.wake().catch(() => undefined);
+      r8?.searchAgain();
+    };
     // wanted sweeper (wanted.ts): once a day, searches the titles that were pressed Play on before release once they can exist (RSS sync is 0 here); WANTED_SWEEP=off disables
     const wantedSweeper = new WantedSweeper(wantedConfigFromEnv(), {
       list: cat.wanted,
@@ -1997,6 +2081,22 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       log: (msg, detail) => app.log.info(detail ?? {}, msg),
     });
     app.decorate('verifier', verifier);
+    copySwap = new CopySwap({
+      lacking: (id, yours) => cat.copiesLacking(id, yours),
+      fileFor: async (p) => proven?.fileFor(p),
+      releaseOf: async (f) => (await healer.grabbedEntry(f))?.sourceTitle,
+      grab: async (f, from, yours, beforeGrab) => {
+        const o = await swapSearch(f, yours, { from, beforeGrab });
+        return o?.action === 'grabbed';
+      },
+      drop: (f) => healer.dropFile(f),
+      refill: (f, yours) => swapSearch(f, yours),
+      audit: (target, ok, detail) => cat.state.audit.add({ actor: 'copy-swap', actorName: 'Get another copy', action: 'copy.swap', target, ok, detail }),
+    });
+    const swapSearch = async (f: LibFile, yours: string[], swap?: { from: string; beforeGrab: () => Promise<boolean> }) => {
+      const inst = arrs.find((a) => a.name === f.app);
+      return inst && cat.prefilter.searchAndGrab({ ...(await requestFor(fetchImpl, inst, f, yours)), ...(swap ? { swap } : {}) });
+    };
     const healFile = async (f: Parameters<Healer['heal']>[0], reason: string) => {
       await healer.heal(f, reason);
       void cat.jf.refreshLibraries(f.kind === 'radarr' ? 'movie' : 'tv').catch(() => undefined);
@@ -2058,7 +2158,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const articles = new ArticleProbe({ nzbDir: healNzbDir, src: healNntp });
       healer.attachArticles((local, points) => articles.probe(local, points));
     }
-    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
+    r8?.setReadyProbe(new ReadyProbe(readyProbeConfigFromEnv(), { instances: arrs, fetchImpl, probe: (p, n, t) => healer.probe(p, n, t), heal: healFile, label: (f) => labels.refuse(f), audit: st.audit, log: (msg, detail) => app.log.info(detail ?? {}, msg), afterOk: (f) => integrity.schedule(f) }));
     cat.proven = proven;
     app.decorate('proven', proven);
     if (process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => proven!.start());
@@ -2278,7 +2378,14 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const wholeSrc = fileSrc ?? urlSrc;
       if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
       const win = tw[2] === undefined ? null : Number(tw[2]);
-      const vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      let vtt: string | null;
+      try {
+        vtt = win === null ? (wholeSrc ? await translated.track(key, wholeSrc, to, tr.fromLang) : null) : await translated.window(key, src, to, win, tr.fromLang);
+      } catch (e) {
+        // the translator is down or gave the text back as it was: said as it is, the old language is never shown under this one's name
+        req.log.warn({ from: tr.fromLang, to, why: (e as Error).message }, 'subtitle translation failed');
+        return reply.code(502).send({ error: 'These subtitles couldn’t be translated', code: 'subs_translate_failed' });
+      }
       if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);

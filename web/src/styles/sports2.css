@@ -9,7 +9,7 @@
 
 /* Formula 1 analytics */
 .f1-title small { text-transform: uppercase; letter-spacing: .14em; opacity: .7; } .f1-title h1 { margin: 4px 0; }
-.f1-veil { max-width: 640px; margin: 24px auto; text-align: center; } .f1-veil [data-focus-section] { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
+.f1-veil { max-width: 640px; margin: 24px auto; text-align: center; } .f1-veil-actions { display: flex; gap: 10px; justify-content: center; margin-top: 14px; }
 .f1-chart { width: 100%; height: auto; overflow: visible; } .f1-grid { stroke: rgba(255,255,255,.09); stroke-width: 1; } .f1-axis { font-size: 10.5px; fill: rgba(255,255,255,.55); }
 .f1-line polyline { fill: none; stroke: var(--c); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: f1-draw 1.4s calc(var(--i) * 90ms) cubic-bezier(.3,.7,.2,1) forwards; transition: opacity .25s, stroke-width .25s; }
 .f1-line circle { fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; } .f1-code { font-size: 11px; font-weight: 400; fill: var(--c); opacity: 0; animation: sp-pop .4s calc(var(--i) * 90ms + 1.2s) forwards; }

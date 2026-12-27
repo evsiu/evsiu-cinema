@@ -490,6 +490,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         PlayerHub.closeQuietly = {
             // the web app plays the channel itself: leave without a word (the stop was sent before the zap)
             closing = true
+            letGoOfSound()
             finish()
         }
         // Back was pressed while this player was still opening: its page is gone, so it never starts
@@ -782,6 +783,15 @@ class PlayerActivity : TvActivity(), Player.Listener {
                 val ago = (System.currentTimeMillis() - playoutStartSystemTimeMs).coerceAtLeast(0L)
                 playReport.skips.sound(SystemClock.elapsedRealtime() - ago, streamLeadMs)
             }
+            // is another player's sound stream still open when this one's opens? (core/SoundStreams.kt)
+            override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                val others = PlayerHub.sound.opened(hubToken)
+                playReport.soundOverlap = maxOf(playReport.soundOverlap, others)
+                android.util.Log.i("EvsiuPlayer", "sound: opened, $others of another player still open")
+            }
+            override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                PlayerHub.sound.released(hubToken)
+            }
             // the play report: what really decoded (core/PlayReport.kt)
             override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                 playReport.videoDecoder = decoderName
@@ -963,13 +973,24 @@ class PlayerActivity : TvActivity(), Player.Listener {
             android.util.Log.w("EvsiuPlayer", "stop", e)
         }
         val report = try { reportExtra() } catch (e: RuntimeException) { mapOf("reportError" to e.toString()) }
+        // silent from the press on, and before the web app hears of it: it may open the next episode at once
+        letGoOfSound()
         emit(PlayerEvents.CLOSED, extra + report)
-        // silent from the press on: the decoders are only let go when the screen has gone
-        player?.let { p ->
-            p.removeListener(this)
-            p.pause()
-        }
         finish()
+    }
+
+    /**
+     * Closes this player's sound stream now. The player itself (picture, decoders) is only let go when the screen has gone, and by
+     * then the next episode's player is already open: a paused Dolby stream would still hold the HDMI output while the next one
+     * starts (Edison, 26 Dec 2026: episode 2 straight after episode 1 had no speech; this overlap is the suspect, not proven).
+     * PlayReport.soundOverlap says whether it ever happens again.
+     */
+    private fun letGoOfSound() {
+        val p = player ?: return
+        passthroughFormat()?.name?.let { playReport.passthrough = it } // the report asks later, when no sound is selected any more
+        p.removeListener(this)
+        p.pause()
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
     }
 
     /** what the web app needs to open an episode: `next` / `prev` with `auto` (up-next countdown or end of file) and `reset` ("Still watching?" → Yes) */
@@ -1037,7 +1058,10 @@ class PlayerActivity : TvActivity(), Player.Listener {
                     askStillWatching()
                     return
                 }
-                next != null && spec.prefs.autoplayNext -> emit(PlayerEvents.ENDED, episodeExtra("next", next, auto = true), at = end)
+                next != null && spec.prefs.autoplayNext -> {
+                    letGoOfSound()
+                    emit(PlayerEvents.ENDED, episodeExtra("next", next, auto = true), at = end)
+                }
                 else -> {
                     emit(PlayerEvents.ENDED, at = end)
                     if (spec.endCard != null && !inPip) return showEndCard()
@@ -1404,6 +1428,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
     private fun showWindowed(base: String?) {
         windowed?.stop()
         windowed = base?.let { b -> WindowedSubtitles(b, { positionSec() }, {
+            val into = spec.subtitleTracks.firstOrNull { it.index == subtitleIndex }?.let { SubtitleMenu.madeInto(it) }
+            if (into != null) Toast.makeText(this, getString(R.string.subtitle_untranslated, into), Toast.LENGTH_LONG).show()
+        }, {
             if (it.isNotEmpty()) textShown()
             playerView.subtitleView?.setCues(it)
         }).also { it.start() } }
@@ -3036,6 +3063,9 @@ class PlayerActivity : TvActivity(), Player.Listener {
         scheduleHide()
     }
 
+    /** a list's name, and under it what this copy lacks in the viewer's language */
+    private fun listTitle(name: Int, note: String?): String = listOfNotNull(getString(name), note).joinToString("\n")
+
     private fun showSubtitlePanel(others: Boolean = false) {
         if (isLive) return showCaptionsPanel()
         // only what this stream can actually show (no entry that answers "unavailable"); before the tracks are known, the BFF's list
@@ -3053,7 +3083,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         // (an older web build doesn't save the choices: it keeps the size alone)
         items += if (spec.prefs.subtitleMode != null) getString(R.string.subtitle_options) to { showSubtitleOptions() } else subtitleSizeItem { showSubtitlePanel(others) }
         val on = rows.indexOfFirst { it.index == subtitleIndex }
-        showPanel(getString(R.string.subtitles), items, if (others && on < lists.main.size) 1 + lists.main.size else 1 + on)
+        showPanel(listTitle(R.string.subtitles, spec.subtitleNote), items, if (others && on < lists.main.size) 1 + lists.main.size else 1 + on)
     }
 
     private fun pickSubtitle(index: Int) {
@@ -3192,7 +3222,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val groups = AudioOrder.menu(spec.audioTracks, shown).map { playable[it] }
         warmOtherAudio(p, groups)
         sessionAudioItems(groups.size)?.let { items ->
-            showPanel(getString(R.string.audio), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
+            showPanel(listTitle(R.string.audio, spec.audioNote), items, spec.audioTracks.filter { !it.dup }.indexOfFirst { it.index == spec.audioIndex }.coerceAtLeast(0))
             return
         }
         val items = groups.map { g ->
@@ -3220,7 +3250,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
             fxItem(R.string.fx_dialogue, prefs.fxDialogue) { prefs.fxDialogue = !prefs.fxDialogue }
             fxItem(R.string.fx_night, prefs.fxNight) { prefs.fxNight = !prefs.fxNight }
         }
-        showPanel(getString(R.string.audio), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
+        showPanel(listTitle(R.string.audio, spec.audioNote), all, groups.indexOfFirst { it.isSelected }.coerceAtLeast(0))
     }
 
     /**
@@ -3901,6 +3931,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         player?.removeListener(this)
         player?.release()
         player = null
+        PlayerHub.sound.gone(hubToken)
         if (mine) {
             PlayerHub.playing = false
             PlayerHub.owner = null

@@ -10,6 +10,7 @@ import { seerrFake } from './fakes/seerr.js';
 import { sportarrFake, qbitFake, nzbdavFake, maintainerrFake, bazarrFake, cleanuparrFake, evsiuFake, altmountFake } from './fakes/others.js';
 import type { FakeServer, CallRecord } from './fakes/server.js';
 import { main } from '../src/cli.js';
+import { OLD_PROFILES } from '../src/desired.js';
 import { setSink } from '../src/log.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,7 @@ export const SECRETS = {
   BAZARR_KEY_IN_CONFIG: 'bazarr0000key0000cccc2222dddd33',
 };
 
-export const RECYCLARR_PROFILES = ['Play now (WEB 2160p)', 'Best quality (Remux 2160p)', '8K (optional)'];
+export const RECYCLARR_PROFILES = ['Play now (WEB 2160p)', 'Best available (4K first)', 'Best available (anime)', 'Best quality (Remux 2160p)', '8K (optional)'];
 
 export interface Stack {
   seedOutput: string[];
@@ -70,6 +71,7 @@ export interface Stack {
     bazarr: ReturnType<typeof bazarrFake>;
     cleanuparr: ReturnType<typeof cleanuparrFake>;
   };
+  app: ReturnType<typeof evsiuFake>;
   calls(): CallRecord[];
   close(): Promise<void>;
   env(): string;
@@ -157,12 +159,13 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     bazarr: bazarrFake(specs.bazarr, SECRETS.BAZARR_KEY_IN_CONFIG),
     cleanuparr: cleanuparrFake(specs.cleanuparr),
   };
+  const app = evsiuFake(specs.evsiu);
   const fakes: Record<string, FakeServer> = {
     jellyfin: jellyfin.server,
     ...Object.fromEntries(Object.entries(arr).map(([k, v]) => [k, v.server])),
     seerr: seerr.server,
     ...Object.fromEntries(Object.entries(others).map(([k, v]) => [k, v.server])),
-    evsiu: evsiuFake(specs.evsiu).server,
+    evsiu: app.server,
   };
   const urls: Record<string, string> = {};
   for (const [k, f] of Object.entries(fakes)) urls[k] = await f.listen();
@@ -170,9 +173,9 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
   const desired = {
     jellyfin: { url: urls.jellyfin, users: [{ name: 'Guest', passwordEnv: 'JELLYFIN_GUEST_PASSWORD', remoteMbps: 8 }] },
     arr: [
-      { key: 'radarr', kind: 'radarr', url: urls.radarr, apiKeyEnv: 'RADARR_API_KEY', rootFolder: '/mnt/media/movies', qualityProfile: 'Play now (WEB 2160p)', category: 'movies', is4k: false },
+      { key: 'radarr', kind: 'radarr', url: urls.radarr, apiKeyEnv: 'RADARR_API_KEY', rootFolder: '/mnt/media/movies', qualityProfile: 'Best available (4K first)', replaceProfiles: OLD_PROFILES, category: 'movies', is4k: false },
       { key: 'radarr-4k', kind: 'radarr', url: urls['radarr-4k'], apiKeyEnv: 'RADARR_4K_API_KEY', rootFolder: '/mnt/media/movies-4k', qualityProfile: 'Best quality (Remux 2160p)', category: 'movies-4k', is4k: true },
-      { key: 'sonarr', kind: 'sonarr', url: urls.sonarr, apiKeyEnv: 'SONARR_API_KEY', rootFolder: '/mnt/media/tv', qualityProfile: 'Play now (WEB 2160p)', category: 'tv', is4k: false },
+      { key: 'sonarr', kind: 'sonarr', url: urls.sonarr, apiKeyEnv: 'SONARR_API_KEY', rootFolder: '/mnt/media/tv', qualityProfile: 'Best available (4K first)', animeQualityProfile: 'Best available (anime)', replaceProfiles: OLD_PROFILES, category: 'tv', is4k: false },
       { key: 'sonarr-4k', kind: 'sonarr', url: urls['sonarr-4k'], apiKeyEnv: 'SONARR_4K_API_KEY', rootFolder: '/mnt/media/tv-4k', qualityProfile: 'Best quality (Remux 2160p)', category: 'tv-4k', is4k: true },
     ],
     sportarr: { url: urls.sportarr },
@@ -193,6 +196,7 @@ async function bootFakes(specs: ReturnType<typeof loadSpecs>, envPath: string, a
     arr,
     seerr,
     others,
+    app,
     calls: () => Object.values(fakes).flatMap((f) => f.calls),
     close: async () => {
       for (const f of Object.values(fakes)) await f.close();

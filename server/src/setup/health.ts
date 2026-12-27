@@ -37,7 +37,8 @@ const upper = (id: string) => id.toUpperCase();
 export class ServiceHealth {
   private seen = new Map<string, { at: number; run: Promise<ServiceCheck>; done?: ServiceCheck }>();
 
-  constructor(private get: Get, private f: typeof fetch = fetch, private retryMs = RETRY_MS) {}
+  /** vpn: the live channels' own VPN check (live/egress.ts VpnCheck); undefined = this server has none, so there is nothing to say */
+  constructor(private get: Get, private f: typeof fetch = fetch, private retryMs = RETRY_MS, private vpn?: () => Promise<{ up: boolean; why: string }> | undefined) {}
 
   /** the settings changed: everything is asked again */
   clear(): void {
@@ -45,8 +46,11 @@ export class ServiceHealth {
   }
 
   /** every service that has something set, in the page's order */
-  all(): Promise<ServiceCheck[]> {
-    return Promise.all(SETUP_GROUPS.filter((g) => this.shown(g)).map((g) => this.one(g)));
+  async all(): Promise<ServiceCheck[]> {
+    const t0 = Date.now();
+    const vpn = this.vpn?.()?.then((v): ServiceCheck => ({ id: 'vpn', label: 'VPN', state: v.up ? 'ok' : 'bad', detail: v.up ? 'Connected' : 'Down: live channels and anything else that uses it wait until it is back', ms: Date.now() - t0 }));
+    const list = await Promise.all(SETUP_GROUPS.filter((g) => this.shown(g)).map((g) => this.one(g)));
+    return vpn ? [...list, await vpn] : list;
   }
 
   private shown(g: SetupGroup): boolean {

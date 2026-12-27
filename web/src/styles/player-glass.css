@@ -14,7 +14,7 @@
   --pg-lift: 0 6px 16px rgba(0, 0, 0, 0.45);
 }
 .vp { --pg-head: 16px; }
-html.layout-tv .vp { --pg-head: 26px; }
+html.layout-tv .vp { --pg-head: 1.16rem; }
 @media (max-width: 760px) { .vp { --pg-head: 18px; } }
 
 .vp .vp-head {
@@ -112,7 +112,7 @@ html.kbd .vp-strip-tab.focusable.is-focused { transform: scale(1.06); }
 html.kbd .vp .btn.focusable.is-focused .muted,
 html.kbd .vp .btn.focusable.is-focused svg { color: inherit; }
 html.kbd .vp-more-row .vp-btn.focusable.is-focused::after { color: inherit; }
-html.layout-tv .vp-buttons { padding: 10px 14px; }
+html.layout-tv .vp-buttons { padding: 0.45rem 0.62rem; }
 
 /* ---- list rows (menu rows, cast, episodes): the same lit glass, edge drawn INSIDE the row so a scrolling panel never clips it ---- */
 html.kbd .vp .vp-opt.focusable.is-focused,
@@ -168,7 +168,7 @@ html.glass-lite.kbd .vp .vp-cast-item.focusable.is-focused {
   backdrop-filter: blur(8px) saturate(170%);
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5), inset 1px 1px 0 -0.5px rgba(255, 255, 255, 0.55), 0 3px 10px rgba(0, 0, 0, 0.4);
 }
-html.layout-tv .vp .vp-trick-time { font-size: 1.25rem; padding: 0.22rem 1rem; }
+html.layout-tv .vp .vp-trick-time { font-size: var(--tv-lab, 22px); padding: 0.22rem 1rem; }
 html.layout-tv .vp .vp-trick-time,
 html.glass-lite .vp .vp-trick-time { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(14, 15, 20, 0.84); }
 

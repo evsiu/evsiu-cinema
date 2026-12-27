@@ -66,7 +66,7 @@ html.glass-lite .psn-aura, html[data-fx='lite'] .psn-aura { transition: none; }
 html.kbd .psn .chip.is-focused { background: var(--ink); color: var(--on-ink); }
 
 /* TV: 22 / 28 px floors (15 / 19 at 720p), safe zone 96 px */
-html.layout-tv .psn-head { padding-left: max(var(--gutter), 96px); padding-right: max(var(--gutter), 96px); gap: 2.4rem; }
+html.layout-tv .psn-head { padding-left: max(var(--gutter), 4.27rem); padding-right: max(var(--gutter), 4.27rem); gap: 2.4rem; }
 html.layout-tv .psn-card .psn-timeline { width: 58rem; }
 html.layout-tv .psn-tag, html.layout-tv .psn-tl-row, html.layout-tv .psn-find, html.layout-tv .psn-decade .count, html.layout-tv .psn-mixed { font-size: var(--tv-lab); }
 html.layout-tv .psn-decade { font-size: var(--tv-dat); }

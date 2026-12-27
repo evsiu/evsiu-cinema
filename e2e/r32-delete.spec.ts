@@ -51,9 +51,23 @@ test('Back stays on screen while the page scrolls and is a big target', async ({
   const box0 = (await back.boundingBox())!;
   expect(box0.height).toBeGreaterThanOrEqual(44);
   expect(box0.width).toBeGreaterThanOrEqual(44);
-  await page.mouse.wheel(0, 900);
+  // (a wheel turned before the page can scroll goes nowhere: turn it until the page has moved)
+  await page.mouse.move(700, 600);
+  await expect(async () => {
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => page.evaluate(() => scrollY), { timeout: 700 }).toBeGreaterThan(200);
+  }).toPass();
   await page.waitForTimeout(400);
   const box1 = (await back.boundingBox())!;
-  expect(Math.abs(box1.y - box0.y)).toBeLessThan(2);
-  await expect(back).toBeInViewport();
+  // it stands in the top bar's own row while the page is scrolled (styles/top-bar.css), and stays there however far the page goes
+  const bar = (await page.locator('.tabbar').boundingBox())!;
+  expect(Math.abs(box1.y + box1.height / 2 - (bar.y + bar.height / 2))).toBeLessThan(4);
+  expect(box1.height).toBeGreaterThanOrEqual(44);
+  expect(box1.width).toBeGreaterThanOrEqual(44);
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(400);
+  expect(Math.abs((await back.boundingBox())!.y - box1.y)).toBeLessThan(2);
+  await expect(back).toBeInViewport({ ratio: 1 });
+  await back.click();
+  await expect(page).not.toHaveURL(/glasshouse/);
 });

@@ -61,12 +61,14 @@ The ledger is persisted (state DB kv `indexer-budget`), so a restart does not ha
 
 | Variable | Default | Effect |
 |---|---|---|
-| `INDEXER_KEEPER` | `on` | `off` disables it |
+| `INDEXER_KEEPER` | `on` | `off` disables it, and the Prowlarr keeper (`prowlarr-keeper.ts`: ends Prowlarr's own pause of an indexer as soon as it can be reached again; reads Prowlarr's status every minute) |
 | `KEEPER_EVERY_SEC` | `180` | periodic pass |
 | `KEEPER_MIN_GAP_SEC` | `90` | minimum spacing between tests of one indexer (grows x3 per failed test, capped at 30 min) |
 | `KEEPER_LONGTERM_GAP_MIN` | `60` | spacing for an indexer failing > 6 h (`IndexerLongTermStatusCheck`) |
 
 Only indexers named in the arr's health messages are tested; each test costs one `keeper` request from the shared budget.
+
+With `EGRESS_PROXY` set, the app's own NZB downloads (Prowlarr answers them with a redirect to the indexer) and its binsearch lookups go through the VPN too, with no direct fallback (`outsideViaVpn` in `live/egress.ts`).
 
 ## Mount sentinel (`mount-guard.ts`)
 
@@ -93,7 +95,7 @@ Policy and thresholds: [blocklist-policy.md](blocklist-policy.md). Variables (de
 | `ALTMOUNT_URL` / `ALTMOUNT_API_KEY` | – | enables the degraded-file guard; also `ALTMOUNT_API_AUTH`, `ALTMOUNT_PATH_MAP`, `ALTMOUNT_TIMEOUT_SEC`, `ALTMOUNT_DEGRADED_STATUSES`, `ALTMOUNT_DEGRADED_MIN_MISSING` (README) |
 | `RESEARCH_MIN_SEC` / `RESEARCH_MAX_TRIES` / `RESEARCH_WINDOW_H` | `600` / `6` / `24` | re-search spacing / tries per title / window |
 | `EPISODE_GET_DAILY` / `EPISODE_GET_4K` | `20` / – | per-profile daily single-episode Gets (0 = unlimited; admin exempt) / `all` opens the 4K Sonarr to every profile |
-| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | `WEB-1080p`, else `HD-1080p`, else the first profile; first root | used only when a Get has to add the series to Sonarr |
+| `SONARR_QUALITY_PROFILE_ID` / `SONARR_ROOT_FOLDER` | `Best available (anime)` for anime, `Best available (4K first)`, else `WEB-1080p`, else `HD-1080p`, else the first profile; first root | used only when a Get has to add the series to Sonarr |
 
 ## Release ranking and audio language (`release-rank.ts`)
 

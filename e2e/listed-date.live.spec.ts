@@ -1,6 +1,9 @@
 // A date that can't be trusted: Play works as usual and the listed day is only small text; a date nobody disputes still greys Play
 import { expect, test, type Page } from '@playwright/test';
 
+// a title request may still be on its way when a test ends: its answer no longer matters
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 async function open(page: Page, odd: (t: Record<string, unknown>) => Record<string, unknown>, url: string) {
   await page.goto('/profiles');
   await page.getByTestId('profile-edison').click();
@@ -11,9 +14,15 @@ async function open(page: Page, odd: (t: Record<string, unknown>) => Record<stri
   await page.goto(url);
   await expect(page.getByTestId('title-page')).toBeVisible();
 }
+// a title page still asking when its test ends is let go: the answer has no page left to go to
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 const film = (x: Record<string, unknown>) => (t: Record<string, unknown>) => ({ ...t, availability: { state: 'ondemand' }, unreleased: undefined, ...x });
 const FILM = '/title/movie/tmdb-movie-900001';
 const SHOW = '/title/show/tmdb-tv-900101';
+
+// the page may be asking for its title again when a test ends: that answer has nobody left to go to
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
 for (const [name, viewport, q] of [['a phone', { width: 360, height: 740 }, ''], ['an iPad', { width: 820, height: 1180 }, ''], ['a desktop', { width: 1920, height: 1080 }, ''], ['a TV', { width: 960, height: 540 }, '?layout=tv']] as const) {
   test(`a film with a doubtful date on ${name}: the day is small text and Play plays`, async ({ page }) => {

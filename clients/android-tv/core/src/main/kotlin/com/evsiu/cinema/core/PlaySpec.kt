@@ -157,6 +157,9 @@ data class PlaySpec(
     val untracked: Boolean = false,
     /** the end of this title shows a card instead of closing; null = close (an older web build, trailers) */
     val endCard: EndCardSpec? = null,
+    /** what this copy lacks in the viewer's language, shown under the name of the audio / subtitle list; null = nothing, or an older web build */
+    val audioNote: String? = null,
+    val subtitleNote: String? = null,
 ) {
     val isLive: Boolean get() = live != null
     val isHls: Boolean get() = protocol == "hls" || url.contains(".m3u8")
@@ -208,6 +211,8 @@ data class PlaySpec(
                 audioTracks = tracks("audioTracks"),
                 subtitleTracks = tracks("subtitleTracks"),
                 audioIndex = o.num("audioIndex")?.toInt(),
+                audioNote = o["languageNotes"].obj()?.str("audio"),
+                subtitleNote = o["languageNotes"].obj()?.str("subtitles"),
                 subtitleIndex = o.num("subtitleIndex")?.toInt() ?: -1,
                 segments = o["segments"].list().mapNotNull { s ->
                     val m = s.obj() ?: return@mapNotNull null

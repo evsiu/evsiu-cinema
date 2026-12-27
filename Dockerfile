@@ -16,7 +16,8 @@ RUN VITE_SOURCE=live npm run build && npm prune --omit=dev
 FROM node:22-alpine
 # ffprobe: per-packet sizes of the cached head of a file (real VBR for smart start)
 # ffmpeg: round 11 trailer previews (copy-mux of YouTube's H.264 + AAC into a fragmented MP4, no transcode)
-RUN apk add --no-cache ffmpeg ca-certificates
+# tini: the server isn't process 1, which Linux won't let anything inside the container end (server/src/hang-watch.ts)
+RUN apk add --no-cache ffmpeg ca-certificates tini
 # Round 11: yt-dlp resolves trailer URLs for the server-direct previews (server/src/playback/previews.ts). A PINNED release,
 # verified against that release's SHA2-256SUMS *and* the hash pinned here — the build fails on any mismatch. The server
 # self-updates it daily into /cache/bin (verified the same way; PREVIEW_YTDLP_AUTOUPDATE=0 disables).
@@ -63,4 +64,5 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- "http://127.0.0.1:${PORT}/healthz" >/dev/null || exit 1
 # node:sqlite (progress ledger) is stable enough on Node 22.13+ but still prints an ExperimentalWarning
+ENTRYPOINT ["/sbin/tini", "-s", "--"]
 CMD ["node", "--disable-warning=ExperimentalWarning", "server/dist/index.js"]

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { LiveCatalog as Catalog } from '../../server/src/catalog/catalog';
+import { EpisodeOrder } from '../../server/src/pipeline/episode-order';
 import { PrewarmLedger } from '../../server/src/playback/prewarm-ledger';
 
 type Any = Record<string, any>;
@@ -22,7 +23,7 @@ function make(o: { claims?: string[]; started?: boolean; othersKeep?: Any[]; fla
     dismissKeyOf: async () => (o.movie ? 'tmdb:movie:9' : 'tmdb:show:7'),
     progress: { ledger: { all: () => [{ profile: 'p1' }, { profile: 'p2' }] }, positionOf: (p: string, keys: string[]) => (o.started && p === 'p2' && keys.some((k) => k.startsWith('ep:') || k.startsWith('movie:')) ? { played: true, positionSec: 10 } : undefined), keepSet: () => [{ profile: 'p1', kind: 'episode', tmdb: 7, season: 1, episode: 3 }, ...(o.othersKeep ?? [])] },
     state: { audit: { add: (a: Any) => audit.push(a) } },
-    tvdbFor: async () => 70, absoluteFor: async () => undefined, tmdbIndex: async () => new Map([['tv:7', 'jfseries'], ['movie:9', 'jfmovie']]),
+    tvdbFor: async () => 70, placeFor: async () => undefined, order: new EpisodeOrder(), tmdbIndex: async () => new Map([['tv:7', 'jfseries'], ['movie:9', 'jfmovie']]),
     episodes: { enabled: true, cancelEpisode }, researcher: { cancelMovie },
     jf: { episodeBySE: async () => ({ Id: 'jfep1' }), deleteItem, invalidateUser: () => undefined },
     cache: { invalidate: () => undefined }, purgeClient: async (x: Any) => x, sweepCancel: () => undefined,

@@ -286,6 +286,8 @@ test('TV remote: Right on another category opens it and goes in; the whole list 
     await page.waitForTimeout(150);
   }
   await expect(page.getByTestId('weather-credits')).toBeInViewport();
+  // Down at the very end stays there: it does not jump up into the top bar
+  await expect.poll(key).not.toMatch(/^TAB-/);
 });
 
 test('TV remote: a Setup field is a stop, OK puts the cursor in it and Down leaves it', async ({ page }) => {

@@ -373,6 +373,27 @@ install() { # install TAG
 
 # 3. switch (app + every service to the versions this release lists), then make sure it all came up.
 # Safe to run again from the start: resume() does when it was cut off.
+# the quality profiles (config/recyclarr.yml: which copy counts as good) go into Radarr and Sonarr before setup points
+# Seerr and the titles at them. Once per version of that file; the service's own daily run keeps them that way.
+profiles_sum() { md5sum < "$EVSIU_BUNDLE/config/recyclarr.yml" 2>/dev/null || true; }
+profiles_done() { [ "$(cat "$STATUS_DIR/profiles-done" 2>/dev/null)" = "$(profiles_sum)" ]; }
+sync_profiles() {
+  if profiles_done; then return 0; fi
+  if timeout 300 docker compose run --rm -T --no-deps recyclarr sync > "$STATUS_DIR/profiles.log" 2>&1 < /dev/null; then
+    profiles_sum > "$STATUS_DIR/profiles-done"
+  else
+    log "the quality profiles didn't sync (see updater/profiles.log): trying again later"
+  fi
+}
+
+# Radarr and Sonarr connect to the app itself for some things, and refuse to while it doesn't answer or hasn't got the new key yet:
+# setup leaves the file app-waits then. Once the app runs with what setup wrote, it connects those.
+app_links() {
+  docker compose up -d app > /dev/null 2>&1 || true
+  [ -f "$STATUS_DIR/app-waits" ] || return 0
+  healthy && docker compose --profile setup run --rm -T setup apply --only radarr,radarr-4k,sonarr,sonarr-4k --skip "$SKIP_SETUP" >> "$STATUS_DIR/setup.log" 2>&1 < /dev/null
+}
+
 switch_over() {
   progress update 4 6 "Switching over"
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
@@ -381,9 +402,10 @@ switch_over() {
   up_stack
   progress update 5 6 "Starting up"
   if healthy && stack_ok; then
+    sync_profiles
     if watch_run update 6 6 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
     # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
-    docker compose up -d app > /dev/null 2>&1 || true
+    app_links || log "Radarr and Sonarr aren't connected to the app yet: trying again later"
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
     unmark
@@ -461,7 +483,7 @@ new_dirs() {
 post_update() {
   v=$(envget EVSIU_VERSION)
   [ -n "$v" ] || return 0
-  [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && return 0
+  if [ "$(cat "$STATUS_DIR/setup-done" 2>/dev/null)" = "$v" ] && profiles_done && [ ! -f "$STATUS_DIR/app-waits" ]; then return 0; fi
   [ -n "$(docker compose ps -q app 2>/dev/null)" ] || return 0
   bad=$(docker compose ps -a --format '{{.Service}} {{.State}} {{.Health}}' 2>/dev/null | awk '$1 != "setup" && $1 != "apk-fetch" && ($2 != "running" || $3 == "unhealthy" || $3 == "starting") {print $1}')
   [ -z "$bad" ] || return 0
@@ -472,9 +494,10 @@ post_update() {
   [ "$n" -lt 6 ] || return 0
   echo "$v $((n + 1))" > "$STATUS_DIR/setup-tries"
   log "finishing $v: connecting the services"
+  sync_profiles
   if watch_run finish 1 1 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then
     progress_done finish
-    docker compose up -d app > /dev/null 2>&1 || true
+    app_links || log "Radarr and Sonarr aren't connected to the app yet: trying again later"
     echo "$v" > "$STATUS_DIR/setup-done"
     log "$v: services connected"
   else
