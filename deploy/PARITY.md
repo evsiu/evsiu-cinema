@@ -12,6 +12,8 @@ says which differences those are. The machine-readable list is [`parity.json`](p
 - The tests can't see Edison's server. After changing something there by hand, run
   `sudo python3 settings-dump.py --check parity.json home-compose.yml` on it (read only; copy `deploy/home/compose.yml` beside it under that name).
   It names every app setting friends don't have and every listed value that changed. Then give friends the same, or add a line with the reason.
+  The list's `appDefaults` are settings Edison's server spells out though the app does the same without them. Friends don't need those, and the
+  script names one as soon as its value on Edison's server is no longer the default.
 
 ## Different on purpose
 | What | Edison | A friend | Why |

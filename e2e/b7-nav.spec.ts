@@ -21,16 +21,19 @@ async function open(page: Page, path: string, layout: Layout, pre?: string) {
     const w = window as any;
     w.__rec = [];
     let last = '';
-    const tick = () => {
+    const note = () => {
       const k = w.__evsiuNav.getCurrentFocusKey();
       if (k !== last) {
         last = k;
         const el = document.querySelector(`[data-fk="${String(k).replace(/"/g, '\\"')}"]`) as HTMLElement | null;
         w.__rec.push({ k, t: performance.now(), chrome: !!el?.closest('.tabbar-wrap'), y: el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : -1 });
       }
-      requestAnimationFrame(tick);
     };
+    const tick = () => { note(); requestAnimationFrame(tick); };
     tick();
+    // a busy machine can move the focus twice between two frames (spatial.tsx lets go of a move after 220 ms without one): looking once a frame
+    // called the row in between "skipped" though it was visited, so every change of focus is written down as it happens too
+    new MutationObserver(note).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-focused'] });
   });
   // start from the first content focusable (not the top bar / sidebar)
   const first = await page.evaluate(() => {

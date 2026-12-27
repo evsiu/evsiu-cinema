@@ -22,8 +22,14 @@ async function focusTile(page: Page, k: string) {
   await expect(page.locator(`[data-fk="${k}"]`)).toBeAttached();
   await page.locator(`[data-fk="${k}"]`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   // the page's own initial focus can land after the first try: set it until it sticks
-  await expect.poll(async () => { await focus(page, k); return key(page); }, { timeout: 15_000 }).toBe(k);
-  await expect(page.locator(`[data-fk="${k}"]`)).toHaveAttribute('data-focused', 'true');
+  // (sticking is seen on the screen, not in the engine alone: asked for apart, the page took the focus back in between and the tile was
+  // waited for in vain, CI 27 Dec 2026)
+  const lit = () => page.evaluate(() => document.querySelector('[data-focused="true"]')?.getAttribute('data-fk') ?? null);
+  await expect.poll(async () => {
+    if ((await key(page)) !== k) await focus(page, k);
+    await page.waitForTimeout(100);
+    return [await key(page), await lit()];
+  }, { timeout: 15_000 }).toEqual([k, k]);
   await page.waitForTimeout(450);
 }
 
