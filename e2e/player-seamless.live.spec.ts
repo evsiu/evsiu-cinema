@@ -158,6 +158,9 @@ test('quick quality picks: only the last one plays, whatever order the server an
 
 test('fast-forward keys: one press jumps at once, quick ones after it land as one jump', async ({ page }) => {
   const plays = await openFilm(page);
+  // a slow start may already have asked twice (the player asks again by itself when the browser never begins, seen on CI's WebKit on
+  // 27 Dec 2026): what counts here is that the keys ask for nothing
+  const opened = plays.length;
   const press = () => page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'MediaFastForward', bubbles: true, cancelable: true })));
   await page.evaluate(() => {
     const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
@@ -178,7 +181,7 @@ test('fast-forward keys: one press jumps at once, quick ones after it land as on
   await page.waitForTimeout(900);
   expect((await seeks()) - n0, 'the first press and one jump for the rest').toBeLessThanOrEqual(2);
   expect((await vid(page)).t).toBeLessThan(5);
-  expect(plays.length).toBe(1);
+  expect(plays.length, 'the keys jump in the film that is playing').toBe(opened);
 });
 
 test('quality switches keep the language that is playing, also when it was never picked and is not the first one listed', async ({ page }) => {
