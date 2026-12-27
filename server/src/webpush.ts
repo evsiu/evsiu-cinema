@@ -94,6 +94,8 @@ export async function sendPush(sub: PushSubscriptionJson, payload: unknown, keys
       urgency: 'normal',
     },
     body: new Uint8Array(body),
+    // a push service that hangs must not hold up everybody else's notifications
+    signal: AbortSignal.timeout(10_000),
   });
   return { ok: r.status >= 200 && r.status < 300, status: r.status, gone: r.status === 404 || r.status === 410 };
 }

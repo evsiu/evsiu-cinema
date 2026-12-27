@@ -17,7 +17,8 @@
 // library unwatched). INTEGRITY_WHEN=ready = the old behaviour (check every Ready file at once).
 // INTEGRITY=off|dry|on (default on; dry never heals). INTEGRITY_NZB_DIR (AltMount's .nzbs, read-only), INTEGRITY_MBPS (read cap, 320),
 // INTEGRITY_DELAY_SEC (after Ready, 20), INTEGRITY_MAX_GB (bigger files are skipped, 40).
-import { open, readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 import { basename, dirname } from 'node:path';
 import { envNumber, envOff } from '../envparse';
 import type { LibFile } from './healer';
@@ -27,6 +28,8 @@ import { findNzbz, parseNzbz } from '../usenet/nzbz';
 import { parsePar2, sliceMd5, type Par2File } from '../usenet/par2';
 import type { AuditSink } from '../state';
 import { decodeYenc } from '../usenet/yenc';
+
+const { open, stat } = mountFs('background');
 
 export interface IntegrityConfig {
   mode: 'off' | 'dry' | 'on';

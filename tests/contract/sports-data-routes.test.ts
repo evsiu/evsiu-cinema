@@ -76,3 +76,26 @@ describe('adult routes that need no network', () => {
     expect((await get('eng.1')).ratings.length).toBe(20);
   });
 });
+
+describe('the sports source is down', () => {
+  it('headlines say so instead of answering "none" (the News tab read "No headlines right now.")', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'evsiu-sn-'));
+    let up = false;
+    const fetchImpl = (async (u: string | URL | Request, init?: RequestInit) => {
+      if (!/espn\.com/.test(String(u))) return fetch(u, init);
+      if (!up) throw new TypeError('fetch failed');
+      return Response.json({ articles: [] });
+    }) as typeof fetch;
+    const two = ((await buildApp(loadConfig({ MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key', CACHE_DIR: dir, STATE_DIR: dir, WEB_DIR: '/nonexistent', HEADSTORE: 'off' }), { fetchImpl })) as { app: FastifyInstance }).app;
+    try {
+      await two.ready();
+      const s = ((await two.inject({ method: 'POST', url: '/api/login', payload: { profileId: J.IDS.edison, pin: '1234' } })).json() as { session: string }).session;
+      const ask = () => two.inject({ method: 'GET', url: `${API.sportsNews}?league=nba`, headers: H(s) });
+      expect((await ask()).statusCode).toBe(502);
+      up = true;
+      expect((await ask()).statusCode).toBe(200);
+    } finally {
+      await two.close();
+    }
+  });
+});

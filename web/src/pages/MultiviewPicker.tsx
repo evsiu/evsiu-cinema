@@ -7,6 +7,7 @@ import { matchesAll } from '../components/PageFind';
 import { Modal, Spinner } from '../components/ui';
 import { Focusable, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import '../styles/pick-list.css';
+import { NO_EVENTS } from '../data/none';
 
 interface Choice { id: string; label: string; hint: string }
 /** rows drawn at once: a TV with 1,500 channels finds the rest by typing */
@@ -16,7 +17,7 @@ export function MultiviewPicker({ title, have, onPick, onClose }: { title: strin
   const { source } = useApp();
   const [find, setFind] = useState('');
   const guide = useData(() => source.getLiveGuide({ hours: 6 }), [], 'live:guide:6');
-  const events = useData(() => source.getSports().catch(() => []), [], 'mv:events');
+  const events = useData(() => source.getSports(), [], 'mv:events', NO_EVENTS);
   const all = useMemo<Choice[]>(() => {
     const now = Date.now();
     const out = new Map<string, Choice>();

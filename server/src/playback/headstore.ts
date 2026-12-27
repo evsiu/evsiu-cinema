@@ -21,6 +21,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
+import { mountFs } from './mountio';
 import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
@@ -487,7 +488,7 @@ export class HeadStore {
     const copy = async (start: number, end: number, part: 'head' | 'tail') => {
       if (end < start) return;
       const tmp = join(this.cfg.dir, `${e.id}.${part}.part`);
-      const src = this.deps.read ? this.deps.read(e.local, start, end) : createReadStream(e.local, { start, end, highWaterMark: 4 * 1024 * 1024 });
+      const src = this.deps.read ? this.deps.read(e.local, start, end) : mountFs('background').createReadStream(e.local, { start, end, highWaterMark: 4 * 1024 * 1024 });
       // flush: fsync before close, so a crash never leaves a complete-looking file with holes (files are re-adopted)
       await pipeline(src, createWriteStream(tmp, { flush: true }), { signal: ac.signal });
       const st = await stat(tmp);
