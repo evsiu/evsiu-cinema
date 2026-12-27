@@ -3,7 +3,7 @@
 // mouse wheel over it and a click / drag on the track. Phones (iOS: no page-controlled volume) and TVs (the remote
 // drives system volume) get the speaker / mute button only.
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
-import { Focusable } from '../nav/spatial';
+import { domFocusLags, Focusable } from '../nav/spatial';
 import { Icon } from './Icon';
 import { pageVolumeControl } from './previewGain';
 
@@ -113,7 +113,8 @@ export function VolumeControl({
           onKeyDown={(e) => {
             // keyboard focus (Tab / a click) on the slider itself: the arrows are its keys, not the D-pad's
             const dir = ({ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' } as Record<string, string>)[e.key];
-            if (!dir) return;
+            // (a press right after the ring moved on still arrives here: it is the D-pad's. Up from Full screen used to change the volume)
+            if (!dir || domFocusLags()) return;
             const up = keys === 'leftRight' ? dir === 'right' : dir === 'up';
             const down = keys === 'leftRight' ? dir === 'left' : dir === 'down';
             if (!up && !down) return;

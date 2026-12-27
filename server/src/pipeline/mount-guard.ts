@@ -7,7 +7,7 @@
 //   2. a recently seen good file under it is still statable (a small ring of last-known-good paths; a file that was legitimately
 //      deleted drops out of the ring while another one still answers, and entries older than 6 h expire)
 // When it fails: do not heal, do not count a strike, log it, retry later.
-import { readdir, stat } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 
 export interface MountCheck {
   ok: boolean;
@@ -58,12 +58,14 @@ export function mountRootsFromEnv(env: NodeJS.ProcessEnv = process.env): string[
   return raw.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
-const realFs: MountFs = { readdir: (p) => readdir(p), stat: (p) => stat(p) };
+const realFs: MountFs = mountFs('play');
 
 export class MountGuard implements MountSentinel {
   private good: { path: string; at: number }[] = [];
   private last: { at: number; res: MountCheck } | null = null;
   private inflight: Promise<MountCheck> | null = null;
+  /** calls that ran out of time and have still not come back: not asked again until they do (each one holds a thread) */
+  private stuck = new Set<string>();
   private fs: MountFs;
   private now: () => number;
 
@@ -85,10 +87,17 @@ export class MountGuard implements MountSentinel {
   }
 
   /** an fs call that cannot hang the caller */
-  private async timed<T>(p: Promise<T>, what: string): Promise<T> {
+  private async timed<T>(call: () => Promise<T>, what: string): Promise<T> {
+    if (this.stuck.has(what)) throw new Error(`${what}: still no answer`);
+    const p = call();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([p, new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error(`${what}: timed out`)), this.o.timeoutMs ?? 8000)))]);
+      return await Promise.race([p, new Promise<never>((_, rej) => (timer = setTimeout(() => {
+        this.stuck.add(what);
+        const back = () => void this.stuck.delete(what);
+        p.then(back, back);
+        rej(new Error(`${what}: timed out`));
+      }, this.o.timeoutMs ?? 8000)))]);
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -102,7 +111,7 @@ export class MountGuard implements MountSentinel {
     for (const root of this.o.roots) {
       let names: string[];
       try {
-        names = await this.timed(this.fs.readdir(root), `list ${root}`);
+        names = await this.timed(() => this.fs.readdir(root), `list ${root}`);
       } catch (e) {
         return fail(`${root} not listable: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
       }
@@ -115,7 +124,7 @@ export class MountGuard implements MountSentinel {
       let lastErr = '';
       for (const g of this.good) {
         try {
-          await this.timed(this.fs.stat(g.path), `stat ${g.path}`);
+          await this.timed(() => this.fs.stat(g.path), `stat ${g.path}`);
           alive.push(g);
         } catch (e) {
           lastErr = (e as NodeJS.ErrnoException).code ?? (e as Error).message;

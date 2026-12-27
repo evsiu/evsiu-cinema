@@ -5,11 +5,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp, useData } from '../app/context';
 import { buildTimelineCached, liveSportCount, timelineNow, type TlItem } from '../../../shared/sports-timeline';
-import type { LiveChannel, RecordingsData } from '../../../shared/types';
+import type { LiveChannel } from '../../../shared/types';
 import { Icon } from './Icon';
 import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection } from '../nav/spatial';
 import '../styles/sports-b3.css';
+import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
 
 type Seg = 'live' | 'rec' | 'soon';
 const LABEL: Record<Seg, string> = { live: 'Live', rec: 'Recorded', soon: 'Coming up' };
@@ -53,8 +54,8 @@ function WatchShortcut() {
 /** the dock's three lists, from the same guide + DVR reads as the Timeline row (shared cache keys: no extra requests) */
 export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean } {
   const { source, version } = useApp();
-  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
-  const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);
+  const rec = useData(() => source.getRecordings(), [version], 'live:recordings', NO_RECORDINGS);
   const [now, setNow] = useState(timelineNow);
   useEffect(() => {
     const t = setInterval(() => setNow(timelineNow()), 60_000);

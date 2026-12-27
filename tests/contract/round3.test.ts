@@ -180,8 +180,10 @@ describe('M14 · library scan after import', () => {
     fakes.state.ashfallPolls = ['movie-ashfall-downloading', 'movie-ashfall-processing'];
     const n = fakes.calls.length;
     for (let i = 0; i < 3; i++) await app.inject({ method: 'GET', url: '/api/status/tmdb-movie-900002', headers: H() });
-    await sleep(50);
-    const refresh = since(n).filter((c) => c.server === 'jellyfin' && c.method === 'POST' && /^\/Items\/lib-movies(-4k)?\/Refresh$/.test(c.path));
+    const scans = () => since(n).filter((c) => c.server === 'jellyfin' && c.method === 'POST' && /^\/Items\/lib-movies(-4k)?\/Refresh$/.test(c.path));
+    for (let i = 0; i < 40 && scans().length < 2; i++) await sleep(50); // (a busy machine: the second one can take longer than a moment)
+    await sleep(50); // and no third
+    const refresh = scans();
     expect(refresh.map((c) => c.path).sort()).toEqual(['/Items/lib-movies-4k/Refresh', '/Items/lib-movies/Refresh']);
     expect(refresh[0].query).toMatchObject({ metadataRefreshMode: 'Default' });
   });

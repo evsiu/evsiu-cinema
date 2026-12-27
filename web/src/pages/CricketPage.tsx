@@ -82,7 +82,7 @@ export function CricketPage() {
   const nav = useNavigate();
   const hide = !!settings.spoilerFree;
   const { data, error, reload } = useData(() => source.sx('open', { league: 'cricket', kind: 'cricket-recent' }), [profile?.id], 'cricket:recent');
-  const lv = useData(() => source.sx('open', { league: 'cricket', kind: 'cricket-live' }).catch(() => undefined), [profile?.id], 'cricket:live');
+  const lv = useData(() => source.sx('open', { league: 'cricket', kind: 'cricket-live' }), [profile?.id], 'cricket:live');
   const liveAns = lv.data as { available: boolean; stale?: boolean; credit?: string; data?: CricketLive } | undefined;
   const liveMatches = liveAns?.available ? liveAns.data?.matches ?? [] : [];
   const anyLive = liveMatches.some((m) => m.state === 'in');

@@ -438,6 +438,7 @@ function onArrowKey(e: KeyboardEvent, queued = false): void {
     }
   }
   lock(lastArrowAt);
+  domFocusToken++; // from here until the browser's focus has followed (focusDomAfterPaint, run by the target's onFocus): domFocusLags
   engineSetFocus(to, { event: e } as never);
 }
 
@@ -562,10 +563,15 @@ function revealFocused(el: HTMLElement | null, byArrow = false, noPage = false):
 let initialFocus: { key: string; at: number } | null = null;
 
 let domFocusToken = 0;
+let domFocusDone = 0;
+/** the ring has moved (or a press that will move it is waiting) and the browser's own focus has not followed yet: a key still arrives at the
+ *  control the ring has left, which must not act on it */
+export const domFocusLags = (): boolean => domFocusDone !== domFocusToken || pending.length > 0;
 function focusDomAfterPaint(el: HTMLElement | null, before: Element | null): void {
   const token = ++domFocusToken;
   requestAnimationFrame(() =>
     setTimeout(() => {
+      if (token === domFocusToken) domFocusDone = token;
       const a = document.activeElement;
       if (token !== domFocusToken || !el?.isConnected || el.contains(a)) return; // (or in the field OK just opened inside it)
       const field = a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement;

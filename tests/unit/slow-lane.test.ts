@@ -27,7 +27,7 @@ describe('the slow lane', () => {
     expect(await lane.run(async () => 1)).toBe(1);
   });
   it('holds sports data and trailer checks only: never a page, playback or a press', () => {
-    for (const p of ['/api/sports', '/api/sports/scoreboard?league=nba', '/api/preview/movie/1/status', '/api/yt/abc/status']) expect(isSlow(p), p).toBe(true);
-    for (const p of ['/api/home', '/api/live', '/api/play/1', '/api/title/movie/1', '/api/progress', '/api/sportsx']) expect(isSlow(p), p).toBe(false);
+    for (const p of ['/api/sports/scoreboard?league=nba', '/api/preview/movie/1/status', '/api/yt/abc/status']) expect(isSlow(p), p).toBe(true);
+    for (const p of ['/api/home', '/api/live', '/api/play/1', '/api/title/movie/1', '/api/progress', '/api/sportsx', '/api/sports', '/api/sports?x=1']) expect(isSlow(p), p).toBe(false);
   });
 });

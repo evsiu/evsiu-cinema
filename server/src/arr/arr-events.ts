@@ -12,10 +12,12 @@
 // Kill switches: ARR_EVENTS=off (the extra events; Download/Upgrade stay as in batch 6), ALTMOUNT_WATCH=off, STATUS_WAIT=off,
 // JF_DIRECT_REFRESH=off (see catalog.ts).
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { open, readdir, stat } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 import type { ArrEndpoint } from './arrstatus';
 import { arrCall } from './arrhttp';
 import { envPathMap } from '../envparse';
+
+const { open, readdirTypes, stat } = mountFs('background');
 
 export type ArrEventType = 'Grab' | 'Download' | 'Upgrade' | 'SeriesAdd' | 'MovieAdded' | 'EpisodeFileDelete' | 'MovieFileDelete' | 'ManualInteractionRequired' | 'Health' | 'HealthRestored' | 'DownloadFailure' | 'Test';
 const EVENTS = new Set<string>(['Grab', 'Download', 'Upgrade', 'SeriesAdd', 'MovieAdded', 'EpisodeFileDelete', 'MovieFileDelete', 'ManualInteractionRequired', 'Health', 'HealthRestored', 'DownloadFailure', 'Test']);
@@ -278,7 +280,7 @@ export async function prewarmHead(dir: string, mb: number, tailMb = 0, par = 1, 
   if (mb <= 0 && tailMb <= 0) return 0;
   let best: { path: string; size: number } | undefined;
   const look = async (d: string, depth: number): Promise<void> => {
-    const ents = await readdir(d, { withFileTypes: true }).catch(() => []);
+    const ents = await readdirTypes(d).catch(() => []);
     for (const e of ents) {
       const p = `${d}/${e.name}`;
       if (e.isDirectory() && depth < 1) await look(p, depth + 1);

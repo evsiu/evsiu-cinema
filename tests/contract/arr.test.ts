@@ -158,6 +158,7 @@ async function startArr() {
 // ---------- the BFF ----------
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let app: FastifyInstance;
+let catalog: { status: unknown; episodeStatus: unknown };
 let cfg: Config;
 let sid = '';
 const pushes: { url: string; headers: Record<string, string>; body: Buffer }[] = [];
@@ -173,7 +174,9 @@ const fetchImpl: typeof fetch = async (input, init) => {
 };
 
 async function boot() {
-  ({ app } = await buildApp(cfg, { fetchImpl }));
+  const built = await buildApp(cfg, { fetchImpl });
+  app = built.app;
+  catalog = built.catalog as unknown as typeof catalog;
   await app.ready();
   sid = ((await app.inject({ method: 'POST', url: '/api/login', payload: { profileId: J.IDS.edison, pin: '1234' } })).json() as { session: string }).session;
 }
@@ -343,6 +346,55 @@ describe('Notify me when it’s ready → in-app + Web Push', () => {
     expect(await r8.checkWatches()).toBe(0);
     await app.inject({ method: 'POST', url: '/api/notifications/read', headers: H() });
     expect(((await app.inject({ method: 'GET', url: '/api/notifications', headers: H() })).json() as AppNotification[])[0].read).toBe(true);
+  });
+});
+
+describe('Notify me, for as long as the app keeps looking', () => {
+  type Says = Record<string, 'searching' | 'failed' | 'ready'>;
+  /** the round with the catalog answering as told, per title or episode */
+  const round = async (says: Says) => {
+    const cat = catalog;
+    const was = { status: cat.status, episodeStatus: cat.episodeStatus };
+    const answer = (id: string) => ({ titleId: 'tmdb-tv-900101', availability: { state: 'preparing' }, event: { step: says[id] ?? 'searching', progress: 0, message: '' } });
+    cat.status = async (_s: unknown, id: string) => answer(id);
+    cat.episodeStatus = async (_s: unknown, _t: string, id: string) => answer(id);
+    try {
+      return await (app as unknown as { round8: Round8 }).round8.checkWatches();
+    } finally {
+      Object.assign(cat, was);
+    }
+  };
+  const ask = (episodeId?: string, title = 'Low Tide') => app.inject({ method: 'POST', url: '/api/notify', headers: H(), payload: { titleId: 'tmdb-tv-900101', episodeId, title, kind: 'show' } });
+  const heard = async () => ((await app.inject({ method: 'GET', url: '/api/notifications', headers: H() })).json() as AppNotification[]).filter((n) => n.titleId === 'tmdb-tv-900101').map((n) => n.message);
+  const [e4, e5] = ['tmdbep-900101-1-4', 'tmdbep-900101-1-5'];
+
+  it('two episodes of one show are each announced, whichever comes first', async () => {
+    await ask(e4, 'Episode 4');
+    await ask(e5, 'Episode 5');
+    await ask(e5, 'Episode 5');
+    expect(await round({ [e5]: 'ready' })).toBe(1);
+    expect(await round({ [e4]: 'ready', [e5]: 'ready' })).toBe(1);
+    expect((await heard()).sort()).toEqual(['Episode 4 is ready to watch', 'Episode 5 is ready to watch']);
+  });
+
+  it('cancelling one episode leaves the reminder for the other', async () => {
+    await ask(e4);
+    await ask(e5);
+    const r8 = (app as unknown as { round8: Round8 }).round8;
+    const [profile] = r8.store.pendingWatches().map((w) => w.profile);
+    r8.trackForget(profile!, 'tmdb-tv-900101', e4);
+    expect(r8.store.pendingWatches().map((w) => w.episodeId)).toEqual([e5]);
+    await app.inject({ method: 'DELETE', url: '/api/notify/tmdb-tv-900101', headers: H() });
+    expect(r8.store.pendingWatches()).toEqual([]);
+  });
+
+  it('a title that could not be prepared is said once, and still announced when it is ready after all', async () => {
+    await ask(undefined, 'Low Tide');
+    const before = (await heard()).length;
+    for (let i = 0; i < 3; i++) await round({ 'tmdb-tv-900101': 'failed' });
+    expect((await heard()).length).toBe(before + 1);
+    expect(await round({ 'tmdb-tv-900101': 'ready' })).toBe(1);
+    expect((await heard()).filter((m) => m === 'Low Tide is ready to watch')).toHaveLength(1);
   });
 });
 

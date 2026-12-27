@@ -26,10 +26,10 @@ import '../styles/sports-b5.css';
 import { SportsTimeline } from '../components/SportsTimeline';
 import { mvPath, mvPicks } from '../app/multiview';
 import { multiviewIdFor } from '../../../shared/live/guide';
-import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { freshVisit, usePageState } from '../nav/restore';
 import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
+import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
 
 export function GenrePage() {
   const { id } = useParams();
@@ -99,8 +99,8 @@ function SportsPageV1() {
   const { source, version, settings, setSettings } = useApp();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
-  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [version], 'live:guide:sports');
-  const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [version], 'live:recordings');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);
+  const rec = useData(() => source.getRecordings(), [version], 'live:recordings', NO_RECORDINGS);
   const [find, setFind] = usePageState('find', '', true);
   const watch = useSportsWatch(guide.data, rec.data, data);
   // the Watch view's time rail, built while the hub sits idle: the first switch to Watch then only draws it (the build reads the
