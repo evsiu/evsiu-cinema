@@ -17,8 +17,10 @@ import { startFakes } from './fakes';
 process.env.NODE_ENV = 'test';
 const FILM = 'tmdb-movie-900001';
 const EXT = `${FILM}-extended`;
-/** the version's own item in Jellyfin: it knows its file and nothing about the film */
+/** the version's own item in Jellyfin; as on the first real server, it was looked up and carries the film's name and TMDB id */
 const COPY = 'aaaaaaaabbbbccccddddeeeeeeee7001';
+/** a version of a film that is not in the library itself (tmdb-movie-900002) */
+const ALONE = 'aaaaaaaabbbbccccddddeeeeeeee7002';
 const DC = `${FILM}-directors`;
 let fakes: Awaited<ReturnType<typeof startFakes>>;
 let app: FastifyInstance;
@@ -37,7 +39,10 @@ const report = (p: PlaybackSession, positionSec: number, event: string) => app.i
 let searches = 0;
 
 beforeAll(async () => {
-  fakes = await startFakes({ extraJellyfinItems: [{ ...meridian, Id: COPY, Name: 'film', ProviderIds: {}, RunTimeTicks: 160 * 60 * 10_000_000, UserData: undefined }] });
+  fakes = await startFakes({ extraJellyfinItems: [
+    { ...meridian, Id: COPY, Path: '/mnt/x/complete/evsiu-cut-900001-extended-1/film.mkv', RunTimeTicks: 160 * 60 * 10_000_000, UserData: undefined },
+    { ...meridian, Id: ALONE, Name: 'Ashfall', Path: '/mnt/x/complete/evsiu-cut-900002-directors-1/film.mkv', ProviderIds: { Tmdb: '900002' }, UserData: undefined },
+  ] });
   const cacheDir = mkdtempSync(join(tmpdir(), 'evsiu-cuts-'));
   const b = await buildApp(loadConfig({ MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key', TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: cacheDir, WEB_DIR: '/nonexistent' }));
   app = b.app;
@@ -88,6 +93,19 @@ describe('a film with several versions', () => {
     const own = t.cuts!.find((c) => c.titleId === 'tmdb-movie-900002')!;
     expect(own.id).not.toBe('theatrical');
     expect(own.runtimeMin).toBeUndefined();
+  });
+
+  it('a version in Jellyfin is never taken for the film itself, although it carries its TMDB id', async () => {
+    const idx = await catalog.tmdbIndex();
+    expect(idx.all('movie:900001').map((x) => x.id)).toContain(IDS.meridian);
+    expect(idx.all('movie:900001').map((x) => x.id)).not.toContain(COPY);
+    expect(idx.all('movie:900002')).toEqual([]);
+    const t = await get<TitleDetail>('/api/title/movie/tmdb-movie-900002');
+    expect(t.jellyfinId).toBeUndefined();
+    expect(t.availability.state).not.toBe('ready');
+    const found = await app.inject({ url: '/api/search?q=ashfall', headers: H() });
+    expect(found.statusCode).toBe(200);
+    expect(found.body).not.toContain(ALONE);
   });
 
   it('a version is a title of its own for the player', async () => {
