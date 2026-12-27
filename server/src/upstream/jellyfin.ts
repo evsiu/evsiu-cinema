@@ -273,7 +273,8 @@ export class JellyfinAdapter {
       });
       for (const it of r.data.Items ?? []) {
         const tmdb = it.ProviderIds?.Tmdb ?? it.ProviderIds?.tmdb;
-        if (!tmdb || !it.Id) continue;
+        // a fetched version of a film is not the film (Jellyfin may have looked it up, so it can carry the film's id)
+        if (!tmdb || !it.Id || isVersionFile(it.Path)) continue;
         // one TMDB id can be several items (Seerr's 4K server imports into its own library)
         const key = `${it.Type === BaseItemKind.Series ? 'tv' : 'movie'}:${tmdb}`;
         map.set(key, [...(map.get(key) ?? []), { id: it.Id, path: it.Path ?? undefined }]);
@@ -315,7 +316,7 @@ export class JellyfinAdapter {
   }
 
   async similar(token: string, userId: string, itemId: string): Promise<BaseItemDto[]> {
-    return (await getLibraryApi(this.api(token)).getSimilarItems({ itemId, userId, limit: 16, fields: LIST_FIELDS })).data.Items ?? [];
+    return ((await getLibraryApi(this.api(token)).getSimilarItems({ itemId, userId, limit: 16, fields: LIST_FIELDS })).data.Items ?? []).filter((i) => !isVersionFile(i.Path));
   }
 
   async seasons(token: string, userId: string, seriesId: string): Promise<BaseItemDto[]> {
@@ -466,7 +467,9 @@ export class JellyfinAdapter {
     const path = `${root}/${folder}`;
     await api.addVirtualFolder({
       name, collectionType: 'movies', paths: [path], refreshLibrary: false,
-      addVirtualFolderDto: { LibraryOptions: { Enabled: true, EnableRealtimeMonitor: false, EnableInternetProviders: false, EnableChapterImageExtraction: false, ExtractChapterImagesDuringLibraryScan: false, EnableTrickplayImageExtraction: false, SaveLocalMetadata: false, PathInfos: [{ Path: path }] } },
+      addVirtualFolderDto: { LibraryOptions: { Enabled: true, EnableRealtimeMonitor: false, EnableInternetProviders: false, EnableChapterImageExtraction: false, ExtractChapterImagesDuringLibraryScan: false, EnableTrickplayImageExtraction: false, SaveLocalMetadata: false, PathInfos: [{ Path: path }],
+        // read the file, look nothing up: EnableInternetProviders alone did not stop a real 12.4 from giving it the film's TMDB id
+        TypeOptions: [BaseItemKind.Movie, BaseItemKind.Video].map((Type) => ({ Type, MetadataFetchers: [], MetadataFetcherOrder: [], ImageFetchers: [], ImageFetcherOrder: [] })) } },
     });
     // its item must be known as "not the catalogue" from the start
     this.nonCatalogCache = null;
