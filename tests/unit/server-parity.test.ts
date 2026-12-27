@@ -8,14 +8,17 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS } from '../../deploy/setup/src/desired';
 import { HOME, homeDesired } from '../../deploy/setup/src/home';
+import { loadConfig } from '../../server/src/config';
+import { nntpConfigFromEnv } from '../../server/src/usenet/nntp';
 
 const at = (p: string) => resolve(__dirname, '../..', p);
 const read = (p: string) => readFileSync(at(p), 'utf8');
-interface Entry { live?: string[][]; edison?: unknown; why?: string }
+interface Entry { live?: string[][]; edison?: unknown; unset?: unknown; why?: string }
 const parity = JSON.parse(read('deploy/parity.json')) as {
   settings: Record<string, Entry>;
   profiles: { edison: Record<'radarr' | 'sonarr', string[]> };
   appEnv: Record<string, Entry>;
+  appDefaults: Record<string, string>;
   onlyEdison: Record<string, string>;
 };
 const compose = read('deploy/home/compose.yml');
@@ -73,6 +76,18 @@ describe("a friend's server has what Edison's has", () => {
     }
   });
 
+  it("what is listed as the app's own default is what the app does with nothing set", () => {
+    const nntp = { NNTP_HOST: 'news.example' };
+    expect({ ...loadConfig({ ...parity.appDefaults }) }).toEqual({ ...loadConfig({}) });
+    expect(nntpConfigFromEnv({ ...nntp, ...parity.appDefaults })).toEqual(nntpConfigFromEnv(nntp));
+    for (const [k, v] of Object.entries(parity.appDefaults)) {
+      expect(appEnv, k).not.toHaveProperty(k);
+      const other = { [k]: k === 'NNTP_TLS' ? 'off' : /^\d+$/.test(v) ? String(Number(v) + 1) : `${v}1` };
+      const moved = JSON.stringify([loadConfig(other), nntpConfigFromEnv({ ...nntp, ...other })]) !== JSON.stringify([loadConfig({}), nntpConfigFromEnv(nntp)]);
+      expect(moved, `${k} is not read by the app`).toBe(true);
+    }
+  });
+
   it("the app reaches what those switches read: AltMount's NZBs, the cache notes, and itself by name", () => {
     const app = service('app');
     const targets = [...app.matchAll(/^ {6}- \$\{EVSIU_DATA\}\S*:(\/[\w/-]+)(?::ro)?$/gm)].map((m) => m[1]!);
@@ -108,6 +123,19 @@ print(json.dumps(d.check(json.load(open(sys.argv[2])), json.load(open(sys.argv[3
     return JSON.parse(execFileSync('python3', ['-c', py, at('deploy/truenas/settings-dump.py'), f, at('deploy/parity.json'), at('deploy/home/compose.yml')], { encoding: 'utf8' }));
   };
   it('is quiet when nothing changed', () => expect(run(() => {})).toEqual([]));
+  it("takes a setting Jellyfin or Seerr leaves out as their default, never a service that did not answer", () => {
+    const left = Object.entries(parity.settings).filter(([, e]) => 'unset' in e);
+    expect(left).toHaveLength(3);
+    for (const [name, e] of left) expect(e.unset, name).toEqual(e.edison);
+    const gone = (o: any) => { delete o.jellyfin.encoding.TranscodingTempPath; o.jellyfin.encoding.EnableThrottling = true; o.seerr.main.defaultQuotas = { movie: {}, tv: {} }; };
+    expect(run(gone)).toEqual([]);
+    expect(run((o) => { o.jellyfin.encoding = null; delete o.seerr; }).filter((x) => x.includes('was not read')).length).toBeGreaterThanOrEqual(3);
+  });
+  it("is quiet about the app's own default, and names it once it is changed", () => {
+    const env = (o: any) => o.containers['evsiu-cinema'].env;
+    expect(run((o) => Object.assign(env(o), parity.appDefaults))).toEqual([]);
+    expect(run((o) => { env(o).DEFAULT_REMOTE_MBPS = '20'; })).toEqual([expect.stringMatching(/^DEFAULT_REMOTE_MBPS: no longer the app's default/)]);
+  });
   it('names a switch friends lack, a changed value and a missing profile, and shows no value', () => {
     const found = run((o) => {
       o.containers['evsiu-cinema'].env.NEW_SWITCH = 'private-value';

@@ -83,7 +83,8 @@
      "TranscodingTempPath"
     ]
    ],
-   "edison": "/cache/transcodes"
+   "edison": "/cache/transcodes",
+   "unset": "/cache/transcodes"
   },
   "jellyfin.realtimeMonitor": {
    "live": [],
@@ -107,7 +108,8 @@
      "quotaLimit"
     ]
    ],
-   "edison": 0
+   "edison": 0,
+   "unset": 0
   },
   "seerr.quotas.tv.limit": {
    "live": [
@@ -119,7 +121,8 @@
      "quotaLimit"
     ]
    ],
-   "edison": 0
+   "edison": 0,
+   "unset": 0
   },
   "seerr.region": {
    "live": [
@@ -199,6 +202,13 @@
    "why": "what the owner's Usenet plan allows"
   }
  },
+ "appDefaults": {
+  "DEFAULT_MAX_STREAMS": "2",
+  "DEFAULT_REMOTE_MBPS": "8",
+  "STATE_BACKUP_AT": "03:30",
+  "NNTP_PROBE_CONNS": "6",
+  "NNTP_TLS": "on"
+ },
  "onlyEdison": {
   "EGRESS_PROXY": "Edison's VPN container. A friend has none, and the app goes out directly",
   "EGRESS_DIRECT_HOSTS": "Edison's VPN container. A friend has none, and the app goes out directly",
@@ -227,6 +237,11 @@
   "WARM_PATH_MAP": "folder names and addresses of Edison's server",
   "ALTMOUNT_PATH_MAP": "folder names and addresses of Edison's server",
   "NAS_IP": "folder names and addresses of Edison's server",
-  "JF_TRANSCODES": "left over from a test (14 Dec 2026), unused"
+  "JF_TRANSCODES": "left over from a test (14 Dec 2026), unused",
+  "HOST": "which address the app listens on inside its own container; a friend's uses the default, all of them",
+  "MEM_MEMINFO": "where Edison's computer keeps its memory figures; the app finds a friend's by itself",
+  "MEM_CGROUP_DIR": "where Edison's computer keeps its memory figures; the app finds a friend's by itself",
+  "MEM_PSI": "where Edison's computer keeps its memory figures; the app finds a friend's by itself",
+  "LIBRARY_4K_PATHS": "left over from an older version, the app no longer reads it"
  }
 }

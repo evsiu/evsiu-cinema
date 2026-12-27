@@ -184,16 +184,23 @@ def check(out, parity, compose):
     if not env:
         found.append("the app's container was not read")
     for k in sorted(env):
-        if env[k] != "" and not OWN.match(k) and k not in friend and k not in parity["onlyEdison"]:
+        if env[k] != "" and not OWN.match(k) and k not in friend and k not in parity["onlyEdison"] and k not in parity["appDefaults"]:
             found.append(f"{k}: set here, and friends don't have it")
     for k, e in parity["appEnv"].items():
         if "edison" in e and k in env and env[k] != e["edison"]:
             found.append(f"{k}: no longer {e['edison']} here")
+    # set here to what the app does anyway: friends have the same without it, until somebody changes it here
+    for k, default in parity["appDefaults"].items():
+        if k in env and env[k] not in ("", default):
+            found.append(f"{k}: no longer the app's default ({default}) here, and friends have the default")
     for name, e in parity["settings"].items():
         for path in e.get("live", []):
             v = out
             for p in path:
                 v = v.get(p) if isinstance(v, dict) else None
+            # Jellyfin and Seerr leave a setting out while it is at their default: that is an answer, unless the whole page is missing
+            if v is None and "unset" in e and (out.get(path[0]) or {}).get(path[1]):
+                v = e["unset"]
             if v is None:
                 found.append(f"{name}: {'/'.join(path)} was not read")
             elif v != e["edison"]:
