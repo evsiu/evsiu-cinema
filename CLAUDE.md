@@ -28,6 +28,11 @@ Edison and his friends ask in general terms ("we need a new feature"). That alwa
 - A new page gets a line in `e2e-engines/pages.ts`. `tests/unit/every-device.test.ts` fails when a device was missed: fix the gap, never the test.
 - In the pull request and the reply, say which devices the change reaches and which were tested.
 
+## Never slower than before (27 Dec 2026)
+Every pull request runs against the version before it, press by press (`.github/workflows/speed.yml`, `scripts/speed-gate.mjs`), and fails when one got slower. Fix the slowdown; never loosen the limits. Only a slowdown Edison wants (a new animation) goes through, with a line in the pull request's description: `Slower on purpose: what and why`.
+- Compare two builds yourself: `node scripts/speed-gate.mjs --base <dir> --head . --device phone --net away` (also `tv`, `desktop`).
+- A new page: `registerChunk` in `web/src/App.tsx`, `registerAhead` in the page, and `to=` on the control that opens it, so it is ready before the press ends.
+
 ## Product rules Edison set (the app is "evsiu Media", domain media.evsiu.com)
 - Store as little as possible on the NAS. Retention is short and time-based, not tied to finishing a title. Playback state (watched, resume position) is never wiped.
 - Load/offload only: no "Get" or download wording on carousels. A Download button exists only on show/movie pages for long-term downloads.
