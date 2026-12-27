@@ -45,3 +45,22 @@ test('a picture whose page was left while it was loading is dropped for good', (
   quietPictures()();
   expect([left, landed, still].map((p) => p.getAttribute())).toEqual([null, '/api/img?b', '/api/img?c']);
 });
+
+test('a picture the page puts up during the measurement waits for its end too', () => {
+  let changed = () => {}, watching = false;
+  vi.stubGlobal('MutationObserver', class {
+    constructor(f: () => void) { changed = f; }
+    observe() { watching = true; }
+    disconnect() { watching = false; }
+  });
+  const first = pic('/api/img?a', false), late = pic('/api/img?late', false);
+  page(first);
+  const resume = quietPictures();
+  page(first, late);
+  first.setAttribute('src', '/api/img?sharper');
+  changed();
+  expect([first, late].map((p) => p.getAttribute())).toEqual([null, null]);
+  resume();
+  expect([first, late].map((p) => p.getAttribute())).toEqual(['/api/img?sharper', '/api/img?late']);
+  expect(watching).toBe(false);
+});

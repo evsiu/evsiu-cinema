@@ -16,7 +16,7 @@ interface Sent { play: boolean; maxBitrateMbps?: number; event?: string; playSes
 const starts = (page: Page) => page.evaluate(() => (window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.play).map((x) => x.maxBitrateMbps ?? null));
 /** the plays the page ended (a report may be delivered twice on purpose: counted by the play it ends) */
 const ended = (page: Page) => page.evaluate(() => new Set((window as unknown as { __sent: Sent[] }).__sent.filter((x) => x.event === 'stop').map((x) => x.playSessionId)).size);
-interface Net { /** the connection as the probe finds it (Mbps); null = it can't be measured */ mbps: number | null; /** what the page's own traffic suggests before that */ guess?: number; /** the rate of the converted film */ sent?: number; /** open the title page first and press Play there; the line as the title page finds it beside its own traffic */ titlePage?: boolean; fixed?: boolean; /** true = this piece of the film is not there yet */ hold?: (piece: number) => boolean }
+interface Net { /** the connection as the probe finds it (Mbps); null = it can't be measured */ mbps: number | null; /** what the page's own traffic suggests before that */ guess?: number; /** the rate of the converted film */ sent?: number; /** open the title page first and press Play there; the line as the title page finds it beside its own traffic */ titlePage?: boolean; /** a picture is put on the page while the line is measured */ latePicture?: boolean; fixed?: boolean; /** true = this piece of the film is not there yet */ hold?: (piece: number) => boolean }
 /** opens a 15 Mbps film the server sends as 8 Mbps; answers what the page asked of the server */
 async function open(page: Page, net: Net) {
   const seen = { probes: 0, loadingAtProbe: [] as number[], aims: [] as number[] };
@@ -48,6 +48,8 @@ async function open(page: Page, net: Net) {
   await page.route('**/api/probe**', async (r) => {
     seen.probes++;
     if (net.mbps === null) return r.abort();
+    // the player's backdrop may be drawn in the middle of the measurement (the title's details came late): it waits as well
+    if (net.latePicture) await page.evaluate(() => { const im = document.createElement('img'); im.id = 'late-picture'; im.src = '/api/img?late=1'; document.body.append(im); });
     // 100 KB, over as long as this connection takes for it
     seen.loadingAtProbe.push(await page.evaluate(() => Array.from(document.images).filter((i) => i.getAttribute('src') && !i.complete && !/^(data|blob):/.test(i.src)).length));
     // the title page's reading must say enough to count (256 KB); this machine hands it over at once: at most 26 Mbps
@@ -128,9 +130,10 @@ test('no picture is loading while the line is measured, and the player’s own b
     await new Promise((res) => setTimeout(res, 800));
     await r.continue().catch(() => {});
   });
-  const seen = await open(page, { mbps: 12, sent: 25.7 });
+  const seen = await open(page, { mbps: 12, sent: 25.7, latePicture: true });
   await plays(page);
   expect(seen.loadingAtProbe).toEqual([0]);
+  await expect(page.locator('#late-picture')).toHaveAttribute('src', '/api/img?late=1'); // and it is asked for afterwards
   expect(asked).toBeGreaterThan(0);
   expect(await starts(page)).toEqual([null, 8.4]);
 });
