@@ -7,7 +7,7 @@
 // Which versions exist comes from the release names a search already returned when the film's page was opened (resolve-ahead.ts `onHits`); a
 // film in the library, which that search skips, is looked up once and remembered for KNOWN_MS. Nothing is fetched before Play.
 // A copy leaves on the replays' clock (shared/replay-retention.ts); the place in it is the app's own ledger's and stays.
-import { stat } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 import { join } from 'node:path';
 import { THEATRICAL, cutLabel, cutOfRelease, cutOrder, cutTitleId, looseCut } from '../../../shared/cuts';
 import { replayLeavesAt } from '../../../shared/replay-retention';
@@ -348,6 +348,7 @@ export class Cuts {
   async gone(c: CutCopy): Promise<boolean> {
     if (!c.path) return true;
     // (an empty mount point says "no such file" about everything)
+    const { stat } = mountFs('background');
     if (!(await stat(join(this.cfg.mount, 'complete')).catch(() => null))) return false;
     return stat(c.path).then(() => false, (e: NodeJS.ErrnoException) => e.code === 'ENOENT');
   }

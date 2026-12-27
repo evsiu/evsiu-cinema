@@ -138,6 +138,18 @@ test('TV D-pad and media keys: play/pause, mute, volume steps, focus reaches the
   await expect.poll(focused).toBe('stage-full');
   await page.keyboard.press('ArrowUp');
   await expect.poll(focused).toBe('stage-scrub');
+  // two presses in one breath, the way a slow TV delivers them: the browser's own focus is still on the volume slider when Up arrives there,
+  // and the slider must leave it to the ring (it used to turn the volume up and the press was lost)
+  await focusKey((await page.getByTestId('stage-volume-slider').getAttribute('data-fk'))!);
+  await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('stage-volume-slider');
+  const level = () => page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.player.volume')!).v as number);
+  const was = await level();
+  await page.evaluate(() => {
+    const slider = document.activeElement!;
+    for (const [key, keyCode] of [['ArrowRight', 39], ['ArrowUp', 38]] as const) slider.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, bubbles: true, cancelable: true } as KeyboardEventInit));
+  });
+  await expect.poll(focused).toBe('stage-scrub');
+  expect(await level()).toBe(was);
   await expect(page.getByTestId('stage-bar')).toBeVisible();
   await page.context().close();
 });

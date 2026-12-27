@@ -347,7 +347,7 @@ export class MergedCatalog {
   }
 
   private async tsv(url: string): Promise<string> {
-    const res = await this.fetchImpl(url, { headers: { Accept: 'text/tab-separated-values, text/plain' } });
+    const res = await this.fetchImpl(url, { headers: { Accept: 'text/tab-separated-values, text/plain' }, signal: AbortSignal.timeout(180_000) });
     if (!res.ok) throw new Error(`Netflix Top 10 ${url} → ${res.status}`);
     return res.text();
   }

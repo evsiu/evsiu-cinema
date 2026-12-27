@@ -153,13 +153,9 @@ export class TmdbLogos {
         const first = pickLogo(j.logos, this.lang);
         if (first) return this.remember(key, first);
         // nothing in English: one more look at every language for a Latin-script wordmark
-        try {
-          const r2 = await this.fetchImpl(`${this.base}/${kind}/${id}/images`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
-          if (r2.ok) return this.remember(key, pickLatinLogo(((await r2.json()) as { logos?: TmdbLogoEntry[] }).logos) ?? null);
-        } catch {
-          /* keep the verdict: none */
-        }
-        return this.remember(key, null);
+        // (a second look that failed is asked again: remembered as "no logo" it hid a foreign title's logo for a week)
+        const r2 = await this.fetchImpl(`${this.base}/${kind}/${id}/images`, { headers: { authorization: `Bearer ${this.token}`, accept: 'application/json' }, signal: AbortSignal.timeout(6000) });
+        if (r2.ok) return this.remember(key, pickLatinLogo(((await r2.json()) as { logos?: TmdbLogoEntry[] }).logos) ?? null);
       } catch {
         /* offline / timeout: again */
       }

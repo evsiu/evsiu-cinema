@@ -20,12 +20,14 @@
 // Availability truth (the "gate", server-side): a title is reported available only when its file exists AND (the verdict is pass,
 // OR it is not verified yet and the file is younger than VERIFY_GRACE_MIN) AND it is not flagged. Files imported before the first
 // sweep (the baseline) were never gated and stay allowed while unverified: the healer already watches them. Only in VERIFY_MODE=on.
-import { open, stat as fsStat } from 'node:fs/promises';
+import { mountFs } from '../playback/mountio';
 import { spawn } from 'node:child_process';
 import { basename, extname } from 'node:path';
 import type { LibFile } from './healer';
 import { envMode, envNumber, envPathMap } from '../envparse';
 import type { AuditSink } from '../state';
+
+const { open, stat: fsStat } = mountFs('background');
 
 export type VerifyMode = 'off' | 'dry' | 'on';
 

@@ -18,15 +18,16 @@ const SEARCH = 60;
 /** decoded mono samples at SYNC_FS from `start` (seconds, clamped at 0) for `len` seconds, played `ratio` times faster */
 export type Decode = (file: string, stream: string, start: number, len: number, ratio: number) => Promise<Float32Array>;
 
-export function ffmpegDecode(bin = 'ffmpeg'): Decode {
+export function ffmpegDecode(bin = 'ffmpeg', limitMs = 180_000): Decode {
   return (file, stream, start, len, ratio) =>
     new Promise((res, rej) => {
       const af = ratio === 1 ? `aresample=${SYNC_FS}` : `aresample=48000,asetrate=${Math.round(48000 * ratio)},aresample=${SYNC_FS}`;
-      const p = spawn(bin, ['-v', 'error', '-nostdin', '-ss', String(Math.max(0, start)), '-t', String(len), '-i', file, '-map', `0:${stream}`, '-ac', '1', '-af', af, '-f', 'f32le', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const p = spawn(bin, ['-v', 'error', '-nostdin', '-ss', String(Math.max(0, start)), '-t', String(len), '-i', file, '-map', `0:${stream}`, '-ac', '1', '-af', af, '-f', 'f32le', '-'], { stdio: ['ignore', 'pipe', 'ignore'], timeout: limitMs, killSignal: 'SIGKILL' });
       const chunks: Buffer[] = [];
       p.stdout.on('data', (c: Buffer) => chunks.push(c));
       p.on('error', rej);
-      p.on('close', (code) => {
+      p.on('close', (code, signal) => {
+        if (signal) return rej(new Error('ffmpeg took too long'));
         if (code !== 0 && !chunks.length) return rej(new Error(`ffmpeg ${code}`));
         const b = Buffer.concat(chunks);
         const out = new Float32Array(Math.floor(b.length / 4));

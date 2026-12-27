@@ -169,7 +169,8 @@ test('full glass: tilt toward the move + parallax art + sheen, relaxing over 600
         const t0 = performance.now();
         const look = () => {
           const ry = Number((document.querySelector('.fx.is-focused') as HTMLElement | null)?.style.getPropertyValue('--ry') || 0);
-          if (ry > 0 || performance.now() - t0 > 600) return resolve(ry);
+          // (the wait starts before the press: a busy runner took longer than 600 ms to get to it)
+          if (ry > 0 || performance.now() - t0 > 5000) return resolve(ry);
           requestAnimationFrame(look);
         };
         look();

@@ -91,7 +91,7 @@ export function SportReel({ league, settled }: { league: string | undefined; set
     want.current = league;
     const t = setTimeout(() => {
       const key = `${league}:${settled ? 1 : 0}`;
-      if (!cache.has(key)) cache.set(key, source.getSportsClips(league, settled).catch(() => []));
+      if (!cache.has(key)) cache.set(key, source.getSportsClips(league, settled).catch(() => (cache.delete(key), [])));
       void cache.get(key)!.then((clips) => {
         if (want.current !== league) return;
         const clip = clips[0];

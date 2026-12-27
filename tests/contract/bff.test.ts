@@ -392,6 +392,19 @@ describe('My List', () => {
     const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
     expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
   });
+  it('My List keeps its titles while Seerr misses a beat (they used to vanish until it answered again)', async () => {
+    const c = catalog!;
+    const real = c.seerr!.watchlist;
+    c.seerr!.watchlist = async () => { throw new Error('Seerr is restarting'); };
+    try {
+      c.jf.invalidateUser(c.sessions.get(sid)!.userId);
+      const list = (await app.inject({ method: 'GET', url: '/api/mylist', headers: H() })).json() as { id: string }[];
+      expect(list.map((t) => t.id)).toEqual(['tmdb-movie-900001', 'tmdb-movie-900002']);
+    } finally {
+      c.seerr!.watchlist = real;
+      c.jf.invalidateUser(c.sessions.get(sid)!.userId);
+    }
+  });
   it('Picked for you: what your titles point at, nothing of yours, only playable titles; Home shows the built list without waiting', async () => {
     const c = catalog!;
     const s = c.sessions.get(sid)!;

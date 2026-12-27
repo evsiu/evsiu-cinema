@@ -17,7 +17,6 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { leagueTheme } from '../../../shared/sports';
 import { dayOfGames, daysUntil, gamesOn, laterGames, nextGames, olyOnNow, openingLabel, type Games } from '../../../shared/olympics';
 import { countdown } from '../../../shared/f1-ui';
-import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import type { MedalTable, OlympicsSchedule } from '../../../shared/sports-data';
 import { useNow } from './useNow';
 import '../styles/sports.css';
@@ -30,6 +29,7 @@ import '../styles/sports-b5.css';
 import '../styles/sports-b17.css';
 import LiveDock from '../components/LiveDock';
 import { fadeSwap } from '../nav/pageFade';
+import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
 
 const SUMMER = ['Athletics', 'Swimming', 'Gymnastics', 'Basketball', 'Football', 'Tennis', 'Cycling', 'Rowing', 'Boxing', 'Judo', 'Volleyball', 'Surfing', 'Skateboarding', 'Sailing', 'Fencing', 'Diving', 'Archery', 'Weightlifting', 'Rugby sevens', 'Flag football', 'Cricket', 'Lacrosse', 'Squash', 'Baseball & softball'];
 const WINTER = ['Alpine skiing', 'Biathlon', 'Bobsled', 'Curling', 'Figure skating', 'Freestyle skiing', 'Ice hockey', 'Luge', 'Short track', 'Ski jumping', 'Snowboard', 'Speed skating'];
@@ -55,7 +55,7 @@ function Medals({ hide }: { hide: boolean }) {
   const { source } = useApp();
   const [id, setId] = useState<string | undefined>(undefined);
   const [all, setAll] = useState(false);
-  const r = useData(() => source.sx('open', { league: 'olympics', kind: 'olympics-medals', id }).catch(() => undefined), [id], `oly:medals:${id ?? 'latest'}`);
+  const r = useData(() => source.sx('open', { league: 'olympics', kind: 'olympics-medals', id }), [id], `oly:medals:${id ?? 'latest'}`);
   const ans = r.data as { available: boolean; stale?: boolean; credit?: string; data?: MedalTable } | undefined;
   const t = ans?.available ? ans.data : undefined;
   const rows = t ? (all ? t.rows : t.rows.slice(0, 10)) : [];
@@ -97,7 +97,7 @@ function Medals({ hide }: { hide: boolean }) {
 
 function La28Schedule() {
   const { source } = useApp();
-  const r = useData(() => source.sx('open', { league: 'olympics', kind: 'olympics-schedule' }).catch(() => undefined), [], 'oly:la28');
+  const r = useData(() => source.sx('open', { league: 'olympics', kind: 'olympics-schedule' }), [], 'oly:la28');
   const ans = r.data as { available: boolean; stale?: boolean; credit?: string; data?: OlympicsSchedule } | undefined;
   const s = ans?.available ? ans.data : undefined;
   const [pick, setPick] = useState<string | null>(null);
@@ -136,8 +136,8 @@ export function OlympicsPage() {
   const nav = useNavigate();
   const now = useNow();
   const theme = leagueTheme('olympics');
-  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:olympics');
-  const rec = useData(() => source.getRecordings().catch(() => ({ recordings: [], scheduled: [], series: [] }) as RecordingsData), [], 'live:recordings');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [], 'live:guide:olympics', NO_CHANNELS);
+  const rec = useData(() => source.getRecordings(), [], 'live:recordings', NO_RECORDINGS);
   const on = useMemo(() => gamesOn(now), [now]);
   const next = nextGames(now);
   const later = useMemo(() => laterGames(now, 4), [now]);

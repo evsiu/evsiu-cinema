@@ -18,7 +18,7 @@
 // header; without this the Cues fetch only begins then (one more Usenet round trip in series). See SIMULATION.md.
 import { byteAtSec, readCueIndex, type CueIndex } from './mkvcues';
 import { execFile } from 'node:child_process';
-import { open, realpath } from 'node:fs/promises';
+import { mountFs } from './mountio';
 import { binPackets, linkPlan, planStart, ThroughputEstimator, type PlanDecision, type PlanInput } from '../../../shared/quality/smartstart';
 import { usenetIngestMbps } from '../../../shared/sim/startpath';
 import { envPathMap } from '../envparse';
@@ -209,9 +209,13 @@ interface Job {
   holdSec: number;
 }
 
+const { open } = mountFs('background');
+/** what a jump waits for goes first */
+const forPlay = mountFs('play');
+
 /** read `length` bytes at `offset` (short at the end of the file) */
 async function defaultReadBytes(path: string, offset: number, length: number): Promise<Buffer> {
-  const fh = await open(path, 'r');
+  const fh = await forPlay.open(path, 'r');
   try {
     const buf = Buffer.alloc(length);
     const { bytesRead } = await fh.read(buf, 0, length, offset);
@@ -337,7 +341,7 @@ export class Warmer {
     if (p.includes('\0') || p.split('/').includes('..')) return null;
     let real: string;
     try {
-      real = await realpath(p);
+      real = await forPlay.realpath(p);
     } catch {
       return null;
     }
@@ -471,21 +475,13 @@ export class Warmer {
       while (job.offset < job.input.sizeBytes && !job.abort.signal.aborted) {
         // don't run further ahead of playback than the cache can hold
         if (job.offset - job.playedByte > this.aheadLimit(job)) {
-          await new Promise<void>((res) => {
-            const t = setTimeout(res, 1000);
-            job.wake = () => (clearTimeout(t), res());
-            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
-          });
+          await pause(job.abort.signal, 1000, (wake) => (job.wake = wake));
           job.wake = undefined;
           continue;
         }
         // far enough ahead for now, and the line is wanted elsewhere (or nobody is watching this one any more)
         if (this.comfortable(job) && this.mustYield(job)) {
-          await new Promise<void>((res) => {
-            const t = setTimeout(res, 1000);
-            job.wake = () => (clearTimeout(t), res());
-            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
-          });
+          await pause(job.abort.signal, 1000, (wake) => (job.wake = wake));
           job.wake = undefined;
           continue;
         }
@@ -633,10 +629,7 @@ export class Warmer {
         const wait = this.fillWait(job);
         if (wait === null) return;
         if (wait > 0) {
-          await new Promise<void>((res) => {
-            const t = setTimeout(res, Math.min(wait, 2000));
-            job.abort.signal.addEventListener('abort', () => (clearTimeout(t), res()), { once: true });
-          });
+          await pause(job.abort.signal, Math.min(wait, 2000));
           continue;
         }
         const next = this.nextFill(job);
@@ -934,7 +927,6 @@ function nextStart(r: [number, number][], at: number): number {
 }
 
 
-/** Sequential read of one chunk (data discarded: the point is that rclone caches it). */
 /** an AbortController that also aborts when `parent` does; `release()` drops the link once the read is over (no listener pile-up on a long play) */
 function linked(parent: AbortSignal): AbortController & { release: () => void } {
   const ac = new AbortController() as AbortController & { release: () => void };
@@ -945,6 +937,21 @@ function linked(parent: AbortSignal): AbortController & { release: () => void } 
   return ac;
 }
 
+/** wait `ms`, or until the job ends or `onWake`'s caller cuts it short (it leaves no listener behind: a long film waits here thousands of times) */
+function pause(signal: AbortSignal, ms: number, onWake?: (wake: () => void) => void): Promise<void> {
+  return new Promise((res) => {
+    const end = () => {
+      clearTimeout(t);
+      signal.removeEventListener('abort', end);
+      res();
+    };
+    const t = setTimeout(end, ms);
+    signal.addEventListener('abort', end, { once: true });
+    onWake?.(end);
+  });
+}
+
+/** Sequential read of one chunk (data discarded: the point is that rclone caches it). */
 const defaultRead: Reader = async (path, offset, length, signal) => {
   const fh = await open(path, 'r');
   try {

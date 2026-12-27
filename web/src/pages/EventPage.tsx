@@ -13,7 +13,6 @@ import { Cutout, FaceOff, Podium } from '../components/eventCutouts';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { channelForBroadcast, leagueById, leagueTheme, type SportGame, type SportSide } from '../../../shared/sports';
-import type { LiveChannel } from '../../../shared/types';
 import type { MmaBoutState, MmaCard } from '../../../shared/sports-data';
 import { cardSegments } from '../../../shared/sports-game-ui';
 import { fieldOrder } from '../../../shared/sports-spoilers';
@@ -30,6 +29,7 @@ import { useLiveRefresh } from './useLiveRefresh';
 import { WatchReplay } from './WatchReplay';
 import { airsOn } from '../../../shared/networks';
 import { fmtDate } from '../../../shared/date-format';
+import { NO_CHANNELS } from '../data/none';
 
 /** "KO/TKO (Elbows) · R3 1:28" for a finished bout, from the core status; "" when the feed gave no method */
 const resultLine = (b: MmaBoutState | undefined): string => {
@@ -60,11 +60,11 @@ export function EventPage() {
   const hide = settings.spoilerFree;
   const date = q.get('d') ?? ymd(addDays(0));
   const board = useData(() => source.getScoreboard(lid, date), [lid, date], `sb:${lid}:${date}`);
-  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }).catch(() => [] as LiveChannel[]), [], 'live:guide:sports');
+  const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [], 'live:guide:sports', NO_CHANNELS);
   const g = useMemo(() => board.data?.games.find((x) => x.id === id), [board.data, id]);
   // UFC round state (batch 17): live round and clock, scheduled rounds, how a finished fight ended. Its own request, so an ESPN hiccup there only drops this overlay.
   const isMma = league?.sport === 'mma';
-  const mmaReq = useData(() => (isMma ? source.sx('open', { league: lid, kind: 'mma-card', id, date }).catch(() => undefined) : Promise.resolve(undefined)), [lid, id, date, isMma], isMma ? `mma:${id}:${date}` : undefined);
+  const mmaReq = useData(() => (isMma ? source.sx('open', { league: lid, kind: 'mma-card', id, date }) : Promise.resolve(undefined)), [lid, id, date, isMma], isMma ? `mma:${id}:${date}` : undefined);
   const mmaAns = mmaReq.data as { available: boolean; data?: MmaCard } | undefined;
   const cardState = mmaAns?.available ? mmaAns.data : undefined;
   const live = g?.state === 'in' || (cardState?.live ?? 0) > 0;
