@@ -137,6 +137,19 @@ function usePageVisible(): boolean {
 
 
 
+/** no sound, and nothing more is loaded: a <video> taken off the page keeps doing both */
+function silence(el: HTMLVideoElement): void {
+  try {
+    el.muted = true;
+    el.volume = 0;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  } catch {
+    /* already gone */
+  }
+}
+
 /**
  * A preview layer for a title. Mount it and set `active` once the dwell has passed; set `active` false (or unmount) to
  * fade it out. Every activation is a fresh run (round 11: a hero / title preview that stopped comes back when you
@@ -494,18 +507,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     () => () => {
       stopRamp.current?.();
       audible.current = false;
-      const el = video.current;
-      if (el) {
-        try {
-          el.muted = true;
-          el.volume = 0;
-          el.pause();
-          el.removeAttribute('src');
-          el.load();
-        } catch {
-          /* already gone */
-        }
-      }
+      if (video.current) silence(video.current);
       try {
         yt.current?.mute();
       } catch {
@@ -514,6 +516,13 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     },
     [],
   );
+  // a preview that ended or gave up takes its <video> off the page while this component stays, so the cleanup above finds nothing to stop
+  // later: a removed <video> goes on loading its clip (27 Dec 2026, an iPhone on a slow line: 12 MB of trailer came in during the fetch)
+  const drawn = useRef<HTMLVideoElement | null>(null);
+  useLayoutEffect(() => {
+    if (gone && drawn.current) silence(drawn.current);
+    drawn.current = video.current;
+  });
   /** a pause right after unmuting is the browser refusing sound, not the trailer pausing */
   const refusedSound = () => unmutedAt.current > 0 && Date.now() - unmutedAt.current < 1500;
 
