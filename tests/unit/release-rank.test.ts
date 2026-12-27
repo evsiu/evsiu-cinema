@@ -220,3 +220,15 @@ describe('resolve-ahead with the ranker (live wiring)', () => {
     expect((await after.resolve({ ...REQ, key: 'tv:5:1:3b' })).pick?.title).toContain('2160p');
   });
 });
+
+describe('a copy the profile refuses for its score', () => {
+  const row = (title: string, qualityId: number, formatIds: number[], idx: number): RankRow<{ title: string }> => ({ item: { title }, idx, qualityId, formatIds });
+  it('goes behind every copy it takes, also from a better quality (Prisoners: a 2160p AI upscale led, 26 Dec 2026)', () => {
+    const out = arrOrder([row('upscale 2160p', 18, [6, 4], 0), row('real 1080p', 7, [], 1), row('real 2160p', 18, [], 2)], P);
+    expect(out.map((r) => r.item.title)).toEqual(['real 2160p', 'real 1080p', 'upscale 2160p']);
+  });
+  it('is still there when nothing else is, in the arr\'s order, and before names nobody could read', () => {
+    const unread: RankRow<{ title: string }> = { item: { title: 'unread' }, idx: 0, formatIds: [] };
+    expect(arrOrder([unread, row('b 1080p', 7, [6], 1), row('a 2160p', 18, [6], 2)], P).map((r) => r.item.title)).toEqual(['a 2160p', 'b 1080p', 'unread']);
+  });
+});

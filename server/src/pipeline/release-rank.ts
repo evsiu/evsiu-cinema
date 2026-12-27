@@ -373,13 +373,17 @@ export function rowFacts(row: Pick<RankRow<unknown>, 'qualityId' | 'formatIds'>,
   return { q: row.qualityId === undefined ? -2 : p.order.get(row.qualityId) ?? -1, score, core, negative };
 }
 
-/** the arr's order: allowed quality, quality position, score; unparsed rows last; ties keep the old order (pure) */
+/**
+ * The arr's order: allowed quality, quality position, score; unparsed rows last; ties keep the old order. A copy the profile refuses for its
+ * score goes behind every copy it takes, whatever its quality: Prisoners' 2160p AI upscale led the real 2160p and 1080p copies on 26 Dec 2026 (pure).
+ */
 export function arrOrder<T>(rows: RankRow<T>[], p: RankProfile): RankRow<T>[] {
   const f = new Map(rows.map((r) => [r, rowFacts(r, p, { skipItemDependent: true })]));
   return [...rows].sort((a, b) => {
     const fa = f.get(a)!;
     const fb = f.get(b)!;
-    return fb.q - fa.q || fb.score - fa.score || a.idx - b.idx;
+    const taken = (x: typeof fa): number => (x.q >= 0 && !(x.negative && x.score < p.minFormatScore) ? 1 : 0);
+    return taken(fb) - taken(fa) || fb.q - fa.q || fb.score - fa.score || a.idx - b.idx;
   });
 }
 
@@ -731,6 +735,8 @@ const DV_NO_FALLBACK = /\bDV\b.*(w\/o|without|no)\s*HDR|\bDoVi\b.*only/i;
 const BAD_FORMAT = /\bLQ\b|BR-?DISK|\b3D\b|upscal|hardcoded|\bbad\b|retag|obfuscat|extras|sing-?along|language|x265 \(HD\)|no-?rlsgroup/i;
 const X265_HD = /x265 \(HD\)/i;
 const CF_REJECT = /custom format.*(score|below)|score.*below.*minimum/i;
+/** a picture blown up by software: its "2160p" is not one (pure) */
+export const isUpscale = (title: string | null | undefined): boolean => /upscal|\bAI[ .-]?enhanced/i.test(title ?? '');
 /** a release's vertical resolution (2160, 1080 …) from the arr's parse, else its title; 0 when unknown */
 export const releaseRes = (r: Pick<ArrRelease, 'quality' | 'title'>): number => {
   const m = /(\d{3,4})p/i.exec(r.quality?.quality?.name ?? '') ?? /\b(2160|1080|720|576|480)p\b/i.exec(r.title ?? '');
@@ -781,7 +787,7 @@ export function bestAvailable(r: ArrRelease, x265 = false): boolean {
   const t = r.title ?? '';
   if (/BR-?DISK|DVD-?R\b|Raw-HD|Unknown/i.test(q) || /\b(DVD[59]|ISO|VIDEO_TS|BDMV|COMPLETE[ .]BLU-?RAY|DVDR)\b/i.test(t)) return false;
   if (theatreCopy(r)) return false;
-  if (/upscal|\bAI[ .-]?(enhanced|upscale)|\b(HC|HARDSUB)\b/i.test(t)) return false;
+  if (isUpscale(t) || /\b(HC|HARDSUB)\b/i.test(t)) return false;
   return true;
 }
 
