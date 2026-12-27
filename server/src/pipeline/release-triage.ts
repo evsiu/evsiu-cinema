@@ -763,6 +763,16 @@ export class ReleaseTriage {
       started.forEach((x, i) => { if (x.r?.verdict === 'healthy' && (best < 0 || (o.deep && x.c.rank < started[best]!.c.rank))) best = i; });
       return best;
     };
+    // a check that ran past its cap goes on, and its answer may come while the others are still being waited for: it counts then (Mob Psycho 100,
+    // 26 Dec 2026: two 1080p copies answered "healthy" just after their 8 s, 0.6 s before a copy of unknown quality was taken instead)
+    const catchUp = (): void => {
+      for (const x of started) {
+        const v = x.r?.verdict === 'unknown' ? this.cache.get(x.c.sig) : undefined;
+        if (!v || v.verdict === 'unknown') continue;
+        x.r = { ...x.r!, verdict: v.verdict, reason: v.reason };
+        results.set(x.c.sig, x.r);
+      }
+    };
     await new Promise<void>((resolve) => {
       let graceTimer: NodeJS.Timeout | undefined;
       let done = false;
@@ -770,6 +780,7 @@ export class ReleaseTriage {
       const finish = () => { if (done) return; done = true; if (graceTimer) clearTimeout(graceTimer); resolve(); };
       const check = () => {
         if (done) return;
+        catchUp();
         const firstHealthy = bestHealthy();
         if (firstHealthy >= 0) {
           const best = started[firstHealthy]!;
@@ -818,6 +829,7 @@ export class ReleaseTriage {
       };
       check();
     });
+    catchUp();
     const hi = bestHealthy();
     if (hi >= 0) pick = started[hi]!.c;
     else {
@@ -835,7 +847,7 @@ export class ReleaseTriage {
     this.durations.push(ms);
     if (this.durations.length > 200) this.durations.shift();
     const res: SelectResult = { ...(pick ? { pick } : {}), ...(!pick && fallback ? { fallback } : {}), results, triaged: all.length, deadCount, unknownCount, ms, allDead: !pick && !fallback && deadCount > 0 };
-    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, ...(o.deep ? { deep: true } : {}), triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 5).map((r) => `${r.verdict}:${r.reason.slice(0, 60)}`) });
+    this.audit('release.triage', o.itemKey ?? '', true, { mode: this.cfg.mode, ...(o.deep ? { deep: true } : {}), triaged: all.length, dead: deadCount, unknown: unknownCount, pickedRank: pick?.rank, fallbackRank: fallback?.rank, ms, reasons: all.slice(0, 12).map((r) => `${r.verdict}:${(cands.find((c) => c.sig === r.sig)?.title ?? '').slice(0, 80)}: ${r.reason.slice(0, 60)}`) });
     return res;
   }
 

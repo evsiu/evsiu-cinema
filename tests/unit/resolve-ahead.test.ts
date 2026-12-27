@@ -22,6 +22,21 @@ const mk = (env: Record<string, string> = {}, resolveCap = 100) => {
 const arrPostsOrWrites = () => w.calls.filter((c) => c.method !== 'GET' && c.host !== 'prowlarr:9696');
 
 describe('resolve', () => {
+  it('an indexer that was not asked is no "not found": the next look searches again, also when another source answered with nothing (26 Dec 2026)', async () => {
+    w.addIndexer(1, 'NZBgeek');
+    w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });
+    let held = true;
+    const b = budget();
+    const take = b.take.bind(b);
+    b.take = ((...a: Parameters<typeof take>) => (held ? { ok: false } : take(...a))) as typeof b.take;
+    const hedge = new HedgedSearch({ ...hedgeConfigFromEnv({}), deadlineMs: 600, afterMs: 100 }, { prowlarr: PROWLARR, fetchImpl: w.fetchImpl, budget: b });
+    hedge.addSource({ id: -1, name: 'Spotnet', search: async () => [] });
+    const r = new ResolveAhead(resolveConfigFromEnv({}), { hedge, triage: w.triage().triage });
+    expect(await r.resolve(REQ)).toMatchObject({ action: 'skipped', why: 'indexer budget' });
+    held = false;
+    expect((await r.resolve(REQ)).action).toBe('resolved');
+  });
+
   it('a background ask (next episode on a Home left open) reuses its answer for 2 h; a title opened by hand after 20 min', async () => {
     w.addIndexer(1, 'NZBgeek');
     w.add(103, { title: 'Avatar.S01E03.1080p.WEB-DL-GOOD', indexerId: 1 });

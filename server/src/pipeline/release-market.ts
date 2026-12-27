@@ -11,7 +11,7 @@
 // RELEASE_MARKET=off turns it off.
 import { VARIANTS } from '../../../shared/langvariant';
 import { envOff } from '../envparse';
-import { audioLanguages, langCode, releaseRes, releaseVariants } from './release-rank';
+import { audioLanguages, isUpscale, langCode, releaseRes, releaseVariants } from './release-rank';
 import { looksLikePack } from './hedged-search';
 import type { TriageCandidate } from './release-triage';
 
@@ -66,8 +66,8 @@ export const resStep = (title: string): number => {
   return r >= 2160 ? 3 : r >= 1080 ? 2 : r >= 720 ? 1 : 0;
 };
 
-/** may `home` be taken instead of the foreign copy `other`: at most one resolution step lower, and a whole season never instead of one episode (pure) */
-export const goodInstead = (home: string, other: string): boolean => resStep(home) >= resStep(other) - 1 && (!looksLikePack(home) || looksLikePack(other));
+/** may `home` be taken instead of the foreign copy `other`: at most one resolution step lower, no upscale, and a whole season never instead of one episode (pure) */
+export const goodInstead = (home: string, other: string): boolean => (!isUpscale(home) || isUpscale(other)) && resStep(home) >= resStep(other) - 1 && (!looksLikePack(home) || looksLikePack(other));
 
 export const marketOn = (env: NodeJS.ProcessEnv = process.env): boolean => !envOff((env.RELEASE_MARKET ?? 'on').toLowerCase());
 

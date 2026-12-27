@@ -61,6 +61,7 @@ describe('the order', () => {
     expect(order([fr, 'Naruto.S01.1080p.WEB-A'], ja)).toEqual([fr, 'Naruto.S01.1080p.WEB-A']);
     expect(goodInstead('A.S01E01.1080p-X', 'A.S01E01.2160p-Y')).toBe(true);
     expect(goodInstead('A.S01E01.720p-X', 'A.S01E01.2160p-Y')).toBe(false);
+    expect(goodInstead('A.2013.2160p.AI.Upscale-X', 'A.2013.1080p-Y')).toBe(false);
   });
   it('nothing is dropped, and the foreign ones are marked so a slower check of ours is waited for', () => {
     const out = homeFirst([cand(fr, 0), cand('Naruto.S01E01.1080p.WEB-A', 3)], ja);
