@@ -16,6 +16,8 @@ function world(seriesListed: boolean) {
     seerrDetails: async () => ({ id: 95396, name: 'Severance', originalName: 'Severance', firstAirDate: '2022-02-17' }),
     jf: { findByNameYear: async (_t: string, _u: string, name: string, y: number | undefined, kind: string, id: number) => (calls.search++, calls.names.push(`${name}|${y}|${kind}|${id}`), seriesListed ? { Id: 'jf-sev' } : undefined) },
     index: { idx: { add: (k: string, id: string) => void (added = [k, id]) } },
+    justListed: new Map(),
+    noteListed: (LiveCatalog.prototype as unknown as { noteListed(k: string, id: string): void }).noteListed,
     tmdbIndex: async () => (calls.index++, undefined),
     state: { audit: { add: () => undefined } },
   };

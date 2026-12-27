@@ -126,7 +126,7 @@ import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
 import { episodeKeys, keepEntriesHold, cutKey, movieKey, parseCutKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
-import type { IndexedItem } from './tmdbindex';
+import { keepJustListed, type IndexedItem } from './tmdbindex';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 import { logDeviceCaps } from '../playback/devicecaps';
 
@@ -948,6 +948,7 @@ export class LiveCatalog {
         .tmdbIndex()
         .then(async (map) => {
           const tJf = Date.now() - t0;
+          keepJustListed(map, this.justListed);
           // ghosts: Jellyfin still lists a title (or episode file) Radarr / Sonarr no longer have on disk
           const truth = await this.truth.index().catch(() => null);
           if (truth) for (const k of [...map.keys()]) {
@@ -3519,6 +3520,8 @@ export class LiveCatalog {
    * POST /api/hooks/arr). The throttle for that film is lifted, the library is scanned now and the arr truth is re-read, so the very next
    * status poll finds the file instead of waiting for the next throttle slot. Polling stays as the fallback.
    */
+  /** an import just finished: the file's own check can start now, beside the library's listing (status-notify.ts) */
+  onArrived?: (kind: 'movie' | 'tv', tmdbId: number, eps: { season?: number; episode?: number }[]) => void;
   async onArrImported(kind: 'movie' | 'tv', tmdbId?: number, eps: { season?: number; episode?: number }[] = []): Promise<void> {
     if (kind === 'movie' && tmdbId) this.movieProbeAt.delete(tmdbId);
     if (tmdbId) this.recentAsks.set(`${kind}:${tmdbId}`, Math.max(this.recentAsks.get(`${kind}:${tmdbId}`) ?? 0, Date.now() - 60_000));
@@ -3536,6 +3539,7 @@ export class LiveCatalog {
           await this.scanImportedEpisode(seriesId);
         })().catch(() => undefined);
     this.waiters.notify(key);
+    if (tmdbId) this.onArrived?.(kind, tmdbId, eps);
     this.targetedReady(kind, tmdbId, eps);
     await scan;
     this.waiters.notify(key);
@@ -3573,6 +3577,12 @@ export class LiveCatalog {
     this.noteAsker(key, s);
     this.watcher?.activate(key, 30_000);
   }
+  /** titles found by name before Jellyfin had given them their TMDB id (the index is read by that id) */
+  private justListed = new Map<string, { id: string; at: number }>();
+  private noteListed(key: string, id: string): void {
+    this.index?.idx.add(key, id);
+    this.justListed.set(key, { id, at: Date.now() });
+  }
   private targeting = new Set<string>();
   /**
    * After an import event: look for exactly this item in Jellyfin every ~300 ms (a single search, not an index rebuild) until it is
@@ -3597,7 +3607,7 @@ export class LiveCatalog {
             if (d) {
               const y = Number(d.releaseDate?.slice(0, 4)) || undefined;
               const it = await this.jf.findByNameYear(s.token, s.userId, d.title, y, 'movie', tmdbId).catch(() => undefined);
-              if (it?.Id) { this.index?.idx.add(key, it.Id); void this.tmdbIndex(true).catch(() => undefined); found = true; }
+              if (it?.Id) { this.noteListed(key, it.Id); void this.tmdbIndex(true).catch(() => undefined); found = true; }
             }
           } else {
             const want = eps.filter((e) => e.season !== undefined && e.episode);
@@ -3924,7 +3934,7 @@ export class LiveCatalog {
     const it = await this.jf.findByNameYear(s.token, s.userId, name, y, 'movie', tmdbId).catch(() => undefined);
     if (!it?.Id) { if (!this.libraryGap.has(key)) this.libraryGap.set(key, { since: t, tries: 1 }); return undefined; }
     this.libraryGap.delete(key);
-    this.index?.idx.add(key, it.Id);
+    this.noteListed(key, it.Id);
     // the next full index read picks it up properly (ghost / disk checks); this lookup is only the shortcut
     void this.tmdbIndex(true).catch(() => undefined);
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'movie.ready-fast', target: key, ok: true });
@@ -3966,7 +3976,7 @@ export class LiveCatalog {
       const it = await this.jf.findByNameYear(s.token, s.userId, name, y, 'tv', tmdbId).catch(() => undefined);
       if (!it?.Id) continue;
       const key = `tv:${tmdbId}`;
-      this.index?.idx.add(key, it.Id);
+      this.noteListed(key, it.Id);
       void this.tmdbIndex(true).catch(() => undefined);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'series.ready-fast', target: key, ok: true });
       this.seriesMissSince.delete(tmdbId);

@@ -1,3 +1,66 @@
 #!/bin/sh
 # Jellyfin looks for ffprobe beside the ffmpeg it is given (JELLYFIN_FFMPEG). Without it, it can not read any film.
-exec /usr/lib/jellyfin-ffmpeg/ffprobe "$@"
+#
+# Jellyfin reads each new film with "-analyzeduration 200M": up to the first 200 s of it. A film with Blu-ray subtitle tracks takes all of
+# that, because such a track says its size only when its first line comes (27 Dec 2026, a 4K film: 210 MB read, against 14 MB for 5 s of it).
+# The film was fetched seconds ago, so those 200 MB come from Usenet while someone waits for "Ready". So: a short look first, and Jellyfin's
+# own long one only when the short one left out something that counts:
+#   - a picture track without size or pixel format, a sound track without format, sample rate or channels, or no track at all
+#   - a Blu-ray subtitle track without its size on a picture narrower than 16:9 (there the size decides how the subtitle is scaled)
+# Off without a restart: the file "off" beside this script, or EVSIU_FF_OFF=1 (as for ffmpeg).
+REAL=${EVSIU_FF_REALPROBE:-/usr/lib/jellyfin-ffmpeg/ffprobe}
+ANALYZE=${EVSIU_FF_PROBE_ANALYZE:-5M}
+if [ "${EVSIU_FF_OFF:-0}" = 1 ] || [ -e "${EVSIU_FF_OFFFILE:-$(dirname "$0")/off}" ]; then exec "$REAL" "$@"; fi
+
+long=0; film=0; json=0; prev=""
+for a in "$@"; do
+  case "$prev" in
+    -analyzeduration) [ "$a" = 200M ] && long=1 ;;
+    -i) case "$a" in file:*.mkv|file:*.mp4|file:*.m4v|file:*.mov|file:*.webm) film=1 ;; esac ;;
+    -print_format|-of) [ "$a" = json ] && json=1 ;;
+  esac
+  prev=$a
+done
+[ "$long$film$json" = 111 ] || exec "$REAL" "$@"
+
+whole() {
+  awk '
+    function done_() {
+      if (type == "video" && !cover) { v = 1; if (!(w > 0 && h > 0 && fmt)) bad = 1; else if (w * 9 < h * 16 * 0.99) narrow = 1 }
+      if (type == "audio" && !(sfmt && rate > 0 && ch > 0)) bad = 1
+      if (type == "audio") a = 1
+      if (codec == "hdmv_pgs_subtitle" && !(w > 0)) sub_ = 1
+      type = codec = fmt = sfmt = ""; w = h = rate = ch = cover = 0
+    }
+    /^    "streams": \[/ { on = 1; next }
+    on && /^    \]/ { done_(); on = 0 }
+    !on { next }
+    /^            "index":/ { done_() }
+    { k = $1; x = $2; gsub(/[",]/, "", x) }
+    k == "\"codec_type\":" { type = x }
+    k == "\"codec_name\":" { codec = x }
+    k == "\"width\":" { w = x + 0 }
+    k == "\"height\":" { h = x + 0 }
+    k == "\"pix_fmt\":" && x != "unknown" { fmt = x }
+    k == "\"sample_fmt\":" && x != "unknown" { sfmt = x }
+    k == "\"sample_rate\":" { rate = x + 0 }
+    k == "\"channels\":" { ch = x + 0 }
+    k == "\"attached_pic\":" { cover = x + 0 }
+    END { exit !((v || a) && !bad && !(sub_ && narrow)) }'
+}
+
+quick() {
+  n=$#; prev=""
+  while [ "$n" -gt 0 ]; do
+    a=$1; shift; n=$((n - 1))
+    if [ "$prev" = -analyzeduration ]; then set -- "$@" "$ANALYZE"; else set -- "$@" "$a"; fi
+    prev=$a
+  done
+  "$REAL" "$@"
+}
+
+if out=$(quick "$@" 2>/dev/null) && printf '%s\n' "$out" | whole; then
+  printf '%s\n' "$out"
+  exit 0
+fi
+exec "$REAL" "$@"

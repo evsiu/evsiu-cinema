@@ -47,3 +47,14 @@ export class TmdbIndex {
     return xs[0]?.id;
   }
 }
+
+/**
+ * A title found by its name seconds after its import has no TMDB id in Jellyfin yet, so a fresh index does not hold it and it would stop being
+ * there again. It stays in the index until Jellyfin says its id, two minutes at most.
+ */
+export function keepJustListed(map: Map<string, IndexedItem[]>, listed: Map<string, { id: string; at: number }>, now = Date.now()): void {
+  for (const [key, l] of listed) {
+    if (map.has(key) || now - l.at > 120_000) listed.delete(key);
+    else map.set(key, [{ id: l.id }]);
+  }
+}

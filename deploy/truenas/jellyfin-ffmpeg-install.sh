@@ -60,7 +60,9 @@ case "$MODE" in
       if playing && [ "${FORCE:-0}" != 1 ]; then echo "someone is playing: not restarting Jellyfin (FORCE=1 overrides)" >&2; exit 2; fi
       mkdir -p "$DEST"
       install -m 755 "$SRC" "$DEST/ffmpeg"
-      ln -sfn "$REAL/ffprobe" "$DEST/ffprobe"
+      # (a link to Jellyfin's own ffprobe until 27 Dec 2026: taken away first, so the file is not written through it)
+      rm -f "$DEST/ffprobe"
+      install -m 755 "$(dirname "$SRC")/ffprobe" "$DEST/ffprobe"
       ln -sfn "$REAL/vainfo" "$DEST/vainfo"
       rm -f "$DEST/off"
       chown -R 568:568 "$DEST"
