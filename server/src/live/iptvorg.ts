@@ -21,6 +21,7 @@ import { LiveHistory } from './livestart';
 import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plutoXmltv, SAMSUNG_INDEX, samsungRows, type SamsungIndex } from './pluto';
 import { isPrivateHost } from './livehls';
 import { ChannelNumbers } from './numbering';
+import { eastFirst, nameLocalNews, otherCoast, wrongGuide } from './truenames';
 import { favKey } from '../../../shared/channel-health';
 
 export interface IptvConfig {
@@ -588,7 +589,8 @@ export class IptvOrg {
     const first = this.urls.map.get(k);
     // the channel check saw the first stream blank or dead and another of the channel's streams playing: that one leads
     const w = first ? this.preferUrl?.(this.nameOf(k)) : undefined;
-    return w && w !== first && this.altMap.get(k)?.includes(w) ? w : first;
+    // (never the other coast's feed: TNT's East feed on its "commercial break" card looks still, and its West feed is three hours off the guide)
+    return w && w !== first && !otherCoast(first ?? '', w) && this.altMap.get(k)?.includes(w) ? w : first;
   }
   /**
    * The channel's name as the lineup spells it, from the name Jellyfin lists and the number it was given (tvg-chno, the channel's
@@ -770,7 +772,7 @@ export class IptvOrg {
     const w = this.preferUrl?.(this.nameOf(k));
     const first = this.urls?.map.get(k);
     // when the check promoted an alternative to lead (urlFor), the playlist's first stream takes its place among the fallbacks
-    const all = w && first && w !== first && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
+    const all = w && first && w !== first && !otherCoast(first, w) && alts.includes(w) ? [first, ...alts.filter((u) => u !== w)] : alts;
     // a stream that showed only a "not available" card (or nothing) answers fast, so it could win the start-up race against the one that plays
     const good = this.badStream ? all.filter((u) => !this.badStream!(this.nameOf(k), u)) : all;
     return good.length ? good : all;
@@ -791,7 +793,10 @@ export class IptvOrg {
   guide(): string { return this.guideXml; }
   /** our playlist ids + names, read back from the published playlist */
   private refs(): EpgChannelRef[] {
-    return [...this.m3u.matchAll(/^#EXTINF:[^\n]*?tvg-id="([^"]*)"[^\n]*?,(.*)$/gm)].map((m) => ({ id: m[1]!, name: m[2]!.trim() }));
+    return [...this.m3u.matchAll(/^#EXTINF:[^\n]*?tvg-id="([^"]*)"[^\n]*?,(.*)\n(.*)$/gm)].map((m) => {
+      const not = wrongGuide(m[2]!.trim(), isRestream(m[3]!.trim()));
+      return { id: m[1]!, name: m[2]!.trim(), ...(not ? { not } : {}) };
+    });
   }
   /** download the XMLTV feeds and publish ONE guide keyed by our channel ids (best-effort; the old one stays if it fails) */
   async buildGuide(): Promise<void> {
@@ -828,7 +833,9 @@ export class IptvOrg {
   private keepStarred(pool: IptvEntry[]): IptvEntry[] {
     if (!this.starred || !this.m3u) return pool;
     const have = new Set(pool.map((e) => favKey(e.name)));
-    const lost = parseM3u(this.m3u).filter((e) => !have.has(favKey(e.name)) && this.starred!(e.name));
+    // (a channel that only changed its name is not lost)
+    const ids = new Set(pool.map((e) => e.id));
+    const lost = parseM3u(this.m3u).filter((e) => !have.has(favKey(e.name)) && !(e.id && ids.has(e.id)) && this.starred!(e.name));
     if (lost.length) this.log(`iptv: kept ${lost.length} starred channels the sources no longer list: ${lost.map((e) => e.name).join(', ')}`);
     return [...pool, ...lost.map((e): IptvEntry => {
       const h = /\/iptv\/logo\/([0-9a-f]+)/.exec(e.logo ?? '')?.[1];
@@ -1005,7 +1012,7 @@ export class IptvOrg {
         pool = pool.map((e) => { const u = idx.get(normName(e.name)); if (u && u !== e.logo && (!e.logo || e.logoWeak !== false)) { swapped++; return { ...e, logo: u, logoAlt: undefined, logoWeak: false }; } return e; });
         this.log(`iptv: tv-logos index ${idx.size} names, ${swapped} channel logos swapped`);
       } catch (e) { this.log(`iptv: tv-logos index unavailable: ${(e as Error).message}`); }
-      pool = this.keepStarred(pool);
+      pool = this.keepStarred(nameLocalNews(pool)); // (after the logos, which are found by the network's name)
       // ids can repeat across sources; probe by url
       const proven = (u: string) => Date.now() - (this.healthy.get(u) ?? 0) < 3 * 3600_000;
       // without a VPN the re-streams are not probed (nothing may fetch them): they stay listed, and the play gate explains why they won't start
@@ -1029,6 +1036,8 @@ export class IptvOrg {
           // whatever the scores say, a broadcaster's own feed leads and a session-bound aggregator link (jmp2.uk) goes last: that link
           // answers a probe and then dies on a player (Bloomberg TV stayed on one for days)
           for (const c of cands) c.sort((a, b) => urlRank(a) - urlRank(b));
+          // the East feed before the West one: the guide is East's
+          cands.splice(0, cands.length, ...cands.map((c) => eastFirst(c, (u) => rk.scores.get(u) !== 0)));
           this.saveRank();
           this.log(`iptv: ranked ${cands.filter((c) => c.length > 1).length} multi-stream channels (${rk.measured} segments measured)`);
         } catch (e) { this.log(`iptv: ranking skipped: ${(e as Error).message}`); }

@@ -5,7 +5,7 @@
 // the next ~2 days kept (a few MB instead of 100+ MB).
 import { gunzipSync } from 'node:zlib';
 
-export interface EpgChannelRef { id: string; name: string }
+export interface EpgChannelRef { id: string; name: string; /** listings that share the name but are another channel's (truenames.ts) */ not?: RegExp }
 
 /** "Fox News Channel HD (East)" -> "foxnews"; the same name from both sides lands on the same key */
 export function normName(s: string): string {
@@ -59,6 +59,7 @@ export class GuideMerger {
       const west = WEST.test(xid) || names.some((n) => WEST.test(n));
       for (const n of names) {
         for (const r of this.want.get(normName(n)) ?? []) {
+          if (r.not && [xid, ...names].some((x) => r.not!.test(x))) continue;
           const have = this.taken.get(r.id);
           if (have && have.id !== xid && !(have.west && !west)) continue;
           this.taken.set(r.id, { id: xid, west });

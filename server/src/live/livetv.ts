@@ -24,6 +24,7 @@ import type { JellyfinAdapter } from '../upstream/jellyfin';
 import { jfChannelLogo, jfImg, recStillImg } from '../catalog/map';
 import { HttpError } from '../errors';
 import type { GuideDiskCopy } from './guidedisk';
+import { starsToMove } from './truenames';
 
 export interface LiveSession {
   token: string;
@@ -274,6 +275,11 @@ export class LiveTvService {
     const mine = this.favs?.get(s.userId);
     const intent = this.freshIntents(s.userId);
     if (this.favs && mine) {
+      // a channel the lineup renamed (truenames.ts) keeps its star
+      for (const r of starsToMove(mine, new Set(channels.map((c) => this.favKey(c.Name))), (n) => this.favKey(n))) {
+        this.favs.set(s.userId, r.to, r.name, true); mine.set(r.to, r.name);
+        this.favs.set(s.userId, r.from, '', false); mine.delete(r.from);
+      }
       for (const c of channels) {
         const k = this.favKey(c.Name);
         if (!k || intent?.has(k)) continue;
