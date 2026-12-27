@@ -7,7 +7,7 @@ import { serviceById } from '../../../shared/catalog/services';
 import { flipFrom } from '../nav/flip';
 import { pointerLeave, pointerTilt } from '../nav/focusfx';
 import { focusBackdrop } from './PageBackdrop';
-import { dwellPrefetch } from '../data/prefetch';
+import { dwellPrefetch, pressPrefetch } from '../data/prefetch';
 import { noteTitle } from '../data/pages';
 import { tileDwell, tilePointerLeave } from './Preview';
 import { useNavigate } from 'react-router-dom';
@@ -106,6 +106,7 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
           nav(openPath(t));
         })
       }
+      onPress={() => pressPrefetch(source, t.kind, t.id, t)}
       onFocused={() => {
         noteTitle(t);
         dwellPrefetch(source, t.kind, t.id);
@@ -164,6 +165,7 @@ function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: nu
       }}
       label={`Number ${rank}: ${t.title}`}
       testId={`top10-${rank}`}
+      onPress={() => pressPrefetch(source, t.kind, t.id, t)}
       onFocused={() => (noteTitle(t), dwellPrefetch(source, t.kind, t.id), focusBackdrop(t.backdrop), tileDwell(ref.current?.parentElement ?? null, t, true), onFocused?.())}
       onPointerMove={(e) => (pointerTilt(e), tileDwell(ref.current?.parentElement ?? null, t))}
       onPointerLeave={(e) => (pointerLeave(e), tilePointerLeave())}
@@ -289,7 +291,7 @@ export function GenreTile({ g, focusKey, onFocused }: { g: Genre; focusKey?: str
   const nav = useNavigate();
   const hold = useSubtiles('genre', { g }, g.name);
   return (
-    <Focusable as="div" focusKey={focusKey} extraProps={hold} className="card genre-tile" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`} onFocused={onFocused}>
+    <Focusable as="div" focusKey={focusKey} extraProps={hold} className="card genre-tile" to={`/genre/${g.id}`} onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`} onFocused={onFocused}>
       <div className="card-art land">
         <Art image={proc(g.seed, g.name, 'still')} alt="" />
         <span className="genre-name">{g.name}</span>

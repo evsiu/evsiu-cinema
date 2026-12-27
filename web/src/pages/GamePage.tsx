@@ -3,6 +3,7 @@
 // win-probability chart with scoring markers you can scrub, line score; final: recap, win probability, top performers as cutout
 // cards). Every panel exists only if the data does. Spoiler-free keeps its exact rules: with scores hidden no score, play, box score,
 // win probability, line score or performer line is rendered for a game that has started.
+import { registerAhead } from '../data/pages';
 import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
@@ -103,13 +104,19 @@ function RecordGame({ g, away, home }: { g: GameDetail['game']; away: SportSide;
   );
 }
 
+/** market data (lines, predictor, win probability) is opt-in: off by default, never for a kids profile, never while scores are hidden */
+const marketOf = (s: { sportsOdds?: boolean; sportsWinProb?: boolean; spoilerFree?: boolean }, kids: boolean | undefined) => ({ odds: oddsVisible({ oddsOn: s.sportsOdds, kids, hideScores: s.spoilerFree }, 'odds'), prob: oddsVisible({ probOn: s.sportsWinProb, kids, hideScores: s.spoilerFree }, 'prob') });
+registerAhead('/sports/game/', (source, rest) => {
+  const [lid = '', id = ''] = rest.split('/').map(decodeURIComponent);
+  void source.getGameDetail(lid, id, marketOf(source.getSettings(), source.currentProfile()?.isKids));
+});
+
 export function GamePage() {
   const { league: lid = '', id = '' } = useParams();
   const { source, settings, setSettings, profile } = useApp();
   const nav = useNavigate();
   const league = leagueById(lid);
-  // market data (lines, predictor, win probability) is opt-in: off by default, never for a kids profile, never while scores are hidden
-  const market = { odds: oddsVisible({ oddsOn: settings.sportsOdds, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'odds'), prob: oddsVisible({ probOn: settings.sportsWinProb, kids: profile?.isKids, hideScores: settings.spoilerFree }, 'prob') };
+  const market = marketOf(settings, profile?.isKids);
   const { data, error, reload } = useData(() => source.getGameDetail(lid, id, market), [lid, id, profile?.id, market.odds, market.prob], `game:${lid}:${id}:${market.odds ? 'o' : ''}${market.prob ? 'p' : ''}`);
   usePageTitle(data?.game.name);
   const favs = useMemo(() => new Set(settings.favoriteTeams ?? []), [settings.favoriteTeams]);

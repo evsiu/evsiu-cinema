@@ -18,3 +18,6 @@ export function constrainedNetwork(): boolean {
     return false;
   }
 }
+
+/** the person asked the browser to use less data */
+export const savingData = (): boolean => typeof navigator !== 'undefined' && !!(navigator as { connection?: Conn }).connection?.saveData;

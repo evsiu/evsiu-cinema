@@ -4,6 +4,8 @@
 // Active: a small probe (≤ 1 s, ≤ 4 MB) only when a big file is about to play and nothing passive is known.
 import { ThroughputEstimator } from '../../../shared/quality/smartstart';
 
+/** a line under this needs seconds for a big picture */
+const SLOW_MBPS = 15;
 const FRESH_MS = 10 * 60_000;
 const PROBE_READ_MS = 1000;
 /** less than this says nothing about a link */
@@ -55,6 +57,27 @@ class LinkSampler {
       if (this.est.count > before) this.at = Date.now();
       i = j;
     }
+  }
+
+  /** the last files that came over the line one by one say it carries less than this (known from the app's own code on, long before `mbps`) */
+  get slow(): boolean {
+    const t = Date.now();
+    if (t - this.slowAt > 2000) {
+      this.slowAt = t;
+      this.wasSlow = this.readSlow();
+    }
+    return this.wasSlow;
+  }
+  private slowAt = 0;
+  private wasSlow = false;
+  private readSlow(): boolean {
+    if (typeof performance === 'undefined' || !performance.getEntriesByType) return false;
+    const xs = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((e) => e.transferSize > 30_000 && e.responseEnd > e.responseStart).slice(-6);
+    if (!xs.length) return false;
+    // together, not one by one: files that share the line each look slow
+    const ms = Math.max(...xs.map((e) => e.responseEnd)) - Math.min(...xs.map((e) => e.responseStart));
+    const busy = Math.min(ms, xs.reduce((n, e) => n + e.responseEnd - e.responseStart, 0));
+    return (xs.reduce((n, e) => n + e.transferSize, 0) * 8) / busy / 1000 < SLOW_MBPS;
   }
 
   /** Recent passive estimate (Mbps) or null. */

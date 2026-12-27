@@ -25,7 +25,7 @@ import { goTab, setHistoryAt } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { PartyPage, ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
-import { readyPage, registerChunk } from './data/pages';
+import { readyPage, registerChunk, setAheadSource } from './data/pages';
 import { navigated } from './art/reveal';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
 
@@ -116,6 +116,13 @@ registerChunk('/search', SearchPage.preload);
 registerChunk('/movies', KindPage.preload);
 registerChunk('/shows', KindPage.preload);
 registerChunk('/theme', ThemePage.preload);
+registerChunk('/theme/', ThemePage.preload);
+registerChunk('/collections', CollectionsHubPage.preload);
+registerChunk('/collections/', CuratedCollectionPage.preload);
+registerChunk('/sports/league/', LeaguePage.preload);
+registerChunk('/sports/team/', TeamPage.preload);
+registerChunk('/sports/game/', GamePage.preload);
+registerChunk('/sports/player/', AthletePage.preload);
 registerChunk('/settings', SettingsPage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
@@ -176,7 +183,8 @@ function Shell() {
     // not from the profile picker / invite / party screens: a profile is being set in the same moment, and the page cache is still on the
     // previous one until it renders (readyPage fetched Home under the old profile, then Home fetched it again: a 304 the live e2e couldn't read)
     setFadePrepare((to, from) => (/^\/(profiles|invite|party|together)(\/|$)/.test(from) ? null : readyPage(source, to, { favoriteTeams })));
-    return () => setFadePrepare(null);
+    setAheadSource(source);
+    return () => (setFadePrepare(null), setAheadSource(null));
   }, [source, favoriteTeams]);
   // any screen that has drawn two frames means this launch worked (the watchdog only wants launches that hang before painting)
   useEffect(() => {

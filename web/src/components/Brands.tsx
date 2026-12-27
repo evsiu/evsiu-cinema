@@ -226,6 +226,7 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}${tile.kind === 'season' ? ' wide' : ''}`}
       style={{ ['--bt-r' as string]: fit.ratio }}
       title={tile.label}
+      to={`/brand/${tile.key}`}
       onEnter={() => nav(`/brand/${tile.key}`)}
       label={`${tile.label} — ${tile.line}`}
       testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
@@ -250,6 +251,7 @@ export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: 
       extraProps={hold}
       className={`brand-tile has-art brand-${brand.id} bm-${brand.look.motif}`}
       style={styleOf(brand)}
+      to={`/brand/${brand.id}`}
       onEnter={() => nav(`/brand/${brand.id}`)}
       label={brand.label}
       testId={`brand-tile-${brand.id}`}

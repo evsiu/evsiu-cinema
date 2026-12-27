@@ -2,6 +2,7 @@
 // Overview leads with the featured game and today's games beside a standings panel, then Watch, Leaders and Headlines;
 // Scores, Standings, Leaders and News give each its own room. Data: ESPN through the BFF (getScoreboard / getStandings /
 // getSportsLeaders / getSportsNews); nothing is stored. Design notes: docs/sports-hub-league-design.md.
+import { registerAhead } from '../data/pages';
 import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
@@ -88,6 +89,15 @@ function UnknownLeague() {
     </div>
   );
 }
+
+registerAhead('/sports/league/', (source, id) => {
+  const league = leagueById(decodeURIComponent(id));
+  if (!league) return;
+  void source.getScoreboard(league.id, ymd(addDays(0)));
+  if (hasTable(league)) void source.getStandings(league.id);
+  void source.getSportsLeaders(league.id);
+  void source.getSportsNews(league.id);
+});
 
 export function LeaguePage() {
   const { id = '' } = useParams();

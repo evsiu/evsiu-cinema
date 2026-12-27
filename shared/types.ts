@@ -1564,6 +1564,8 @@ export interface CinemaSource {
   disableTwoFactor(code: string): Promise<TwoFactorStatus>;
   /** 300 ms dwell on a title: warm its head/tail in the NAS's RAM and its PlaybackInfo (live mode) */
   hintPlay?(titleId: string, episodeId?: string): void;
+  /** the reads made in here are for a page about to open: each answer is kept for a moment and given to the page's own identical read */
+  ahead?(reads: () => void): void;
   /** resolve-ahead: the BFF searches and verifies a release for what is about to be played; nothing is fetched (live mode; the demo records it) */
   resolveAhead?(titleId: string, reason: 'title-open' | 'play-focus' | 'next-episode' | 'continue-watching' | 'my-list', episodeId?: string): void;
   /** the BFF's origin when it differs from the page's (packaged TV app): the player preconnects to it on the Play dwell */

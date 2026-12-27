@@ -7,7 +7,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { constrainedNetwork } from '../app/netinfo';
 import { imageQueue, scrollGate } from '../art/loader';
 import { artRaw, measureWidth, sizedUrl } from './art';
-import { logoWidth, warmPicture } from '../art/reveal';
+import { logoWidth, titleArtWidth, warmPicture } from '../art/reveal';
 
 const seen = new Set<string>();
 let queued: (() => void) | undefined;
@@ -37,6 +37,14 @@ export function prefetchTitleArt(t: TitleSummary | undefined): string | undefine
   );
   queued = free;
   return url;
+}
+
+/** a title's card went down: its page's big picture starts now, decoded, so the page opens with it */
+export function pressTitleArt(t: TitleSummary | undefined): void {
+  const raw = t && typeof document !== 'undefined' ? artRaw(t.backdrop) : undefined;
+  if (!raw || !raw.includes('/api/img?')) return;
+  const w = titleArtWidth() ?? (window.innerHeight > window.innerWidth ? undefined : measureWidth(Object.assign(document.createElement('div'), { className: 'title-backdrop' })));
+  if (w) void warmPicture(sizedUrl(raw, w));
 }
 
 /** a title's logo, fetched and decoded at the width the title page measured for logos (art/reveal.ts): the page then shows its backdrop and

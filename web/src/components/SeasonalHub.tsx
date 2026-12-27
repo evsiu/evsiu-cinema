@@ -1,6 +1,7 @@
 // The Collections hub (/collections): every collection the profile may see, grouped (In Season, Genres, Moods,
 // Occasions, Acclaim, Eras, Franchises, Studios), searchable; and one collection's page (/collections/:id) with up to
 // 40 titles. A strip of the groups also sits on Browse.
+import { registerAhead } from '../data/pages';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Row } from '../../../shared/types';
@@ -26,7 +27,7 @@ function CollectionTile({ def, focusKey, feature }: { def: CollectionDef; focusK
   const nav = useNavigate();
   const hold = useSubtiles('collection', { def }, def.title);
   return (
-    <Focusable as="div" focusKey={focusKey} extraProps={hold} className={`collection-tile${feature ? ' feature' : ''}${def.theme ? ` season-${def.theme}` : ''}`} style={{ '--ch': hueOf(def) } as React.CSSProperties} onEnter={() => nav(`/collections/${def.id}`)} label={`${def.title}. ${def.subtitle}`} testId={`collection-tile-${def.id}`}>
+    <Focusable as="div" focusKey={focusKey} extraProps={hold} className={`collection-tile${feature ? ' feature' : ''}${def.theme ? ` season-${def.theme}` : ''}`} style={{ '--ch': hueOf(def) } as React.CSSProperties} to={`/collections/${def.id}`} onEnter={() => nav(`/collections/${def.id}`)} label={`${def.title}. ${def.subtitle}`} testId={`collection-tile-${def.id}`}>
       <CollectionCover def={def} size={feature ? 'lead' : 'card'}>
         <span className="cc-glyph"><CollectionGlyph def={def} /></span>
         <span className="tile-text">
@@ -92,6 +93,9 @@ export function CollectionsHubPage() {
   );
 }
 
+/** titles a collection's page asks for at a time */
+const PAGE = 120;
+registerAhead('/collections/', (source, id) => void source.getCuratedCollection?.(decodeURIComponent(id), { limit: PAGE, date: undefined }));
 export function CuratedCollectionPage() {
   const { id = '' } = useParams();
   const { source, profile } = useApp();
@@ -105,7 +109,6 @@ export function CuratedCollectionPage() {
   const [attempt, setAttempt] = useState(0);
   const [find, setFind] = usePageState('find', '', true);
   // the whole collection, not a sample: the first read is PAGE titles; nearing the end asks for PAGE more until the list runs out (the server says hasMore)
-  const PAGE = 120;
   const [limit, setLimit] = usePageState('limit', PAGE, true);
   const first = useRef(true);
   useEffect(() => {

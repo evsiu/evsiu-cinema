@@ -885,7 +885,8 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     if (!opts.realisticImages) return reply.type('image/png').send(PNG);
     const [size, file] = req.params['*'].split('/');
     const w = size === 'original' ? 2000 : Number(size.slice(1)) || 500;
-    const poster = /poster|\/[a-z]+\.jpg$/i.test(file) && !/B\.jpg|Backdrop/i.test(file);
+    // (fx960023.jpg, nf987302.jpg are posters, bd960023.jpg the backdrop: drawn wide, a phone asked for each poster a second time, sharper)
+    const poster = /poster|^[a-z]+\d*\.jpg$/i.test(file) && !/B\.jpg|Backdrop|^bd\d/i.test(file);
     return reply.type('image/jpeg').send(await fakeArt(size.startsWith('h') ? w / 1.5 : w, poster ? 1.5 : 0.5625, file.length));
   });
 

@@ -4,14 +4,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
 import { currentCaps } from '../quality/detect';
-import { measureWidth, requestWidth, tvWidth } from '../art/sizes';
+import { displayScale, measureWidth, requestWidth, tvWidth } from '../art/sizes';
 import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
 import { watch } from '../art/observe';
 import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
+import { linkSampler } from '../data/link';
 import { noteLeft } from '../art/quiet';
-import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, revealDone } from '../art/reveal';
+import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -109,7 +110,7 @@ export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefine
   const need = Math.max(bw, (bh * im.naturalWidth) / im.naturalHeight);
   if (need <= bw * 1.06) return undefined; // the usual case: the shape fits its slot
   const tv = document.documentElement.classList.contains('layout-tv');
-  const w = tv ? tvWidth(need) : requestWidth(need, window.devicePixelRatio, 1.08);
+  const w = tv ? tvWidth(need) : requestWidth(need, window.devicePixelRatio, displayScale(im));
   return w > asked ? sizedUrl(raw, w) : undefined;
 }
 
@@ -133,6 +134,9 @@ export const artRaw = (image?: ImageRef): string | undefined => imageUrl(image);
  *  stayed blank for up to 12 s (and the flaky-proxy e2e, which allows 8 s, failed now and then). */
 const IMAGE_BUDGET_MS = 5000;
 const RETRY_MIN_MS = 2000;
+/** on a slow line a picture that takes over 5 s is on its way, not stuck: starting it again threw away what had arrived, and the second try had
+ *  even less time (a phone away from home, 27 Dec 2026: the same 870 KB twice, 7.6 s) */
+const SLOW_BUDGET_MS = 20_000;
 /** after the placeholder shows, the real picture is tried again in the background (8 s, 30 s, 90 s, 5 min) with a long timeout, so a
  *  slow link still gets it; the placeholder stays until it has fully loaded (never back to a blank) */
 const HEAL_MS = [8_000, 30_000, 90_000, 300_000];
@@ -183,7 +187,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     setSrc(url);
     const now = performance.now();
     if (attempt.current === 0) { firstAt.current = now; plainUrl.current = url; }
-    const budget = attempt.current === 0 ? IMAGE_BUDGET_MS : Math.max(RETRY_MIN_MS, IMAGE_BUDGET_MS - (now - firstAt.current));
+    const budget = attempt.current === 0 ? (linkSampler.slow ? SLOW_BUDGET_MS : IMAGE_BUDGET_MS) : Math.max(RETRY_MIN_MS, IMAGE_BUDGET_MS - (now - firstAt.current));
     timer.current = setTimeout(() => fail(), budget);
   };
   const healProbe = useRef<HTMLImageElement>();
@@ -246,6 +250,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       if (el.current.closest('.title-logo')) logoWidth.title = mw;
       else if (el.current.closest('.hero-logo')) logoWidth.hero = mw;
     }
+    else if (el.current?.closest('.title-backdrop')) noteTitleArtWidth(mw);
     rememberHero(el.current, first);
     warm.current = isDecoded(first);
     setLoaded(warm.current);

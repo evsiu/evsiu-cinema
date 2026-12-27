@@ -27,7 +27,7 @@ import { HERO_DELAY_MS, HERO_RETURN_MS, prefetchPreview, previewsAllowed, Traile
 import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
-import { logoWidth, warmPicture } from '../art/reveal';
+import { fetchPicture, logoWidth, warmPicture } from '../art/reveal';
 import { useArtShade } from './useArtShade';
 import { unattended } from '../app/motionRest';
 import { bakedGlass } from '../app/glass';
@@ -71,13 +71,18 @@ let heroVisible = true;
 let lastKeyAt = 0;
 /** the width the big picture was last asked at, for a page opened from one without a hero (Sports, Live) */
 let heroWidth = 0;
-registerTopArt((data) => {
+registerTopArt((data, later) => {
   const t = (data as { hero?: TitleSummary[] } | undefined)?.hero?.[0];
   if (!t || constrainedNetwork()) return null;
   const now = document.querySelector<HTMLImageElement>('.hero-img.in');
   if (now) heroWidth = measureWidth(now) ?? 0;
   const bd = artRaw(heroArt(t, portraitPhone()));
   const lg = artRaw(t.logo);
+  if (later) {
+    if (heroWidth && bd?.includes('/api/img?')) fetchPicture(sizedUrl(bd, heroWidth));
+    if (lg?.includes('/api/img?')) fetchPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560)));
+    return null;
+  }
   const waits = [
     heroWidth && bd?.includes('/api/img?') ? warmPicture(sizedUrl(bd, heroWidth)) : null,
     lg?.includes('/api/img?') ? warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560))) : null,
@@ -455,7 +460,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       {/* the art's fade-out (its mask) and the scrims stay on .hero-art, fixed to the banner's box; only the pictures inside .hero-pan move
           with the parallax. The pan used to be .hero-art itself, so scrolling slid the faded bottom out of the banner and its
           lower edge became a hard line (Edison, 15 Dec 2026: "when we scroll down the banner bottom is a flat edge") */}
-      <div className="hero-art" aria-hidden="true" data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
+      <div className={pp ? 'hero-art hero-poster' : 'hero-art'} aria-hidden="true" data-testid="hero-art" style={focalVars(heroArt(t, pp))}>
         <div className="hero-pan" ref={art}>
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}

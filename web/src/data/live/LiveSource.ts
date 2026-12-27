@@ -71,6 +71,12 @@ class HttpError extends Error {
 /** a line that could not be measured is not tried again before every play */
 const LINE_RETRY_MS = 3 * 60_000;
 
+type CallInit = RequestInit & { query?: Record<string, unknown>; noResume?: boolean; background?: boolean; interactive?: boolean; retried?: boolean; memo?: boolean };
+/** how long an answer read ahead of its page is still worth showing */
+const KEPT_MS = 20_000;
+/** calls that change nothing a page shows */
+const KEEPS = /\/(feel|client-log|diag|warm|hint|probe|prewarm)/;
+
 export class LiveSource implements CinemaSource {
   readonly mode = 'live' as const;
   private session: string | null = load<string | null>('live.session', null);
@@ -156,7 +162,40 @@ export class LiveSource implements CinemaSource {
     return this.resuming;
   }
 
-  private async call<T>(path: string, init: RequestInit & { query?: Record<string, unknown>; noResume?: boolean; background?: boolean; interactive?: boolean; retried?: boolean; memo?: boolean } = {}): Promise<T> {
+  /** answers asked for ahead of the page that needs them (data/pages.ts aheadOf): each is handed over once, to the first identical read */
+  private kept = new Map<string, { at: number; p: Promise<unknown> }>();
+  private keeping = false;
+  ahead(reads: () => void): void {
+    this.keeping = true;
+    try {
+      reads();
+    } finally {
+      this.keeping = false;
+    }
+  }
+  private call<T>(path: string, init: CallInit = {}): Promise<T> {
+    if (init.method && init.method.toUpperCase() !== 'GET') {
+      // something was changed: what was read before it may be out of date
+      if (!KEEPS.test(path)) this.kept.clear();
+      return this.send<T>(path, init);
+    }
+    if (init.signal || (!this.keeping && !this.kept.size)) return this.send<T>(path, init);
+    const key = `${path}|${JSON.stringify(init.query ?? {})}|${this.session ?? ''}`;
+    const had = this.kept.get(key);
+    const fresh = had && Date.now() - had.at < KEPT_MS ? (had.p as Promise<T>) : undefined;
+    if (this.keeping) {
+      if (fresh) return fresh;
+      const p = this.send<T>(path, init);
+      p.catch(() => undefined);
+      this.kept.set(key, { at: Date.now(), p });
+      if (this.kept.size > 40) this.kept.delete(this.kept.keys().next().value as string);
+      return p;
+    }
+    this.kept.delete(key);
+    return fresh ? fresh.catch(() => this.send<T>(path, init)) : this.send<T>(path, init);
+  }
+
+  private async send<T>(path: string, init: CallInit = {}): Promise<T> {
     // a re-sign-in is running: wait for it (this request then carries the new session)
     if (this.resuming && !init.noResume) await this.resuming.catch(() => false);
     let url = this.base + path;
@@ -200,14 +239,15 @@ export class LiveSource implements CinemaSource {
           this.memo.set(memoKey, memo);
           return memo.data as T;
         }
-        // (the reverse proxy answers 502/504 with its own HTML page while the container restarts)
+        // (the reverse proxy answers 502/504 with its own HTML page while the container restarts. Our own answer about a sports source that is
+        // down is not a restart: a team page waited 10 s to say so, 27 Dec 2026)
         // "slow down" (429) says for how long: a page waits that out instead of telling the person it didn't load
         const slow = get && res.status === 429 && i < 3 ? Number(res.headers.get('retry-after')) : 0;
         if (slow > 0 && slow <= 5) {
           await new Promise((r) => setTimeout(r, slow * 1000));
           continue;
         }
-        if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < RESTART_RETRY_MS.length)) break;
+        if (!(get && (res.status === 503 || res.status === 502 || res.status === 504) && i < (path.startsWith('/api/sports') && /json/.test(res.headers.get('content-type') ?? '') ? 1 : RESTART_RETRY_MS.length))) break;
       } catch (e) {
         if (!get || i >= RESTART_RETRY_MS.length || (e as Error).name === 'AbortError') throw e;
       }
@@ -240,7 +280,7 @@ export class LiveSource implements CinemaSource {
       // a 401 that isn't about the session (2FA step-up) is the page's to handle
       if (code && code !== 'session_ended') throw new HttpError(401, msg, code);
       const quiet = !!init.background || (reauth.playing && !init.interactive);
-      if (!init.retried && (await this.resume(quiet))) return this.call<T>(path, { ...init, retried: true });
+      if (!init.retried && (await this.resume(quiet))) return this.send<T>(path, { ...init, retried: true });
       if (!quiet) {
         // gave up (Switch profile) or couldn't sign in: back to Who's watching
         this.logout();

@@ -6,6 +6,7 @@
 // (prefetchPage). Keys are scoped to the profile, and a `bump()` (My List, playback, ratings…) marks every entry stale.
 import type { CinemaSource, TitleKind, TitleSummary } from '../../../shared/types';
 import { load } from './store';
+import { savingData } from '../app/netinfo';
 import { noteFromCache } from '../app/perfmetrics';
 
 /** marks an answer the BFF flagged `x-evsiu-partial: 1` (built within its budget, not complete yet) */
@@ -229,6 +230,15 @@ function pageData(source: CinemaSource, path: string): [string, () => Promise<un
   return null;
 }
 
+/** a tab nobody has opened yet: its code, its first answer, its big picture (`art`: not on a TV, which gets it when the ring rests on the tab) and what its page reads besides (Sports: today's boards) */
+export function tabAhead(source: CinemaSource, path: string, ctx: PrepCtx = {}, art = true): void {
+  // (a few tens of KB a tab; not for someone who asked the browser to save data)
+  const saving = savingData();
+  const d = pageData(source, path);
+  if (d && !peekPage(d[0]) && !saving) void loadPage(d[0], d[1]).then((x) => art && topArt?.(x, true), () => {});
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void loadChunk(prefix).then(() => (saving ? null : extraPrep[path]?.(source, ctx)), () => {}).catch(() => {});
+}
+
 export function prefetchPage(source: CinemaSource, path: string, ms = 140): void {
   clearTimeout(dwell);
   dwell = setTimeout(() => {
@@ -241,10 +251,52 @@ export function prefetchPage(source: CinemaSource, path: string, ms = 140): void
   }, ms);
 }
 
+// ---- what a press will ask for, asked before the press is finished (27 Dec 2026) ----
+// Tabs and title cards did this; a studio tile, a genre, a person, a collection, a league or a game started everything after the press: its code,
+// then its answers, on a page of grey boxes. A control that says where it leads (Focusable `to`) now starts both when a remote or a mouse rests on
+// it, or at the latest when a finger or a button goes down, 0.1 s before the press counts.
+
+/** the reads a page makes when it opens, registered by the page's own chunk: the same source calls, with the rest of the path. What they
+ *  answer is kept by the source for a moment and handed to the page (CinemaSource.ahead) */
+const aheads: Record<string, (source: CinemaSource, rest: string) => void> = {};
+export function registerAhead(prefix: string, fn: (source: CinemaSource, rest: string) => void): void {
+  aheads[prefix] = fn;
+}
+let aheadSource: CinemaSource | null = null;
+export function setAheadSource(s: CinemaSource | null): void {
+  aheadSource = s;
+}
+/** paths got ready, and when: resting on the same tile again asks for nothing */
+const aheadAt = new Map<string, number>();
+const AHEAD_AGAIN_MS = 15_000;
+let resting: ReturnType<typeof setTimeout> | undefined;
+
+function getReady(path: string): void {
+  const source = aheadSource;
+  if (!source || Date.now() - (aheadAt.get(path) ?? 0) < AHEAD_AGAIN_MS) return;
+  aheadAt.set(path, Date.now());
+  if (aheadAt.size > 60) aheadAt.delete(aheadAt.keys().next().value as string);
+  const top = pageData(source, path);
+  if (top && !peekPage(top[0])) void loadPage(top[0], top[1]).catch(() => {});
+  const chunks = Object.keys(chunkFor).filter((prefix) => chunkMatches(prefix, path) && !chunkLoaded.has(prefix)).map((prefix) => loadChunk(prefix));
+  void Promise.all(chunks).then(() => {
+    const prefix = Object.keys(aheads).find((x) => path.startsWith(x));
+    if (prefix) source.ahead?.(() => aheads[prefix]!(source, path.slice(prefix.length).split('?')[0]!));
+  }, () => {});
+}
+
+/** a control that leads to `path` is rested on (`ms`), or pressed (0) */
+export function aheadOf(path: string, ms: number): () => void {
+  clearTimeout(resting);
+  if (!ms) getReady(path);
+  else resting = setTimeout(() => getReady(path), ms);
+  return () => clearTimeout(resting);
+}
+
 /** set by the hero (components/Hero.tsx): fetches and decodes the big picture and logo a page's answer will open with. A page used to ask for them
  *  once it was drawn, with the screen held still until they were in (24 Dec 2026) */
-let topArt: ((data: unknown) => Promise<unknown> | null) | null = null;
-export function registerTopArt(fn: (data: unknown) => Promise<unknown> | null): void {
+let topArt: ((data: unknown, later?: boolean) => Promise<unknown> | null) | null = null;
+export function registerTopArt(fn: (data: unknown, later?: boolean) => Promise<unknown> | null): void {
   topArt = fn;
 }
 

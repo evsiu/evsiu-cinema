@@ -249,7 +249,7 @@ export function ThemeChips({ title, themes, focusKey, testId }: { title: string;
       <h2 className="row-title">{title}</h2>
       <div className="chips">
         {themes.map((t) => (
-          <Focusable key={t.id} focusKey={`${focusKey}-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-chip-${t.id}`} label={`${t.label}${t.blurb ? `, ${t.blurb}` : ''}`}>
+          <Focusable key={t.id} focusKey={`${focusKey}-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} to={`/theme/${t.id}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-chip-${t.id}`} label={`${t.label}${t.blurb ? `, ${t.blurb}` : ''}`}>
             {t.label}
           </Focusable>
         ))}
@@ -366,7 +366,7 @@ export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
         <FocusSection focusKey="TS-SEASON" className="row" row testId="theme-season">
           <div className="row-head">
             <h2 className="row-title">{season.theme.label} <span className="count">in season</span></h2>
-            <Focusable focusKey="TS-SEASON-all" className="btn btn-pill row-seeall" onEnter={() => nav(`/theme/${season.theme.id}`)} testId="theme-season-all" label={`${season.theme.label}, see all`}>See all <span aria-hidden="true">›</span></Focusable>
+            <Focusable focusKey="TS-SEASON-all" className="btn btn-pill row-seeall" to={`/theme/${season.theme.id}`} onEnter={() => nav(`/theme/${season.theme.id}`)} testId="theme-season-all" label={`${season.theme.label}, see all`}>See all <span aria-hidden="true">›</span></Focusable>
           </div>
           <div className="row-track">
             {season.items.map((t, i) => (
@@ -386,7 +386,7 @@ export function ThemeShelves({ onSettled }: { onSettled?: () => void } = {}) {
       {active && (
         <FocusSection key={active.id} focusKey={`TS-${active.id}`} className="sm-grid" testId={`theme-group-${active.id}`}>
           {active.themes.map((t) => (
-            <Focusable key={t.id} focusKey={`TS-${active.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
+            <Focusable key={t.id} focusKey={`TS-${active.id}-${t.id}`} className={`sm-tile${t.inSeason ? ' season' : ''}`} to={`/theme/${t.id}`} onEnter={() => nav(`/theme/${t.id}`)} testId={`theme-tile-${t.id}`} label={`${t.label}${t.blurb ? `. ${t.blurb}` : ''}`}>
               <span className="sm-tile-name">{t.label}</span>
             </Focusable>
           ))}
