@@ -221,8 +221,12 @@ for (const ids of [['notifications', 'playback', 'appearance', 'family'], ['inst
     await signIn(page);
     const key = () => page.evaluate(() => document.querySelector('.is-focused')?.getAttribute('data-fk') ?? '');
     const press = async (k: string) => {
+      const from = await key();
+      const to = await page.evaluate((d) => window.__evsiuNav.nextFocusKey(window.__evsiuNav.getCurrentFocusKey()!, d as 'left'), k.replace('Arrow', '').toLowerCase());
       await page.keyboard.press(k);
       await page.waitForTimeout(130);
+      // a slow machine moves later than that: read too early, every press after it was judged by the step before (WebKit in CI, 27 Dec 2026)
+      if (to && to !== from) await expect.poll(key, { timeout: 5_000, intervals: [30] }).not.toBe(from).catch(() => undefined);
       return key();
     };
     for (const id of ids) {
