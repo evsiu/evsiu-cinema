@@ -77,8 +77,7 @@ body .sx2::before, body .sx2 .f1h::before, body .sx2.sports-page::before, body .
 :root:not(.glass-lite) [data-gl-nested]:not(.btn-primary):not(.is-focused):not(:focus-visible):not(.on) { background-color: rgba(255, 255, 255, 0.07) !important; }
 :root[data-theme='day']:not(.glass-lite) [data-gl-nested]:not(.btn-primary):not(.is-focused):not(:focus-visible):not(.on) { background-color: rgba(255, 255, 255, 0.5) !important; }
 /* labels on clear glass bars: a vibrant near-white (Apple's secondary label on glass), not the page's warm grey, which vanished over a bright sky */
-:root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible) { color: rgba(255, 255, 255, 0.84); }
-:root:not([data-theme='day']) :is(.tabbar, .phonebar) .tab:not(.active):not(.is-focused):not(:focus-visible):hover { color: #fff; }
+:root:not([data-theme='day']) :is(.tabbar .tab, .phonetab):not(.active):not(.is-focused):not(:focus-visible) { color: rgba(255, 255, 255, 0.94); }
 
 /* Play / Resume / Watch: the same CLEAR Liquid Glass as the round buttons beside it (Edison, 10 Dec: "give the play button the liquid glass effects
    everywhere"). It used to be a dark smoked pill (55 % navy) on the web and an opaque grey plate on TVs, the one button on the page that was not glass.

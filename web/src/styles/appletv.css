@@ -211,8 +211,7 @@ html.glass-lite .page:not(.sx2) .btn:not(.btn-primary):not(.btn-capsule) {
   color: var(--ink);
   box-shadow: var(--atv-top-light), 0 6px 18px -8px rgba(var(--atv-tint), 0.55);
 }
-:root[data-theme='day'] .tab.active { background: var(--atv-plate-hi); color: var(--ink); }
-.tab.active:hover { color: var(--ink); }
+:root[data-theme='day'] .tab.active { background: var(--atv-plate-hi); }
 html.kbd .tab.is-focused, .tab:focus-visible {
   background: var(--atv-plate-hi);
   color: var(--ink);

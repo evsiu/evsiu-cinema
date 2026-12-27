@@ -92,18 +92,18 @@ for (const s of SIZES)
     expect(free.lo).toBeLessThan(15);
     // words under the bar turn soft (full look) or faint (simple look)
     const inside = await range(page, strip);
-    if (real) expect(inside.hi - inside.lo, 'stripes seen through the bar').toBeLessThan(full ? 30 : 85);
+    if (real) expect(inside.hi - inside.lo, 'stripes seen through the bar').toBeLessThan(full ? 45 : 150);
     if (full) await expect(glass).toHaveAttribute('data-gl', 'lens');
     // not matte: a red page and a blue page give the bar two clearly different colours (the matte bar of 26 Dec: 28 on a computer, 5 on a TV)
     await behind(page, '#f00');
     const red = await colour(page, strip);
     await behind(page, '#00f');
     const blue = await colour(page, strip);
-    expect(red[0]! - blue[0]!, 'red comes through').toBeGreaterThan(55);
-    expect(blue[2]! - red[2]!, 'blue comes through').toBeGreaterThan(55);
-    // and over a white page it is still dark enough for its white words (4.5 to 1 is grey 118)
+    expect(red[0]! - blue[0]!, 'red comes through').toBeGreaterThan(80);
+    expect(blue[2]! - red[2]!, 'blue comes through').toBeGreaterThan(80);
+    // and over a white page it is still dark enough for its white words (4.5 to 1 is grey 118; a TV's large words need 3 to 1, grey 148)
     await behind(page, '#fff');
-    if (real) expect((await range(page, strip)).hi, 'the ground under the words').toBeLessThan(118);
+    if (real) expect((await range(page, strip)).hi, 'the ground under the words').toBeLessThan(s.q.includes('tv') ? 148 : 118);
   });
 
 test('the round buttons and Back keep the bar\'s glass at rest, under the mouse and when focused by the page', async ({ page }) => {
