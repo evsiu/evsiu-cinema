@@ -22,6 +22,7 @@ import { fetchPluto, fetchXumo, mergePluto, xumoXmltv, mergeRows, plutoUrl, plut
 import { isPrivateHost } from './livehls';
 import { ChannelNumbers } from './numbering';
 import { eastFirst, nameLocalNews, otherCoast, wrongGuide } from './truenames';
+import { RETRY_WAITS_MS, SourceCopies, withRetry } from './sourcecopy';
 import { favKey } from '../../../shared/channel-health';
 
 export interface IptvConfig {
@@ -46,6 +47,8 @@ export interface IptvConfig {
   /** which re-streams stay in the lineup: 'espn' (default: ESPN's channels + the pinned live CNN) or 'all' (IPTV_RESTREAMS=all). Every one
    * of them plays only through the VPN (vpnOnly + the play gate), and Jellyfin reaches them only through /iptv/rs (jellyfinPlaylist) */
   restreams?: 'espn' | 'all';
+  /** pauses before a failed list is asked again (sourcecopy.ts); unset = asked once */
+  retryWaitsMs?: readonly number[];
 }
 
 const FREE_TV = 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8';
@@ -149,6 +152,7 @@ export function iptvConfigFromEnv(env: NodeJS.ProcessEnv, port: number): IptvCon
     refreshHours: Math.max(1, Number(env.IPTV_REFRESH_HOURS ?? 24)),
     probe: env.IPTV_PROBE !== 'off',
     restreams: /^all$/i.test((env.IPTV_RESTREAMS ?? '').trim()) ? 'all' : 'espn',
+    retryWaitsMs: RETRY_WAITS_MS,
   };
 }
 
@@ -506,7 +510,10 @@ export class IptvOrg {
   }
   /** the lasting channel -> number book (numbering.ts), kept beside the playlist */
   private numbers: ChannelNumbers;
+  /** the last good answer of each channel list, for a sweep that finds the list down */
+  private copies: SourceCopies;
   constructor(private cfg: IptvConfig, private dir: string, private secret: string | Buffer, private fetchImpl: Fetch = fetch, private base = 'https://iptv-org.github.io/api', private log: (m: string) => void = () => undefined, private lan: Fetch = fetchImpl) {
+    this.copies = new SourceCopies(dir, cfg.retryWaitsMs ?? [], log);
     this.numbers = new ChannelNumbers(join(dir, 'channel-numbers.json'), log);
     this.history = new LiveHistory({
       read: () => { try { return readFileSync(join(dir, 'live-history.json'), 'utf8'); } catch { return undefined; } },
@@ -805,7 +812,7 @@ export class IptvOrg {
       const merger = new GuideMerger(this.refs());
       let got = 0;
       // one feed at a time: each is tens of MB of XML and only the matched part is kept
-      for (const u of this.cfg.epgUrls) { try { merger.add(await fetchGuide(u, this.fetchImpl)); got++; } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
+      for (const u of this.cfg.epgUrls) { try { merger.add(await withRetry(() => fetchGuide(u, this.fetchImpl), this.cfg.retryWaitsMs ?? [])); got++; } catch (e) { this.log(`iptv: guide ${u}: ${(e as Error).message}`); } }
       // Pluto's own schedule last: a channel another feed already matched keeps that feed, Pluto's channels get Pluto's
       if (this.cfg.pluto) { try { merger.add(plutoXmltv(await fetchPluto(this.fetchImpl, 30))); got++; } catch (e) { this.log(`iptv: Pluto TV guide: ${(e as Error).message}`); } }
       try { merger.add(await xumoXmltv(this.fetchImpl)); got++; } catch (e) { this.log(`iptv: Xumo guide: ${(e as Error).message}`); }
@@ -961,21 +968,29 @@ export class IptvOrg {
   private async doRefresh(): Promise<IptvStatus> {
     if (!this.cfg.enabled) return this.st;
     try {
-      const [channels, streams, feeds, logos] = await Promise.all([this.json<IptvChannelRow[]>('channels'), this.json<IptvStreamRow[]>('streams'), this.json<IptvFeedRow[]>('feeds').catch(() => [] as IptvFeedRow[]), this.json<IptvLogoRow[]>('logos').catch(() => [] as IptvLogoRow[])]);
+      const [channels, streams, feeds, logos] = await Promise.all([
+        // (without these two the sweep stops and the whole lineup stays as it was, so they need no copy)
+        withRetry(() => this.json<IptvChannelRow[]>('channels'), this.cfg.retryWaitsMs ?? []),
+        withRetry(() => this.json<IptvStreamRow[]>('streams'), this.cfg.retryWaitsMs ?? []),
+        this.copies.rows('iptv-org feeds', () => this.json<IptvFeedRow[]>('feeds')).catch(() => [] as IptvFeedRow[]),
+        this.copies.rows('iptv-org logos', () => this.json<IptvLogoRow[]>('logos')).catch(() => [] as IptvLogoRow[]),
+      ]);
       setRebroadcastHosts(rebroadcastHosts(streams));
       // probe a wider pool than we publish, so dead links don't leave holes
       this.hostHdrs = new Map();
       let pool = selectChannels(channels, streams, feeds, logos, { ...this.cfg, maxChannels: this.cfg.maxChannels * 2 }, this.hostHdrs);
       for (const u of this.cfg.extraPlaylists) {
         try {
-          const r = await this.fetchImpl(u, { signal: AbortSignal.timeout(60_000) });
-          if (r.ok) pool = mergeExtra(pool, parseM3u(await r.text()), this.cfg);
-          else this.log(`iptv: extra playlist ${u}: HTTP ${r.status}`);
+          pool = mergeExtra(pool, await this.copies.rows(`extra playlist ${u}`, async () => {
+            const r = await this.fetchImpl(u, { signal: AbortSignal.timeout(60_000) });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return parseM3u(await r.text());
+          }), this.cfg);
         } catch (e) { this.log(`iptv: extra playlist ${u}: ${(e as Error).message}`); }
       }
       if (this.cfg.pluto) {
         try {
-          const m = mergePluto(pool, await fetchPluto(this.fetchImpl), (id) => plutoUrl(this.cfg.selfUrl, id, this.key()), norm, (r) => r as IptvEntry);
+          const m = mergePluto(pool, await this.copies.rows('Pluto TV list', () => fetchPluto(this.fetchImpl)), (id) => plutoUrl(this.cfg.selfUrl, id, this.key()), norm, (r) => r as IptvEntry);
           pool = m.pool;
           this.log(`iptv: Pluto TV: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
         } catch (e) { this.log(`iptv: Pluto TV list: ${(e as Error).message}`); }
@@ -983,9 +998,12 @@ export class IptvOrg {
       if (this.cfg.pluto) {
         // Samsung TV Plus (same switch: the big free services' own lineups)
         try {
-          const r = await this.fetchImpl(SAMSUNG_INDEX, { signal: AbortSignal.timeout(60_000) });
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          const m = mergeRows(pool, samsungRows((await r.json()) as SamsungIndex) as IptvEntry[], norm);
+          const rows = await this.copies.rows('Samsung TV Plus list', async () => {
+            const r = await this.fetchImpl(SAMSUNG_INDEX, { signal: AbortSignal.timeout(60_000) });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return samsungRows((await r.json()) as SamsungIndex) as IptvEntry[];
+          });
+          const m = mergeRows(pool, rows, norm);
           pool = m.pool;
           this.log(`iptv: Samsung TV Plus: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
         } catch (e) { this.log(`iptv: Samsung TV Plus list: ${(e as Error).message}`); }
@@ -993,7 +1011,7 @@ export class IptvOrg {
       if (this.cfg.pluto) {
         // Xumo Play (same switch)
         try {
-          const m = mergeRows(pool, (await fetchXumo(this.fetchImpl)) as IptvEntry[], norm);
+          const m = mergeRows(pool, (await this.copies.rows('Xumo list', () => fetchXumo(this.fetchImpl))) as IptvEntry[], norm);
           pool = m.pool;
           this.log(`iptv: Xumo: ${m.added} channels added, ${m.joined} joined as another stream of a channel we had`);
         } catch (e) { this.log(`iptv: Xumo list: ${(e as Error).message}`); }
