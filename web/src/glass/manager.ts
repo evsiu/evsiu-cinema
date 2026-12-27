@@ -14,7 +14,9 @@
 import { detectTier, dispUrl, specUrl, toneTable, type GlassTier } from './lens';
 
 const GROUPS: string[] = [
-  // (the top bar, the phone bar and Back are not here: they look the same on every device, styles/top-bar.css)
+  // the top bar with its round buttons, Back and the phone's bar first: on screen all the time, so they never lose their lens to what scrolls by or pops up
+  // (they flipped between the clear lens and the frosted look when they did). Their tint, blur and dimming: styles/top-bar.css
+  '.tabbar, .phonebar, .route-back, .tabbar-wrap .icon-btn',
   // overlays: sheets, menus, modals, toasts
   // (.about-sheet is the CONTENT of the About modal, not a surface: listing it drew a second panel inside the sheet whose rim cut across the tagline)
   '.modal, .actions-menu, .season-menu, .top-search-sheet, .reauth-sheet, .program-sheet, .guide-peek, .toast, .tmenu, .ta-pop',
@@ -248,7 +250,6 @@ function schedule(r: Rec, soon: boolean) {
 }
 
 function attach(el: HTMLElement) {
-  if (el.closest('.tabbar-wrap')) return; // the top bar's round buttons wear the bar's own glass (styles/top-bar.css)
   if (recs.has(el)) return;
   const r: Rec = { el, prio: priorityOf(el), W: 0, H: 0, R: 0, B: 0, key: '', vis: true, nested: false, timer: 0, mode: '', id: '' };
   recs.set(el, r);
