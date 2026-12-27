@@ -76,7 +76,14 @@ export function transientPollError(status: number | undefined): boolean {
  */
 export const nextLookMs = (o: { heldMs: number; changed: boolean; interval: number }): number => (o.heldMs >= 1000 ? 50 : o.changed ? 250 : o.interval);
 
-export const pollBackoffMs = (n: number): number => Math.min(30_000, 2000 * 2 ** Math.max(0, n - 1));
+/** after the n-th error in a row; one without a status is a broken line, and the film may be ready by the time it is back: asked again soon */
+export const pollBackoffMs = (n: number, status?: number): number => Math.min(status ? 30_000 : 5000, 2000 * 2 ** Math.max(0, n - 1));
+
+/**
+ * How long a question may stay unanswered. The server holds one for 3 s at most, so much more than that means the answer was lost on the way
+ * (a phone that changed networks): the question is asked again. Each loss doubles the patience, for a server that really is that slow.
+ */
+export const lostAfterMs = (losses: number): number => Math.min(60_000, 9000 * 2 ** losses);
 
 /**
  * Title page refresh while the title itself is being fetched (audit fix): only `requested` / `preparing` are "in

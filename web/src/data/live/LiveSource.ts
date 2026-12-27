@@ -39,7 +39,7 @@ import { PARTIAL } from '../pages';
 import { currentCaps, webEngineCaps } from '../../quality/detect';
 import { hasNativePlayer, nativeFeatures, shareNativeSession } from '../../native/bridge';
 import { CAST_CAPS } from '../../player/castCaps';
-import { nextLookMs, pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
+import { lostAfterMs, nextLookMs, pollBackoffMs, transientPollError, DEFAULT_BUDGET } from '../../../../shared/prepare-budget';
 import { continuePrewarmTargets } from '../../../../shared/prewarm';
 import { applyStreamingQuality } from '../../../../shared/quality/caps';
 import { dropSubtitlePicks, effectivePrefs, rememberOriginal, requestAudioLang, yourLanguage } from '../../../../shared/title-prefs';
@@ -813,28 +813,41 @@ export class LiveSource implements CinemaSource {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let interval = 2000;
     let errors = 0;
+    let losses = 0;
     let last: PrepareEvent | null = null;
+    /** the question under way: when it was asked, and how to give up on it */
+    let asked: { at: number; drop: () => void } | null = null;
     const emit = (e: PrepareEvent) => {
       last = e;
       onEvent(e);
     };
     const poll = async () => {
       if (stopped) return;
+      timer = undefined;
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let lost = false;
+      const mine = { at: Date.now(), drop: () => ((lost = true), ctl?.abort()) };
+      asked = mine;
+      const patience = setTimeout(() => (losses++, mine.drop()), lostAfterMs(losses));
       try {
         // round 9: an episode Get is polled per episode (searching → library → ready)
         // long-poll: the server holds the answer up to 3 s until an arr event / import wakes it (an old server just answers at once)
         const t0 = Date.now();
-        const s = await this.call<StatusResponse>(API.status(title.id), { query: { heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined } });
+        const s = await this.call<StatusResponse>(API.status(title.id), { query: { heal: 1, episode: opts.episodeId?.startsWith('tmdbep-') ? opts.episodeId : undefined, wait: 3, sig: last ? statusSig(last) : undefined }, ...(ctl ? { signal: ctl.signal } : {}) });
         if (stopped) return;
-        errors = 0;
+        errors = losses = 0;
         const changed = !last || statusSig(last) !== statusSig(s.event);
         emit(s.event);
-        if (s.event.step === 'ready' || s.event.step === 'failed') return;
+        if (s.event.step === 'ready' || s.event.step === 'failed') return unwake();
         const next = nextLookMs({ heldMs: Date.now() - t0, changed, interval: (interval = changed ? 2000 : Math.min(4000, interval * 1.15)) });
         timer = setTimeout(poll, next);
         return;
       } catch (e) {
         if (stopped) return;
+        if (lost) {
+          timer = setTimeout(poll, 0);
+          return;
+        }
         const status = (e as HttpError).status;
         if (!transientPollError(status) || ++errors >= DEFAULT_BUDGET.maxPollErrors) {
           emit({ step: 'failed', progress: 0, message: errors >= DEFAULT_BUDGET.maxPollErrors ? 'Lost contact with the server while preparing. It keeps going — try again in a minute.' : (e as Error).message });
@@ -842,10 +855,29 @@ export class LiveSource implements CinemaSource {
         }
         // keep showing where it was, say that we're reconnecting (the NAS keeps working meanwhile)
         if (last) onEvent({ ...last, message: `${last.message} · reconnecting to the server…` });
-        timer = setTimeout(poll, pollBackoffMs(errors));
+        timer = setTimeout(poll, pollBackoffMs(errors, status));
         return;
+      } finally {
+        clearTimeout(patience);
+        if (asked === mine) asked = null;
       }
     };
+    // the phone is back on a network, or the app is on screen again: ask now, not when a wait from before runs out
+    const wake = () => {
+      if (stopped || document.visibilityState === 'hidden') return;
+      if (asked) {
+        if (Date.now() - asked.at > 4000) asked.drop();
+      } else if (timer) {
+        clearTimeout(timer);
+        void poll();
+      }
+    };
+    const unwake = () => {
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
+    };
+    window.addEventListener('online', wake);
+    document.addEventListener('visibilitychange', wake);
     (async () => {
       try {
         const epGet = !!opts.episodeId?.startsWith('tmdbep-');
@@ -868,6 +900,8 @@ export class LiveSource implements CinemaSource {
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      unwake();
+      asked?.drop();
     };
   }
 

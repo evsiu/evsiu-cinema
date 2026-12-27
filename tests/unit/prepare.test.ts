@@ -122,7 +122,9 @@ describe('time budget', () => {
   it('poll errors: network/408/429/5xx are transient; 4xx answers are not; backoff 2 → 30 s', () => {
     expect([undefined, 0, 408, 429, 500, 502, 503].every(transientPollError)).toBe(true);
     expect([400, 401, 403, 404].some(transientPollError)).toBe(false);
-    expect([1, 2, 3, 4, 5, 6].map(pollBackoffMs)).toEqual([2000, 4000, 8000, 16000, 30000, 30000]);
+    expect([1, 2, 3, 4, 5, 6].map((n) => pollBackoffMs(n, 503))).toEqual([2000, 4000, 8000, 16000, 30000, 30000]);
+    // no status = the line broke: it may be back any second
+    expect([1, 2, 3, 6].map((n) => pollBackoffMs(n))).toEqual([2000, 4000, 5000, 5000]);
   });
 });
 
