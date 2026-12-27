@@ -44,6 +44,9 @@ const ALSO: Record<string, string[]> = { 'fs 1': ['fox sports 1'], 'fs 2': ['fox
 const SAME = new Set(['the', 'tv', 'network', 'us', 'usa', 'east', 'west']);
 /** a local station of these is named with its number ("FOX 10", "ABC15"); on the antenna that is the network itself, on a free list it is the station's news stream */
 const LOCAL = /^(?:abc|cbs|fox|nbc|the cw)$/;
+/** off the antenna these names are the leagues' own free channels (old games and shows), not the paid channel a game is on (seen 26 Dec 2026: NBA TV
+ *  showed an old Clippers game during Suns at Mavericks) */
+const FREE_TWIN = /^(?:nba tv|nhl network)$/;
 
 /**
  * how well a channel's name says it IS this network: 0 exact, 1+ the harmless words left over, undefined when it is another channel. "FOX"
@@ -51,7 +54,7 @@ const LOCAL = /^(?:abc|cbs|fox|nbc|the cw)$/;
  */
 export function networkFit(net: string, channel: { name: string; source?: string }): number | undefined {
   const full = parts(networkName(net)).words.join(' ');
-  if (full.length < 2) return undefined;
+  if (full.length < 2 || (FREE_TWIN.test(full) && !!channel.source && channel.source !== 'antenna')) return undefined;
   const { words: ch, joined } = parts(channel.name);
   let best: number | undefined;
   for (const want of [full, ...(ALSO[full] ?? [])]) {
