@@ -19,6 +19,8 @@ class PlayReport(private val openedAtMs: Long) {
     var bareSink = false
     /** the plug the box sends sound to, when it says (BoxSoundPlug.kt) */
     var soundPlug: String? = null
+    /** the box's own HDMI sound settings, when it says (BoxSoundSettings.kt) */
+    var boxSound: String? = null
     var dvDecoderBlocked = false
     var firstFrameMs: Long? = null
     var rebuffers = 0
@@ -58,6 +60,7 @@ class PlayReport(private val openedAtMs: Long) {
         "passthrough" to passthrough,
         "bareSink" to bareSink,
         "soundPlug" to soundPlug,
+        "boxSound" to boxSound,
         "dvDecoderBlocked" to dvDecoderBlocked,
         "firstFrameMs" to firstFrameMs,
         "watchedSec" to (positionMs / 1000).coerceAtLeast(0),
