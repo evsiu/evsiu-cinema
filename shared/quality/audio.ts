@@ -97,7 +97,9 @@ const AUDIO_LABEL: Record<AudioFormat, string> = {
  * without Atmos plays as its 5.1/7.1 bed.
  */
 export function deviceHandles(caps: MediaCaps, f: AudioFormat, channels = 6): { mode: 'bitstream' | 'decode'; as: AudioFormat } | null {
-  const a = caps.audio;
+  const a = caps.handheld ? { ...caps.audio, ac3: false, eac3: false } : caps.audio; // iPhone, iPad: stereo AAC from the server (profile.ts)
+  // an LG opens the file in its own player, which takes neither FLAC nor Opus (profile.ts tvFile); with a Dolby copy in the file, that one plays as it is
+  const lgFile = !!caps.tvEngine && (a.ac3 || a.eac3);
   const how = (ok: boolean, as: AudioFormat = f) => (ok ? { mode: caps.passthrough || caps.losslessBitstream ? ('bitstream' as const) : ('decode' as const), as } : null);
   switch (f) {
     case 'truehd-atmos':
@@ -122,11 +124,11 @@ export function deviceHandles(caps: MediaCaps, f: AudioFormat, channels = 6): { 
     case 'ac3':
       return a.ac3 ? how(true) : null;
     case 'flac':
-      return a.flac && channels <= Math.max(2, a.maxChannels) ? { mode: 'decode', as: 'flac' } : null;
+      return a.flac && !lgFile && channels <= Math.max(2, a.maxChannels) ? { mode: 'decode', as: 'flac' } : null;
     case 'lpcm':
       return a.lpcm && channels <= Math.max(2, a.maxChannels) ? { mode: 'decode', as: 'lpcm' } : null;
     case 'opus':
-      return a.opus ? { mode: 'decode', as: 'opus' } : null;
+      return a.opus && !lgFile ? { mode: 'decode', as: 'opus' } : null;
     case 'aac':
       return a.aac ? { mode: 'decode', as: 'aac' } : null;
     case 'mp3':
@@ -197,8 +199,8 @@ export function pickAudioTrack(tracks: AudioTrackInfo[], caps: MediaCaps, o: { l
   // 3. nothing plays as is: the best source for Jellyfin's conversion (lossless/object first, then channels)
   const conv = scored.sort((a, b) => AUDIO_RANK[b.f] * 100 + Math.min(16, b.t.channels) - (AUDIO_RANK[a.f] * 100 + Math.min(16, a.t.channels)) || a.t.index - b.t.index)[0];
   // (the same choice as profile.ts transcodeAudioTarget)
-  const to: AudioFormat = caps.audio.eac3 ? 'eac3' : caps.audio.ac3 && caps.passthrough ? 'ac3' : 'aac';
-  return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to !== 'aac' ? '5.1' : caps.audio.maxChannels >= 6 ? '5.1' : 'stereo'}` };
+  const to: AudioFormat = caps.handheld ? 'aac' : caps.audio.eac3 ? 'eac3' : caps.audio.ac3 && caps.passthrough ? 'ac3' : 'aac';
+  return { index: conv.t.index, format: conv.f, heard: to, mode: 'convert', reason: `${AUDIO_LABEL[conv.f]} isn't playable here, so Jellyfin converts it to ${AUDIO_LABEL[to]} ${to !== 'aac' ? '5.1' : caps.audio.maxChannels >= 6 && !caps.handheld ? '5.1' : 'stereo'}` };
 }
 
 /**
