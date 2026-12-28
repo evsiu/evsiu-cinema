@@ -62,6 +62,8 @@ test('an episode with a doubtful date plays from its tile; one that is not out d
 test('the waiting screen of a film that is not out says the day once and asks nobody to watch steps that are not running', async ({ page }) => {
   const event = { step: 'requested', stage: 'not-released', message: 'Not released yet — Sep 28, 2031', progress: 0.1 };
   await open(page, (t) => t, FILM);
+  // answered here: a real request would stay on the shared fake server, and later tests (live.spec's Ashfall) would see its film arrive
+  await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: 'tmdb-movie-960005', availability: { state: 'preparing' }, event } }));
   await page.route('**/api/status/**', (r) => r.fulfill({ json: { titleId: 'x', availability: { state: 'preparing' }, event } }));
   await page.goto('/play/tmdb-movie-960005');
   await expect(page.getByTestId('prepare')).toHaveAttribute('data-verdict', 'not-released');
