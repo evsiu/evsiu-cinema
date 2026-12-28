@@ -550,7 +550,8 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
     previews = registerLive(app, cfg, catalog, imageCache, fetchImpl, new Signer(loadSecret(cfg.cacheDir)), deps.janitorArrs, egress, deps.alexaVerify, indexerFetch);
   } else {
     // the TV pairing needs no media server: it works in mock mode too (one shared caller: there are no sessions)
-    registerPairing(app, new TvPairing(), () => ({ owner: 'mock', guest: false }));
+    // (no sign-in here, so every screen is one owner, unless a test names its screens: a live server tells them apart by session)
+    registerPairing(app, new TvPairing(), (req) => ({ owner: String(req.headers['x-mock-screen'] ?? 'mock'), guest: false }));
     // (KLIPY_BASE: a stand-in KLIPY for the e2e tests; mock mode only)
     if (cfg.klipyKey) registerGifs(app, new PartyGifs({ key: cfg.klipyKey, fetch: fetchImpl, base: process.env.KLIPY_BASE, customerId: 'mock' }), () => undefined);
     app.setErrorHandler((err: Error, _req, reply) => reply.code(err instanceof HttpError ? err.status : 500).send({ error: err instanceof HttpError ? err.message : 'Something went wrong' }));

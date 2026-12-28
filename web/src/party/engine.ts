@@ -16,8 +16,8 @@ export interface PartyPlayer {
   title(): PartyTitle;
   /** play a touch faster / slower (1 = normal) to close a small drift without a jump; players without it are seeked */
   rate?(r: number): void;
-  /** a remote's stand-in (no picture of its own): it simply takes on what the screens say, exactly, every time */
-  follow?(pos: number, playing: boolean): void;
+  /** a remote's stand-in (no picture of its own): it simply takes on what the screens say, exactly, every time (the episode too) */
+  follow?(pos: number, playing: boolean, title: PartyTitle): void;
 }
 
 export interface SocketLike {
@@ -63,6 +63,10 @@ export type PartyEvent =
   /** another home moved the party to the next / previous episode */
   | { type: 'navigate'; title: PartyTitle }
   | { type: 'applied'; what: 'play' | 'pause' | 'seek'; by: string }
+  /** the party is on another episode now (picked here or in another home) */
+  | { type: 'title'; title: PartyTitle }
+  /** the relay turned this device away: the party has all the members it can take (this device is out of it) */
+  | { type: 'full' }
   /** the host ended the party for everyone (this device has left it) */
   | { type: 'ended'; by: string };
 
@@ -103,6 +107,7 @@ export class PartyEngine {
   /** the party's last jump of this player: where to, when, and how long this player takes to land one */
   private landing: { target: number; at: number } | null = null;
   private lead = 0;
+  private soughtAt = -Infinity;
   private waiting = new Map<string, number>();
   private waitTimer: unknown = null;
   private tickTimer: unknown = null;
@@ -119,6 +124,12 @@ export class PartyEngine {
   private agreed: { playing: boolean } = { playing: false };
   /** this device paused itself for a waiting member (not a user pause) */
   private heldForWait = false;
+  /** what the party is on (the invite's title, then every episode it moves to) */
+  private on: PartyTitle;
+  /** where the party was when it last said so (relay clock): a player that opens or gets ready later goes there */
+  private last: { pos: number; playing: boolean; ts: number; title: PartyTitle } | null = null;
+  /** this device has been in the party (a relay that is full now is a reconnection to wait for, not a refusal) */
+  private wasLive = false;
   private stopped = false;
   private chain: Promise<void> = Promise.resolve();
   /** outgoing messages are sealed one after another: sealing is async, and two in flight could reach the relay in the
@@ -142,6 +153,7 @@ export class PartyEngine {
     this.now = d.now ?? Date.now;
     this.setTimer = d.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = d.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
+    this.on = d.invite.t;
     this.members.set(d.me, { from: d.me, name: d.name, title: d.player.title(), ...(d.remote ? { remote: true } : {}) });
   }
 
@@ -282,6 +294,7 @@ export class PartyEngine {
         if (this.pongTimer) this.clearTimer(this.pongTimer);
         this.pongTimer = null;
         this.setStatus('live');
+        this.wasLive = true;
         if (this.pingTimer) this.clearTimer(this.pingTimer);
         this.pingTimer = this.setTimer(() => this.ping(), 25_000);
         await this.send(this.helloMsg(true));
@@ -300,6 +313,11 @@ export class PartyEngine {
         this.prune();
         return;
       case 'err':
+        // no room: say so and stop, instead of knocking again and again behind a "reconnecting" that never ends
+        if (f.c === 'full' && !this.wasLive) {
+          this.emit({ type: 'full' });
+          this.stop();
+        }
         return;
       case 'm': {
         if (f.s <= this.lastRelayS) return; // the relay's order only moves forward
@@ -446,6 +464,7 @@ export class PartyEngine {
         this.waiting.set(e.from, this.now());
         if (this.d.player.playing()) {
           this.heldForWait = true;
+          this.agreed = { playing: true }; // (it was playing, whoever started it: it goes on once they are ready)
           this.d.player.pause();
         }
         this.emitWaiting();
@@ -507,7 +526,16 @@ export class PartyEngine {
     if (!s.ctl && s.b !== undefined && s.b < this.ctlS) return;
     if (s.ctl) this.ctlS = Math.max(this.ctlS, relayS);
     const mine = this.d.player.title();
-    if (!sameTitle(mine, s.title)) {
+    // a phone remote that has not heard of the episode the party is on: its button still counts, its spot and episode do not
+    // (they took everyone back to the episode before)
+    if (!isMe && this.members.get(from)?.remote && sameShow(mine, s.title) && !sameTitle(mine, s.title)) {
+      if (!s.ctl || (s.act !== 'play' && s.act !== 'pause')) return;
+      s = { ...s, title: mine, pos: this.d.player.pos() };
+      ts = this.relayNow();
+    }
+    // a remote plays nothing, so it has nothing to load: it is on whatever episode the screens are on
+    const remoteMoves = !!this.d.player.follow && !isMe && sameShow(mine, s.title) && (s.ctl || from === this.controller);
+    if (!sameTitle(mine, s.title) && !remoteMoves) {
       // another episode of the same show, from a press or from the one keeping time (a newcomer whose link was for an
       // earlier episode, the party having moved on since): followed, but never another title, and not too often (each
       // move can make this home's server load an episode: a peer must not be able to make it load a whole series)
@@ -515,6 +543,8 @@ export class PartyEngine {
       if (!isMe && fromCtl && sameShow(mine, s.title) && this.now() - this.lastEpisodeMove > PARTY.episodeEveryMs) {
         this.lastEpisodeMove = this.now();
         this.controller = from;
+        this.moved(s.title);
+        this.last = { pos: s.pos, playing: s.playing, ts, title: s.title };
         this.emit({ type: 'navigate', title: s.title });
       }
       return;
@@ -533,6 +563,8 @@ export class PartyEngine {
       else return;
     }
     if (s.ctl) this.agreed = { playing: s.playing };
+    this.moved(s.title);
+    if (s.ctl || !isMe) this.last = { pos: s.pos, playing: s.playing, ts, title: s.title };
     // (our own message too: if someone else's control came just before it in the relay's order, ours is the one that
     // stands, and this device has to come back to it)
     if (isMe && !s.ctl) return this.scheduleTick();
@@ -542,7 +574,7 @@ export class PartyEngine {
     const p = this.d.player;
     if (p.follow) {
       // a remote: what a screen says is the truth (its own presses show at once, then are confirmed or put right by the screens)
-      if (!isMe) p.follow(target, s.playing);
+      if (!isMe) p.follow(target, s.playing, s.title);
       if (s.ctl && !isMe) this.emit({ type: 'applied', what: s.act ?? (!s.playing ? 'pause' : 'play'), by: this.displayName(from) });
       return;
     }
@@ -552,8 +584,8 @@ export class PartyEngine {
       this.setRate(1);
       // (paused, the spot is exact: everyone shows the same frame; playing, a little lag is allowed and closed by the ticks)
       if (Math.abs(drift) > (s.playing ? PARTY.driftSec : PARTY.pausedSec)) this.jump(target, s.playing);
-    } else if (!this.landed() || this.selfStalled) {
-      // still landing the last jump (or waiting for its own picture): left alone
+    } else if (!this.landed() || this.selfStalled || (!p.playing() && this.now() - this.soughtAt < PARTY.landMaxMs)) {
+      // still landing the last jump, or loading its first picture (another jump would start that over): left alone
     } else {
       // the time-keeper's tick while playing: a small drift is closed gently (a touch faster or slower) where the player
       // can, a large one (or on players that can't) with a jump. A player that just jumped is left to land first, or a
@@ -567,11 +599,51 @@ export class PartyEngine {
       } else this.setRate(1);
     }
     if (s.playing && !p.playing() && !this.waiting.size) p.play();
-    if (!s.playing && p.playing()) p.pause();
+    // (told even when it isn't playing yet: a player still loading must not start by itself into a paused party)
+    if (!s.playing) p.pause();
     if (!s.playing) this.heldForWait = false;
     if (s.ctl && !isMe) this.emit({ type: 'applied', what: s.act ?? (!s.playing ? 'pause' : 'play'), by: this.displayName(from) });
     if (s.ctl && !isMe) this.confirm();
     this.scheduleTick();
+  }
+  /** the party is on this episode now: of the same show only (or the first word of which episode it is, when the party was
+   *  started before its title's details were in) */
+  private moved(t: PartyTitle) {
+    if (sameTitle(this.on, t) || !(sameShow(this.on, t) || (this.on.kind !== t.kind && t.kind === 'show' && this.on.id === t.id))) return;
+    this.on = t;
+    this.emit({ type: 'title', title: t });
+  }
+  /** a play or pause seen on this player is news for the party: not when the party is already there. A film that starts by
+   *  itself once it has loaded (someone joining late, a new stream after a long pause or a quality change) is only catching
+   *  up; sent as a press, it pulled everyone to its own spot */
+  isNews(playing: boolean): boolean {
+    if (this.alone) return true;
+    return this.last ? this.last.playing !== playing : this.controller === this.d.me;
+  }
+  /** this player has just opened, or its film is ready now: to where the party is (what it was told before that was lost) */
+  catchUp(): void {
+    const l = this.last;
+    const p = this.d.player;
+    if (!l || this.stopped || p.follow || this.controller === this.d.me || !sameTitle(p.title(), l.title)) return;
+    const target = l.pos + (l.playing ? Math.max(0, (this.relayNow() - l.ts) / 1000) : 0);
+    // (its picture is here now: the time that took is what the next jump has to allow for)
+    if (this.landing && p.playing()) this.lead = Math.min(PARTY.leadMaxSec, Math.max(0, (this.now() - this.landing.at) / 1000 - Math.max(0, p.pos() - this.landing.target)));
+    if (Math.abs(target - p.pos()) > (l.playing ? PARTY.driftSec : PARTY.pausedSec)) this.jump(target, l.playing);
+    if (!l.playing) p.pause();
+    else if (!p.playing() && !this.waiting.size && !this.selfStalled) p.play();
+  }
+  /** others are here and one of them keeps the time: a player that opens now follows, it says nothing of its own start */
+  get following(): boolean {
+    return this.controller !== this.d.me && !this.alone;
+  }
+  /** nobody else is here. Someone still being let in to another's party does not know yet, so is not (a film that started
+   *  before the connection was up was kept as a press, and sent to everyone once it was) */
+  private get alone(): boolean {
+    return this.members.size <= 1 && this.relayPeers.length <= 1 && (this.wasLive || !!this.d.host);
+  }
+  /** what the party is doing, as last heard (null: nothing heard, or this device keeps the time itself) */
+  wants(): boolean | null {
+    return this.last && this.controller !== this.d.me && !this.waiting.size ? this.last.playing : null;
   }
   /** someone else pressed: the one keeping time says, a moment later, what its picture really did (a remote's button and clock
    *  follow that, so they never show "playing" while the film stands still: a TV still loading, a lobby with no player yet) */
@@ -590,6 +662,7 @@ export class PartyEngine {
     const to = target + (ahead && playing ? this.lead : 0);
     // (a jump while paused has nothing to land: the spot is shown when play comes, and nothing can be learned from it)
     this.landing = ahead && playing ? { target: to, at: this.now() } : null;
+    this.soughtAt = this.now();
     this.d.player.seek(to);
   }
   /** the last jump has landed: the picture moves again (or it has been long enough). Learns how long landing takes */
@@ -600,7 +673,8 @@ export class PartyEngine {
     const waited = this.now() - l.at;
     const moved = p.pos() - l.target;
     if (waited < PARTY.settleMs && !(p.playing() && moved > 0.25)) return false;
-    if (p.playing() && moved < 0.25 && waited < PARTY.landMaxMs) return false;
+    // (not playing at all: still loading, on browsers that hold play back until there is a picture)
+    if (!(p.playing() && moved >= 0.25) && waited < PARTY.landMaxMs) return false;
     if (p.playing() && moved >= 0 && !this.nudging) {
       // it took `waited` to move `moved`: the rest was spent landing
       const lag = Math.max(0, waited / 1000 - moved);
@@ -651,21 +725,26 @@ export class PartyEngine {
       void this.stateNow(false).then(() => this.scheduleTick());
     }, PARTY.tickMs);
   }
-  private stateNow(ctl: boolean, playing = this.d.player.playing(), act?: 'play' | 'pause' | 'seek'): Promise<boolean> {
+  private stateNow(ctl: boolean, playing = this.d.player.playing() || this.heldForWait, act?: 'play' | 'pause' | 'seek'): Promise<boolean> {
     return this.send(() => ({ k: 'state', playing, pos: Math.max(0, this.d.player.pos()), title: this.d.player.title(), ctl, b: this.ctlS, ...(act ? { act } : {}) }));
   }
 
-  /** this device's player started or stopped by itself: the controller states it at once (and keeps ticking) */
+  /** this device's player started or stopped by itself: the controller states it at once (and keeps ticking). Holding for
+   *  someone whose picture ran dry is not a pause: said as one, it stopped that person's player too, for good */
   restate(): void {
-    if (this.stopped || this.controller !== this.d.me || this.selfStalled) return;
+    if (this.stopped || this.controller !== this.d.me || this.selfStalled || this.heldForWait) return;
     void this.stateNow(false).then(() => this.scheduleTick());
   }
 
   // ---------------------------------------------------------------- local actions (the user pressed something)
   private press(act: 'play' | 'pause' | 'seek', playing?: boolean) {
+    // the episode the party has just left is closing here: what its player still does is nobody's press
+    const t = this.d.player.title();
+    if (sameShow(this.on, t) && !sameTitle(this.on, t)) return;
     // a press is the party's newest word: this player stops being nudged, and keeps its own spot
     this.setRate(1);
     this.landing = null;
+    this.last = { pos: Math.max(0, this.d.player.pos()), playing: playing ?? this.d.player.playing(), ts: this.relayNow(), title: this.d.player.title() };
     void this.stateNow(true, playing, act).then((ok) => {
       if (!ok && !this.stopped) this.pending = { act, at: this.now() };
     });
@@ -694,10 +773,17 @@ export class PartyEngine {
     if (was && this.controller === this.d.me) void this.stateNow(false).then(() => this.scheduleTick());
     else this.scheduleTick();
   }
-  /** this home moved to another episode (Next episode / autoplay): the party follows */
+  /** a player opened here. On another episode than the party's (Next episode, autoplay): the party follows. Nothing is said when
+   *  the party is there already (this home is the one following), or when the player can't name its episode yet */
   localTitle(): void {
-    this.members.get(this.d.me)!.title = this.d.player.title();
-    void this.stateNow(true);
+    const t = this.d.player.title();
+    this.members.get(this.d.me)!.title = t;
+    if (this.d.player.follow || sameTitle(this.on, t)) return;
+    if (!sameShow(this.on, t)) return this.moved(t);
+    this.moved(t);
+    this.last = { pos: Math.max(0, this.d.player.pos()), playing: true, ts: this.relayNow(), title: t };
+    // (playing: it is about to; "paused" would hold the others on their first frame)
+    void this.stateNow(true, true);
   }
   async chat(text: string): Promise<'sent' | 'slow' | 'empty' | 'offline'> {
     const t = text.replace(/\s+/g, ' ').trim().slice(0, PARTY.chatMax);

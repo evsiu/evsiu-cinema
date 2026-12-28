@@ -146,7 +146,7 @@ async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[]; rem
   const net = new Net(clock);
   const room = newRoomId();
   const key = newRoomKey();
-  const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: MOVIE, h: 'Edison', x: clock.t + PARTY.inviteMs };
+  const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: o.titles?.[0] ?? MOVIE, h: 'Edison', x: clock.t + PARTY.inviteMs };
   const people: { player: FakePlayer; engine: PartyEngine; events: PartyEvent[] }[] = [];
   for (let i = 0; i < n; i++) {
     await o.before?.(i, people);
@@ -159,7 +159,21 @@ async function party(n: number, o: { titles?: PartyTitle[]; keys?: string[]; rem
     await settle();
   }
   await settle();
+  worlds.set(people, { net, key, room, invite });
   return { clock, net, people, invite };
+}
+const worlds = new WeakMap<object, { net: Net; key: string; room: string; invite: PartyInvite }>();
+/** one more person, later */
+async function join(clock: Clock, people: { player: FakePlayer; engine: PartyEngine; events: PartyEvent[] }[], name: string, on?: Net) {
+  const { net, key, room, invite } = worlds.get(people)!;
+  const player = new FakePlayer(clock, invite.t);
+  const events: PartyEvent[] = [];
+  const engine = new PartyEngine({ invite, name, me: newSenderId(), sealer: await Sealer.create(key, room), player, connect: (on ?? net).connect, now: clock.now, setTimer: clock.set, clearTimer: clock.clear, onEvent: (e) => events.push(e) });
+  engine.start();
+  await settle();
+  const p = { player, engine, events };
+  people.push(p);
+  return p;
 }
 const texts = (lines: ChatLine[]) => lines.map((l) => l.text);
 
@@ -505,6 +519,135 @@ describe('party engine', () => {
     a.engine.localTitle();
     await clock.advance(10);
     expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(2); // the same show, further on: followed
+  });
+
+  it('someone joining late follows: a film that starts by itself is not a press, and a paused party stays paused', async () => {
+    const { clock, people } = await party(1);
+    const host = people[0];
+    host.player.seek(1200);
+    host.player.play();
+    host.engine.localPlay();
+    // (started before the connection is up: nothing is known of the party yet, so it is no press either)
+    const early = new PartyEngine({ ...(people[0].engine as unknown as { d: ConstructorParameters<typeof PartyEngine>[0] }).d, me: newSenderId(), host: false, onEvent: () => undefined });
+    expect([early.following, early.isNews(true)]).toEqual([true, false]);
+    const late = await join(clock, people, 'Sam');
+    await clock.advance(100);
+    expect(late.engine.following).toBe(true);
+    // its film has only now loaded, at its own 0:00
+    late.player.seek(0);
+    expect(late.engine.isNews(true)).toBe(false);
+    late.engine.catchUp();
+    expect(Math.abs(late.player.pos() - host.player.pos())).toBeLessThan(1);
+    // a real press from it still counts, both ways
+    expect(late.engine.isNews(false)).toBe(true);
+    late.player.pause();
+    late.engine.localPause();
+    await clock.advance(50);
+    expect(host.player.playing()).toBe(false);
+    expect(late.engine.isNews(true)).toBe(true);
+    // someone else joins the paused party, and their film starts by itself: it is stopped on the same frame, nobody else moves
+    const third = await join(clock, people, 'Ana');
+    await clock.advance(100);
+    third.player.seek(0);
+    third.player.play();
+    third.engine.catchUp();
+    expect(third.player.playing()).toBe(false);
+    expect(Math.abs(third.player.pos() - host.player.pos())).toBeLessThan(1);
+    await clock.advance(5000);
+    expect(host.player.playing()).toBe(false);
+  });
+
+  it('the one keeping time can always pause, also when it has pressed nothing since the party began', async () => {
+    const { clock, people } = await party(1);
+    people[0].player.play(); // it was playing already when the party was started
+    await join(clock, people, 'Sam');
+    await clock.advance(100);
+    expect(people[0].engine.isNews(false)).toBe(true);
+  });
+
+  it('a newcomer whose picture runs dry holds a party nobody has pressed anything in, and everyone goes on after it', async () => {
+    const { clock, people } = await party(1);
+    const host = people[0];
+    host.player.play();
+    const late = await join(clock, people, 'Sam');
+    late.engine.catchUp();
+    await clock.advance(100);
+    expect(late.player.playing()).toBe(true);
+    late.engine.localStall();
+    await clock.advance(50);
+    expect(host.player.playing()).toBe(false);
+    host.engine.restate(); // (the browser tells of the pause it was just asked for)
+    await clock.advance(50);
+    expect(late.player.playing()).toBe(true); // held, not paused: its own player goes on by itself once it can
+    expect(late.engine.isNews(false)).toBe(true); // and a pause pressed now is one
+    late.engine.localReady();
+    await clock.advance(50);
+    expect(host.player.playing()).toBe(true);
+  });
+
+  it('a newcomer whose every jump takes longer to load than the time between two ticks still gets its picture', async () => {
+    // Safari on a slow line: a jump starts the loading over, and play waits for it. Sent on again with every tick, it never played
+    const { clock, people } = await party(1);
+    const host = people[0];
+    host.player.seek(600);
+    host.player.play();
+    host.engine.localPlay();
+    const late = await join(clock, people, 'Sam');
+    const p = late.player;
+    const [seek, play] = [p.seek.bind(p), p.play.bind(p)];
+    let wants = false;
+    let load = 0;
+    let first = true;
+    const start = () => (play(), first && ((first = false), late.engine.catchUp()));
+    p.play = () => void ((wants = true), load || start());
+    p.seek = (sec) => {
+      seek(sec);
+      p.pause();
+      clock.clear(load);
+      load = clock.set(() => ((load = 0), wants && start()), PARTY.tickMs + 1000);
+    };
+    p.seek(0);
+    p.play();
+    await clock.advance(45_000);
+    expect(p.playing()).toBe(true);
+    expect(Math.abs(p.pos() - host.player.pos())).toBeLessThan(2.5);
+  });
+
+  it('a full party turns a newcomer away once, instead of knocking for ever', async () => {
+    const { clock, net, people } = await party(RELAY.maxPeers);
+    const extra = await join(clock, people, 'Lee', net);
+    await clock.advance(60_000);
+    expect(extra.events.filter((e) => e.type === 'full')).toHaveLength(1);
+    expect(extra.engine.status).toBe('closed');
+    expect(net.room.peers.size).toBe(RELAY.maxPeers);
+  });
+
+  it('the next episode: an invite made before it had its details, the last presses of the episode being left, and a remote still on it', async () => {
+    const show = (e: number): PartyTitle => ({ kind: 'show', id: 'tmdb-tv-1399', name: 'Show', season: 1, episode: e });
+    const bare: PartyTitle = { kind: 'movie', id: 'tmdb-tv-1399', name: 'Show' };
+    const { clock, people } = await party(3, { titles: [bare, show(3), show(3)], remotes: [2] });
+    const [a, b, phone] = people;
+    a.player.t = show(3);
+    a.engine.localTitle();
+    await clock.advance(10);
+    expect(a.events.filter((e) => e.type === 'title')).toEqual([{ type: 'title', title: show(3) }]);
+    a.player.t = show(4);
+    a.player.play();
+    a.engine.localTitle();
+    await clock.advance(10);
+    expect(b.events.filter((e) => e.type === 'navigate')).toHaveLength(1);
+    // B's old episode closes: its last pause takes nobody back
+    b.engine.localPause();
+    await clock.advance(10);
+    expect(a.events.filter((e) => e.type === 'navigate')).toHaveLength(0);
+    expect(a.player.playing()).toBe(true);
+    // a remote from an older version still names the old episode: its button works, its spot does not count
+    const at = a.player.pos();
+    void (phone.engine as unknown as { stateNow: (ctl: boolean, playing: boolean, act: 'pause') => Promise<boolean> }).stateNow(true, false, 'pause');
+    await clock.advance(10);
+    expect(a.player.playing()).toBe(false);
+    expect(Math.abs(a.player.pos() - at)).toBeLessThan(1);
+    expect(a.events.filter((e) => e.type === 'navigate')).toHaveLength(0);
   });
 
   it('a phone used as a remote drives the TVs but never keeps time; when the time-keeper leaves, a TV takes over', async () => {

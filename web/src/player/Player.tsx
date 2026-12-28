@@ -250,7 +250,7 @@ export default function PlayerPage() {
     unclaimed.current = null;
     // Android TV / Fire TV shell: the native Media3 player takes the session (passthrough, HDR/frame-rate switching)
     const opts: NativeHandoffOpts = {
-      askResume: !restart && !flow && (settings.askResume || !!w.__evsiuAskResume),
+      askResume: !restart && !flow && !joinedParty() && (settings.askResume || !!w.__evsiuAskResume),
       flow,
       settings,
       audioLang: effectivePrefs(settings, s.titleId).audioLang,
@@ -300,14 +300,14 @@ export default function PlayerPage() {
         if (ads.length) opts.ads = ads;
         if (handOffToNative(s, source, navRef.current, opts)) return;
         setSession(s);
-        setPhase(s.startSec > 5 && !restart && !flow && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
+        setPhase(s.startSec > 5 && !restart && !flow && !joinedParty() && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
       });
       return;
     }
     if (handOffToNative(s, source, nav, opts)) return setPhase('loading');
     setSession(s);
     // a started title just carries on from where you were (Start over is in the player's More row); the question is opt-in
-    setPhase(s.startSec > 5 && !restart && !flow && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
+    setPhase(s.startSec > 5 && !restart && !flow && !joinedParty() && !s.ephemeral && (settings.askResume || !!w.__evsiuAskResume) ? 'resume' : 'playing');
   }, [restart, flow, source, nav, settings]);
 
   /**
@@ -828,6 +828,9 @@ export default function PlayerPage() {
   );
 }
 
+/** in a party someone else started: where to begin is the party's to say, so nobody is asked about their own place */
+const joinedParty = (): boolean => partyHub.current.status !== 'off' && !partyHub.current.remote && !partyHub.current.host;
+
 /** the play page a watch-party link opens: the same title / episode / channel, never this device's resume choice */
 function partyPath(id: string, qs: URLSearchParams): string {
   const keep = new URLSearchParams();
@@ -1139,7 +1142,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // ---- watch party across homes (party/*): this player is the party's player while it is open ----
   const party = usePartyView();
   const [partyCode, setPartyCode] = useState<string | null>(null);
-  const shareLink = usePartyShareLink(partyCode ?? party.code);
+  const shareLink = usePartyShareLink(party.code ?? partyCode);
   // the party screen: a side panel (computers, tablets) or the lower half (phones); TVs keep the overlay chat
   const [partyPanelHidden, setPartyPanelHidden] = useState(false);
   const [partyFocus, setPartyFocus] = useState(0);
@@ -1174,7 +1177,15 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   /** the play / pause the party applied here: its media event must not be sent back as this home's own press */
   const partyApplied = useRef<{ kind: 'pause' | 'unpause'; at: number } | null>(null);
   const partyStalled = useRef(false);
+  /** this stream has started once: the start itself is no press (a film that has loaded joins the party where it is) */
+  const partyStarted = useRef(false);
+  const partySession = useRef('');
   useEffect(() => {
+    // (this runs again when the title's details come in: the same stream, which may have started and been paused by then)
+    if (partySession.current !== session.playSessionId) partyStarted.current = !!video.current && !video.current.paused;
+    partySession.current = session.playSessionId;
+    if (partyHub.notice) toast(partyHub.notice, 'err');
+    partyHub.notice = null;
     if (session.live || session.ephemeral) {
       // Live TV / a trailer is not part of a party: going there ends the one this device was in (a trailer is a short detour)
       if (session.live && partyHub.current.status !== 'off' && !partyHub.current.remote) partyHub.leave();
@@ -1199,6 +1210,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       seek: (sec) => {
         const v = video.current;
         if (!v) return;
+        reachedStart.current = true; // the party's spot is this viewer's place now: saved as it is
         v.currentTime = sec;
         setT(sec);
       },
@@ -1215,24 +1227,32 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       clearTimeout(partyStall.current);
       partyStall.current = setTimeout(() => {
         partyStalled.current = true;
-        partyHub.engineRef?.localStall();
+        partyHub.playing?.localStall();
       }, 1200);
+    };
+    // (sought again with the picture up: a jump asked for before the film had loaded is lost)
+    let caughtUp = false;
+    const landed = () => {
+      if (!caughtUp) partyHub.playing?.catchUp();
+      caughtUp = true;
     };
     const resumed = () => {
       clearTimeout(partyStall.current);
-      if (partyStalled.current) partyHub.engineRef?.localReady();
+      if (partyStalled.current) partyHub.playing?.localReady();
       partyStalled.current = false;
     };
     // the picture started (or stopped) by itself: a controller tells the party now, not at the next press
-    const flipped = () => partyHub.engineRef?.restate();
+    const flipped = () => partyHub.playing?.restate();
     v?.addEventListener('waiting', waiting);
     v?.addEventListener('playing', resumed);
+    v?.addEventListener('playing', landed);
     v?.addEventListener('canplay', resumed);
     v?.addEventListener('play', flipped);
     v?.addEventListener('pause', flipped);
     const unsub = partyHub.subscribe((_pv, e) => {
       // (who paused / played / skipped: PartyNotes, a glass note in the picture's corner)
       if (e?.type === 'ended') toast(`${e.by} ended the party`, 'info');
+      if (e?.type === 'full') (toast(partyHub.notice ?? '', 'err'), (partyHub.notice = null));
       if (e?.type === 'navigate') {
         const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
         if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
@@ -1242,6 +1262,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       clearTimeout(partyStall.current);
       v?.removeEventListener('waiting', waiting);
       v?.removeEventListener('playing', resumed);
+      v?.removeEventListener('playing', landed);
       v?.removeEventListener('canplay', resumed);
       v?.removeEventListener('play', flipped);
       v?.removeEventListener('pause', flipped);
@@ -1255,6 +1276,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     hostedOnce.current = true;
     // a reload of this page rejoins the party it started (the attach effect above) instead of starting another
     const saved = partyHub.saved();
+    if (partyHub.current.remote) partyHub.leave(); // (this phone was a TV's remote: a party asked for here is a new one)
     if (partyHub.current.status !== 'off' || (saved && saved.t.id === session.titleId)) return;
     void partyRelay().then((relay) => {
       if (relay) return (setPartyInviteFirst(true), void startHomeParty(true));
@@ -1747,6 +1769,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   /** play now (a press of play, a seek, a switch finishing): the desired state is playing again */
   const playNow = () => {
     wantPlay.current = true;
+    partyStarted.current = true; // (asked for: a press, never the film's own start)
     // back after a long pause: the transcode is gone and the link may be stale, so go straight to a fresh session at this spot. The
     // old element is never played first (it used to run for a moment, pause itself and then jump: play, pause, play)
     if (resumeNeedsNewSession()) return;
@@ -1766,6 +1789,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current;
     if (!v || session.live || pausedAt.current === null || !policy.longPause(Date.now() - pausedAt.current)) return false;
     pausedAt.current = null;
+    if (partyHub.playing?.isNews(true)) partyHub.playing.localPlay(); // the press itself: the party goes on now, this player follows with its new stream
     markIntent();
     setPlaying(true); // the button shows what was asked for; the loader covers the short wait
     act.current(policy.decide({ kind: 'long-pause' }));
@@ -2468,11 +2492,16 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [group?.id, session]); // eslint-disable-line react-hooks/exhaustive-deps
   const groupSend = (kind: 'pause' | 'unpause' | 'seek', pos?: number) => {
-    // a party across homes hears every press too (party/engine.ts), except the play / pause the party itself just applied
-    const pe = partyHub.engineRef;
+    // a party across homes hears every press too (party/engine.ts), except the play / pause the party itself just applied, and what
+    // is no press at all: a film that starts once it has loaded, or a player only coming back to what the party is doing
+    const pe = partyHub.playing;
     const echo = partyApplied.current;
+    const first = kind === 'unpause' && !partyStarted.current;
+    if (kind === 'unpause') partyStarted.current = true;
     if (echo && echo.kind === kind && Date.now() - echo.at < 2000) partyApplied.current = null;
-    else if (pe) kind === 'pause' ? pe.localPause() : kind === 'unpause' ? pe.localPlay() : pe.localSeek();
+    else if (first && pe?.following) pe.catchUp();
+    else if (pe && kind === 'seek') pe.localSeek();
+    else if (pe?.isNews(kind === 'unpause')) kind === 'pause' ? pe.localPause() : pe.localPlay();
     if (!group || Date.now() - remoteEcho.current < 400) return;
     const wt = source.watchTogether();
     void (kind === 'pause' ? wt.pause() : kind === 'unpause' ? wt.unpause() : wt.seek(pos ?? 0)).catch((e: Error) => toast(`The watch party didn’t get that — ${e.message || 'try again'}`, 'err'));
@@ -2566,7 +2595,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   // where a channel's own ad window is and which of its marks stay on top (found from the picture; remembered per channel)
   const sampler = useRef<AdSampler | null>(null);
   const [adGeo, setAdGeo] = useState<AdGeo | null>(null);
-  const adsOn = !!settings.ads && !session.preview;
+  // (none in a watch party: one home's ad would stop the film for everyone)
+  const adsOn = !!settings.ads && !session.preview && !(partyOk && (hostParty || (party.status !== 'off' && !party.remote)));
   // fetch the ad list ahead of the first break, so a break (a live CUE-OUT above all) never waits on a cold /api/ads
   useEffect(() => { if (adsOn && !adList.current) void source.getAds().then((l) => { if (!adList.current) adList.current = playableAds(l); }).catch(() => undefined); }, [adsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // a live channel's own break is covered while the channel runs on underneath (its clock says when the break is over). A TV that plays one
@@ -3328,6 +3358,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
         pausedAt.current = null;
+        if (partyHub.playing?.isNews(true)) partyHub.playing.localPlay();
         markIntent();
         v.pause();
         act.current(policy.decide({ kind: 'long-pause' }));
@@ -3364,7 +3395,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       setPlaying(false);
       setControls(true);
-      groupSend('pause');
+      if (!pv.ended && !nearEnd) groupSend('pause'); // (the film's own end stops nobody else a second early)
       healthySince.current = null;
       if (started.current) {
         pausedAt.current = Date.now();
@@ -4075,9 +4106,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
                     {shareLink}
                   </p>
                 )}
-                {isTvClient() && (partyCode ?? party.code) && (
+                {isTvClient() && (party.code ?? partyCode) && (
                   <>
-                    <PartyQr code={(partyCode ?? party.code)!} />
+                    <PartyQr code={(party.code ?? partyCode)!} />
                     <p className="vp-note">Scan with a phone: it becomes the remote and the chat.</p>
                   </>
                 )}

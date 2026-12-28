@@ -7,7 +7,7 @@ import type { NavigateFunction } from 'react-router-dom';
 import type { PartyTitle } from '../../../shared/party';
 import type { CinemaSource, PlaybackSession } from '../../../shared/types';
 import type { PartyPlayer } from './engine';
-import { partyHub, type PartyView } from './session';
+import { PARTY_FULL, partyHub, type PartyView } from './session';
 
 export interface NativePartyEvent {
   act: 'play' | 'pause' | 'seek' | 'stall' | 'ready' | 'pos' | 'react';
@@ -20,6 +20,8 @@ export interface NativePartyEvent {
 const STALL_AFTER_MS = 1200;
 /** the TV reports where it is every 2 s while playing (core/Party.kt POS_EVERY_MS): the clock here runs on no further than this */
 const RUN_ON_MS = 3500;
+/** a TV doing the opposite of the party for this long is told again */
+const OFF_MS = 3000;
 
 export function statusText(v: PartyView): string {
   if (v.status === 'off') return '';
@@ -75,7 +77,21 @@ export function attachNative(o: {
       if (attached) partyHub.engineRef?.restate();
       else restateOnAttach = true;
     }
+    if (reported) keepUp(playing);
   };
+  // a play or pause this TV did not act on (still loading, a menu open): told again while it keeps doing the opposite. The
+  // viewer's own press is the party's newest word, so it never counts as the opposite
+  let offSince: number | null = null;
+  const keepUp = (playing: boolean) => {
+    const e = attached ? partyHub.engineRef : null;
+    const wants = e?.wants() ?? null;
+    if (!e || wants === null || wants === playing || stalled) return void (offSince = null);
+    offSince ??= now();
+    if (now() - offSince < OFF_MS) return;
+    offSince = null;
+    e.catchUp();
+  };
+  let stalled = false;
   // the player can report its first picture before this TV's title details are in and it joins the party (attach below):
   // that start is stated once it joins, or the others would see the party paused until someone pressed something
   let attached = false;
@@ -115,6 +131,8 @@ export function attachNative(o: {
     title = t;
     partyHub.attach(player);
     attached = true;
+    // (someone joining: to where the party is, whether it is playing or paused)
+    partyHub.engineRef?.catchUp();
     if (restateOnAttach) partyHub.engineRef?.restate();
     restateOnAttach = false;
   });
@@ -129,6 +147,7 @@ export function attachNative(o: {
   };
   paint(partyHub.current);
   const unsub = partyHub.subscribe((v, e) => {
+    if (e?.type === 'full') send({ cmd: 'line', name: '', text: PARTY_FULL, sys: true, mine: false });
     if (v.status === 'off') {
       send({ cmd: 'end' });
       pill = '';
@@ -148,7 +167,6 @@ export function attachNative(o: {
   });
 
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
-  let stalled = false;
   return {
     event(e) {
       if (closed) return;
