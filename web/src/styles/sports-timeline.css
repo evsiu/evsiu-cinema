@@ -5,7 +5,6 @@
 .tl-dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; background: #ff453a; position: relative; }
 /* the LIVE ping is a ring that scales and fades (transform + opacity), not a growing box-shadow */
 .tl-dot::after { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: 50%; background: #ff453a; opacity: 0; animation: fx-ping 1.8s var(--fx-ease-out, ease-out) infinite; }
-.tl-sum { font-size: 0.85rem; opacity: 0.65; }
 .tl-jumps { margin-left: auto; display: inline-flex; gap: 0.3rem; padding: 0.22rem; border-radius: 999px; background: rgba(255, 255, 255, 0.07); }
 .tl-jump { border: 0; background: transparent; color: inherit; font: inherit; font-size: 0.82rem; padding: 0.38rem 0.85rem; border-radius: 999px; cursor: pointer; opacity: 0.72; display: inline-flex; gap: 0.35rem; align-items: center; transition: background 0.18s, opacity 0.18s; }
 .tl-jump em { font-style: normal; font-size: 0.74rem; opacity: 0.7; font-variant-numeric: tabular-nums; }

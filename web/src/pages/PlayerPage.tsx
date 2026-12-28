@@ -267,7 +267,7 @@ export function PlayerPage() {
         <Focusable className="chip sm gp-back" focusKey="PP-back" onEnter={() => nav(-1)} testId="player-back"><Icon name="back" size={16} /> Back</Focusable>
         <div className="pp-main">
           <div className="pp-who">
-            <p className="pp-kicker">{[league.short, data.pos, data.active === false ? 'Inactive' : undefined].filter(Boolean).join(' · ')}</p>
+            <p className="pp-kicker">{[league.short, data.active === false ? 'Inactive' : undefined].filter(Boolean).join(' · ')}</p>
             <h1 data-testid="player-name" style={{ ['--nm' as string]: Math.max(...`${last}`.split(/[\s-]/).map((w) => w.length), 6) }}>{first && <span className="pp-first">{first} </span>}<span className="pp-last">{last}</span></h1>
             <div className="pp-chips">
               {t && (
@@ -290,12 +290,6 @@ export function PlayerPage() {
             {/* the big shirt number sits behind a photo; with no photo the initials badge takes its place and the two collided (audit, Dec 2026) */}
             {no && data.headshot && <b className="pp-bignum" aria-hidden="true" data-testid="pp-bignum">{no}</b>}
             <Face src={data.headshot} name={data.name} height={cut ? 440 : 360} />
-            {t && (
-              <span className="pp-stage-foot">
-                <Badge s={{ name: t.name, short: t.short ?? '', logo: t.logo, color: t.color }} size={44} />
-                <span><small>{t.name}</small><b>{[data.pos, ...facts.slice(0, 2).map((f) => f.value)].filter(Boolean).join(' · ')}</b></span>
-              </span>
-            )}
           </div>
           {radar.length >= 3 && (
             <div className="pp-hero-radar" aria-hidden="true">

@@ -33,7 +33,7 @@ import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOver
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
-import { Art, CoonleyRing, GlassLoader, Modal } from '../components/ui';
+import { Art, GlassLoader, Modal } from '../components/ui';
 import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
@@ -772,7 +772,7 @@ export default function PlayerPage() {
               </FocusSection>
             ) : (
               <FocusSection focusKey="SMART" className="smart-actions" row>
-                <CoonleyRing progress={warm.plan.headBytes ? Math.min(1, warm.warmedBytes / warm.plan.headBytes) : 1 - bufferLeft / Math.max(1, warm.plan.waitSec)} size={48} label="Buffering" />
+                <GlassLoader progress={warm.plan.headBytes ? Math.min(1, warm.warmedBytes / warm.plan.headBytes) : 1 - bufferLeft / Math.max(1, warm.plan.waitSec)} size={48} label="Buffering" />
                 <Focusable className="btn" focusKey="SMART-full" testId="smart-now-anyway" onEnter={() => afterStart(session)}>
                   Start now anyway
                 </Focusable>

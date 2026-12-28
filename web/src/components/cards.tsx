@@ -23,7 +23,7 @@ import { applyRemembered, arrivingAtTop, usePageState } from '../nav/restore';
 import { Art, AvailabilityMark, posterMarkShown, shownAvailability, EmptyState, ProgressBar } from './ui';
 import { useApp } from '../app/context';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
-import { ComingBadge, gateProps, UnreleasedNote } from './UnreleasedNote';
+import { ComingBadge, gateProps } from './UnreleasedNote';
 import { useListManage } from './listManage';
 import { playId } from '../../../shared/cut-id';
 
@@ -136,15 +136,19 @@ export function PosterCard({ t, focusKey, caption, onOpen, onFocused, managing, 
       </FxArt>
       <div className="card-meta" ref={ref}>
         <span className="card-title">{t.title}</span>
-        <span className="card-caption">{caption ?? badgeLine(t)}</span>
+        <span className="card-caption">{caption ?? badgeLine(t, chip ? t.providers?.[0] : undefined)}</span>
       </div>
     </Focusable>
   );
 }
 
-/** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre */
-function badgeLine(t: TitleSummary): string {
-  return comingBadge(t) || soonLabel(t.releaseDate) || providerBadge(t, (id) => serviceById(id)?.label ?? id) || [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
+/** "#3 on Netflix" / "Popular on Max · Hulu" / year · genre. What the picture already says is not said again: the day on its "Coming ..."
+ *  badge, the service on its chip (`chip` = that service's id: "#3 this week") */
+function badgeLine(t: TitleSummary, chip?: string): string {
+  const facts = [t.year || '', t.genres[0] ?? ''].filter(Boolean).join(' · ');
+  if (isUnreleased(t)) return facts;
+  const rank = chip ? t.official?.[chip] : undefined;
+  return soonLabel(t.releaseDate) || (rank ? `#${rank} this week` : chip && !Object.keys(t.official ?? {}).length ? facts : providerBadge(t, (id) => serviceById(id)?.label ?? id) || facts);
 }
 
 function Top10Card({ t, rank, focusKey, onFocused }: { t: TitleSummary; rank: number; focusKey?: string; onFocused?: () => void }) {
@@ -229,7 +233,7 @@ function LandscapeCard({ item, focusKey, removable, onRemoved, onFocused, testPr
       </FxArt>
       <div className="card-meta" ref={metaRef}>
         <span className="card-title">{ep ? `S${ep.season}, E${ep.number} · ${ep.title}` : t.title}</span>
-        <span className="card-caption">{gatedBy ? gatedBy.unreleased!.label : caption}</span>
+        <span className="card-caption">{gatedBy ? comingBadge(gatedBy) : caption}</span>
       </div>
       {managing && <span className="card-x" aria-hidden="true" data-testid="card-x"><svg viewBox="0 0 24 24" width="1em" height="1em"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" fill="none" /></svg></span>}
       {removable && !managing && (
@@ -281,7 +285,7 @@ function EpisodeCard({ t, ep, focusKey, onEnter, onFocused }: { t: TitleSummary;
         <span className="card-caption">
           S{ep.season} · E{ep.number} {ep.title}
         </span>
-        {gatedBy && <UnreleasedNote label={gatedBy.unreleased!.label} />}
+        {gatedBy && <span className="card-caption">{comingBadge(gatedBy)}</span>}
       </div>
     </Focusable>
   );

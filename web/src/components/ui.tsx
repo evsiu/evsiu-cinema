@@ -21,34 +21,16 @@ import { fadeSwap } from '../nav/pageFade';
 
 export { Art } from './art';
 
-/** Coonley ring: hairline tracks + 6px value arc (concentric, after the Coonley Playhouse windows). */
-export function CoonleyRing({ progress, size = 56, steps, label }: { progress: number; size?: number; steps?: number; label?: string }) {
-  const r1 = 44;
-  const r2 = 32;
-  const r3 = 20;
-  const c1 = 2 * Math.PI * r1;
-  const c2 = 2 * Math.PI * r2;
-  const p = Math.max(0, Math.min(1, progress));
-  const stepFrac = steps ? Math.min(1, Math.floor(p * steps) / steps) : p;
-  return (
-    <svg className="coonley" width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={label ?? `Preparing ${Math.round(p * 100)}%`}>
-      <circle cx="50" cy="50" r={r1} className="cr-track" />
-      <circle cx="50" cy="50" r={r1} className="cr-value" strokeDasharray={`${c1 * p} ${c1}`} transform="rotate(-90 50 50)" />
-      <circle cx="50" cy="50" r={r2} className="cr-track" />
-      <circle cx="50" cy="50" r={r2} className="cr-value cr-thin" strokeDasharray={`${c2 * stepFrac} ${c2}`} transform="rotate(-90 50 50)" />
-      <circle cx="50" cy="50" r={r3} className="cr-track" />
-      <circle cx="50" cy="50" r={8} className="cr-core" />
-    </svg>
-  );
-}
-
 /** On demand is what most titles are, so it gets no mark: the yellow ring that sat on every poster and hero is gone (friend's notes,
  *  11 Dec 2026). The word still says it where words show (hero, title page); a poster shows nothing for it. */
 const quietMark = (a: Availability, gated: boolean) => a.state === 'ondemand' && !gated;
 
-/** true when a poster's corner should carry an availability mark at all (not for a plain On demand title) */
-export const posterMarkShown = (t: { availability: Availability; unreleased?: UnreleasedInfo }) =>
-  !quietMark(t.availability, t.availability.state !== 'ready' && t.availability.state !== 'partial' && isUnreleased({ unreleased: t.unreleased }));
+/** true when a poster's corner should carry an availability mark at all: not for a plain On demand title, nor for one that is not out yet
+ *  (its "Coming ..." badge says it, once) */
+export const posterMarkShown = (t: { availability: Availability; unreleased?: UnreleasedInfo }) => {
+  const gated = t.availability.state !== 'ready' && t.availability.state !== 'partial' && isUnreleased({ unreleased: t.unreleased });
+  return !gated && !quietMark(t.availability, gated);
+};
 
 /** what a card or page says about a title: the server's word, or "Getting ready" from the moment Play asked for it on this device (a list
  *  read before that still says On demand) */
@@ -56,17 +38,13 @@ export const shownAvailability = (t: { id: string; availability: Availability })
   !isPlayable(t.availability) && t.availability.state !== 'preparing' && preparingHere(t.id) ? { state: 'preparing', progress: 0.1 } : t.availability;
 
 /** Availability is always mark + word, never colour alone (On demand, the default, is the one quiet exception: word only). */
-export function AvailabilityMark({ a, long, compact, unreleased }: { a: Availability; long?: boolean; compact?: boolean; unreleased?: UnreleasedInfo }) {
-  // a title that isn't out cannot be fetched: "Get" would be a lie, so the mark says when it comes ("Not released yet — Nov 20, 2026")
+export function AvailabilityMark({ a, compact, unreleased }: { a: Availability; compact?: boolean; unreleased?: UnreleasedInfo }) {
+  // a title that isn't out cannot be fetched: "Get" would be a lie, so the word says when it comes ("Coming Nov 20, 2026")
   const gated = a.state !== 'ready' && a.state !== 'partial' && isUnreleased({ unreleased });
-  const label = gated ? (long ? unreleased!.label : comingBadge({ unreleased }) || 'Coming soon') : availabilityLabel(a);
+  const label = gated ? comingBadge({ unreleased }) : availabilityLabel(a);
   return (
     <span className={`avail avail-${a.state}${gated ? ' avail-unreleased' : ''}${compact ? ' compact' : ''}`} data-availability={a.state} data-unreleased={gated ? 'true' : undefined}>
-      {a.state === 'preparing' ? (
-        <CoonleyRing progress={a.progress ?? 0} size={compact ? 14 : 18} label={label} />
-      ) : quietMark(a, gated) ? null : (
-        <span className="avail-mark" aria-hidden="true" />
-      )}
+      {gated || quietMark(a, gated) ? null : <span className="avail-mark" aria-hidden="true" />}
       <span className="avail-word">{label}</span>
     </span>
   );

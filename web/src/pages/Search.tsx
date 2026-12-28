@@ -9,7 +9,6 @@ import { tileDwell, tilePointerLeave } from '../components/Preview';
 import { Icon } from '../components/Icon';
 import { LineBeam, StatusOrb } from '../fx/Libs';
 import { Art, AvailabilityMark, Spinner, StateScene } from '../components/ui';
-import { isUnreleased } from '../../../shared/release-gate';
 import { SEARCH_DEBOUNCE_MS, typeaheadNow, warmTypeahead } from '../data/typeahead';
 import { usePageStateOf } from '../nav/restore';
 import { FilterBar, NO_FILTERS, ResultsList, ThemeChips, ThemeShelves, toQuery, useFilters, usePagedSearch } from './SearchMore';
@@ -401,7 +400,7 @@ export default function SearchPage() {
                     <span className="card-caption">
                       {[res.top.title.kind === 'movie' ? 'Movie' : 'Series', res.top.title.year || '', res.top.title.genres.slice(0, 2).join(', ')].filter(Boolean).join(' · ')}
                     </span>
-                    <AvailabilityMark a={res.top.title.availability} long={isUnreleased(res.top.title)} unreleased={res.top.title.unreleased} />
+                    <AvailabilityMark a={res.top.title.availability} unreleased={res.top.title.unreleased} />
                   </div>
                 </Focusable>
               )}

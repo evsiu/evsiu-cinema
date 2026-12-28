@@ -9,7 +9,7 @@
   animation: prep-beam 7s ease-in-out infinite alternate; }
 @keyframes prep-beam { from { opacity: .25; transform: rotate(-2deg); } to { opacity: .55; transform: rotate(2deg); } }
 
-.prepare .prepare-layout { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: clamp(2rem, 5vw, 5rem); align-items: center; width: min(70rem, 100%); }
+.prepare .prepare-layout { position: relative; z-index: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: clamp(2rem, 5vw, 5rem); align-items: center; width: min(84rem, 100%); }
 html.layout-tv .prepare .prepare-layout { width: min(88rem, calc(100% - 12rem)); }
 .prepare-stage { font-size: clamp(1.15rem, 1.6vw, 1.5rem); font-weight: 500; letter-spacing: .01em; text-align: center; transition: opacity .4s; }
 .prepare-hint { font-size: .95rem; color: var(--ink2, #cfc9ba); text-align: center; animation: prep-hint .6s ease both; }
@@ -31,7 +31,7 @@ html.layout-tv .prepare .prepare-layout { width: min(88rem, calc(100% - 12rem));
 }
 @media (prefers-reduced-motion: reduce) { .prepare-bg .art, .prepare-beam { animation: none !important; } }
 .prepare[data-cancelling="1"] [data-testid="prepare-cancel"] { opacity: 0.5; }
-.prepare[data-failed="1"] .kicker { color: #ff6b81; }
+.prepare-stage.is-listed { opacity: 0; }
 
 /* source detail: a compact line of what the server really reported (who asked, quality lane, indexers searched, release size, the usual time) */
 
@@ -76,3 +76,10 @@ html.layout-tv .prepare-numbers .prepare-pct { font-size: max(var(--tv-dat, 28px
 @media (prefers-reduced-motion: reduce) { .onway-ring { animation: none; } }
 .title-onway { margin: .9rem 0 .7rem; font-size: 1rem; color: var(--ink2, #cfc9ba); }
 html.layout-tv .title-onway { font-size: max(var(--tv-lab, 22px), 1em); }
+/* a Fire TV (a 960 px page): the text column gets the room it needs, so every button and step stays on the screen */
+@media (max-width: 1100px) {
+  html.layout-tv .prepare .prepare-layout { width: calc(100% - 5rem); column-gap: 2rem; }
+  html.layout-tv .prepare-body { gap: 0.7rem; }
+  html.layout-tv .prepare-title { font-size: 2.3rem; }
+  html.layout-tv .prepare-ledger li { padding: 0.15rem 0.6rem; }
+}

@@ -56,13 +56,13 @@
 
 /* ---------- 2. type: sentence case, one family, 400 / 500 ---------- */
 /* section titles and kickers: no caps, no wide tracking, quiet colour */
-.page:not(.sx2) .kicker, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .prepare .kicker, .vp-panel h3, .tmenu-h, .tmenu-rate-h, .curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
+.page:not(.sx2) .kicker, .page:not(.sx2) .details-col h3, .page:not(.sx2) .info-grid h3, .vp-panel h3, .tmenu-h, .tmenu-rate-h, .curated-head .kicker, .page:not(.sx2) .ep-num, .vp-ep-num, .page:not(.sx2) .section-title.came {
   text-transform: none;
   letter-spacing: 0.005em;
   font-family: var(--atv-ui);
   font-weight: 500;
 }
-.page:not(.sx2) .kicker, .prepare .kicker, .curated-head .kicker { color: var(--ink2); font-weight: 400; }
+.page:not(.sx2) .kicker, .curated-head .kicker { color: var(--ink2); font-weight: 400; }
 .curated-page[data-group='franchises'] .cp-copy .page-title { text-transform: none; letter-spacing: -0.015em; }
 /* row titles ('Continue Watching'): medium UI weight at a calm size, not a big display line */
 .page:not(.sx2) .row-title, .page:not(.sx2) .row-title-link {
@@ -408,7 +408,6 @@ html.kbd .tmenu .chip.is-focused .muted { color: var(--ink1); }
 
 /* ---------- 12. profiles and Prepare ---------- */
 html.kbd .profile.is-focused .profile-avatar, .profile:hover .profile-avatar, .profile:focus-visible .profile-avatar { outline: 0; box-shadow: var(--atv-glow); transform: scale(1.08); }
-.prepare .kicker { font-size: 1.15rem; }
 
 /* ---------- 13. reduced motion / Fire TV cheap path ---------- */
 @media (prefers-reduced-motion: reduce) {html.kbd .page:not(.sx2) .card.is-focused .card-art,

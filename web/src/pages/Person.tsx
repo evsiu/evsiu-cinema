@@ -9,6 +9,7 @@ import { loadPage, peekPage, registerAhead } from '../data/pages';
 import { pressPrefetch } from '../data/prefetch';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import { MoreOnScroll } from '../components/MoreOnScroll';
+import { ComingBadge } from '../components/UnreleasedNote';
 import { Art, AvailabilityMark, posterMarkShown, shownAvailability, ErrorNote, Spinner } from '../components/ui';
 import { Focusable, FocusSection, setFocus, useInitialFocus } from '../nav/spatial';
 import { lifeLine } from '../../../shared/facts';
@@ -359,6 +360,7 @@ function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; 
             <AvailabilityMark a={avail} compact unreleased={t.unreleased} />
           </span>
         )}
+        <ComingBadge x={t} />
       </FxArt>
       <div className="card-meta">
         <span className="card-title">{t.title}</span>

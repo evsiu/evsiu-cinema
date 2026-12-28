@@ -35,7 +35,6 @@ html.layout-tv .sx2 .b3-bug { font-size: max(1rem, var(--tv-lab)); }
 .sx2 .tl { margin-bottom: 1.6rem; }
 .sx2 .tl-head { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1.1rem; padding: 0 var(--gutter); margin: 0 0 .9rem; min-height: 3rem; }
 .sx2 .tl-h { line-height: 1; }
-.sx2 .tl-sum { white-space: nowrap; }
 .sx2 .tl-jumps { margin-left: 0; }
 .sx2 .tl-chips { margin: 0 0 0 auto; padding: 0; overflow-x: auto; flex: 0 1 auto; min-width: 0; align-items: center; }
 .sx2 .tl-rail { --tl-gap: var(--b3-gap); gap: var(--tl-gap); padding-left: var(--gutter); padding-right: var(--gutter); }

@@ -114,7 +114,7 @@ export function money(n: number): string {
 const daysUntil = (day: string, now: Date) => Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${dayKey(now)}T00:00:00Z`)) / 86_400_000);
 
 /**
- * The one line under a title's name about what is coming: a show's next episode ("Next episode · S2 E4 · Fri, Nov 7 · in 12 days"),
+ * The one line under a title's name about what is coming: a show's next episode ("Next episode · S2 E4 · Fri, Nov 7"),
  * a movie not out yet ("In theaters Nov 21", "Streaming from Dec 12"), or a show that has ended. undefined = nothing to say.
  */
 export function comingLine(kind: 'movie' | 'show', f: TitleFacts | undefined, now: Date = new Date()): string | undefined {
@@ -124,9 +124,8 @@ export function comingLine(kind: 'movie' | 'show', f: TitleFacts | undefined, no
     const n = f.nextEpisode;
     if (n && n.airDate >= today) {
       const d = daysUntil(n.airDate, now);
-      const when = d === 0 ? 'today' : d === 1 ? 'tomorrow' : d < 30 ? `in ${d} days` : prettyDay(n.airDate, now);
       const wd = new Date(`${n.airDate}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
-      return `Next episode · S${n.season} E${n.number} · ${wd}, ${prettyDay(n.airDate, now)}${d >= 0 && d < 30 ? ` · ${when}` : ''}`;
+      return `Next episode · S${n.season} E${n.number} · ${d === 0 ? 'today' : `${wd}, ${prettyDay(n.airDate, now)}`}`;
     }
     if (f.status === 'Ended' && f.lastAired) return `Ended ${prettyDay(f.lastAired, now)}`;
     if (f.status === 'Canceled') return f.lastAired ? `Canceled · last episode ${prettyDay(f.lastAired, now)}` : 'Canceled';
