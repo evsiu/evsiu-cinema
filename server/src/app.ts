@@ -230,6 +230,9 @@ export function openSweepDelay(s: { remaining: number | null; lastError?: string
   return s.remaining === 0 && !s.lastError ? 6 * 3_600_000 : 120_000;
 }
 
+/** this request comes from outside the home network (another network, or through the tunnel) */
+const awayFromHome = (req: FastifyRequest, cfg: Config): boolean => viaTunnel(req.headers, cfg.tunnelHosts) || networkOf(clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies), cfg.lanCidrs) !== 'lan';
+
 export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: FastifyInstance; catalog: LiveCatalog | null }> {
   // forwarding headers are believed only from the configured proxies (NPM / cloudflared on the Docker network)
   // security review 2026-10: the request log never carries play tokens, invite codes or session headers
@@ -287,7 +290,7 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
   await app.register(fastifyCompress, { global: true, threshold: 1024, encodings: ['br', 'gzip'], customTypes: /^(application\/json|text\/|application\/javascript|application\/(vnd\.apple\.|x-)mpegurl|audio\/(x-)?mpegurl)/i });
   app.get(API.config, async (req): Promise<ConfigResponse> => {
     const viaT = viaTunnel(req.headers, cfg.tunnelHosts);
-    const away = viaT || networkOf(clientIp(req.socket.remoteAddress ?? req.ip, req.headers, cfg.trustedProxies), cfg.lanCidrs) !== 'lan';
+    const away = awayFromHome(req, cfg);
     return { ...(away ? { away: true as const } : {}), mode: cfg.mode, serverName: cfg.serverName, version: cfg.version, build: buildReport(cfg.webDir), seerr: !!cfg.seerrUrl, via: viaT ? 'tunnel' : 'lan', streaming: !viaT || cfg.tunnelStreaming === 'allow', ...(cfg.partyRelay ? { partyRelay: cfg.partyRelay, ...(cfg.partyLink ? { partyLink: cfg.partyLink } : {}) } : {}), ...(cfg.partyRelay && cfg.klipyKey ? { partyGifs: true } : {}), ...(catalog?.offloads ? { rowOffload: true } : {}) };
   });
   // round 8: memory status (warm/pinned bytes, controller budget, PSI) when the head store runs
@@ -2178,7 +2181,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const src = req.query.src;
     if (!src || !signer.verify(src, req.query.sig)) return reply.code(403).send({ error: 'unsigned image URL' });
     const forced = req.query.f === 'webp' || req.query.f === 'jpeg' || req.query.f === 'avif' ? req.query.f : undefined;
-    const want = { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept), webpOk: forced ? forced !== 'avif' || /image\/webp/.test(req.headers.accept ?? '') : /image\/webp/.test(req.headers.accept ?? '') };
+    const want = { w: req.query.w ? Number(req.query.w) : undefined, format: forced ?? pickFormat(req.headers.accept), webpOk: forced ? forced !== 'avif' || /image\/webp/.test(req.headers.accept ?? '') : /image\/webp/.test(req.headers.accept ?? ''), away: awayFromHome(req, cfg) };
     images.noteRequest(src, want.w, want.format, want.webpOk);
     const img = await images.get(src, want).catch(() => ({ failed: 'upstream-error' as const }));
     // round 9: a failure answers at once (negative-cached server-side) and says why; the client retries once, then

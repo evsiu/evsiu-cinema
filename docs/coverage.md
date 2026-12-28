@@ -35,6 +35,7 @@ loop. Code that arrives late must not wrap what is already on the page: it is ma
 | What | Chromium | Every browser | Real devices |
 |---|---|---|---|
 | Play to picture, skip to a loaded and an unloaded spot | yes | limit per browser, at home and over a phone's connection (`speed.xbrowser.spec.ts`) | timed by the app itself, `GET /api/feel` |
+| Not slower than the version before | 30 presses, phone at home and away, TV, desktop, on every pull request (`speed.yml`, `scripts/speed-gate.mjs`); integration against the last release | no | |
 | Page to content, button to change | `b9-perf`, `b7-perf` | limit per browser | timed by the app itself |
 | Headings, long names, dots and cards look right on every page | `page-looks.spec.ts`, phone to TV | no | |
 | One slow part never holds a page | `slow-part.live.spec.ts`, every page and every request | no need | |

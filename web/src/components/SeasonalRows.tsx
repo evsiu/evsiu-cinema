@@ -160,7 +160,7 @@ export function CollectionLanes({ page, pageRows }: { page: 'home' | TitleKind; 
         return <CollectionLane key={c.id} def={c} kind={page === 'home' ? undefined : page} index={pageRows.length + i} shown={d.shown} wait={d.wait} onResult={onResult} />;
       })}
       <FocusSection focusKey={`COLL-more-${page}`} className="collections-more" row>
-        <Focusable className="btn btn-pill" focusKey={`COLL-more-${page}-btn`} onEnter={() => nav('/collections')} testId="collections-more">
+        <Focusable className="btn btn-pill" focusKey={`COLL-more-${page}-btn`} to="/collections" onEnter={() => nav('/collections')} testId="collections-more">
           All collections ›
         </Focusable>
       </FocusSection>

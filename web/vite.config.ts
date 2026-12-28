@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AliasOptions, Plugin } from 'vite';
+import { build as esbuild } from 'esbuild';
 import compat from './postcss-compat.mjs';
 import { buildInfo } from '../scripts/buildinfo.mjs';
 
@@ -64,6 +65,44 @@ export const resolveAliases: AliasOptions = [
   { find: /^\.\/Validator\/StyleValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-style-validator-stub.ts', import.meta.url)) },
   { find: /^\.\/Validator\/OptionsValidator\.js$/, replacement: fileURLToPath(new URL('./src/vendor/dicebear-options-validator-stub.ts', import.meta.url)) },
 ];
+
+/**
+ * How each collection is found (its keyword, studio and title lists) is the server's business: 13 KB of the first load, on every device, that
+ * the app never reads. The app's copy of the registry keeps only which kinds a collection has. The built-in sample data (its own chunk) does
+ * plan collections, so shared/catalog/collections-plan.ts gets the full lists there.
+ */
+export function slimCollections(): Plugin {
+  const ID = '\0collection-sources';
+  const read = async (file: string) => {
+    const r = await esbuild({ entryPoints: [file], bundle: true, write: false, format: 'esm', platform: 'neutral' });
+    const m = (await import(`data:text/javascript;base64,${Buffer.from(r.outputFiles[0]!.contents).toString('base64')}`)) as { COLLECTIONS: { id: string; source: { movie?: unknown; tv?: unknown } }[] };
+    return m.COLLECTIONS;
+  };
+  const file = fileURLToPath(new URL('../shared/catalog/collections.ts', import.meta.url));
+  return {
+    name: 'evsiu-slim-collections',
+    apply: 'build',
+    enforce: 'pre',
+    resolveId: (id) => (id === ID ? ID : undefined),
+    async load(id) {
+      return id === ID ? `export default ${JSON.stringify(Object.fromEntries((await read(file)).map((c) => [c.id, c.source])))}` : undefined;
+    },
+    async transform(code, id) {
+      if (id === file) {
+        const from = code.indexOf('export const COLLECTIONS: readonly CollectionDef[] = [');
+        const to = code.indexOf('\n];', from);
+        if (from < 0 || to < 0) throw new Error('shared/catalog/collections.ts: COLLECTIONS is not where web/vite.config.ts slimCollections looks for it');
+        const slim = (await read(file)).map((c) => ({ ...c, source: { ...(c.source.movie ? { movie: {} } : {}), ...(c.source.tv ? { tv: {} } : {}) } }));
+        return { code: `${code.slice(0, from)}export const COLLECTIONS: readonly CollectionDef[] = ${JSON.stringify(slim)};${code.slice(to + 3)}`, map: null };
+      }
+      if (id.endsWith('/shared/catalog/collections-plan.ts')) {
+        if (!code.includes('def.source')) throw new Error('shared/catalog/collections-plan.ts no longer reads def.source (web/vite.config.ts slimCollections)');
+        return { code: `import __sources from ${JSON.stringify(ID)};\n${code.replace(/\bdef\.source\b/g, '(__sources[def.id] ?? def.source)')}`, map: null };
+      }
+      return undefined;
+    },
+  };
+}
 
 // <link rel=preload> for the fonts the first screen sets (hero title Jost 300, rows Jost 500, UI Plex Sans 400). Main build
 // only: the Tizen package loads from local files and the single-file demo inlines everything.
@@ -146,7 +185,7 @@ export function askAgain(): Plugin {
 export default defineConfig({
   root,
   base: process.env.BASE ?? '/',
-  plugins: [react(), libassAssets(), preloadHints(), buildJson(), swVersion(), askAgain()],
+  plugins: [slimCollections(), react(), libassAssets(), preloadHints(), buildJson(), swVersion(), askAgain()],
   resolve: { alias: resolveAliases },
   // Tizen 6.5 ≈ Chromium 85 is the oldest engine we ship to (see postcss-compat.mjs and tests/unit/compat.test.ts)
   css: { postcss: { plugins: [compat()] } },

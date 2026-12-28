@@ -464,7 +464,7 @@ export default function SearchPage() {
               <h2 className="row-title">{scope === 'people' ? 'People' : 'Cast & Crew'} <span className="count">{peopleShown.length}</span></h2>
               <div className="row-track flat">
                 {peopleShown.map((p, i) => (
-                  <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card psn-search-card" onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
+                  <Focusable key={p.id} as="div" focusKey={`S-PEOPLE-${i}`} className="card person-card psn-search-card" to={`/person/${encodeURIComponent(p.id)}`} onEnter={() => (remember(), nav(`/person/${encodeURIComponent(p.id)}`))} testId={`result-person-${p.id}`}>
                     <span className="person-photo">
                       <Art image={p.photo} alt={p.name} fb="person" />
                     </span>
@@ -486,12 +486,12 @@ export default function SearchPage() {
                 ))}
                 {pg && !scope && !peopleOnly &&
                   (pg.themes ?? []).map((t) => (
-                    <Focusable key={t.id} focusKey={`S-THEMES-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} onEnter={() => (remember(), nav(`/theme/${t.id}`))} testId={`theme-chip-${t.id}`} label={`Theme: ${t.label}`}>
+                    <Focusable key={t.id} focusKey={`S-THEMES-${t.id}`} className={`chip sm-theme${t.inSeason ? ' season' : ''}`} to={`/theme/${t.id}`} onEnter={() => (remember(), nav(`/theme/${t.id}`))} testId={`theme-chip-${t.id}`} label={`Theme: ${t.label}`}>
                       {t.label}
                     </Focusable>
                   ))}
                 {res.genres.map((g) => (
-                  <Focusable key={g.id} focusKey={`S-GENRE-${g.id}`} className="chip" onEnter={() => nav(`/genre/${g.id}`)} label={`Category: ${g.name}`}>
+                  <Focusable key={g.id} focusKey={`S-GENRE-${g.id}`} className="chip" to={`/genre/${g.id}`} onEnter={() => nav(`/genre/${g.id}`)} label={`Category: ${g.name}`}>
                     {g.name}
                   </Focusable>
                 ))}

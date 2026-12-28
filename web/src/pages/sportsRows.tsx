@@ -2,6 +2,7 @@
 // point at it or the D-pad lands on it; the profile can put the rows in its own order (Reorder: drag, or OK + Up / Down on a remote).
 // The rows fade out toward the right, where one silent clip of the lit row's sport plays (pages/sportsReel.tsx); it changes as you move,
 // after a short dwell and a cross-fade, so scrolling past ten leagues never flickers ten videos.
+import { aheadOf } from '../data/pages';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
@@ -176,8 +177,9 @@ export function LeagueRows({ around, hide, editing, setEditing, v2 = false }: { 
                 key={r.id}
                 as="div"
                 focusKey={`LR-${r.id}`}
+                to={editing ? undefined : r.path}
                 className={`lr-row${n ? ' is-live' : ''}${held === r.id ? ' held' : ''}${lit === r.id ? ' lit' : ''}${off ? ' off' : ''}`}
-                extraProps={{ 'data-row': r.id, onPointerDown: onPointerDown(r.id), onPointerEnter: () => { pointed.current = r.id; setLit(r.id); } } as unknown as Record<string, string | undefined>}
+                extraProps={{ 'data-row': r.id, onPointerDown: (e: React.PointerEvent) => { if (!editing) aheadOf(r.path, 0); onPointerDown(r.id)(e); }, onPointerEnter: () => { pointed.current = r.id; setLit(r.id); if (!editing) aheadOf(r.path, 180); } } as unknown as Record<string, string | undefined>}
                 onPointerLeave={() => { pointed.current = null; }}
                 onFocused={() => setLit(r.id)}
                 onEnter={() => {

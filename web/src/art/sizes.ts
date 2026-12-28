@@ -34,7 +34,7 @@ export function tvDpr(ua = typeof navigator === 'undefined' ? '' : navigator.use
 export const tvWidth = (css: number, dpr = tvDpr()): number => Math.min(1920 * dpr, requestWidth(css, dpr, 1));
 
 /** Largest on-screen scale of an image inside this element: the focus engine's lift, or the Ken Burns drift. */
-function displayScale(el: Element | null): number {
+export function displayScale(el: Element | null): number {
   if (!el || typeof el.closest !== 'function') return 1;
   if (el.closest('.kenburns, .hero-art, .title-backdrop')) return 1.06;
   const card = el.closest('.fx, .card');
@@ -69,7 +69,8 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   const lh = img?.offsetHeight ?? 0;
   let css = lw > 1 ? lw : r && r.width > 1 ? r.width : hint ? hint * remScale() : typeof window !== 'undefined' ? window.innerWidth : 1920;
   // a 16:9 backdrop cropped to cover a taller box (phone hero / title page) shows a slice of a wider image
-  if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, ((lh > 1 ? lh : r.height) * 16) / 9);
+  // (an upright phone's hero is a 2:3 poster, not a 16:9 backdrop: counted as one it was asked for at 3840, more than twice what is shown, 27 Dec 2026)
+  if (r && r.width > 1 && img?.closest('.hero-art, .title-backdrop')) css = Math.max(css, (lh > 1 ? lh : r.height) * (img.closest('.hero-poster') ? 2 / 3 : 16 / 9));
   // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
   // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
   const tv = isTvLayout();

@@ -13,7 +13,7 @@ import { ErrorNote, Spinner } from '../components/ui';
 import { narrowRows } from '../components/FindBand';
 import { ListHead } from '../components/ListHead';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
-import { pageKeys } from '../data/pages';
+import { pageKeys, registerAhead } from '../data/pages';
 import { LeagueRows } from './sportsRows';
 import { aroundLeagues, HubHeadlines, SkeletonHero, SkeletonRows, useAround } from './sportsLive';
 import { LiveStage } from './sportsStage';
@@ -31,6 +31,7 @@ import { fadeSwap } from '../nav/pageFade';
 import LiveDock from '../components/LiveDock';
 import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
 
+registerAhead('/genre/', (source, id) => void source.getGenre(id));
 export function GenrePage() {
   const { id } = useParams();
   const { source } = useApp();

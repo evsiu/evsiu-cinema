@@ -4,7 +4,7 @@
 // the houses and services, each with its own logo over art drawn in that house's own visual language (BrandScene), finished with a glass rim and sheen — and a page per tile that keeps the Apple TV frame (hero, rows,
 // glass capsules) but dresses it differently: a tinted wash, a motif, the brand's lettering. Registry and art sources:
 // shared/catalog/brands.ts; the artwork itself arrives from GET /api/brands (signed proxy URLs).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { imgUrl } from './imgUrl';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { readSceneTone, toneVars } from './seasonTone';
@@ -61,7 +61,7 @@ type LogoKind = 'color' | 'white';
 const kinds = new Map<string, LogoKind>();
 /** colour logos whose small read found black lettering on transparency (see logoLift.ts): only these get a lifted copy */
 const darkLettering = new Set<string>();
-/** the lifted copy made from that same small read (160 px): what a shelf tile shows, at no extra request */
+/** the lifted copy made from that same read: what a shelf tile shows, at no extra request */
 const liftedSmall = new Map<string, HTMLCanvasElement>();
 
 /**
@@ -70,7 +70,7 @@ const liftedSmall = new Map<string, HTMLCanvasElement>();
  * silhouette it turns into a white rectangle. Decided from the pixels: how much of its bounding box is opaque, and how
  * saturated the opaque pixels are.
  */
-function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | undefined {
+function useLogoKind(url: string | undefined, asked: MutableRefObject<string | undefined>, force?: LogoKind): LogoKind | undefined {
   const [kind, setKind] = useState<LogoKind | undefined>(force ?? (url ? kinds.get(url) : undefined));
   useEffect(() => {
     if (!url || force) return;
@@ -127,7 +127,9 @@ function useLogoKind(url: string | undefined, force?: LogoKind): LogoKind | unde
       if (live) setKind(k);
     };
     img.onerror = () => live && setKind('white');
-    img.src = sizedUrl(url, 160);
+    // the very picture the tile shows (its Art has just asked for it): every logo used to come twice, 160 px to be read and its own size to be
+    // shown, 8 more requests at the first start (27 Dec 2026)
+    img.src = asked.current ?? sizedUrl(url, 160);
     return () => {
       live = false;
     };
@@ -192,13 +194,14 @@ function CanvasLogo({ src, alt, className }: { src: HTMLCanvasElement; alt: stri
 export function BrandMark({ brand, image, className = '' }: { brand: BrandDef; image?: ImageRef; className?: string }) {
   const { theme } = useApp();
   const url = image?.kind === 'url' ? image.url : undefined;
-  const kind = useLogoKind(url, brand.fullColor ? 'color' : undefined);
+  const asked = useRef<string>();
+  const kind = useLogoKind(url, asked, brand.fullColor ? 'color' : undefined);
   // on dark glass a colour logo's black lettering (Marvel Studios' "STUDIOS") turns white; a day page keeps it black
   const lift = useLiftedLogo(url, kind === 'color' && theme !== 'day', className.includes('bs-mark'));
   if (!image) return <span className={`brand-word brand-lt-${brand.look.lettering} ${className}`}>{brand.label}</span>;
   // the lifted copy is drawn straight from its canvas: no data: URL, so no extra request on Home (b9-perf's budget)
   if (lift && theme !== 'day') return <CanvasLogo src={lift} alt={brand.label} className={`art art-logo brand-logo logo-color ${className}`} />;
-  return <Art image={image} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} />;
+  return <Art image={image} alt={brand.label} className={`brand-logo ${kind ? `logo-${kind}` : image.kind === 'url' ? 'logo-wait' : ''} ${className}`} fb="text" eager w={320} asked={asked} />;
 }
 
 export const styleOf = (b: BrandDef) => ({ ['--b-accent' as string]: b.look.accent, ['--b-deep' as string]: b.look.deep });
@@ -226,6 +229,7 @@ function SeasonTileView({ tile, focusKey }: { tile: SeasonTile; focusKey: string
       className={`brand-tile brand-tile-season season-${tile.theme}${tile.live ? ' live' : ' upcoming'}${tile.kind === 'season' ? ' wide' : ''}`}
       style={{ ['--bt-r' as string]: fit.ratio }}
       title={tile.label}
+      to={`/brand/${tile.key}`}
       onEnter={() => nav(`/brand/${tile.key}`)}
       label={`${tile.label} — ${tile.line}`}
       testId={tile.key === 'season' ? 'brand-tile-season' : `brand-tile-${tile.key}`}
@@ -250,6 +254,7 @@ export function BrandTileView({ brand, art, focusKey }: { brand: BrandDef; art: 
       extraProps={hold}
       className={`brand-tile has-art brand-${brand.id} bm-${brand.look.motif}`}
       style={styleOf(brand)}
+      to={`/brand/${brand.id}`}
       onEnter={() => nav(`/brand/${brand.id}`)}
       label={brand.label}
       testId={`brand-tile-${brand.id}`}

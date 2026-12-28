@@ -5,6 +5,7 @@ import {
 import React, { createElement, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
+import { aheadOf } from '../data/pages';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { dirOfKey, isBackKey, isSelectKey } from './keys';
 import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
@@ -600,6 +601,10 @@ type FocusableProps = {
   children?: ReactNode;
   onEnter?: () => void;
   onFocused?: () => void;
+  /** the page this control opens: its code and first answers start when the control is rested on or pressed (data/pages.ts aheadOf) */
+  to?: string;
+  /** the control goes down (a finger or a mouse button; not a scroll that starts on it), before the press counts */
+  onPress?: () => void;
   onArrow?: UseFocusableConfig['onArrowPress'];
   label?: string;
   disabled?: boolean;
@@ -635,6 +640,23 @@ export function syncRingToPointer(key: string | undefined): void {
   quietKey = key;
   engineSetFocus(key);
   setTimeout(() => { if (quietKey === key) quietKey = null; }, 300);
+}
+
+/** a remote or a mouse this long on a control: the page behind it is got ready */
+const REST_MS = 180;
+/** a finger that starts a scroll goes down on a tile too: the browser says so (pointercancel) within a few hundredths of a second */
+const TOUCH_MS = 45;
+function pressAhead(e: React.PointerEvent, run: () => void): void {
+  if (e.button > 0) return;
+  if (e.pointerType === 'mouse') return run();
+  const el = e.currentTarget;
+  const t = setTimeout(done, TOUCH_MS);
+  function done() {
+    el.removeEventListener('pointercancel', stop);
+    run();
+  }
+  const stop = () => clearTimeout(t);
+  el.addEventListener('pointercancel', stop, { once: true });
 }
 
 /** keys handed to Focusables that were given none: derived from the control's own label / test id (+ the order it mounted in), so they are the same on every visit and position restore can find the control again. */
@@ -703,7 +725,7 @@ export function pressPop(el: HTMLElement | null): void {
   });
 }
 
-function FocusableInner({ as = 'button', className = '', style, children, onEnter, onFocused, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps, ownKey }: FocusableProps & { ownKey: string | undefined }) {
+function FocusableInner({ as = 'button', className = '', style, children, onEnter, onFocused, to, onPress, onArrow, label, disabled, unavailable, onBlocked, testId, focusable = true, title, role, selected, onKeyDown, onPointerMove, onPointerLeave, extraProps, ownKey }: FocusableProps & { ownKey: string | undefined }) {
   const { ref, focused, focusKey: realKey } = useFocusable({
     focusKey: ownKey,
     focusable: focusable && !disabled,
@@ -730,6 +752,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
         // (a click / tap already put DOM focus where it belongs: a later .focus() here took it back from a field the press opened)
         focusDomAfterPaint(ref.current as HTMLElement, lastMove ? lastMove.caret : document.activeElement);
       }
+      if (to) aheadOf(to, REST_MS);
       onFocused?.();
     },
     accessibilityLabel: label,
@@ -777,6 +800,7 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       onKeyDown,
       onPointerMove,
       onPointerLeave,
+      ...(to || onPress ? { onPointerEnter: to ? (e: React.PointerEvent) => e.pointerType === 'mouse' && aheadOf(to, REST_MS) : undefined, onPointerDown: (e: React.PointerEvent) => pressAhead(e, () => (to && aheadOf(to, 0), onPress?.())) } : null),
       ...extraProps,
     },
     children,

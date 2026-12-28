@@ -40,7 +40,7 @@ function BandCard({ a, i, hide, mine }: { a: AroundGame; i: number; hide: boolea
   const lg = leagueById(a.league);
   const lead = g.state === 'in' && !hide ? Math.max(Number(g.sides[0].score), Number(g.sides[1].score)) : -1;
   return (
-    <Focusable as="div" focusKey={`HB-${i}`} extraProps={hold} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
+    <Focusable as="div" focusKey={`HB-${i}`} extraProps={hold} className={`b3-card k-${g.state}${mine ? ' mine' : ''}`} to={gameHref(a)} onEnter={() => nav(gameHref(a))} testId={`band-${g.id}`} label={`${g.sides[0].name} versus ${g.sides[1].name}`}>
       <div className="b3-card-h">
         <span className="b3-k" title={mine ? 'One of your teams' : undefined}>{lg ? <LeagueLogo league={a.league} size={34} /> : a.league}{mine ? <i className="b3-yours" aria-label="your team">★</i> : null}</span>
         <span className={`b3-st${g.state === 'in' ? ' live' : ''}`}>{g.state === 'in' && <i className="b3-livedot" />}{g.state === 'pre' ? clock(g.start) : <StateText g={g} hide={hide} />}</span>
@@ -62,7 +62,7 @@ function MineTile({ a, i, favs, hide }: { a: AroundGame; i: number; favs: Set<st
   const opp = g.sides!.find((s) => s !== me) ?? g.sides![1];
   const lg = leagueById(a.league);
   return (
-    <Focusable as="div" focusKey={`HM-${i}`} extraProps={hold} className={`b3-team k-${g.state}`} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
+    <Focusable as="div" focusKey={`HM-${i}`} extraProps={hold} className={`b3-team k-${g.state}`} to={gameHref(a)} onEnter={() => nav(gameHref(a))} testId={`mine-${g.id}`} label={`${me.name} against ${opp.name}`}>
       <span className="pe-mine-logo"><Badge s={me} size={52} league={a.league} /></span>
       <b className="b3-tn">{me.short || me.name}</b>
       <span className="b3-tk">{lg ? leagueMark(lg.short) : a.league} · vs {opp.short || opp.name}{g.state === 'in' && airsOn(g) ? ` · ${airsOn(g)}` : ''}</span>
@@ -79,7 +79,7 @@ function TonightRow({ a, i }: { a: AroundGame; i: number }) {
   const nav = useNavigate();
   const hold = useSubtiles('sportGame', { league: a.league, g: a.game }, `${a.game.sides![0].name} versus ${a.game.sides![1].name}`);
   return (
-    <Focusable as="div" focusKey={`HT-${i}`} extraProps={hold} className="b3-trow" onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
+    <Focusable as="div" focusKey={`HT-${i}`} extraProps={hold} className="b3-trow" to={gameHref(a)} onEnter={() => nav(gameHref(a))} testId={`tonight-${a.game.id}`} label={`${a.game.sides![0].name} versus ${a.game.sides![1].name}`}>
       <b className="b3-tt">{clock(a.game.start)}</b>
       <span className="b3-tm">{a.game.sides![0].short || a.game.sides![0].name} v {a.game.sides![1].short || a.game.sides![1].name}</span>
       <small>{leagueById(a.league)?.short ?? a.league}{airsOn(a.game) ? ` · ${airsOn(a.game)}` : ''}</small>

@@ -755,7 +755,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
           <TitleSection title="Popular On" id="popular-on">
             <FocusSection focusKey="POPON" className="popular-on" row testId="popular-on">
               {popularOn.map((p) => (
-                <Focusable key={p.id} as="div" className="popon-chip" onEnter={() => nav(`/service/${p.id}`)} label={`Popular on ${p.label}`}>
+                <Focusable key={p.id} as="div" className="popon-chip" to={`/service/${p.id}`} onEnter={() => nav(`/service/${p.id}`)} label={`Popular on ${p.label}`}>
                   <span className="sb-mono" aria-hidden="true">{serviceById(p.id)?.mono}</span>
                   <span className="popon-text">
                     <span className="popon-label">{p.label}</span>
@@ -898,7 +898,7 @@ function CastRow({ cast, crew, kind }: { cast: Credit[]; crew: Credit[]; kind: '
         <SlideRow className="of-people">
         <FocusSection focusKey="CAST" className="row-track flat cast-track" row>
           {g.items.map((c, i) => (
-            <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
+            <Focusable key={c.personId + c.role} as="div" focusKey={`CAST-${i}`} className="card person-card" to={`/person/${encodeURIComponent(c.personId)}`} onEnter={() => nav(`/person/${encodeURIComponent(c.personId)}${g.chip === 'acting' ? '' : `?role=${g.chip}`}`)} testId={`person-${c.personId}`} label={`${c.name}, ${c.role}`}>
               <span className="person-photo">
                 <Art image={c.photo} alt={c.name} fb="person" />
               </span>
