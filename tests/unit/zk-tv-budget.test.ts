@@ -32,7 +32,7 @@ describe('TV swarm DPR governor', () => {
     const g = createTvGovernor(() => true, () => 3840);
     feed(g, 33.3, 60);
     expect(g.cap(2, true)).toBe(1);
-    expect(store['evsiu-tv-dpr-v2']).toBe('1');
+    expect(store['evsiu-tv-dpr-v3']).toBe('1');
   });
   it('a healthy large non-Fire TV with a passed probe trials DPR 2 and keeps it when the trial is on target', () => {
     const store = setup(GENERIC_TV);
@@ -41,7 +41,7 @@ describe('TV swarm DPR governor', () => {
     expect(g.cap(2, true)).toBe(2);
     feed(g, 34, 45);
     expect(g.cap(2, true)).toBe(2);
-    expect(store['evsiu-tv-dpr-v2']).toBe('2');
+    expect(store['evsiu-tv-dpr-v3']).toBe('2');
   });
   it('a failed trial goes back to DPR 1 and is remembered', () => {
     const store = setup(GENERIC_TV);
@@ -50,7 +50,7 @@ describe('TV swarm DPR governor', () => {
     expect(g.cap(2, true)).toBe(2);
     feed(g, 60, 45);
     expect(g.cap(2, true)).toBe(1);
-    expect(store['evsiu-tv-dpr-v2']).toBe('1');
+    expect(store['evsiu-tv-dpr-v3']).toBe('1');
     // a new mount reads the decision and does not trial again
     const g2 = createTvGovernor(() => true, () => 3840);
     feed(g2, 33.3, 90);
@@ -61,7 +61,7 @@ describe('TV swarm DPR governor', () => {
     let probe: boolean | null = null;
     const g = createTvGovernor(() => probe, () => 3840);
     feed(g, 33.3, 45);
-    expect(store['evsiu-tv-dpr-v2']).toBeUndefined();
+    expect(store['evsiu-tv-dpr-v3']).toBeUndefined();
     probe = true;
     feed(g, 33.3, 45);
     expect(g.cap(2, true)).toBe(2);
@@ -89,11 +89,14 @@ describe('TV loader pace', () => {
     const p = createTvPace(() => true);
     run(p, 16.7);
     expect(p.fps()).toBe(60);
-    expect(store['evsiu-tv-fps']).toBeUndefined();
+    expect(store['evsiu-tv-fps-v2']).toBeUndefined();
   });
-  it('a Fire TV and a failed GPU probe stay at 30', () => {
+  it('a Fire TV is measured like any TV, a failed GPU probe stays at 30', () => {
     setup(FIRE_TV);
-    expect(createTvPace(() => true).fps()).toBe(30);
+    const p = createTvPace(() => true);
+    expect(p.fps()).toBe(60);
+    run(p, 33.3);
+    expect(p.fps()).toBe(30);
     setup(GENERIC_TV);
     expect(createTvPace(() => false).fps()).toBe(30);
   });
@@ -105,7 +108,7 @@ describe('TV loader pace', () => {
     const b = createTvPace(() => true);
     expect(b.fps()).toBe(60);
     run(b, 33.3);
-    expect(store['evsiu-tv-fps']).toBe('30');
+    expect(store['evsiu-tv-fps-v2']).toBe('30');
     expect(createTvPace(() => true).fps()).toBe(30);
   });
   it('a slow start of the page is not held against the box', () => {
