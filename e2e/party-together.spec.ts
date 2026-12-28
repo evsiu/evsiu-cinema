@@ -192,6 +192,27 @@ test('two hosts on two servers sharing one relay: each home joins the other’s 
   for (const p of [hosts[0], guests[0]]) await expect.poll(async () => (await video(p))?.paused, { timeout: 10_000 }).toBe(false);
 });
 
+test('a long pause: whoever presses play again, everyone goes on (a player paused for long opens a new stream first)', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const a = await home(browser, HOMES[0]);
+  const b = await home(browser, HOMES[1]);
+  for (const p of [a, b]) await p.addInitScript(() => ((window as unknown as { __evsiuRecoveryOpts: object }).__evsiuRecoveryOpts = { longPauseHlsMs: 1500, longPauseDirectMs: 1500 }));
+  await joinWith(b, await hostFrom(a, '/title/movie/m-meridian'));
+  for (const p of [a, b]) await expect.poll(async () => ((await video(p))?.paused ? 0 : (await video(p))?.t) ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  for (const who of [b, a]) {
+    await showBar(who);
+    await who.getByTestId('vp-playpause').click();
+    for (const p of [a, b]) await expect.poll(async () => (await video(p))?.paused, { timeout: 10_000 }).toBe(true);
+    await who.waitForTimeout(2500);
+    const at = (await video(a))!.t;
+    await showBar(who);
+    await who.getByTestId('vp-playpause').click();
+    for (const p of [a, b]) await expect.poll(async () => ((await video(p))?.paused ? 0 : (await video(p))?.t) ?? 0, { timeout: 15_000 }).toBeGreaterThan(at + 0.5);
+    await who.waitForTimeout(1500);
+    for (const p of [a, b]) expect((await video(p))?.paused).toBe(false);
+  }
+});
+
 test('two TVs of one profile waiting for a party: the list tells them apart by the code on their screens', async ({ browser }) => {
   test.setTimeout(120_000);
   const tvs = [await home(browser, HOMES[0]), await home(browser, HOMES[0])];

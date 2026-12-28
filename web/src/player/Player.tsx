@@ -1179,8 +1179,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const partyStalled = useRef(false);
   /** this stream has started once: the start itself is no press (a film that has loaded joins the party where it is) */
   const partyStarted = useRef(false);
+  const partySession = useRef('');
   useEffect(() => {
-    partyStarted.current = !!video.current && !video.current.paused;
+    // (this runs again when the title's details come in: the same stream, which may have started and been paused by then)
+    if (partySession.current !== session.playSessionId) partyStarted.current = !!video.current && !video.current.paused;
+    partySession.current = session.playSessionId;
     if (partyHub.notice) toast(partyHub.notice, 'err');
     partyHub.notice = null;
     if (session.live || session.ephemeral) {
@@ -1766,6 +1769,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   /** play now (a press of play, a seek, a switch finishing): the desired state is playing again */
   const playNow = () => {
     wantPlay.current = true;
+    partyStarted.current = true; // (asked for: a press, never the film's own start)
     // back after a long pause: the transcode is gone and the link may be stale, so go straight to a fresh session at this spot. The
     // old element is never played first (it used to run for a moment, pause itself and then jump: play, pause, play)
     if (resumeNeedsNewSession()) return;
@@ -1785,6 +1789,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current;
     if (!v || session.live || pausedAt.current === null || !policy.longPause(Date.now() - pausedAt.current)) return false;
     pausedAt.current = null;
+    if (partyHub.playing?.isNews(true)) partyHub.playing.localPlay(); // the press itself: the party goes on now, this player follows with its new stream
     markIntent();
     setPlaying(true); // the button shows what was asked for; the loader covers the short wait
     act.current(policy.decide({ kind: 'long-pause' }));
@@ -3353,7 +3358,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       }
       if (pausedAt.current !== null && !session.live && policy.longPause(Date.now() - pausedAt.current)) {
         pausedAt.current = null;
-        partyHub.playing?.localPlay(); // the press itself: the others go now, this one follows with its new stream
+        if (partyHub.playing?.isNews(true)) partyHub.playing.localPlay();
         markIntent();
         v.pause();
         act.current(policy.decide({ kind: 'long-pause' }));

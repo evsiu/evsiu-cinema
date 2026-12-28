@@ -617,7 +617,7 @@ export class PartyEngine {
    *  itself once it has loaded (someone joining late, a new stream after a long pause or a quality change) is only catching
    *  up; sent as a press, it pulled everyone to its own spot */
   isNews(playing: boolean): boolean {
-    if (this.members.size <= 1 && this.relayPeers.length <= 1) return true;
+    if (this.alone) return true;
     return this.last ? this.last.playing !== playing : this.controller === this.d.me;
   }
   /** this player has just opened, or its film is ready now: to where the party is (what it was told before that was lost) */
@@ -634,7 +634,12 @@ export class PartyEngine {
   }
   /** others are here and one of them keeps the time: a player that opens now follows, it says nothing of its own start */
   get following(): boolean {
-    return this.controller !== this.d.me && (this.members.size > 1 || this.relayPeers.length > 1);
+    return this.controller !== this.d.me && !this.alone;
+  }
+  /** nobody else is here. Someone still being let in to another's party does not know yet, so is not (a film that started
+   *  before the connection was up was kept as a press, and sent to everyone once it was) */
+  private get alone(): boolean {
+    return this.members.size <= 1 && this.relayPeers.length <= 1 && (this.wasLive || !!this.d.host);
   }
   /** what the party is doing, as last heard (null: nothing heard, or this device keeps the time itself) */
   wants(): boolean | null {

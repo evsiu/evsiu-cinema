@@ -527,6 +527,9 @@ describe('party engine', () => {
     host.player.seek(1200);
     host.player.play();
     host.engine.localPlay();
+    // (started before the connection is up: nothing is known of the party yet, so it is no press either)
+    const early = new PartyEngine({ ...(people[0].engine as unknown as { d: ConstructorParameters<typeof PartyEngine>[0] }).d, me: newSenderId(), host: false, onEvent: () => undefined });
+    expect([early.following, early.isNews(true)]).toEqual([true, false]);
     const late = await join(clock, people, 'Sam');
     await clock.advance(100);
     expect(late.engine.following).toBe(true);
