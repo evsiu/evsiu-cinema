@@ -79,6 +79,9 @@ async function openTitle(page: Page) {
   });
   await page.route('**/api/preview/**', (r) => r.fulfill({ json: { ready: true, kind: 'youtube', state: 'ready', url: '/slow-clip', startSec: 0, height: 1080, clipSec: 60 } }));
   await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'requested' }, event: { step: 'requested', progress: 0.05, message: 'Requested' } } }));
+  // Home is left first: Firefox went on asking for Home's pictures while the next page came in, and on a line that never finishes a picture those six
+  // kept every connection, so the title page's own scripts never got one (4 of 12 runs)
+  await page.goto('about:blank');
   // (not until "load": a picture this line never finishes can hold that back for ever)
   await page.goto(`${url}/title/movie/${ID}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('title-play')).toBeVisible();
