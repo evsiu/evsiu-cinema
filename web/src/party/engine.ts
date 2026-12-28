@@ -107,6 +107,7 @@ export class PartyEngine {
   /** the party's last jump of this player: where to, when, and how long this player takes to land one */
   private landing: { target: number; at: number } | null = null;
   private lead = 0;
+  private soughtAt = -Infinity;
   private waiting = new Map<string, number>();
   private waitTimer: unknown = null;
   private tickTimer: unknown = null;
@@ -583,8 +584,8 @@ export class PartyEngine {
       this.setRate(1);
       // (paused, the spot is exact: everyone shows the same frame; playing, a little lag is allowed and closed by the ticks)
       if (Math.abs(drift) > (s.playing ? PARTY.driftSec : PARTY.pausedSec)) this.jump(target, s.playing);
-    } else if (!this.landed() || this.selfStalled) {
-      // still landing the last jump (or waiting for its own picture): left alone
+    } else if (!this.landed() || this.selfStalled || (!p.playing() && this.now() - this.soughtAt < PARTY.landMaxMs)) {
+      // still landing the last jump, or loading its first picture (another jump would start that over): left alone
     } else {
       // the time-keeper's tick while playing: a small drift is closed gently (a touch faster or slower) where the player
       // can, a large one (or on players that can't) with a jump. A player that just jumped is left to land first, or a
@@ -625,6 +626,8 @@ export class PartyEngine {
     const p = this.d.player;
     if (!l || this.stopped || p.follow || this.controller === this.d.me || !sameTitle(p.title(), l.title)) return;
     const target = l.pos + (l.playing ? Math.max(0, (this.relayNow() - l.ts) / 1000) : 0);
+    // (its picture is here now: the time that took is what the next jump has to allow for)
+    if (this.landing && p.playing()) this.lead = Math.min(PARTY.leadMaxSec, Math.max(0, (this.now() - this.landing.at) / 1000 - Math.max(0, p.pos() - this.landing.target)));
     if (Math.abs(target - p.pos()) > (l.playing ? PARTY.driftSec : PARTY.pausedSec)) this.jump(target, l.playing);
     if (!l.playing) p.pause();
     else if (!p.playing() && !this.waiting.size && !this.selfStalled) p.play();
@@ -654,6 +657,7 @@ export class PartyEngine {
     const to = target + (ahead && playing ? this.lead : 0);
     // (a jump while paused has nothing to land: the spot is shown when play comes, and nothing can be learned from it)
     this.landing = ahead && playing ? { target: to, at: this.now() } : null;
+    this.soughtAt = this.now();
     this.d.player.seek(to);
   }
   /** the last jump has landed: the picture moves again (or it has been long enough). Learns how long landing takes */
@@ -664,7 +668,8 @@ export class PartyEngine {
     const waited = this.now() - l.at;
     const moved = p.pos() - l.target;
     if (waited < PARTY.settleMs && !(p.playing() && moved > 0.25)) return false;
-    if (p.playing() && moved < 0.25 && waited < PARTY.landMaxMs) return false;
+    // (not playing at all: still loading, on browsers that hold play back until there is a picture)
+    if (!(p.playing() && moved >= 0.25) && waited < PARTY.landMaxMs) return false;
     if (p.playing() && moved >= 0 && !this.nudging) {
       // it took `waited` to move `moved`: the rest was spent landing
       const lag = Math.max(0, waited / 1000 - moved);

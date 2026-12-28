@@ -582,6 +582,34 @@ describe('party engine', () => {
     expect(host.player.playing()).toBe(true);
   });
 
+  it('a newcomer whose every jump takes longer to load than the time between two ticks still gets its picture', async () => {
+    // Safari on a slow line: a jump starts the loading over, and play waits for it. Sent on again with every tick, it never played
+    const { clock, people } = await party(1);
+    const host = people[0];
+    host.player.seek(600);
+    host.player.play();
+    host.engine.localPlay();
+    const late = await join(clock, people, 'Sam');
+    const p = late.player;
+    const [seek, play] = [p.seek.bind(p), p.play.bind(p)];
+    let wants = false;
+    let load = 0;
+    let first = true;
+    const start = () => (play(), first && ((first = false), late.engine.catchUp()));
+    p.play = () => void ((wants = true), load || start());
+    p.seek = (sec) => {
+      seek(sec);
+      p.pause();
+      clock.clear(load);
+      load = clock.set(() => ((load = 0), wants && start()), PARTY.tickMs + 1000);
+    };
+    p.seek(0);
+    p.play();
+    await clock.advance(45_000);
+    expect(p.playing()).toBe(true);
+    expect(Math.abs(p.pos() - host.player.pos())).toBeLessThan(2.5);
+  });
+
   it('a full party turns a newcomer away once, instead of knocking for ever', async () => {
     const { clock, net, people } = await party(RELAY.maxPeers);
     const extra = await join(clock, people, 'Lee', net);
