@@ -10,6 +10,7 @@
 //
 // Cost: one class on the page element (no styles on html/body, no per-image animations added); a page whose art is warm is never held.
 
+import { loadApart } from './apart';
 import { fadeWaiting, setRevealWaiter } from '../nav/pageFade';
 
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
@@ -88,19 +89,22 @@ export function warmPicture(url: string | undefined): Promise<void> | null {
  *  One at a time, and a press takes the line back (dropPictures), so a slow line never works on a page nobody opened. */
 const fetchedAhead = new Set<string>();
 const aheadLine: string[] = [];
-let aheadNow: { url: string; im: HTMLImageElement } | undefined;
+let aheadNow: { url: string; im: HTMLImageElement; /** it loads in a frame of its own (art/apart.ts) */ drop?: () => void } | undefined;
 function nextAhead(): void {
   const url = aheadNow ? undefined : aheadLine.shift();
   if (!url) return;
   if (decoded.has(url)) return nextAhead();
   const im = new Image();
-  const mine = (aheadNow = { url, im });
-  im.setAttribute('fetchpriority', 'low');
-  im.onload = im.onerror = () => {
+  const mine: typeof aheadNow = (aheadNow = { url, im });
+  const next = () => {
     if (aheadNow !== mine) return;
     aheadNow = undefined;
     nextAhead();
   };
+  mine.drop = loadApart(url, {}, next, next);
+  if (mine.drop) return;
+  im.setAttribute('fetchpriority', 'low');
+  im.onload = im.onerror = next;
   im.src = url;
 }
 export function fetchPicture(url: string | undefined): void {
@@ -112,6 +116,7 @@ export function fetchPicture(url: string | undefined): void {
 }
 /** the page this picture was fetched for is opening: its own request joins the one under way, so leave that alone */
 function takeAhead(): void {
+  aheadNow?.drop?.();
   aheadNow = undefined;
 }
 /** something was pressed: stop fetching pictures for other pages */
@@ -121,6 +126,7 @@ function dropPictures(): void {
   aheadNow = undefined;
   if (!now) return;
   fetchedAhead.delete(now.url);
+  now.drop?.();
   now.im.onload = now.im.onerror = null;
   now.im.src = '';
 }

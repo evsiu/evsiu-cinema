@@ -11,7 +11,8 @@ import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
 import { linkSampler } from '../data/link';
-import { noteLeft } from '../art/quiet';
+import { noteLeft, noteLeftApart } from '../art/quiet';
+import { loadApart } from '../art/apart';
 import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
@@ -193,10 +194,22 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const upgraded = useRef(false);
   const firstAt = useRef(0);
   const plainUrl = useRef<string>();
+  /** the picture is loading in a frame of its own (Safari, art/apart.ts): the call that says it is not needed any more */
+  const apart = useRef<() => void>();
+  const dropApart = (left?: boolean) => {
+    if (!apart.current) return;
+    apart.current();
+    apart.current = undefined;
+    if (left) noteLeftApart();
+  };
   const start = (url: string) => {
     upgraded.current = false;
     clearTimeout(timer.current);
-    setSrc(url);
+    dropApart();
+    if (!isDecoded(url)) {
+      apart.current = loadApart(url, { backdrop: !!el.current?.closest('.title-backdrop'), first: eager }, () => { apart.current = undefined; setSrc(url); }, () => { apart.current = undefined; fail(); });
+    }
+    setSrc(apart.current ? undefined : url);
     const now = performance.now();
     if (attempt.current === 0) { firstAt.current = now; plainUrl.current = url; }
     const first = attempt.current === 0;
@@ -278,7 +291,10 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       holdReveal(holdTok.current, el.current);
     }
     start(first);
-    return () => void letGo();
+    return () => {
+      letGo();
+      dropApart(true);
+    };
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // its page was left while it was still loading: the browser would finish it anyway (art/quiet.ts)
@@ -337,7 +353,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
           // flung past before its turn (or while downloading): give the slot back; it asks again if it comes back
           if (release.current && !loadedRef.current) {
             cancel();
-            if (started) { clearTimeout(timer.current); setSrc(undefined); }
+            if (started) { clearTimeout(timer.current); dropApart(); setSrc(undefined); }
           }
           return;
         }
@@ -349,6 +365,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     return () => {
       unwatch?.();
       clearTimeout(timer.current);
+      dropApart(true);
       release.current?.();
       release.current = undefined;
       decodedLru.delete(token.current);

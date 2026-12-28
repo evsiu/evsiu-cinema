@@ -2,6 +2,8 @@
 // a picture whose page is gone) while the player asks for its own: with both running, a 12 Mbps line measured 4 (26 Dec 2026) and the film
 // was sent at a third of what the line carries.
 
+import { holdApart, stopApart } from './apart';
+
 /** pictures whose page was left while they were still loading */
 const left = new Set<HTMLImageElement>();
 
@@ -13,6 +15,10 @@ export function noteLeft(im: HTMLImageElement | null): void {
   const gone = () => void left.delete(im);
   im.addEventListener('load', gone, { once: true });
   im.addEventListener('error', gone, { once: true });
+  if (playing()) freeTheLine();
+}
+/** the same for a picture that loads in its own frame (art/apart.ts) */
+export function noteLeftApart(): void {
   if (playing()) freeTheLine();
 }
 
@@ -32,6 +38,7 @@ function freeTheLine(): void {
       left.delete(im);
       im.removeAttribute('src');
     }
+    stopApart(backdrop);
   };
   // (after this commit: every picture of the page that went has been noted by then)
   setTimeout(() => {
@@ -47,6 +54,7 @@ function freeTheLine(): void {
 export function quietPictures(): () => void {
   for (const im of left) im.removeAttribute('src');
   left.clear();
+  const goOn = holdApart();
   const held = new Map<HTMLImageElement, string>();
   const hold = () => {
     for (const im of Array.from(document.images)) {
@@ -61,6 +69,7 @@ export function quietPictures(): () => void {
   mo?.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['src'] });
   return () => {
     mo?.disconnect();
+    goOn();
     held.forEach((src, im) => {
       if (im.isConnected && !im.getAttribute('src')) im.setAttribute('src', src);
     });
