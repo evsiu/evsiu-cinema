@@ -79,7 +79,8 @@ async function openTitle(page: Page) {
   });
   await page.route('**/api/preview/**', (r) => r.fulfill({ json: { ready: true, kind: 'youtube', state: 'ready', url: '/slow-clip', startSec: 0, height: 1080, clipSec: 60 } }));
   await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'requested' }, event: { step: 'requested', progress: 0.05, message: 'Requested' } } }));
-  await page.goto(`${url}/title/movie/${ID}`);
+  // (not until "load": a picture this line never finishes can hold that back for ever)
+  await page.goto(`${url}/title/movie/${ID}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('title-play')).toBeVisible();
 }
 const answer = (page: Page, step: string) => page.route(`**/api/status/${ID}*`, (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'preparing' }, event: { step, progress: 0.2, message: 'Searching' } } }));
