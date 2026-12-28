@@ -274,7 +274,9 @@ describe('Preparing: Radarr/Sonarr states through /api/status', () => {
     const reads = arrCalls.filter((c) => c.path !== '/api/v3/tag');
     expect(reads.length).toBeGreaterThan(5);
     for (const c of reads) {
-      const op = SPECS[c.app].paths[c.path]?.[c.method.toLowerCase()];
+      // one film or show is read by its id (/movie/31 = the spec's /movie/{id}); on a slow machine a search's question for it lands in this list
+      const paths = SPECS[c.app].paths;
+      const op = (paths[c.path] ?? paths[c.path.replace(/\/\d+$/, '/{id}')])?.[c.method.toLowerCase()];
       expect(op, `${c.app} ${c.method} ${c.path}`).toBeTruthy();
       const declared = new Set((op!.parameters ?? []).filter((p) => p.in === 'query').map((p) => p.name));
       for (const k of Object.keys(c.query)) expect(declared.has(k), `${c.app} ${c.path} ?${k}`).toBe(true);

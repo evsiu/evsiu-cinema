@@ -459,9 +459,7 @@ export class HedgedSearch {
       const extra = this.shape(q, hitsBy.slice(snapshotN).flat()).filter((h) => !hits.some((x) => x.guid === h.guid));
       this.counters.lateHits += extra.length;
       if (extra.length) {
-        const key = JSON.stringify(q);
-        this.lateStore.set(key, { at: this.now(), hits: extra });
-        if (this.lateStore.size > 50) this.lateStore.delete(this.lateStore.keys().next().value as string);
+        this.keepLate(q, extra);
       }
       return extra;
     });
@@ -469,6 +467,11 @@ export class HedgedSearch {
     this.durations.push(ms);
     if (this.durations.length > 200) this.durations.shift();
     return { hits, complete, perIndexer: per, ms, late };
+  }
+
+  private keepLate(q: HedgeQuery, hits: Hit[]): void {
+    this.lateStore.set(JSON.stringify(q), { at: this.now(), hits });
+    if (this.lateStore.size > 50) this.lateStore.delete(this.lateStore.keys().next().value as string);
   }
 
   /** results the deadline missed, kept for the fallback (e.g. the ladder asks again for the same query) */
@@ -534,7 +537,13 @@ export class HedgedSearch {
           new Promise<null>((r) => { const t = setTimeout(() => r(null), Math.max(0, topWait - (this.now() - t0))); t.unref?.(); }),
         ]);
         this.d.audit?.add({ actor: 'hedged-search', actorName: 'Hedged search', action: 'search.hedge.wait-arr', target: req.label, ok: !!full?.length, detail: { bestHedgeRes: best, waitedMs: this.now() - w0, arrHits: full?.length ?? null } });
-        if (full?.length) return full;
+        if (full?.length) {
+          // the arr's list decides, but it may ask under other numbers than ours (Sonarr asks for Naruto Shippuden S04E03 as S01E74): our own
+          // hits stay for the ladder's first step (27 Dec 2026: nine English ones were dropped here and a French copy was fetched)
+          this.keepLate(q, h.hits);
+          void h.late.then((x) => { if (x.length) this.keepLate(q, [...h.hits, ...x]); }, () => undefined);
+          return full;
+        }
       }
       this.counters.usedHedge++;
       const late = arrP.then((l) => l, () => [] as ArrRelease[]);
