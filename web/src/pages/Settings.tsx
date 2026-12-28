@@ -27,6 +27,7 @@ import { useSetupHealth } from './useSetupHealth';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
+import '../styles/about-sheet.css'; // the About page's build table
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';

@@ -67,6 +67,27 @@ function faults([floor, tv]: [number, boolean]): string[] {
   return out.slice(0, 5);
 }
 
+/** the biggest a picture or a button may be on a TV, in hundredths of the page's width (28 Dec 2026, Edison: "way too zoomed in, tiles are too big").
+ *  Four film pictures, five brand tiles or six posters across; web/src/styles/tv-scale.css sets the sizes. Laid-out size, so the highlight's growth doesn't count. */
+const TV_BIGGEST: [string, number, number][] = [
+  ['.poster-card .card-art', 13.5, 20.3],
+  ['.land-card .card-art, .episode-tile .card-art, .tl-tile', 21.3, 21.3],
+  ['.brand-tile', 16.7, 9.5],
+  ['.collection-tile', 21.3, 18.5],
+  ['.btn-capsule, .title-actions .btn, .state-actions .btn, .hero .btn', 30, 3.7],
+  ['.hero-logo, .title-logo', 28.5, 8.6],
+  ['.person-photo:not(.xl)', 10.6, 10.6],
+];
+function tooBig(limits: [string, number, number][]): string[] {
+  const out = new Set<string>();
+  for (const [what, w, h] of limits)
+    for (const e of document.querySelectorAll<HTMLElement>(what)) {
+      const [ew, eh] = [(e.offsetWidth / innerWidth) * 100, (e.offsetHeight / innerWidth) * 100];
+      if (ew > w || eh > h) out.add(`${e.className.split(' ').slice(0, 2).join('.')} takes ${ew.toFixed(1)}% x ${eh.toFixed(1)}% of the width, the most is ${w}% x ${h}%`);
+    }
+  return [...out].slice(0, 5);
+}
+
 for (const s of SCREENS) {
   test(`every page fits a ${s.name} (${s.w}x${s.h})`, async ({ page }) => {
     test.setTimeout(300_000);
@@ -76,6 +97,7 @@ for (const s of SCREENS) {
       await page.goto(`${path}?layout=${s.layout}&mockSpeed=6`);
       await page.waitForTimeout(800);
       const found = await page.evaluate(faults, [s.w * TV_FLOOR, s.layout === 'tv'] as [number, boolean]);
+      if (s.layout === 'tv') found.push(...(await page.evaluate(tooBig, TV_BIGGEST)));
       bad.push(...found.map((f) => `${path}: ${f}`));
     }
     expect(bad, bad.join('\n')).toEqual([]);
@@ -99,7 +121,8 @@ test('a wide TV page shows the same share of a poster, a word and an icon at 720
   expect(Math.abs(big.card / small.card - 1)).toBeLessThan(0.03);
   expect(Math.abs(big.icon / small.icon - 1)).toBeLessThan(0.05);
   expect(Math.abs(big.word / small.word - 1)).toBeLessThan(0.02);
-  expect(big.card).toBeGreaterThan(0.12); // six posters across, not nine
+  expect(big.card).toBeGreaterThan(0.105); // a page of posters: seven across, not nine
+  expect(big.card).toBeLessThan(0.12);
 });
 
 test('the "..." menu keeps its words readable on a TV however many languages a film has', async ({ page }) => {
@@ -181,5 +204,30 @@ test('every row name on a TV has one size, with or without an arrow, and its cou
       expect(sizes.names.length, `${s.name} ${path}: ${sizes.names.join(', ')}`).toBeLessThanOrEqual(1);
       if (sizes.names.length) expect(Math.max(0, ...sizes.counts), `${s.name} ${path}`).toBeLessThanOrEqual(sizes.names[0]! + 0.5);
     }
+  }
+});
+
+test('every TV shows the same number of pictures in a row: 4 films, 5 brands, 6 posters', async ({ page }) => {
+  for (const s of SCREENS.filter((x) => x.layout === 'tv')) {
+    await enter(page, s);
+    for (const sel of ['.land-card', '.brand-tile:not(.brand-tile-season)', '.brand-tile-season', '.poster-card']) await expect(page.locator(sel).first()).toBeAttached();
+    const across = await page.evaluate(() => {
+      const fit = (sel: string) => {
+        const e = document.querySelector<HTMLElement>(sel)!;
+        const row = getComputedStyle(e.closest('.row-track')!);
+        const [left, gap] = [parseFloat(row.paddingLeft), parseFloat(row.columnGap)];
+        return Math.floor((innerWidth - 2 * left + gap + 1) / (e.offsetWidth + gap));
+      };
+      return { films: fit('.land-card'), brands: fit('.brand-tile:not(.brand-tile-season)'), seasons: fit('.brand-tile-season'), posters: fit('.poster-card') };
+    });
+    expect(across, s.name).toEqual({ films: 4, brands: 5, seasons: 5, posters: 6 });
+    // a film's own lettering at the top: the demo has none, so the box it is drawn in is measured
+    const logo = await page.evaluate(() => {
+      const box = document.createElement('div');
+      box.className = 'hero-logo';
+      document.querySelector('.hero-content')!.append(box);
+      return box.offsetWidth / innerWidth;
+    });
+    expect(logo, `${s.name}: a film's lettering`).toBeLessThan(0.29);
   }
 });

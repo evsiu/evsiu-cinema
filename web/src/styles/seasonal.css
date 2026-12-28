@@ -253,3 +253,10 @@ html.layout-tv .curated-head { padding-top: calc(var(--tab-h) + 3rem); }
 .cp-bar .find-band { background: none; border: 0; box-shadow: none; }
 .cp-bar > :first-child { max-width: 34rem; }
 @media (max-width: 760px) { .cp-fan { width: 100%; height: auto; } .cp-fan .ccover.banner { width: 6rem; height: 9rem; } }
+
+/* TV sizes in shares of the screen: see tv-scale.css */
+html.layout-tv .hub-shelf { gap: 1.4vw; }
+html.layout-tv .hub-shelf .collection-tile { width: 10.6vw; height: 15.9vw; }
+html.layout-tv .hub-shelf .collection-tile.feature { width: 20.9vw; height: 15.9vw; }
+html.layout-tv .hub-grid { grid-template-columns: repeat(auto-fill, minmax(13.2vw, 1fr)); }
+html.layout-tv .hub-grid .collection-tile { height: 18vw; }

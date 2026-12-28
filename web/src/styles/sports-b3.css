@@ -2,7 +2,7 @@
    Chromium-85 safe: no inset, :is() only where sports-fit already uses it, no :has(), no container queries; motion is transform + opacity only.
    ONE column grid for the Watch page: every block shares the page gutter on both edges, and every tile (Timeline, Replays) shares --b3-w / --b3-gap. */
 .sx2 { --b3-w: 17rem; --b3-gap: 1rem; --b3-line: rgba(255, 255, 255, .12); }
-html.layout-tv .sx2 { --b3-w: 21rem; --b3-gap: 1.25rem; }
+html.layout-tv .sx2 { --b3-w: 20.9vw; --b3-gap: 1.25rem; }
 @media (max-width: 760px) { .sx2 { --b3-w: 13.5rem; --b3-gap: .75rem; } }
 
 /* ---------- Watch: stage = preview left, title card + live list right ---------- */
@@ -166,3 +166,8 @@ html.layout-tv .sx-short-i b { font-size: var(--tv-dat, 28px); }
 /* phone: no top tab bar (--tab-h 0), so the chip sat under the search / settings / profile buttons, and in flow it collided with the
    game page buttons. Phones reach Watch from the Sports tab (its "N live" pill), so the shortcut is left out there. */
 @media (max-width: 760px) { .sx-short-row { display: none; } }
+
+/* TV sizes in shares of the screen: see tv-scale.css: live pictures 4 to a row, and crests drawn in pixels made to follow the screen */
+html.layout-tv .tm-id .tb { width: 7vw !important; height: 7vw !important; }
+html.layout-tv .gm-teamlink .tb { width: 6vw !important; height: 6vw !important; }
+html.layout-tv .sx2 .pp-stage .ap-cutout { height: 21vw; }

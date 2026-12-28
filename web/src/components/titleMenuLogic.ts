@@ -37,7 +37,7 @@ export function placeMenu(vw: number, vh: number, btn: Rect, w: number, h: numbe
   if (h <= above) return { side: 'above', left, edge: up, originX };
   if (h <= below) return { side: 'below', left, edge: down, originX };
   const room = Math.max(above, below);
-  if (room < vh * 0.5) return { side: 'center' };
+  if (room < vh * 0.5 || (room < h * 0.75 && h <= safe.height)) return { side: 'center' }; // whole in the middle of the screen beats cut off beside the button (a Fire TV)
   const maxH = Math.floor(room);
   return above >= below ? { side: 'above', left, edge: up, maxH, originX } : { side: 'below', left, edge: down, maxH, originX };
 }
