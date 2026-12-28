@@ -2,7 +2,7 @@
 // Occasions, Acclaim, Eras, Franchises, Studios), searchable; and one collection's page (/collections/:id) with up to
 // 40 titles. A strip of the groups also sits on Browse.
 import { registerAhead } from '../data/pages';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Row } from '../../../shared/types';
 import { franchiseKey, groupFranchises } from '../../../shared/rows';
@@ -12,7 +12,7 @@ import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { fadeSwap } from '../nav/pageFade';
 import { useSubtiles } from './useSubtiles';
 import { TitleGrid } from './cards';
-import { keepForBack, keptForBack, usePageState, usePageStateOf } from '../nav/restore';
+import { arrivingAtTop, keepForBack, keptForBack, usePageState, usePageStateOf } from '../nav/restore';
 import { MoreOnScroll } from './MoreOnScroll';
 import { Art } from './art';
 import { CollectionCover, hueOf } from './CollectionCover';
@@ -48,6 +48,17 @@ export function CollectionsHubPage() {
   const only = params.get('group');
   const groups = useMemo(() => hubGroups(at, { kids: !!profile?.isKids, query: q }).filter((g) => !only || g.group.id === only), [at, profile?.isKids, q, only]);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
+  // some 145 drawn covers at once held a TV for 0.6 to 0.8 s (27 Dec 2026): the page opens with what the screen can show, then the shelves are
+  // finished one at a time. Coming Back builds it whole, so the place that was left is there.
+  const [built, setBuilt] = useState(() => (only || q || !arrivingAtTop() ? Infinity : 0));
+  useEffect(() => {
+    if (built >= groups.length) return;
+    const t = setTimeout(() => startTransition(() => setBuilt((n) => n + 1)), built ? 0 : 350); // 350: the page's own fade first
+    return () => clearTimeout(t);
+  }, [built, groups.length]);
+  const whole = !!only || !!q;
+  const shelves = whole ? groups : groups.slice(0, Math.max(built, Math.ceil(window.innerHeight / 250)));
+  const across = Math.ceil(window.innerWidth / 100);
   useInitialFocus(groups[0]?.items[0] ? `HUB-${groups[0].group.id}-0` : 'HUB-search', [only]);
   return (
     <div className="page collections-hub list-page" data-testid="collections-hub">
@@ -76,13 +87,13 @@ export function CollectionsHubPage() {
       <p className="result-count sr-only" data-testid="collections-count" aria-live="polite">
         {total} collection{total === 1 ? '' : 's'}
       </p>
-      {groups.map(({ group, items }) => (
+      {shelves.map(({ group, items }, n) => (
         <FocusSection key={group.id} focusKey={`HUB-${group.id}`} className="hub-group" testId={`hub-group-${group.id}`} row={!only && !q}>
           <div className="hub-chapter">
             <h2 className="row-title">{group.title}</h2>
           </div>
           <div className={only || q ? 'hub-grid' : 'hub-shelf'}>
-            {items.map((c, i) => (
+            {(whole || n < built ? items : items.slice(0, across)).map((c, i) => (
               <CollectionTile key={c.id} def={c} focusKey={`HUB-${group.id}-${i}`} feature={i === 0 && items.length > 3 && !q} />
             ))}
           </div>

@@ -14,6 +14,9 @@ let url = '';
 /** trailer requests still being answered: this line never gets to the end of one */
 let clips = 0;
 let clipsAsked = 0;
+/** pictures this line never gets to the end of (while `heldArt` is on), by address */
+let heldArt = false;
+const art = new Map<string, number>();
 /** status answers that get lost on the way */
 let lose = 0;
 let asks: number[] = [];
@@ -28,6 +31,11 @@ test.beforeAll(async () => {
       res.write(REEL.subarray(0, 60_000));
       const drip = setInterval(() => res.write(Buffer.alloc(2000)), 100);
       res.on('close', () => (clearInterval(drip), clips--));
+      return;
+    }
+    if (heldArt && path.startsWith('/api/img?')) {
+      art.set(path, (art.get(path) ?? 0) + 1);
+      res.on('close', () => (art.get(path)! > 1 ? art.set(path, art.get(path)! - 1) : art.delete(path)));
       return;
     }
     if (path.startsWith('/api/status/')) {
@@ -47,6 +55,8 @@ test.beforeAll(async () => {
 });
 test.beforeEach(() => {
   clips = clipsAsked = lose = 0;
+  heldArt = false;
+  art.clear();
   asks = [];
 });
 test.afterAll(() => {
@@ -69,7 +79,8 @@ async function openTitle(page: Page) {
   });
   await page.route('**/api/preview/**', (r) => r.fulfill({ json: { ready: true, kind: 'youtube', state: 'ready', url: '/slow-clip', startSec: 0, height: 1080, clipSec: 60 } }));
   await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'requested' }, event: { step: 'requested', progress: 0.05, message: 'Requested' } } }));
-  await page.goto(`${url}/title/movie/${ID}`);
+  // (not until "load": a picture this line never finishes can hold that back for ever)
+  await page.goto(`${url}/title/movie/${ID}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('title-play')).toBeVisible();
 }
 const answer = (page: Page, step: string) => page.route(`**/api/status/${ID}*`, (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'preparing' }, event: { step, progress: 0.2, message: 'Searching' } } }));
@@ -81,6 +92,18 @@ test('Play pressed while the trailer is still loading: the line is free for the 
   await page.getByTestId('title-play').click();
   await expect(page.getByTestId('prepare')).toBeVisible();
   await expect.poll(() => clips, { timeout: 4000 }).toBe(0);
+});
+
+test('Play pressed while pictures are still loading: only the backdrop on screen goes on, in one size', async ({ page }) => {
+  heldArt = true;
+  await openTitle(page);
+  await answer(page, 'searching');
+  await expect.poll(() => art.size).toBeGreaterThan(2);
+  await page.getByTestId('title-play').click();
+  await expect(page.getByTestId('prepare')).toBeVisible();
+  const big = () => [...art.keys()].filter((u) => Number(/[&?]w=(\d+)/.exec(u)?.[1] ?? 0) > 100);
+  await expect.poll(() => big().length, { timeout: 3500 }).toBeLessThanOrEqual(1);
+  expect(big().every((u) => u.includes('bd900001'))).toBe(true);
 });
 
 test('a trailer that gave up stops loading, though the page stays', async ({ page }) => {

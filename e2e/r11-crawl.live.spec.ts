@@ -50,6 +50,8 @@ async function controls(page: Page): Promise<{ sel: string; label: string }[]> {
       seen.add(key);
       let sel: string;
       if (tid) sel = `[data-testid="${CSS.escape(tid)}"]`;
+      // by its name, not its place among all buttons: a row's arrow that comes a moment later moves every place after it, and another button got the press
+      else if (el.getAttribute('aria-label')) sel = `${el.tagName.toLowerCase()}[aria-label=${JSON.stringify(el.getAttribute('aria-label'))}]`;
       else {
         const all = Array.from(document.querySelectorAll(el.tagName));
         sel = `${el.tagName.toLowerCase()} >> nth=${all.indexOf(el)}`;

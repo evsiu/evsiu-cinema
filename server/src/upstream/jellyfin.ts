@@ -85,6 +85,28 @@ export function deviceProfileFor(caps: MediaCaps, maxBitrate?: number, burnInSub
   return p;
 }
 
+/** the longest a new film's first look waits for Jellyfin to read the file; past it the film counts as listed and Play reads it */
+const READ_NOW_MS = 6_000;
+
+/** letters and digits only: Radarr's folder says "Spider-Man - Homecoming" where the film is called "Spider-Man: Homecoming" */
+const plainName = (n: string): string => n.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * The item that is this title: by TMDB id, else by name and year. Until Jellyfin has looked a new title up online it has no id and is called
+ * after its folder, "The Girl on the Train (2016)" (27 Dec 2026: the plain name never matched that, so every new film waited for the lookup).
+ * An item that carries another title's id is never it.
+ */
+export function pickByName(items: BaseItemDto[], name: string, year: number | undefined, tmdbId?: number): BaseItemDto | undefined {
+  const id = (i: BaseItemDto): string => String(i.ProviderIds?.Tmdb ?? '');
+  const byId = tmdbId ? items.find((i) => id(i) === String(tmdbId)) : undefined;
+  if (byId) return byId;
+  const near = (i: BaseItemDto): boolean => !year || Math.abs((i.ProductionYear ?? year) - year) <= 1;
+  const rest = items.filter((i) => near(i) && !(tmdbId && id(i)));
+  const want = plainName(name);
+  return rest.find((i) => i.Name?.toLowerCase() === name.toLowerCase())
+    ?? (want ? rest.find((i) => { const m = /^(.*\S)\s*\((\d{4})\)$/.exec(i.Name ?? ''); return !!m && plainName(m[1]!) === want && (!year || Math.abs(Number(m[2]) - year) <= 1); }) : undefined);
+}
+
 export class JellyfinAdapter {
   private jf: Jellyfin;
   private http: AxiosInstance;
@@ -288,8 +310,19 @@ export class JellyfinAdapter {
   /** Fallback when the index misses: name + year search, then match provider ids. */
   async findByNameYear(token: string, userId: string, name: string, year: number | undefined, kind: 'movie' | 'tv', tmdbId?: number): Promise<BaseItemDto | undefined> {
     const items = await this.items(token, userId, { searchTerm: name, years: year ? [year - 1, year, year + 1] : undefined, kinds: [kind === 'tv' ? BaseItemKind.Series : BaseItemKind.Movie], limit: 10 });
-    const byId = tmdbId ? items.find((i) => String(i.ProviderIds?.Tmdb ?? '') === String(tmdbId)) : undefined;
-    return byId ?? items.find((i) => i.Name?.toLowerCase() === name.toLowerCase() && (!year || Math.abs((i.ProductionYear ?? year) - year) <= 1));
+    const it = pickByName(items, name, year, tmdbId);
+    if (it?.Id && kind === 'movie' && !it.RunTimeTicks) await this.readNow(token, userId, it.Id);
+    return it;
+  }
+
+  /**
+   * A film Jellyfin has just listed has no length and no tracks yet: its scan reads the file, then looks the film up online, and only then
+   * saves both. Asking for its playback info makes Jellyfin read the file at once, so it is playable (with its tracks) without that wait.
+   */
+  private readNow(token: string, userId: string, itemId: string): Promise<void> {
+    return this.inflight.run(`read:${itemId}`, async () => {
+      await getMediaInfoApi(this.api(token)).getPlaybackInfo({ itemId, userId }, { signal: AbortSignal.timeout(READ_NOW_MS) }).then(() => undefined, () => undefined);
+    });
   }
 
   item(token: string, userId: string, itemId: string): Promise<BaseItemDto> {

@@ -11,7 +11,8 @@ import { blurhashColor } from '../art/placeholder';
 import { artPriority } from '../art/priority';
 import { focalPos, stampFit } from '../art/fit';
 import { linkSampler } from '../data/link';
-import { noteLeft } from '../art/quiet';
+import { noteLeft, noteLeftApart } from '../art/quiet';
+import { loadApart } from '../art/apart';
 import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
@@ -127,6 +128,18 @@ function rememberHero(img: HTMLImageElement | null, url: string): void {
 
 /** what each remote picture last showed on screen (its sized URL, so the browser has it): a page that replaces this art by a sharper copy keeps it underneath until the copy has loaded */
 export const shownArt = new Map<string, string>();
+/** the size each big picture was last asked for in, by its unsized address. The title page's backdrop is a little wider than the one behind the Preparing
+ *  screen, so pressing Play on a slow line fetched the same picture again (28 Dec 2026: 5 MB of pictures while the film waited) */
+const askedAt = new Map<string, number>();
+/** `w`, or the somewhat larger size already here or on its way */
+function sizeInHand(raw: string, w: number): number {
+  const had = askedAt.get(raw) ?? 0;
+  if (had > w && had <= w * 1.5) return had;
+  askedAt.delete(raw);
+  askedAt.set(raw, w);
+  if (askedAt.size > 60) askedAt.delete(askedAt.keys().next().value as string);
+  return w;
+}
 export const artRaw = (image?: ImageRef): string | undefined => imageUrl(image);
 
 /** the most a picture may sit on its BlurHash, across BOTH tries: the first try gets the whole budget, the cache-busted retry what is
@@ -181,14 +194,31 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const upgraded = useRef(false);
   const firstAt = useRef(0);
   const plainUrl = useRef<string>();
+  /** the picture is loading in a frame of its own (Safari, art/apart.ts): the call that says it is not needed any more */
+  const apart = useRef<() => void>();
+  const dropApart = (left?: boolean) => {
+    if (!apart.current) return;
+    apart.current();
+    apart.current = undefined;
+    if (left) noteLeftApart();
+  };
   const start = (url: string) => {
     upgraded.current = false;
     clearTimeout(timer.current);
-    setSrc(url);
+    dropApart();
+    if (!isDecoded(url)) {
+      apart.current = loadApart(url, { backdrop: !!el.current?.closest('.title-backdrop'), first: eager }, () => { apart.current = undefined; setSrc(url); }, () => { apart.current = undefined; fail(); });
+    }
+    setSrc(apart.current ? undefined : url);
     const now = performance.now();
     if (attempt.current === 0) { firstAt.current = now; plainUrl.current = url; }
-    const budget = attempt.current === 0 ? (linkSampler.slow ? SLOW_BUDGET_MS : IMAGE_BUDGET_MS) : Math.max(RETRY_MIN_MS, IMAGE_BUDGET_MS - (now - firstAt.current));
-    timer.current = setTimeout(() => fail(), budget);
+    const first = attempt.current === 0;
+    const budget = first ? IMAGE_BUDGET_MS : Math.max(RETRY_MIN_MS, IMAGE_BUDGET_MS - (now - firstAt.current));
+    // (whether the line is slow is asked when the time is up: a picture that started with the page knew nothing about the line yet)
+    timer.current = setTimeout(() => {
+      if (first && linkSampler.slow) timer.current = setTimeout(() => fail(), SLOW_BUDGET_MS - budget);
+      else fail();
+    }, budget);
   };
   const healProbe = useRef<HTMLImageElement>();
   const scheduleHeal = () => {
@@ -210,6 +240,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   const fail = () => {
     clearTimeout(timer.current);
     if (!raw) return;
+    askedAt.delete(raw);
     if (attempt.current === 0) {
       letGo();
       attempt.current = 1;
@@ -245,7 +276,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     attempt.current = 0;
     setFailed(false);
     const mw = measureWidth(el.current, w);
-    const first = sizedUrl(raw, mw);
+    const first = sizedUrl(raw, fb === 'text' ? mw : sizeInHand(raw, mw));
     if (asked) asked.current = first;
     if (fb === 'text' && el.current) {
       if (el.current.closest('.title-logo')) logoWidth.title = mw;
@@ -260,7 +291,10 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       holdReveal(holdTok.current, el.current);
     }
     start(first);
-    return () => void letGo();
+    return () => {
+      letGo();
+      dropApart(true);
+    };
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // its page was left while it was still loading: the browser would finish it anyway (art/quiet.ts)
@@ -319,7 +353,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
           // flung past before its turn (or while downloading): give the slot back; it asks again if it comes back
           if (release.current && !loadedRef.current) {
             cancel();
-            if (started) { clearTimeout(timer.current); setSrc(undefined); }
+            if (started) { clearTimeout(timer.current); dropApart(); setSrc(undefined); }
           }
           return;
         }
@@ -331,6 +365,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     return () => {
       unwatch?.();
       clearTimeout(timer.current);
+      dropApart(true);
       release.current?.();
       release.current = undefined;
       decodedLru.delete(token.current);

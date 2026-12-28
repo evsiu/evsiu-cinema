@@ -360,6 +360,18 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
       replacing: { since: Date.now(), reason: `The imported file failed a read check (${v.reason ?? 'unreadable'}); fetching another` },
     };
   };
+  // the check of a file someone is waiting for starts with its import, not after the library has listed it
+  catalog.onArrived = (kind, tmdbId, eps) => {
+    if (!readyProbe?.enabled || !readyGate) return;
+    if (kind === 'movie') {
+      const key = trackKey(`tmdb-movie-${tmdbId}`);
+      if (tracker.pendingReady(key)) readyGate.ahead(key, { kind, tmdbId });
+    }
+    for (const e of kind === 'tv' ? eps.slice(0, 3) : []) {
+      const key = trackKey(`tmdb-tv-${tmdbId}`, `tmdbep-${tmdbId}-${e.season}-${e.episode}`);
+      if (e.season !== undefined && e.episode && tracker.pendingReady(key)) readyGate.ahead(key, { kind, tmdbId, season: e.season, episode: e.episode });
+    }
+  };
   /**
    * The ladder gave up on this item (nothing usable on any indexer within ~30 s): say so honestly, with the additive `notFound` field, and
    * run the next scheduled retry (2 min, 10 min, 1 h) while someone is looking at it. A Ready item is never touched.

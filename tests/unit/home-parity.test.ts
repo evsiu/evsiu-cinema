@@ -37,7 +37,9 @@ describe('home install: the faster-start ffmpeg wrapper', () => {
   it('ffprobe sits beside it: Jellyfin looks for it there, and without it knows no film\'s length or tracks and converts nothing', () => {
     const f = resolve(__dirname, '../../deploy/truenas/jellyfin-ffmpeg/ffprobe');
     accessSync(f, constants.X_OK);
-    expect(readFileSync(f, 'utf8')).toMatch(/^exec \/usr\/lib\/jellyfin-ffmpeg\/ffprobe "\$@"$/m);
+    const sh = readFileSync(f, 'utf8');
+    expect(sh).toMatch(/^REAL=\$\{EVSIU_FF_REALPROBE:-\/usr\/lib\/jellyfin-ffmpeg\/ffprobe\}$/m);
+    expect(sh).toMatch(/^exec "\$REAL" "\$@"$/m);
   });
 });
 

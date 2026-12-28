@@ -24,6 +24,8 @@ function world(appearsAfterSec: number) {
     fullScanFallback: () => void calls.full++,
     jf: { findByNameYear: async () => (calls.search++, Date.now() - t0 >= appearsAfterSec * 1000 ? { Id: 'jf-603' } : undefined) },
     index: { idx: { add: (_k: string, id: string) => void (added = id) } },
+    justListed: new Map(),
+    noteListed: (LiveCatalog.prototype as unknown as { noteListed(k: string, id: string): void }).noteListed,
     tmdbIndex: async () => (calls.index++, undefined),
     state: { audit: { add: () => undefined } },
   };

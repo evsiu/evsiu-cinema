@@ -21,13 +21,7 @@ export class ReadyGate {
 
   /** the verdict if it arrives within the wait, else undefined (the probe keeps running; ask again on the next poll) */
   async verdict(key: string, q: ProbeQuery): Promise<ReadyVerdict | undefined> {
-    let run = this.inflight.get(key);
-    if (!run) {
-      const p = this.probe.check(q).catch((e): ReadyVerdict => ({ verdict: 'skip', reason: `check failed: ${String(e).slice(0, 80)}` }));
-      this.inflight.set(key, p);
-      void p.finally(() => { if (this.inflight.get(key) === p) this.inflight.delete(key); });
-      run = p;
-    }
+    const run = this.run(key, q);
     if (this.waitMs <= 0) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), this.waitMs); timer.unref?.(); });
@@ -36,6 +30,30 @@ export class ReadyGate {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /**
+   * The import just finished: start the check now, beside the library's listing, instead of after it. A check that ran keeps its verdict
+   * (ready-probe.ts), so the status finds it. One that could not see the file yet says nothing, and the status asks again.
+   */
+  ahead(key: string, q: ProbeQuery): void {
+    if (this.inflight.has(key)) return;
+    const early = this.probe.check(q).catch((): ReadyVerdict => ({ verdict: 'skip' }));
+    this.start(key, early.then((v) => (v.verdict === 'skip' ? this.ask(q) : v)));
+  }
+
+  private ask(q: ProbeQuery): Promise<ReadyVerdict> {
+    return this.probe.check(q).catch((e): ReadyVerdict => ({ verdict: 'skip', reason: `check failed: ${String(e).slice(0, 80)}` }));
+  }
+
+  private start(key: string, p: Promise<ReadyVerdict>): Promise<ReadyVerdict> {
+    this.inflight.set(key, p);
+    void p.finally(() => { if (this.inflight.get(key) === p) this.inflight.delete(key); });
+    return p;
+  }
+
+  private run(key: string, q: ProbeQuery): Promise<ReadyVerdict> {
+    return this.inflight.get(key) ?? this.start(key, this.ask(q));
   }
 
   inFlight(): number {
