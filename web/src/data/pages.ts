@@ -6,7 +6,6 @@
 // (prefetchPage). Keys are scoped to the profile, and a `bump()` (My List, playback, ratings…) marks every entry stale.
 import type { CinemaSource, TitleKind, TitleSummary } from '../../../shared/types';
 import { load } from './store';
-import { quietly } from './sheets';
 import { savingData } from '../app/netinfo';
 import { noteFromCache } from '../app/perfmetrics';
 
@@ -196,9 +195,9 @@ function loadChunk(prefix: string): Promise<unknown> {
   return chunkFor[prefix]().then(() => void chunkLoaded.add(prefix));
 }
 
-/** start loading the code for a path (no data); `now`: it is being opened */
-export function warmChunk(path: string, now = false): void {
-  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void (now ? loadChunk(prefix) : quietly(() => loadChunk(prefix))).catch(() => {});
+/** start loading the code for a path (no data) */
+export function warmChunk(path: string): void {
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void loadChunk(prefix).catch(() => {});
 }
 
 /** title summaries seen on cards: the title page draws its hero from one at once while the details load */
@@ -237,7 +236,7 @@ export function tabAhead(source: CinemaSource, path: string, ctx: PrepCtx = {}, 
   const saving = savingData();
   const d = pageData(source, path);
   if (d && !peekPage(d[0]) && !saving) void loadPage(d[0], d[1]).then((x) => art && topArt?.(x, true), () => {});
-  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void quietly(() => loadChunk(prefix)).then(() => (saving ? null : extraPrep[path]?.(source, ctx)), () => {}).catch(() => {});
+  for (const prefix of Object.keys(chunkFor)) if (chunkMatches(prefix, path)) void loadChunk(prefix).then(() => (saving ? null : extraPrep[path]?.(source, ctx)), () => {}).catch(() => {});
 }
 
 export function prefetchPage(source: CinemaSource, path: string, ms = 140): void {
@@ -272,14 +271,14 @@ const aheadAt = new Map<string, number>();
 const AHEAD_AGAIN_MS = 15_000;
 let resting: ReturnType<typeof setTimeout> | undefined;
 
-function getReady(path: string, now: boolean): void {
+function getReady(path: string): void {
   const source = aheadSource;
   if (!source || Date.now() - (aheadAt.get(path) ?? 0) < AHEAD_AGAIN_MS) return;
   aheadAt.set(path, Date.now());
   if (aheadAt.size > 60) aheadAt.delete(aheadAt.keys().next().value as string);
   const top = pageData(source, path);
   if (top && !peekPage(top[0])) void loadPage(top[0], top[1]).catch(() => {});
-  const chunks = Object.keys(chunkFor).filter((prefix) => chunkMatches(prefix, path) && !chunkLoaded.has(prefix)).map((prefix) => (now ? loadChunk(prefix) : quietly(() => loadChunk(prefix))));
+  const chunks = Object.keys(chunkFor).filter((prefix) => chunkMatches(prefix, path) && !chunkLoaded.has(prefix)).map((prefix) => loadChunk(prefix));
   void Promise.all(chunks).then(() => {
     const prefix = Object.keys(aheads).find((x) => path.startsWith(x));
     if (prefix) source.ahead?.(() => aheads[prefix]!(source, path.slice(prefix.length).split('?')[0]!));
@@ -289,8 +288,8 @@ function getReady(path: string, now: boolean): void {
 /** a control that leads to `path` is rested on (`ms`), or pressed (0) */
 export function aheadOf(path: string, ms: number): () => void {
   clearTimeout(resting);
-  if (!ms) getReady(path, true);
-  else resting = setTimeout(() => getReady(path, false), ms);
+  if (!ms) getReady(path);
+  else resting = setTimeout(() => getReady(path), ms);
   return () => clearTimeout(resting);
 }
 

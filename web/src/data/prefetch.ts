@@ -49,7 +49,7 @@ export function dwellPrefetch(source: CinemaSource, kind: TitleKind, id: string,
 
 /** a title card goes down: its page's code, details and big picture start now, about 0.1 s before the press opens it (a phone has no resting before a press) */
 export function pressPrefetch(source: CinemaSource, kind: TitleKind, id: string, card?: TitleSummary): void {
-  warmChunk('/title/', true);
+  warmChunk('/title/');
   pressTitleArt(card ?? peekTitle(kind, id));
   void getTitleCached(source, kind, id).then((d) => prefetchTitleLogo(d), () => {});
 }

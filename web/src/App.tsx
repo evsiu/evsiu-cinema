@@ -25,7 +25,6 @@ import { goTab, setHistoryAt } from './nav/tabs';
 import { commitRoute, installPositionMemory, positionsLeaving, prepareRoute, resetPositions, routeVisitKey } from './nav/restore';
 import { ProfilesPage } from './pages/Profiles';
 import { HomePage } from './pages/Home';
-import { quietly, wakeSheets } from './data/sheets';
 import { readyPage, registerChunk, setAheadSource } from './data/pages';
 import { navigated } from './art/reveal';
 import { recoverFromStaleChunk, UPDATE_EVENT } from './app/updateCheck';
@@ -51,7 +50,7 @@ function route<P extends object>(load: Loader, name: string): ComponentType<P> &
       throw e;
     }));
   const Lazy = lazy(preload);
-  const C = (props: P) => (wakeSheets(), mod ? createElement(mod, props) : createElement(Lazy as unknown as ComponentType<P>, props));
+  const C = (props: P) => (mod ? createElement(mod, props) : createElement(Lazy as unknown as ComponentType<P>, props));
   return Object.assign(C, { preload });
 }
 import { PlayDockHost } from './player/PlayDock';
@@ -141,7 +140,10 @@ registerChunk('/multiview', MultiviewPage.preload);
 
 export function prefetchChunks(): void {
   // the screens opened straight from Home's content: Movies / TV, a title, the player, search
-  quietly(() => [KindPage, TitlePage, PlayerPage, SearchPage].forEach((p) => void p.preload().catch(() => {})));
+  void KindPage.preload().catch(() => {});
+  void TitlePage.preload().catch(() => {});
+  void PlayerPage.preload().catch(() => {});
+  void SearchPage.preload().catch(() => {});
   // the trailer preview player (its own chunk): a banner preview starts 1.8 s after Home shows
   warmPreviewPlayer();
   // My List / Sports (one chunk that brings the sports, live dock and guide code with ~10 stylesheets), Settings, Live TV, Browse, Person
