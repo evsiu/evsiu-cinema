@@ -111,6 +111,25 @@ test('a pause that arrives while a jump is still landing holds: the play that wa
   await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(false);
 });
 
+test('a film the browser starts again by itself right after Pause: it stays paused, for everyone', async ({ browser }) => {
+  const a = await home(browser, HOMES[0]);
+  const b = await home(browser, HOMES[1]);
+  await joinWith(b, await hostFrom(a, '/title/movie/m-meridian'));
+  for (const p of [a, b]) await expect.poll(async () => ((await video(p))?.paused ? 0 : (await video(p))?.t) ?? 0, { timeout: 30_000 }).toBeGreaterThan(0.5);
+  // Safari's engine does this now and then when the pause meets a jump (28 Dec 2026); here it is done to the film by hand
+  await b.evaluate(() => {
+    const v = (window as unknown as { __evsiuPlayer: { video: HTMLVideoElement } }).__evsiuPlayer.video;
+    v.addEventListener('pause', () => void v.play().catch(() => undefined), { once: true });
+  });
+  await showBar(b);
+  await b.getByTestId('vp-playpause').click();
+  await b.waitForTimeout(3000);
+  expect([(await video(a))?.paused, (await video(b))?.paused]).toEqual([true, true]);
+  await showBar(b);
+  await b.getByTestId('vp-playpause').click();
+  await expect.poll(async () => [(await video(a))?.paused, (await video(b))?.paused], { timeout: 10_000 }).toEqual([false, false]);
+});
+
 test('the next episode, picked by anyone: everyone goes there and stays, and a phone remote still works', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await home(browser, HOMES[0]);
