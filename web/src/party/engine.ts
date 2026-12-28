@@ -524,6 +524,8 @@ export class PartyEngine {
   private onState(from: string, s: Extract<PartyMsg, { k: 'state' }>, ts: number, isMe: boolean, relayS = 0) {
     // sent before its sender had seen the newest press: out of date (the press stands)
     if (!s.ctl && s.b !== undefined && s.b < this.ctlS) return;
+    // (nor does the "go" after a wait, which nobody pressed: a pause made at the same moment stands)
+    if (s.ctl && !s.act && s.b !== undefined && s.b < this.ctlS && sameTitle(this.d.player.title(), s.title)) return;
     if (s.ctl) this.ctlS = Math.max(this.ctlS, relayS);
     const mine = this.d.player.title();
     // a phone remote that has not heard of the episode the party is on: its button still counts, its spot and episode do not

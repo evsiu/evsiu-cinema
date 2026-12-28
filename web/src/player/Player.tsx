@@ -1200,12 +1200,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       play: () => {
         if (video.current && !video.current.paused) return;
         partyApplied.current = { kind: 'unpause', at: Date.now() };
-        playNow();
+        playNow(true);
       },
       pause: () => {
         if (video.current?.paused) return;
         partyApplied.current = { kind: 'pause', at: Date.now() };
-        pauseNow();
+        pauseNow(true);
       },
       seek: (sec) => {
         const v = video.current;
@@ -1760,14 +1760,25 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   const autoResumes = useRef<number[]>([]);
   const recoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** a press goes to the watch party the moment it is made, not when the element gets round to it (its event comes later): in
+   *  between, the party's own word or the film's first picture could put the player back, and the press was lost for everyone */
+  const tellParty = (playing: boolean) => {
+    const pe = partyHub.playing;
+    if (session.live || session.ephemeral || !pe?.isNews(playing)) return;
+    if (playing) return pe.localPlay();
+    if (!started.current) pe.catchUp(); // (no picture yet: the party stops where it is, not where this film was going to begin)
+    pe.localPause();
+  };
   /** a deliberate pause: stays paused until somebody presses play */
-  const pauseNow = () => {
+  const pauseNow = (byParty = false) => {
+    if (wantPlay.current && !byParty) tellParty(false);
     wantPlay.current = false;
     markIntent();
     video.current?.pause();
   };
   /** play now (a press of play, a seek, a switch finishing): the desired state is playing again */
-  const playNow = () => {
+  const playNow = (byParty = false) => {
+    if (!wantPlay.current && !byParty) tellParty(true);
     wantPlay.current = true;
     partyStarted.current = true; // (asked for: a press, never the film's own start)
     // back after a long pause: the transcode is gone and the link may be stale, so go straight to a fresh session at this spot. The
