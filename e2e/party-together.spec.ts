@@ -61,6 +61,37 @@ test('joining late on a slow line: the newcomer comes to the party, nobody in it
   expect(moved.note).not.toContain('pressed play');
 });
 
+test('a newcomer who presses Pause just as their film appears: everyone pauses, the press is not lost', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await home(browser, HOMES[0]);
+  const b = await home(browser, HOMES[1]);
+  const code = await hostFrom(a, '/title/movie/m-meridian');
+  // the press lands in the very moment the first picture comes (28 Dec 2026: the player going to the party's spot undid it)
+  await b.addInitScript(() => {
+    let done = false;
+    document.addEventListener(
+      'playing',
+      (ev) => {
+        const btn = document.querySelector<HTMLElement>('[data-testid="vp-playpause"]');
+        if (done || !btn || !location.pathname.startsWith('/play/') || (ev.target as HTMLVideoElement).muted) return;
+        done = true;
+        (window as unknown as { __pressed: boolean }).__pressed = true;
+        btn.click();
+      },
+      true,
+    );
+  });
+  await joinWith(b, code);
+  await expect.poll(() => b.evaluate(() => !!(window as unknown as { __pressed?: boolean }).__pressed), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(true);
+  await b.waitForTimeout(5000); // (longer than the time between two words from the one keeping time)
+  expect([(await video(a))?.paused, (await video(b))?.paused]).toEqual([true, true]);
+  // and Play from the same person brings both back
+  await showBar(b);
+  await b.getByTestId('vp-playpause').click();
+  await expect.poll(async () => [(await video(a))?.paused, (await video(b))?.paused], { timeout: 10_000 }).toEqual([false, false]);
+});
+
 test('the next episode, picked by anyone: everyone goes there and stays, and a phone remote still works', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await home(browser, HOMES[0]);
