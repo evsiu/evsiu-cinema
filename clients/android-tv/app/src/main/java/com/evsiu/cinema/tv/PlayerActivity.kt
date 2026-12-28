@@ -60,6 +60,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import com.evsiu.cinema.core.BarSpace
 import com.evsiu.cinema.core.BoxSoundPlug
+import com.evsiu.cinema.core.BoxSoundSettings
 import com.evsiu.cinema.core.PlayReport
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -202,6 +203,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         const val EXTRA_SPEC = "spec"
         /** the reduced-sound notice was shown in this app start (tellBareSink) */
         private var bareSinkTold = false
+        private var boxFaultTold = false
         private const val HIDE_AFTER_MS = 5000L
         private const val TUNE_TIMEOUT_MS = 20_000L
         private const val SAFE_START_MS = 12_000L
@@ -3260,13 +3262,16 @@ class PlayerActivity : TvActivity(), Player.Listener {
      */
     @Suppress("DEPRECATION") // the fixed-capabilities sink (no Context) is exactly what's wanted here
     private fun soundRenderers(out: SoundOutput): DefaultRenderersFactory {
+        val ev = DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough)
+        sinkFormats = PassthroughResolver.fixedList(ev, out)
+        if (out != SoundOutput.BEST) checkBoxSound(false)
         if (out == SoundOutput.BEST) {
             // Media3 alone misses lossless formats on some Android 10-12 boxes (the Zidoo: TrueHD, DTS-HD MA); when the
             // stricter check in core/PassthroughEvidence.kt adds any, the sink takes the same list the server was told.
             // Everywhere else (nothing added) Media3 keeps following the HDMI sink live, as before.
-            val r = PassthroughResolver.resolve(DeviceProbe.passthroughEvidence(this, prefs.refusedPassthrough))
+            val r = PassthroughResolver.resolve(ev)
             playReport.bareSink = r.bare
-            checkSoundPlug(r.bare)
+            checkBoxSound(r.bare)
             if (r.added.isEmpty() && !r.bare) return object : DefaultRenderersFactory(this) {
                 // Media3's own sink and stream provider, with the lead-in in between (LeadInOutput.kt)
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink {
@@ -3293,21 +3298,37 @@ class PlayerActivity : TvActivity(), Player.Listener {
         return fixedSink(fixed)
     }
 
-    /** A box that sends its sound to another plug than HDMI plays in silence: say which setting (core/BoxSoundPlug.kt). Boxes without that service answer nothing. */
-    private fun checkSoundPlug(bare: Boolean) {
+    /**
+     * What the box itself does with the sound: a plug other than HDMI plays in silence (core/BoxSoundPlug.kt), decoding or folding it
+     * there loses Atmos or the rear speakers (core/BoxSoundSettings.kt). Say which setting. Boxes without that service answer nothing.
+     */
+    private fun checkBoxSound(bare: Boolean) {
+        val bitstream = prefs.effectiveSoundOutput != SoundOutput.PCM
         Thread {
-            val plug = try {
-                val c = java.net.URL(BoxSoundPlug.URL).openConnection() as java.net.HttpURLConnection
-                c.connectTimeout = 1500; c.readTimeout = 3000
-                try { if (c.responseCode == 200) BoxSoundPlug.selected(c.inputStream.bufferedReader().use { it.readText() }) else null } finally { c.disconnect() }
-            } catch (_: Exception) { null }
+            val plug = BoxSoundPlug.selected(boxAnswer(BoxSoundPlug.URL))
+            val box = if (plug != null) BoxSoundSettings.parse(boxAnswer(BoxSoundSettings.URL)) else null
             runOnUiThread {
                 playReport.soundPlug = plug
+                playReport.boxSound = box?.line()
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (BoxSoundPlug.silentOverHdmi(plug)) Toast.makeText(this, R.string.sound_plug, Toast.LENGTH_LONG).show() else tellBareSink(bare)
+                val fault = box?.fault?.takeIf { bitstream && plug == "HDMI" && !boxFaultTold }
+                when {
+                    BoxSoundPlug.silentOverHdmi(plug) -> Toast.makeText(this, R.string.sound_plug, Toast.LENGTH_LONG).show()
+                    fault != null -> {
+                        boxFaultTold = true
+                        Toast.makeText(this, if (fault == BoxSoundSettings.Fault.NOT_RAW) R.string.sound_not_raw else R.string.sound_downmix, Toast.LENGTH_LONG).show()
+                    }
+                    else -> tellBareSink(bare)
+                }
             }
         }.start()
     }
+
+    private fun boxAnswer(url: String): String? = try {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 1500; c.readTimeout = 3000
+        try { if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else null } finally { c.disconnect() }
+    } catch (_: Exception) { null }
 
     /** The soundbar's list shrank to plain Dolby Digital on a box that has seen a better one: say how to get it back (once per app start) */
     private fun tellBareSink(bare: Boolean) {
@@ -3366,21 +3387,18 @@ class PlayerActivity : TvActivity(), Player.Listener {
         }
     }
 
-    /** the passing-through format of the current audio track, or null when it's decoded here */
+    /** the formats this player's sound output was opened with (soundRenderers), null = Media3's live list */
+    private var sinkFormats: Set<Passthrough>? = null
+
+    /** what the current audio track goes out as, or null when it's decoded here: by the output this player really has, not by what the box could do */
     private fun passthroughFormat(): Passthrough? {
         val a = player?.audioFormat ?: return null
         val encoding = a.sampleMimeType?.let { MimeTypes.getEncoding(it, a.codecs) } ?: return null
-        if (!isPassthrough()) return null
-        return when (encoding) {
-            C.ENCODING_AC3 -> Passthrough.AC3
-            C.ENCODING_E_AC3 -> Passthrough.EAC3
-            C.ENCODING_E_AC3_JOC -> Passthrough.EAC3_JOC
-            C.ENCODING_AC4 -> Passthrough.AC4
-            C.ENCODING_DTS -> Passthrough.DTS
-            C.ENCODING_DTS_HD -> Passthrough.DTS_HD
-            C.ENCODING_DOLBY_TRUEHD -> Passthrough.TRUEHD
-            else -> null
+        val format = DeviceProbe.ENCODINGS[encoding] ?: return null
+        val sink = sinkFormats ?: AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList()).let { ac ->
+            DeviceProbe.ENCODINGS.filterKeys { ac.supportsEncoding(it) }.values.toSet()
         }
+        return PassthroughResolver.reaches(format, sink)
     }
 
     private fun onAudioUnderrun() {
@@ -3401,12 +3419,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
     )
 
     /** does the current audio track reach the TV / soundbar as a bitstream? (decoded on this device otherwise) */
-    private fun isPassthrough(): Boolean {
-        val a = player?.audioFormat ?: return false
-        val ac = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
-        val encoding = a.sampleMimeType?.let { MimeTypes.getEncoding(it, a.codecs) } ?: C.ENCODING_INVALID
-        return encoding != C.ENCODING_INVALID && ac.supportsEncoding(encoding)
-    }
+    private fun isPassthrough(): Boolean = passthroughFormat() != null
 
     /** put the sound adjustments (Prefs) on the player's current audio session; nothing on passthrough or below Android 9 */
     private fun applyFx() {
@@ -3454,9 +3467,7 @@ class PlayerActivity : TvActivity(), Player.Listener {
         val p = player ?: return
         val v = p.videoFormat
         val a = p.audioFormat
-        val ac = AudioCapabilities.getCapabilities(this, AudioAttributes.DEFAULT, null, emptyList())
-        val encoding = a?.sampleMimeType?.let { MimeTypes.getEncoding(it, a.codecs) } ?: C.ENCODING_INVALID
-        val pass = encoding != C.ENCODING_INVALID && ac.supportsEncoding(encoding)
+        val pass = isPassthrough()
         val transfer = when (v?.colorInfo?.colorTransfer) {
             C.COLOR_TRANSFER_ST2084 -> if (v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) "Dolby Vision" else "HDR10 / HDR10+ (PQ)"
             C.COLOR_TRANSFER_HLG -> "HLG"

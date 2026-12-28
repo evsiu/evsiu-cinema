@@ -62,14 +62,46 @@ class PassthroughEvidenceTest {
         assertTrue(r.bare)
         assertEquals(setOf(Passthrough.AC3), r.formats)
         assertTrue(!CapabilityMapper.map(Fixtures.shield.copy(passthrough = r.formats, maxChannels = r.maxChannels)).losslessBitstream)
-        // the real list is back (21 Dec's, without TrueHD in it): everything as before
+        // the real list is back (21 Dec's, without TrueHD in it): everything as before but the AC-4 it never lists
         val back = PassthroughResolver.resolve(e.copy(hdmi = setOf(Passthrough.AC3, Passthrough.DTS, Passthrough.DTS_HD, Passthrough.EAC3, Passthrough.EAC3_JOC)))
         assertTrue(!back.bare)
-        assertEquals(all, back.formats)
+        assertEquals(all - Passthrough.AC4, back.formats)
         // an Android that says nothing about its sink is not doubted
         assertEquals(all, PassthroughResolver.resolve(e.copy(hdmi = emptySet())).formats)
         // a plain Dolby Digital sink the box agrees with: nothing to correct
         assertTrue(!PassthroughResolver.resolve(e.copy(media3 = setOf(Passthrough.AC3))).bare)
+    }
+
+    @Test
+    fun ac4NeedsASinkThatListsIt() {
+        // the Zidoo claims AC-4, the Vizio's list doesn't have it (28 Dec 2026): the server converts instead of silence
+        val box = zidoo.copy(media3 = zidoo.media3 + Passthrough.AC4 + Passthrough.TRUEHD, hdmi = zidoo.hdmi - Passthrough.TRUEHD)
+        val r = PassthroughResolver.resolve(box)
+        assertEquals(setOf(Passthrough.AC4), r.unheard)
+        assertTrue(Passthrough.AC4 !in r.formats && Passthrough.TRUEHD in r.formats, "TrueHD is never dropped for a missing line")
+        assertEquals(setOf("audio/ac3"), r.decoders(setOf("audio/ac3", "audio/ac4")))
+        // a TV that lists it, and an Android that says nothing about its sink, keep it
+        for (h in listOf(box.hdmi + Passthrough.AC4, emptySet())) {
+            val k = PassthroughResolver.resolve(box.copy(hdmi = h))
+            assertTrue(Passthrough.AC4 in k.formats && "audio/ac4" in k.decoders(setOf("audio/ac4")))
+        }
+    }
+
+    @Test
+    fun theOutputsOwnListDecidesWhatPasses() {
+        val atmos = Passthrough.EAC3_JOC
+        // Soundbar audio "PCM" and "Dolby Digital": the box could pass Atmos, this player's output doesn't
+        assertEquals(emptySet<Passthrough>(), PassthroughResolver.fixedList(zidoo, SoundOutput.PCM))
+        assertEquals(setOf(Passthrough.AC3), PassthroughResolver.fixedList(zidoo, SoundOutput.DOLBY_DIGITAL))
+        assertEquals(null, PassthroughResolver.reaches(atmos, PassthroughResolver.fixedList(zidoo, SoundOutput.DOLBY_DIGITAL)!!))
+        assertEquals(emptySet<Passthrough>(), PassthroughResolver.fixedList(zidoo.copy(media3 = emptySet()), SoundOutput.DOLBY_DIGITAL))
+        // best: the added lossless formats count, although Media3 doesn't know them; nothing added = Media3's live list
+        assertEquals(Passthrough.TRUEHD, PassthroughResolver.reaches(Passthrough.TRUEHD, PassthroughResolver.fixedList(zidoo, SoundOutput.BEST)!!))
+        assertEquals(null, PassthroughResolver.fixedList(zidoo.copy(direct = emptyMap()), SoundOutput.BEST))
+        // an older receiver gets the part it knows
+        assertEquals(Passthrough.EAC3, PassthroughResolver.reaches(atmos, setOf(Passthrough.EAC3)))
+        assertEquals(Passthrough.DTS, PassthroughResolver.reaches(Passthrough.DTS_HD, setOf(Passthrough.DTS)))
+        assertEquals(null, PassthroughResolver.reaches(Passthrough.TRUEHD, setOf(Passthrough.AC3)))
     }
 
     @Test

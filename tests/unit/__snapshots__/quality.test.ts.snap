@@ -388,6 +388,18 @@ exports[`DeviceProfile per client class > chromium: snapshot 1`] = `
       ],
       "Type": "VideoAudio",
     },
+    {
+      "Codec": "flac",
+      "Conditions": [
+        {
+          "Condition": "LessThanEqual",
+          "IsRequired": false,
+          "Property": "AudioChannels",
+          "Value": "6",
+        },
+      ],
+      "Type": "VideoAudio",
+    },
   ],
   "DirectPlayProfiles": [
     {
