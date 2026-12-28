@@ -100,3 +100,26 @@ test('Settings: choosing a level on the TV stays on that TV', async ({ page }) =
   await expect(row).toContainText('Custom');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.preview.volume.u-edison') ?? 'null'))).toEqual({ mode: 'custom', v: 60 });
 });
+
+// Edison, 28 Dec: "previews should be on by default for tv": off on a computer had switched them off on every TV
+const OFF = { 'evsiu.cinema.state.u-edison': JSON.stringify({ settings: { autoplayPreviews: false, previewSound: false } }) };
+
+test('previews switched off on a computer still play, with sound, on a TV', async ({ page }) => {
+  test.setTimeout(150_000);
+  await openHome(page, null, OFF, 'tv');
+  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(1, 2);
+  expect((await heroVolume(page))!.muted).toBe(false);
+});
+
+test('Settings: preview sound switched off on a TV stays off there and leaves the profile alone', async ({ page }) => {
+  await openHome(page, null, {}, 'tv');
+  await page.goto('/settings/playback?layout=tv');
+  const row = page.getByTestId('setting-previewSound');
+  await expect(row).toContainText('On this TV only', { timeout: 30_000 });
+  await row.click();
+  await expect(row).toContainText('Off');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.preview.on.u-edison') ?? 'null'))).toEqual({ previewSound: false });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.state.u-edison') ?? 'null')?.settings?.previewSound)).not.toBe(false);
+  await page.reload();
+  await expect(row).toContainText('Off', { timeout: 30_000 });
+});

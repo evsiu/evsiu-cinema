@@ -12,10 +12,12 @@ import { normalizeHoldMs } from '../../../shared/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { load, save } from '../data/store';
 import { pageVolumeControl } from '../components/previewGain';
-import { previewVolumeKey, splitPreviewVolume, withOwnPreviewVolume } from '../../../shared/previewVolume';
+import { isTvLayout } from './layout';
+import { previewSwitchesKey, previewVolumeKey, splitPreviewSwitches, splitPreviewVolume, withOwnPreviewSwitches, withOwnPreviewVolume } from '../../../shared/previewVolume';
 
-/** the profile's settings with this device's own preview level (shared/previewVolume.ts) */
-const forDevice = (s: Settings, profileId?: string): Settings => withOwnPreviewVolume(s, load(previewVolumeKey(profileId), null), pageVolumeControl());
+/** the profile's settings with this device's own preview level and, on a TV, its own preview switches (shared/previewVolume.ts) */
+const forDevice = (s: Settings, profileId?: string): Settings =>
+  withOwnPreviewSwitches(withOwnPreviewVolume(s, load(previewVolumeKey(profileId), null), pageVolumeControl()), load(previewSwitchesKey(profileId), null), isTvLayout());
 
 const systemTheme = (): 'day' | 'night' => (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'day' : 'night');
 
@@ -119,9 +121,13 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   const setSettings = useCallback(
     (s: Settings) => {
       const stored = source.getSettings();
-      const { own, shared } = splitPreviewVolume(s, forDevice(stored, profile?.id), stored);
-      if (own) save(previewVolumeKey(profile?.id), own);
-      source.saveSettings(shared);
+      const shown = forDevice(stored, profile?.id);
+      const level = splitPreviewVolume(s, shown, stored);
+      if (level.own) save(previewVolumeKey(profile?.id), level.own);
+      const key = previewSwitchesKey(profile?.id);
+      const switches = splitPreviewSwitches(level.shared, shown, stored, load(key, null), isTvLayout());
+      if (switches.own) save(key, switches.own);
+      source.saveSettings(switches.shared);
       setSettingsState(s);
     },
     [source, profile?.id],

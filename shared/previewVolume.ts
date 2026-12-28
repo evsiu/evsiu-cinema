@@ -65,3 +65,28 @@ export function splitPreviewVolume<S extends PreviewSettings>(next: S, shown: S,
     shared: { ...next, previewVolumeMode: profile.previewVolumeMode, previewVolume: profile.previewVolume },
   };
 }
+
+/** Autoplay previews and Preview sound as chosen on one TV (localStorage, per profile); a key left out was never chosen there */
+export type OwnPreviewSwitches = Partial<PreviewSwitches>;
+type PreviewSwitches = { autoplayPreviews: boolean; previewSound: boolean };
+const SWITCHES = ['autoplayPreviews', 'previewSound'] as const;
+
+export const previewSwitchesKey = (profileId: string | undefined): string => `preview.on.${profileId ?? ''}`;
+
+/**
+ * On a TV previews play, with sound, until someone turns them off on that TV: turning them off on a computer or phone used to switch
+ * them off on every TV of the profile too (Edison, 28 Dec). Computers, phones and tablets keep sharing the profile's switches.
+ */
+export function withOwnPreviewSwitches<S extends PreviewSwitches>(s: S, own: OwnPreviewSwitches | null, tv: boolean): S {
+  return tv ? { ...s, autoplayPreviews: own?.autoplayPreviews ?? true, previewSound: own?.previewSound ?? true } : s;
+}
+
+/** A settings change made here: the TV's own switches when one was touched (null = untouched), and the copy that goes to the profile, whose switches a TV leaves alone. */
+export function splitPreviewSwitches<S extends PreviewSwitches>(next: S, shown: S, profile: S, own: OwnPreviewSwitches | null, tv: boolean): { own: OwnPreviewSwitches | null; shared: S } {
+  if (!tv) return { own: null, shared: next };
+  const touched = SWITCHES.filter((k) => next[k] !== shown[k]);
+  return {
+    own: touched.length ? { ...own, ...Object.fromEntries(touched.map((k) => [k, next[k]])) } : null,
+    shared: { ...next, autoplayPreviews: profile.autoplayPreviews, previewSound: profile.previewSound },
+  };
+}
