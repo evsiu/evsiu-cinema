@@ -163,9 +163,12 @@ export function askAgain(): Plugin {
           self.__again = "?again";
           try { return baseModule(); } finally { self.__again = ""; }
         }).catch(handlePreloadError)`);
+      // data/sheets.ts: a stylesheet fetched ahead stays out of the page on screen until something needs it
+      const sheets = swap(swap(again, /document\.head\.appendChild\(link\);/, 'self.__css && self.__css(link);\ndocument.head.appendChild(link);'),
+        /let promise = Promise\.resolve\(\);/, 'let promise = Promise.resolve();\nif (self.__css && deps && deps.some((d) => d.endsWith(".css"))) self.__css();');
       return {
-        code: swap(again, /link\.addEventListener\(\s*"error",\s*\(\) => rej\((new Error\([^)]*\))\)\s*\)/,
-          'link.addEventListener("error", () => setTimeout(() => { const l = link.cloneNode(); l.addEventListener("load", res); l.addEventListener("error", () => rej($1)); link.replaceWith(l); }, 150))'),
+        code: swap(sheets, /link\.addEventListener\(\s*"error",\s*\(\) => rej\((new Error\([^)]*\))\)\s*\)/,
+          'link.addEventListener("error", () => setTimeout(() => { const l = link.cloneNode(); l.media = "all"; l.addEventListener("load", res); l.addEventListener("error", () => rej($1)); link.replaceWith(l); }, 150))'),
         map: null,
       };
     },

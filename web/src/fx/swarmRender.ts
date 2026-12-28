@@ -9,6 +9,7 @@
 import type { Ball } from './swarmScenes';
 import { MAX_BALLS } from './swarmScenes';
 import type { RGB } from './swarm';
+import { coverage, MAX_FLOATS } from './swarmTiles';
 
 /** uniforms of the opt-in fx shader (fx/swarmFx.ts); the default shader ignores them */
 export interface FxUniforms {
@@ -130,11 +131,9 @@ void main(){
   for(int i=0;i<N;i++){
     if(float(i)>=uN)break;
     vec4 a=uA[i];
-    if(a.z<=0.0005)continue;
     vec2 p=vUv-a.xy;
-    vec2 sg=uB[i].xy-a.xy;
-    float L=dot(sg,sg);
-    if(L>0.00000001){float u=clamp(dot(p,sg)/L,0.0,1.0);p-=u*sg;}
+    vec4 b=uB[i];
+    p-=clamp(dot(p,b.zw),0.0,1.0)*b.xy;
     float d2=dot(p,p)+0.0001;
     float v=a.z*a.z/d2;
     s+=v;
@@ -156,6 +155,7 @@ class GLRenderer implements SwarmRenderer {
   private A = new Float32Array(MAX_BALLS * 4);
   private Bv = new Float32Array(MAX_BALLS * 4);
   private Cv = new Float32Array(MAX_BALLS * 3);
+  private V = new Float32Array(MAX_FLOATS);
   private size = 0;
   private lost = false;
   private onLost = (e: Event) => {
@@ -189,10 +189,10 @@ class GLRenderer implements SwarmRenderer {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('swarm shader: link failed');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uA', 'uB', 'uC', 'uN', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM']) this.loc[n] = gl.getUniformLocation(p, n);
+    for (const n of ['uA', 'uB', 'uC', 'uN', 'uD', 'uP0', 'uP1', 'uP2', 'uP3', 'uAlpha', 'uPx', 'uL', 'uS', 'uM']) this.loc[n] = gl.getUniformLocation(p, n);
     this.buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, this.V.byteLength, gl.DYNAMIC_DRAW);
     const a = gl.getAttribLocation(p, 'aPos');
     gl.enableVertexAttribArray(a);
     gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
@@ -216,15 +216,23 @@ class GLRenderer implements SwarmRenderer {
     this.A.fill(0);
     this.Bv.fill(0);
     this.Cv.fill(0);
-    const n = Math.min(MAX_BALLS, balls.length);
-    for (let i = 0; i < n; i++) {
-      const b = balls[i]!;
+    // only the balls that are there: an empty place in the list would still cost a round of the loop for every pixel
+    let n = 0;
+    for (const b of balls) {
+      if (b.r <= 0.0005 || n >= MAX_BALLS) continue;
+      const i = n++;
       this.A[i * 4] = b.x;
       this.A[i * 4 + 1] = b.y;
       this.A[i * 4 + 2] = Math.max(0, b.r);
       this.A[i * 4 + 3] = b.c;
-      this.Bv[i * 4] = b.x2 ?? b.x;
-      this.Bv[i * 4 + 1] = b.y2 ?? b.y;
+      // a capsule's axis, and the same divided by its length squared (the shader's nearest point on it); zeros for a round ball
+      const sx = (b.x2 ?? b.x) - b.x, sy = (b.y2 ?? b.y) - b.y, L = sx * sx + sy * sy;
+      if (L > 1e-8) {
+        this.Bv[i * 4] = sx;
+        this.Bv[i * 4 + 1] = sy;
+        this.Bv[i * 4 + 2] = sx / L;
+        this.Bv[i * 4 + 3] = sy / L;
+      }
       // the ball's colour (a blend of up to two neighbouring palette entries by its index b.c) is worked out here once per ball, not once per pixel
       let r = 0, g = 0, bl = 0;
       for (let k = 0; k < 4; k++) {
@@ -244,7 +252,7 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform3fv(this.loc.uC!, this.Cv);
     gl.uniform1f(this.loc.uN!, n);
     if (this.loc.uP0) {
-      // the opt-in fx shader (swarmFx.ts) still blends its palette per pixel
+      // the opt-in fx shader (swarmFx.ts) also takes colours from the palette itself: its flow and its rim
       for (let k = 0; k < 4; k++) {
         const c = pal[k % pal.length]!;
         gl.uniform3f(this.loc[`uP${k}`]!, c[0] / 255, c[1] / 255, c[2] / 255);
@@ -254,12 +262,15 @@ class GLRenderer implements SwarmRenderer {
     gl.uniform1f(this.loc.uPx!, 1 / this.size);
     if (fx) {
       gl.uniform2f(this.loc.uL!, fx.live, fx.ph);
+      gl.uniform2f(this.loc.uD!, Math.cos(fx.ph * 0.21), Math.sin(fx.ph * 0.21));
       gl.uniform2f(this.loc.uS!, fx.ring, fx.bias ?? 0);
       const m = fx.layers ?? [1, 1, 1, 1];
       gl.uniform4f(this.loc.uM!, m[0], m[1], m[2], m[3]);
     }
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    const count = coverage(balls, this.size, !!fx && fx.ring > 0.001, this.V);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.V.subarray(0, count * 2));
+    gl.drawArrays(gl.TRIANGLES, 0, count);
   }
   destroy() {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
