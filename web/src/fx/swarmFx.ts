@@ -351,7 +351,7 @@ export function fxUniforms(P: SwarmParamsFx): FxUniforms {
   return { live: P.live, ph: P.ph, ring: P.ring, bias: P.bias };
 }
 
-// ---- the fragment shader with the fx layers (WebGL1). The default shader in swarmRender.ts is NOT changed. ---------------------------------
+// ---- the fragment shader with the fx layers (WebGL1). ---------------------------------
 export const FS_FX = `#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
 #else
@@ -360,6 +360,9 @@ precision mediump float;
 #define N ${MAX_BALLS}
 uniform vec4 uA[N];
 uniform vec4 uB[N];
+uniform vec3 uC[N];
+uniform float uN;
+uniform vec2 uD;
 uniform vec3 uP0;uniform vec3 uP1;uniform vec3 uP2;uniform vec3 uP3;
 uniform float uAlpha;
 uniform float uPx;
@@ -371,29 +374,31 @@ vec3 pal(float c){return uP0*max(0.0,1.0-abs(c))+uP1*max(0.0,1.0-abs(c-1.0))+uP2
 void main(){
   float s=0.0;vec3 col=vec3(0.0);vec2 g=vec2(0.0);
   for(int i=0;i<N;i++){
+    if(float(i)>=uN)break;
     vec4 a=uA[i];
-    if(a.z<=0.0005)continue;
     vec2 p=vUv-a.xy;
-    vec2 sg=uB[i].xy-a.xy;
-    float L=dot(sg,sg);
-    if(L>0.00000001){float u=clamp(dot(p,sg)/L,0.0,1.0);p-=u*sg;}
+    vec4 b=uB[i];
+    p-=clamp(dot(p,b.zw),0.0,1.0)*b.xy;
     float d2=dot(p,p)+0.0001;
     float v=a.z*a.z/d2;
     s+=v;
     g+=(-2.0*v/d2)*p;
-    col+=pal(a.w)*v;
+    col+=uC[i]*v;
   }
   if(s<0.001){gl_FragColor=vec4(0.0);return;}
-  float rr=length(vUv);
   float s0=s;
   float gl=length(g)+0.0001;
   vec2 G=g;
   float aa=clamp(((s-1.0)/gl)/uPx*0.9+0.5,0.0,1.0)*uAlpha;
+  float ra=0.0;
+  if(uS.x>0.001){ra=clamp(1.5-abs((s-0.46)/gl)/uPx,0.0,1.0)*uS.x*0.8*uAlpha;}
+  float A=max(aa,ra);
+  if(A<=0.0){gl_FragColor=vec4(0.0);return;}
   vec3 base=col/s0;
   vec3 oc=base;
   if(uL.x>0.001){
     float ph=uL.y;
-    vec2 d1=vec2(cos(ph*0.21),sin(ph*0.21));
+    vec2 d1=uD;
     float f=1.5+1.5*sin(dot(vUv,d1)*6.0+ph*0.9+0.7*sin(dot(vUv,vec2(-d1.y,d1.x))*5.0-ph*0.6));
     float depth=clamp(0.5*log(s0),0.0,1.0);
     float rim=exp(-max(s-1.0,0.0)*2.5);
@@ -404,9 +409,6 @@ void main(){
     oc=mix(oc,irid,0.35*rim*uL.x*uM.y);
     oc+=uL.x*(0.12*depth*uM.z*(vec3(1.0)-oc)+0.35*spec*rim*uM.w);
   }
-  float ra=0.0;
-  if(uS.x>0.001){ra=clamp(1.5-abs((s-0.46)/gl)/uPx,0.0,1.0)*uS.x*0.8*uAlpha;}
-  float A=max(aa,ra);
   gl_FragColor=vec4(oc*A,A);
 }`;
 

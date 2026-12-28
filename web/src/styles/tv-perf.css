@@ -15,6 +15,9 @@ html.layout-tv .guide2-ch.row-on { will-change: transform; }
    that has Effects set to Full by hand.) */
 html.layout-tv .prepare-bg .art,
 html.layout-tv .prepare-beam { animation: none; will-change: auto; }
+/* (the picture lies under a 45-92 % dark veil: its slight extra colour can't be told apart, but as a filter it was worked out again for every
+   frame the swarm drew, at 4K) */
+html.layout-tv .prepare-bg .art { filter: none; }
 
 /* Focus on a TV keeps the card engine's rule (apple.css .fx-lift / .fx-shadow): only the move animates. These controls also eased their
    box-shadow / background / colour, which repaints them every frame of the ease; here those switch in one frame while the scale runs.

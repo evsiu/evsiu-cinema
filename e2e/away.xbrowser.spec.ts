@@ -64,7 +64,7 @@ test.afterAll(() => {
   proxy.close();
 });
 
-async function openTitle(page: Page) {
+async function openTitle(page: Page, holdArt = false) {
   await page.goto(`${url}/profiles`);
   await page.getByTestId('profile-edison').click();
   await expect(page.getByTestId('home').or(page.getByTestId('pin-password'))).toBeVisible();
@@ -79,9 +79,11 @@ async function openTitle(page: Page) {
   });
   await page.route('**/api/preview/**', (r) => r.fulfill({ json: { ready: true, kind: 'youtube', state: 'ready', url: '/slow-clip', startSec: 0, height: 1080, clipSec: 60 } }));
   await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: ID, availability: { state: 'requested' }, event: { step: 'requested', progress: 0.05, message: 'Requested' } } }));
-  // Home is left first: Firefox went on asking for Home's pictures while the next page came in, and on a line that never finishes a picture those six
-  // kept every connection, so the title page's own scripts never got one (4 of 12 runs)
-  await page.goto('about:blank');
+  if (holdArt) {
+    // only once Home is gone: a browser opens six connections to one address, and Home's own held pictures left none for the title page
+    await page.goto('about:blank');
+    heldArt = true;
+  }
   // (not until "load": a picture this line never finishes can hold that back for ever)
   await page.goto(`${url}/title/movie/${ID}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('title-play')).toBeVisible();
@@ -98,8 +100,7 @@ test('Play pressed while the trailer is still loading: the line is free for the 
 });
 
 test('Play pressed while pictures are still loading: only the backdrop on screen goes on, in one size', async ({ page }) => {
-  heldArt = true;
-  await openTitle(page);
+  await openTitle(page, true);
   await answer(page, 'searching');
   await expect.poll(() => art.size).toBeGreaterThan(2);
   await page.getByTestId('title-play').click();
