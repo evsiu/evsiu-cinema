@@ -16,6 +16,9 @@
 //  6. A trailer that can't play (no clip, an error, a link that stopped working) leaves the picture as it is: never black, never
 //     half a frame.
 //  7. OK / click on a banner button within 900 ms of a rotation is ignored (the title that just slid away was meant).
+//  8. The trailer plays while the banner is what the person looks at: the highlight on the banner or the top bar, or on a row that is
+//     reached with the page still at its top (without sound there). It stops when the page moves down, and on a title card, which has a
+//     preview of its own. (Edison, 28 Dec 2026: "trailer previews don't play", with the highlight on Winter under a full banner)
 
 /** a playing banner preview keeps its slide this long, then the next title comes */
 export const HERO_PREVIEW_HOLD_MS = 24_000;
@@ -29,4 +32,13 @@ export function followIndex(shownId: string | undefined, items: { id: string }[]
   if (!items.length) return 0;
   const k = shownId === undefined ? -1 : items.findIndex((x) => x.id === shownId);
   return k >= 0 ? k : Math.min(i, items.length - 1);
+}
+
+/** the page counts as at its top up to this scroll (px) */
+export const PAGE_TOP_PX = 8;
+export type HighlightPlace = 'banner' | 'under' | 'rows';
+/** rule 8: 'banner' = on it or the top bar (or no highlight at all), 'under' = on a row below while the banner still fills the screen, 'rows' = the banner rests */
+export function highlightPlace(x: { none: boolean; banner: boolean; pageAtTop: boolean; inPage: boolean; titleCard: boolean }): HighlightPlace {
+  if (x.none || x.banner) return 'banner';
+  return x.pageAtTop && x.inPage && !x.titleCard ? 'under' : 'rows';
 }
