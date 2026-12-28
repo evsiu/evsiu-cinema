@@ -395,6 +395,27 @@ describe('party engine', () => {
     expect(texts(a.engine.chatLines).some((t) => /Carrying on without Sam/.test(t))).toBe(true);
   });
 
+  it('a pause made just as a slow home is ready again stands: the "go" after the wait does not undo it', async () => {
+    const { clock, people } = await party(3);
+    const [a, b, c] = people;
+    a.player.play();
+    a.engine.localPlay();
+    await clock.advance(10);
+    b.engine.localStall();
+    await clock.advance(10);
+    expect(a.player.playing()).toBe(false);
+    b.engine.localReady();
+    b.player.pause();
+    b.engine.localPause();
+    await clock.advance(PARTY.tickMs * 2);
+    expect(people.map((p) => p.player.playing())).toEqual([false, false, false]);
+    // and a press of play afterwards still counts
+    c.player.play();
+    c.engine.localPlay();
+    await clock.advance(10);
+    expect(people.map((p) => p.player.playing())).toEqual([true, true, true]);
+  });
+
   it('chat reaches everyone, is length-capped and rate-limited; names that clash get a tag', async () => {
     const { clock, people } = await party(3);
     const [a, b] = people;
