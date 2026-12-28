@@ -1203,7 +1203,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         playNow(true);
       },
       pause: () => {
-        if (video.current?.paused) return;
+        // (standing still but about to play, once a jump has landed: that play is called off too, or the pause was lost here)
+        // (a film that has not started yet still has to: that is what brings it to the party's spot, where it is paused)
+        if (video.current?.paused) return void (started.current && (wantPlay.current = false));
         partyApplied.current = { kind: 'pause', at: Date.now() };
         pauseNow(true);
       },

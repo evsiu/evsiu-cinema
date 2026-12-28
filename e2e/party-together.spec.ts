@@ -92,6 +92,25 @@ test('a newcomer who presses Pause just as their film appears: everyone pauses, 
   await expect.poll(async () => [(await video(a))?.paused, (await video(b))?.paused], { timeout: 10_000 }).toEqual([false, false]);
 });
 
+test('a pause that arrives while a jump is still landing holds: the play that was waiting for the jump is called off', async ({ browser }) => {
+  const a = await home(browser, HOMES[0]);
+  await hostFrom(a, '/title/movie/m-meridian');
+  // what the party tells this player when one person jumps and plays while another pauses, all in one moment
+  await a.evaluate(() => {
+    const p = (window as unknown as { __evsiuParty: { player: { seek(s: number): void; play(): void; pause(): void } } }).__evsiuParty.player;
+    p.pause();
+    p.seek(40);
+    p.play();
+    p.pause();
+  });
+  await a.waitForTimeout(2500);
+  expect(await video(a)).toMatchObject({ paused: true });
+  // and the next Play is an ordinary one
+  await showBar(a);
+  await a.getByTestId('vp-playpause').click();
+  await expect.poll(async () => (await video(a))?.paused, { timeout: 10_000 }).toBe(false);
+});
+
 test('the next episode, picked by anyone: everyone goes there and stays, and a phone remote still works', async ({ browser }) => {
   test.setTimeout(240_000);
   const a = await home(browser, HOMES[0]);
