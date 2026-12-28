@@ -6,8 +6,9 @@
 //   2. on-screen watch: no drawing while the tab is hidden or the loader is scrolled / covered out of the viewport.
 //   3. a one-line summary for Settings > About.
 // Everything is optional: no storage, no IntersectionObserver or no performance clock just means "no cap" / "always visible".
-// (v2: until 22 Dec 2026 the decision was taken before the GPU probe had its answer, so every 4K box was stored as 1 and drew a soft loader)
-const KEY = 'evsiu-tv-dpr-v2'; // '1' = stay at 1 (trial failed or not allowed), '2' = DPR 2 proved itself on this box
+// (v3: what was stored before 28 Dec 2026 was measured while the whole canvas and a screen-sized light effect were redrawn every frame; a box
+// is measured again now that only the bubbles are)
+const KEY = 'evsiu-tv-dpr-v3'; // '1' = stay at 1 (trial failed or not allowed), '2' = DPR 2 proved itself on this box
 
 function read(): string | null {
   try {
@@ -94,11 +95,11 @@ export function createTvGovernor(probeOk: () => boolean | null, screenPx: () => 
   };
 }
 
-const FPS_KEY = 'evsiu-tv-fps'; // '30' = this box could not hold 60 (twice in a row); '30?' = once
+const FPS_KEY = 'evsiu-tv-fps-v2'; // '30' = this box could not hold 60 (twice in a row); '30?' = once
 /**
- * How often the loader draws on a TV. 30 a second was a fixed cap made for the Fire TV; on a 60 Hz box with a real GPU every other
- * refresh shows the same picture and the bubbles look like they stutter (Zidoo, Edison, 22 Dec 2026). So a TV that is not a Fire TV and
- * whose GPU probe has not failed starts at 60 and is measured on the time between screen refreshes; the first half second is left out (the
+ * How often the loader draws on a TV or a device with light effects. At 30 on a 60 Hz screen every other refresh shows the same picture and
+ * the bubbles look like they stutter (Zidoo, Edison, 22 and 28 Dec 2026). So every device whose GPU probe has not failed starts at 60, the
+ * Fire TV too since a frame costs a few percent of what it did (swarmTiles.ts), and is measured on the time between screen refreshes; the first half second is left out (the
  * page is still starting). Only a box that misses twice in a row stays at 30 for good.
  */
 export interface TvPace {
@@ -124,7 +125,7 @@ export function createTvPace(probe: () => boolean | null): TvPace {
       /* no storage */
     }
   };
-  let fps: 30 | 60 = FIRE_TV() || probe() === false || get() === '30' ? 30 : 60;
+  let fps: 30 | 60 = probe() === false || get() === '30' ? 30 : 60;
   let gaps: number[] = [];
   let lead = 0;
   let settled = fps === 30;

@@ -4,7 +4,9 @@
 .prepare-bg .art { animation: prep-drift 38s ease-in-out infinite alternate; transform-origin: 60% 40%; filter: saturate(1.1); }
 @keyframes prep-drift { from { transform: scale(1.06) translate(0, 0); } to { transform: scale(1.18) translate(-2%, -1.5%); } }
 .prepare-veil { background: radial-gradient(80% 70% at 30% 45%, rgba(10,11,16,.45), rgba(10,11,16,.92) 78%), linear-gradient(180deg, rgba(10,11,16,.5), rgba(10,11,16,.9)); }
-.prepare-beam { position: absolute; inset: -20% 0 0; pointer-events: none; mix-blend-mode: screen; opacity: .45;
+/* (no mix-blend-mode here: over this dark picture `screen` differs from plain alpha by less than one step of 255, and a blend makes the browser
+   put the whole screen together again for every frame of the swarm: on the Zidoo's engine at 4K, 5 frames a second instead of 17) */
+.prepare-beam { position: absolute; inset: -20% 0 0; pointer-events: none; opacity: .45;
   background: conic-gradient(from 188deg at 22% -8%, transparent 0deg, rgba(255,230,205,.18) 9deg, transparent 20deg);
   animation: prep-beam 7s ease-in-out infinite alternate; }
 @keyframes prep-beam { from { opacity: .25; transform: rotate(-2deg); } to { opacity: .55; transform: rotate(2deg); } }

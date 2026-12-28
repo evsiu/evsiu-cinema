@@ -16,7 +16,10 @@ package com.evsiu.cinema.core
  *    again, Media3's own or added. The server then converts it, as before;
  *  - a sink that lists plain Dolby Digital and nothing else ([bare]) is believed over the box's own claims. The Zidoo started
  *    while its soundbar was on another input (22 Dec 2026): it had only that stand-in list, still opened every format, and
- *    the film's lossless track played in silence. The server converts to Dolby Digital until the full list is back.
+ *    the film's lossless track played in silence. The server converts to Dolby Digital until the full list is back;
+ *  - AC-4 and DTS:X's own stream (DTS_UHD) are only believed when a sink that lists its formats lists them: the Zidoo claims
+ *    AC-4, the Vizio soundbar behind it doesn't, and such a track would play in silence (28 Dec 2026). Not for TrueHD: the
+ *    Zidoo's list leaves it out on some starts although the soundbar plays it.
  */
 data class PassthroughEvidence(
     /** Media3 AudioCapabilities.supportsEncoding */
@@ -30,20 +33,41 @@ data class PassthroughEvidence(
     val refused: Set<Passthrough> = emptySet(),
 )
 
-data class PassthroughResult(val formats: Set<Passthrough>, val maxChannels: Int, val added: Set<Passthrough>, val bare: Boolean = false)
+data class PassthroughResult(val formats: Set<Passthrough>, val maxChannels: Int, val added: Set<Passthrough>, val bare: Boolean = false, /** claimed by the box, not by the soundbar */ val unheard: Set<Passthrough> = emptySet()) {
+    /** the decoders to tell the server about: the player sends a format on whenever the box claims it, decoder or not */
+    fun decoders(all: Set<String>): Set<String> = if (Passthrough.AC4 in unheard) all - "audio/ac4" else all
+}
 
 object PassthroughResolver {
     /** the fewest channels a film track of this format has: what the direct check must open */
     private const val FILM_CHANNELS = 6
+
+    private val SINK_MUST_LIST = setOf(Passthrough.AC4, Passthrough.DTS_UHD)
 
     fun resolve(e: PassthroughEvidence): PassthroughResult {
         val added = e.direct
             .filter { (f, ch) -> ch >= FILM_CHANNELS && f in e.hdmi && f !in e.media3 }
             .keys - e.refused
         val bare = bare(e.hdmi) && e.media3.any { it !in e.hdmi }
-        val formats = (if (bare) e.media3 intersect e.hdmi else e.media3 + added) - e.refused
+        val unheard = if (e.hdmi.isEmpty()) emptySet() else (e.media3 intersect SINK_MUST_LIST) - e.hdmi
+        val formats = (if (bare) e.media3 intersect e.hdmi else e.media3 + added) - e.refused - unheard
         val maxCh = maxOf(e.media3MaxChannels, added.maxOfOrNull { e.direct[it] ?: 0 } ?: 0)
-        return PassthroughResult(formats, maxCh, added, bare)
+        return PassthroughResult(formats, maxCh, added, bare, unheard)
+    }
+
+    /** the fixed list the player's sound output gets for [out], or null when it follows Media3's live one */
+    fun fixedList(e: PassthroughEvidence, out: SoundOutput): Set<Passthrough>? = when (out) {
+        SoundOutput.BEST -> resolve(e).let { if (it.added.isEmpty() && !it.bare) null else it.formats }
+        SoundOutput.DOLBY_DIGITAL -> e.media3 intersect setOf(Passthrough.AC3)
+        SoundOutput.PCM -> emptySet()
+    }
+
+    /** what a track of [format] goes out as when the output takes [sink]: itself, the part of it an older receiver knows, or null (decoded here) */
+    fun reaches(format: Passthrough, sink: Set<Passthrough>): Passthrough? = when {
+        format in sink -> format
+        format == Passthrough.EAC3_JOC && Passthrough.EAC3 in sink -> Passthrough.EAC3
+        format == Passthrough.DTS_HD && Passthrough.DTS in sink -> Passthrough.DTS
+        else -> null
     }
 
     /** an HDMI list with Dolby Digital alone (an empty list = this Android says nothing about its sink: never a reason to doubt it) */

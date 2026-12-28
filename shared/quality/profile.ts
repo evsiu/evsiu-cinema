@@ -180,6 +180,9 @@ export function buildDeviceProfile(c: MediaCaps, opts: { maxBitrate?: number; na
   if (c.audio.eac3 && !c.handheld) codecProfiles.push({ Type: 'VideoAudio', Codec: 'eac3', Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(c.audio.maxChannels), IsRequired: false }] });
   // (DTS Express has no DTS core: silence on every decoder and receiver, see classifyAudio)
   if (c.audio.dts) codecProfiles.push({ Type: 'VideoAudio', Codec: 'dts,dca', Conditions: [{ Condition: 'NotEquals', Property: 'AudioProfile', Value: 'DTS Express', IsRequired: false }] });
+  // lossless sound with more speakers than this output has: the server folds it (audio.ts deviceHandles says the same)
+  const lossless = join([c.audio.flac && 'flac', c.audio.lpcm && 'pcm_s16le', c.audio.lpcm && 'pcm_s24le']);
+  if (lossless && c.audio.maxChannels < 8) codecProfiles.push({ Type: 'VideoAudio', Codec: lossless, Conditions: [{ Condition: 'LessThanEqual', Property: 'AudioChannels', Value: String(Math.max(2, c.audio.maxChannels)), IsRequired: false }] });
   // Subtitles are rendered in the player: text → WebVTT, ASS/SSA → libass (wasm), PGS → canvas (shared/subs/pgs.ts).
   // Nothing is burned in unless the person explicitly asks (then every format is Encode for this one play).
   const subs: SubtitleProfile[] = opts.burnInSubtitles
