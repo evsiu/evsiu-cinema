@@ -6,7 +6,8 @@ import type { PartyPlayer } from './engine';
  *  them). Its own presses show at once, but only for a moment: if no screen confirms one (a TV still loading, a lobby with
  *  no player yet), it goes back to what the screens last said. Its clock runs on from the last word for a while only: a
  *  screen that stops saying anything is not shown as playing on */
-export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyPlayer {
+export function ghostPlayer(first: PartyTitle, now: () => number = Date.now): PartyPlayer {
+  let title = first;
   let heard = { pos: 0, playing: false, at: now() };
   let mine: { pos: number; playing: boolean; at: number } | null = null;
   const cur = () => {
@@ -24,8 +25,10 @@ export function ghostPlayer(t: PartyTitle, now: () => number = Date.now): PartyP
     play: () => press(pos(), true),
     pause: () => press(pos(), false),
     seek: (s) => press(s, cur().playing),
-    title: () => t,
-    follow: (p, pl) => {
+    title: () => title,
+    follow: (p, pl, t) => {
+      // (the next episode: this remote moves on with the screens, or its next press would take them back)
+      title = t;
       heard = { pos: p, playing: pl, at: now() };
       mine = null;
     },

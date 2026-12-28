@@ -270,7 +270,8 @@ export function PartyPairPage() {
           <div className="party-actions party-pair-tvs">
             {tvs.map((t) => (
               <button key={t.code} type="button" className="btn btn-pill" onClick={() => void send(t.code)} data-testid="party-pair-tv">
-                {t.name}
+                {/* (two TVs of one profile have one name: the code on the TV's screen tells them apart) */}
+                {t.name} · {t.code}
               </button>
             ))}
           </div>
@@ -322,7 +323,7 @@ export function PartyRemotePage() {
     return (
       <PartyScene className="party-phone" testId="party-remote">
         <p className="party-eyebrow">Remote</p>
-        <p className="party-lead">You’re not in a party. Send one to a TV first.</p>
+        <p className="party-lead">{partyHub.notice ?? 'You’re not in a party. Send one to a TV first.'}</p>
         <div className="party-actions">
           <button type="button" className="btn btn-pill" onClick={() => nav('/together/pair')}>
             Watch on TV

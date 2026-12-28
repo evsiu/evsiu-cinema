@@ -4,7 +4,7 @@
 import { API, type ConfigResponse } from '../../../shared/api';
 import { useEffect, useState } from 'react';
 import { LINK_BLOB, linkKeys, newLinkCode, relayHttp } from '../../../shared/partyLink';
-import { decodeInvite, encodeInvite, ownerTag, PARTY, sameTitle, type PartyInvite, type PartyTitle } from '../../../shared/party';
+import { decodeInvite, encodeInvite, ownerTag, PARTY, RELAY, type PartyInvite, type PartyTitle } from '../../../shared/party';
 import { remove } from '../data/store';
 import { newRoomId, newRoomKey, newSenderId, openLinkText, partyCryptoAvailable, Sealer, sealLinkText } from './crypto';
 import { ghostPlayer } from './ghost';
@@ -24,6 +24,8 @@ export interface PartyView {
   /** this device started the party (it can end it for everyone) */
   host: boolean;
 }
+/** what a device turned away by a full party says */
+export const PARTY_FULL = `This party is full (${RELAY.maxPeers} at most). Someone has to leave first.`;
 
 type Listener = (v: PartyView, e?: PartyEvent) => void;
 
@@ -99,6 +101,10 @@ class PartyHub {
   private listeners = new Set<Listener>();
   private view: PartyView = { invite: null, code: null, status: 'off', members: [], lines: [], waiting: [], unread: 0, remote: false, host: false };
   chatOpen = false;
+  /** why the last party ended here by itself (shown once by the page that opens next) */
+  notice: string | null = null;
+  /** the title a player here last showed as part of the party */
+  private played: string | null = null;
 
   get current(): PartyView {
     return this.view;
@@ -145,13 +151,13 @@ class PartyHub {
       play: () => (this.player ?? idle).play(),
       pause: () => (this.player ?? idle).pause(),
       seek: (s) => (this.player ?? idle).seek(s),
-      title: () => (this.player ?? { title: () => invite.t }).title(),
+      title: () => (this.player ? this.player.title() : (this.view.invite?.t ?? invite.t)),
     };
     // what the player playing here can do besides (read when used: the player changes as players open and close)
     const hub = this;
     Object.defineProperties(proxy, {
       rate: { get: () => (hub.player?.rate ? (r: number) => hub.player?.rate?.(r) : undefined) },
-      follow: { get: () => (hub.player?.follow ? (p: number, pl: boolean) => hub.player?.follow?.(p, pl) : undefined) },
+      follow: { get: () => (hub.player?.follow ? (p: number, pl: boolean, t: PartyTitle) => hub.player?.follow?.(p, pl, t) : undefined) },
     });
     const engine = new PartyEngine({
       invite,
@@ -165,6 +171,8 @@ class PartyHub {
       host: !!o.host,
     });
     this.engine = engine;
+    this.notice = null;
+    this.played = this.player && !o.remote ? this.player.title().id : null;
     tab.set(invite, !!o.host);
     this.set({ invite, code: encodeInvite(invite), status: 'connecting', members: [...engine.members.values()], lines: [], waiting: [], unread: 0, remote: !!o.remote, host: !!o.host });
     engine.start();
@@ -185,6 +193,18 @@ class PartyHub {
       }
       case 'waiting':
         return this.set({ waiting: e.names }, e);
+      case 'title': {
+        // the next episode: the invite handed out from now on (link, QR code, a TV sent for) is for what is on now. Same room, same key
+        const old = this.view.invite;
+        if (!old) return;
+        const invite = { ...old, t: e.title };
+        tab.set(invite, this.view.host);
+        return this.set({ invite, code: encodeInvite(invite) }, e);
+      }
+      case 'full':
+        this.notice = PARTY_FULL;
+        this.set({}, e);
+        return this.leave();
       case 'ended':
         // the host ended it: this device leaves too (the listeners hear why first)
         this.set({}, e);
@@ -197,11 +217,17 @@ class PartyHub {
   /** the player playing here (null when it closes) */
   attach(p: PartyPlayer | null): void {
     if (this.view.remote) return; // a remote keeps its stand-in
-    const before = this.player?.title();
     this.player = p;
-    // only a real move to another title is announced: the same title in another player (a TV handing the web player's
-    // title to its own player, whose details fill in later) must not state its not-yet-started 0:00 as the party's spot
-    if (p && this.engine && before && !sameTitle(before, p.title())) this.engine.localTitle();
+    if (p && this.engine) {
+      const id = p.title().id;
+      // another film or show opened here: this device has left the party for it (its own Watch party starts a new one)
+      if (this.played && this.played !== id) this.leave();
+      else {
+        this.played = id;
+        // (the engine tells a real move from the same episode in another player, which is not stated: it stands at 0:00 still)
+        this.engine.localTitle();
+      }
+    }
     this.watchLeft();
   }
   /** no player here and this device is back to browsing (not on the way to the next episode, not on a party page): the party ends here.
@@ -212,7 +238,8 @@ class PartyHub {
     clearTimeout(this.leftTimer);
     if (this.player || this.view.status === 'off' || this.view.remote) return;
     this.leftTimer = setTimeout(() => {
-      if (/^\/(play|together)\//.test(globalThis.location?.pathname ?? '')) this.watchLeft();
+      // (docked in the corner, the player is still here while the page around it is another one)
+      if (/^\/(play|together)\//.test(globalThis.location?.pathname ?? '') || globalThis.document?.documentElement?.hasAttribute('data-mini-player')) this.watchLeft();
       else if (!this.player && this.view.status !== 'off' && !this.view.remote) this.leave();
     }, LEFT_AFTER_MS);
   }
@@ -241,6 +268,10 @@ class PartyHub {
   get engineRef(): PartyEngine | null {
     return this.engine;
   }
+  /** the engine for a player on this device: none on a phone that is a TV's remote (a film it plays itself is not the party's) */
+  get playing(): PartyEngine | null {
+    return this.view.remote ? null : this.engine;
+  }
   markRead() {
     if (this.view.unread) this.set({ unread: 0 });
   }
@@ -266,6 +297,7 @@ class PartyHub {
     clearTimeout(this.leftTimer);
     this.engine?.stop();
     this.engine = null;
+    this.played = null;
     tab.set(null);
     wakeUp.off();
     try {

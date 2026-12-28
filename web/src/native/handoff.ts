@@ -197,7 +197,9 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   const subIdx = opts?.subtitleIndex?.(s) ?? -1;
   const withParty = !s.live && partyOn();
   if (withParty && !(nativeFeatures().has('party:1') && n.party)) return decline();
-  const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : nativeVodAds(source.getSettings(), opts?.ads);
+  // a party on this very server (?party=) is kept in step by the web player; the TV's own player knows nothing of it and played on alone
+  if (!s.live && new URLSearchParams(location.search).has('party')) return decline();
+  const ads = s.live ? nativeAds(source.getSettings(), opts?.ads) : withParty ? undefined : nativeVodAds(source.getSettings(), opts?.ads); // (a party has no ads of its own: one home's ad would hold up the others)
   const spec = {
     v: 1,
     // a channel whose own breaks are covered is requested with `ads=1`, so the relay tags them (`#EXT-X-EVSIU-AD`); the native player reads the tags
@@ -278,7 +280,7 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
     const episodeId = new URLSearchParams(location.search).get('episode');
     void import('../party/native').then((m) => {
       if (w.__evsiuNativeEvent !== onEvent) return; // the player closed before the module arrived
-      party = m.attachNative({ session: s, source, episodeId, send: (j) => n.party?.(j), closePlayer: () => n.closePlayer?.(), nav });
+      party = m.attachNative({ session: s, source, episodeId, send: (j) => n.party?.(j), closePlayer: retire, nav });
       // the player may have started (or paused) while the party module was still loading: hand that over now
       if (early) party.progress(early.pos, early.playing);
       early = null;
@@ -294,6 +296,16 @@ export function handOffToNative(s: PlaybackSession, source: CinemaSource, nav: N
   // "Prepare the next episode" (default On): the native player's clock drives it, as the web player's does in Player.tsx
   const ahead = s.live ? null : nativeNextAhead(source, s, opts?.settings.prepareNext !== false);
   const report = (pos: number, ev: 'start' | 'progress' | 'pause' | 'stop') => void source.reportPlayback(s, pos, ev).catch(() => {});
+  // the party goes on to another episode (picked in another home): this play ends here. The app closes a player it is told to close
+  // without a word, so its page is retired first; left waiting, it took the app's return to the screen for a viewer who had left,
+  // and this TV fell out of the party in the middle of the change
+  const retire = () => {
+    if (w.__evsiuNativeEvent === onEvent) delete w.__evsiuNativeEvent;
+    ahead?.stop();
+    party?.close();
+    report(w.__evsiuNativeLast?.playSessionId === s.playSessionId ? w.__evsiuNativeLast.positionSec : s.startSec, 'stop');
+    n.closePlayer?.();
+  };
   const answer = (o: object) => {
     try {
       n.liveUpdate?.(JSON.stringify(o));
