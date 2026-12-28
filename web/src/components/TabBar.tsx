@@ -4,7 +4,10 @@ import { useApp } from '../app/context';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { Icon } from './Icon';
 import { ProfileAvatar } from './Avatar';
-import { prefetchPage, warmChunk } from '../data/pages';
+import { prefetchPage, tabAhead, warmChunk } from '../data/pages';
+import { savingData } from '../app/netinfo';
+import { perfSnapshot } from '../app/perfmetrics';
+import { imageQueue } from '../art/loader';
 import { isTvLayout } from '../app/layout';
 import { goTab } from '../nav/tabs';
 import { fadePending, subscribePending } from '../nav/pageFade';
@@ -65,18 +68,25 @@ export function TabBar() {
     return () => clearInterval(t);
   }, [source, toast]);
   useEffect(() => {
-    // a TV: the tabs' code comes in while nothing happens, one at a time. It used to be read when the ring rested on a tab, which held up the
-    // next move by a quarter of a second the first time (Live, 23 Dec 2026)
-    if (!isTvLayout()) return;
-    const left = ['/movies', '/live', '/sports', '/mylist'];
+    // the tabs' code and first answers come in while nothing happens, one tab at a time, so the first press on a tab draws its page like the second
+    // one does. A TV read the code when the ring rested on a tab, which held up the next move by a quarter of a second (Live, 23 Dec 2026); a phone
+    // has no resting at all: every first Movies, Shows or Sports waited 0.3 to 0.5 s for its answer after the press (27 Dec 2026)
+    const left = ['/movies', '/shows', '/live', '/sports', '/mylist'];
+    // then the code of the pages opened from there; a TV reads it when the ring rests on a tile (data/prefetch.ts), so moving is never held up
+    const code = isTvLayout() || savingData() ? [] : ['/title/', '/settings', '/service/', '/genre/', '/browse'];
+    // Movies and Shows open like Home does, small and first. The rest (code and boards, some 45 requests) waits until the start itself is over: 6 s after
+    // its first card. A slow start used to have all of it land on top of its own requests (e2e/b9-perf.live.spec.ts)
+    const over = () => performance.now() > (perfSnapshot().firstCard ?? Infinity) + 6000 || performance.now() > 20_000;
     let t = setTimeout(function next() {
-      const p = left.shift();
-      if (!p) return;
-      warmChunk(p);
-      t = setTimeout(next, 1500);
-    }, 4000);
+      // what is on screen goes first: pictures still loading, or a page out of sight
+      const busy = document.hidden || imageQueue.running > 0 || (left.length < 4 && !over());
+      const p = busy ? undefined : left.shift();
+      if (p) tabAhead(source, p, { favoriteTeams: source.getSettings().favoriteTeams }, !isTvLayout());
+      else if (!busy) warmChunk(code.shift()!);
+      if (left.length + code.length) t = setTimeout(next, busy ? 1000 : isTvLayout() ? 1500 : 600);
+    }, 3500);
     return () => clearTimeout(t);
-  }, []);
+  }, [source]);
   useEffect(() => {
     // a 40 px sentinel at the top of the document instead of a scroll listener: reading scrollY on every scroll event
     // forces layout in the middle of D-pad scrolling

@@ -2,6 +2,7 @@
 // the next game as a card), then tabs: Overview (top numbers, form, next and last games, headlines) / Schedule / Roster (cutout
 // cards by position group) / Stats (every season number as a bar from the league median, from its rank) / News. A tab with no
 // data is not shown. Data: source.getTeamPage (ESPN through the BFF; nothing stored). Results stay hidden while spoilers are off.
+import { registerAhead } from '../data/pages';
 import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
@@ -130,6 +131,11 @@ function RosterCard({ p, i, onOpen }: { p: RosterPlayer; i: number; onOpen: () =
     </Focusable>
   );
 }
+
+registerAhead('/sports/team/', (source, rest) => {
+  const [lid = '', id = ''] = rest.split('/').map(decodeURIComponent);
+  void source.getTeamPage(lid, id);
+});
 
 export function TeamPage() {
   const { league: lid = '', id = '' } = useParams();

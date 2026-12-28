@@ -5,7 +5,8 @@ import { isOnNas } from '../../../shared/filters';
 import { useApp, useData } from '../app/context';
 import { FxArt, PosterCard, titlePath } from '../components/cards';
 import { PersonAura } from '../components/PersonAura';
-import { loadPage, peekPage } from '../data/pages';
+import { loadPage, peekPage, registerAhead } from '../data/pages';
+import { pressPrefetch } from '../data/prefetch';
 import { usePageState, usePageStateOf } from '../nav/restore';
 import { MoreOnScroll } from '../components/MoreOnScroll';
 import { Art, AvailabilityMark, posterMarkShown, shownAvailability, ErrorNote, Spinner } from '../components/ui';
@@ -34,6 +35,7 @@ function withClass(p: Person): Cred[] {
   }));
 }
 
+registerAhead('/person/', (source, id) => void source.getPerson(decodeURIComponent(id)));
 export function PersonPage() {
   const { id } = useParams();
   const { source } = useApp();
@@ -345,11 +347,12 @@ function GroupBlock({ head, n, children }: { head: string; n: number; children: 
 /** a filmography tile: light on purpose (a long filmography is a hundred of these): no tilt, no preview, transform / opacity only */
 function CreditTile({ c, focusKey, caption, lib }: { c: Cred; focusKey: string; caption: string; lib: boolean }) {
   const nav = useNavigate();
+  const { source } = useApp();
   const t = c.title;
   const tv = tvLine(c);
   const avail = shownAvailability(t);
   return (
-    <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onEnter={() => nav(titlePath(t))} label={`${t.title}${yearLine(c) ? `, ${yearLine(c)}` : ''}, ${caption}`} testId={`card-${t.id}`}>
+    <Focusable as="div" focusKey={focusKey} className={`card poster-card psn-tile${lib ? ' in-lib' : ''}`} onPress={() => pressPrefetch(source, t.kind, t.id, t)} onEnter={() => nav(titlePath(t))} label={`${t.title}${yearLine(c) ? `, ${yearLine(c)}` : ''}, ${caption}`} testId={`card-${t.id}`}>
       <FxArt image={t.poster} title={t.title} variant="poster" w={220}>
         {posterMarkShown({ availability: avail, unreleased: t.unreleased }) && (
           <span className="poster-avail">

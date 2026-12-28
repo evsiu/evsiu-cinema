@@ -1,0 +1,70 @@
+# Is the app slower than before this change? The version before and the version after run on the same machine, turn by turn, through the same
+# presses, and a press that got slower fails the check (scripts/speed-gate.mjs). A fixed limit never noticed: opening a title went from 40 to
+# 104 ms and Home from 1.2 to 2.3 MB of pictures on 12 Dec 2026, and every check stayed green.
+# A pull request is compared with what it changes; integration with the last release, so many small steps can't add up unseen.
+name: Speed
+
+on:
+  push:
+    branches: [integration]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    name: Not slower than before · ${{ matrix.device }}${{ matrix.net == 'away' && ' away from home' || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: phone, net: away }
+          - { device: phone, net: home }
+          - { device: tv, net: home }
+          - { device: desktop, net: home }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+      - name: The version before
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then before=$(git rev-parse HEAD^1); else before=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^); fi
+          echo "Compared with $(git log -1 --format='%h %s' "$before")" | tee -a "$GITHUB_STEP_SUMMARY"
+          git worktree add --detach "$RUNNER_TEMP/before" "$before"
+          git log "$before..HEAD" --format=%B | grep -i '^Slower on purpose:' > "$RUNNER_TEMP/on-purpose" || true
+      - name: Build both
+        run: |
+          (npm ci --no-audit --no-fund && npm run build) > "$RUNNER_TEMP/after.log" 2>&1 & after=$!
+          (cd "$RUNNER_TEMP/before" && npm ci --no-audit --no-fund && npm run build) > "$RUNNER_TEMP/before.log" 2>&1 & before=$!
+          wait $after || { tail -50 "$RUNNER_TEMP/after.log"; exit 1; }
+          wait $before || { tail -50 "$RUNNER_TEMP/before.log"; exit 1; }
+      - run: scripts/ci-packages.sh --browser chromium
+      - name: Before against after
+        env:
+          DESCRIPTION: ${{ github.event.pull_request.body }}
+        run: |
+          SLOWER_ON_PURPOSE="$DESCRIPTION
+          $(cat "$RUNNER_TEMP/on-purpose")"
+          export SLOWER_ON_PURPOSE
+          node scripts/speed-gate.mjs --base "$RUNNER_TEMP/before" --head . --device ${{ matrix.device }} --net ${{ matrix.net }} --runs 3 --out speed.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        continue-on-error: true
+        with:
+          name: speed-${{ matrix.device }}-${{ matrix.net }}
+          path: speed.json
+          retention-days: 30

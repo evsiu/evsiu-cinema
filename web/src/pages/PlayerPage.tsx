@@ -3,6 +3,7 @@
 // tabs: Overview (form chart, next game, latest, honours, headlines) / Game log / Splits (season rows, home-away and win-loss
 // mirrored bars) / vs League (radar + mirrored bars from ESPN's qualified-player table) / Bio. A tab with no data is not shown.
 // Data: source.getPlayerPage (ESPN through the BFF).
+import { registerAhead } from '../data/pages';
 import { usePageTitle } from '../app/pageTitle';
 import '../styles/sports-studio-events.css';
 import { RowLink } from '../components/RowLink';
@@ -198,6 +199,11 @@ function SplitsTab({ p }: { p: PP }) {
     </>
   );
 }
+
+registerAhead('/sports/player/', (source, rest) => {
+  const [lid = '', id = ''] = rest.split('/').map(decodeURIComponent);
+  void source.getPlayerPage(lid, id);
+});
 
 export function PlayerPage() {
   const { league: lid = '', id = '' } = useParams();

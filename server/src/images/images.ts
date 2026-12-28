@@ -41,6 +41,12 @@ export const ENCODE = { avif: { quality: 62, effort: 2 }, webp: { quality: 85, e
 const AVIF_MAX_W = Number(process.env.IMAGE_AVIF_MAX_W ?? 1280);
 /** pictures this wide are never waited for on a cold miss (see ImageCache.load) */
 const WIDE_PX = 1280;
+/**
+ * Away from home a big original is not sent while the small copy is being made (0.2-0.4 s): on a 5 Mbps line an 870 KB original takes 1.4 s, the
+ * finished copy 0.3 s. At home the original is there in a few ms and goes out at once.
+ */
+const AWAY_WAIT_MS = 2000;
+const heavy = (r: ImageResult): boolean => r.body.length > 120_000;
 const IMAGE_CACHE_VERSION = 'v4'; // v4: channel logos: faint glow / shadow no longer widens the trim box, and a small raster is brought to >= 256 px (lanczos3) so every mark can be sized by optical weight. v3: trimmed of their empty border
 /** a blurhash file nobody read for this long is removed at start (it is computed again the next time its picture is fetched) */
 const BLURHASH_KEEP_MS = 30 * 86_400_000;
@@ -88,6 +94,9 @@ export function resolveImage(src: string, cfg: Pick<Config, 'tmdbImageBase' | 'j
   if (m) {
     let size = m[1];
     if (w && size.startsWith('w')) size = `w${TMDB_W.find((x) => x >= w) ?? 1280}`;
+    // a full-size source asked for small (the 96 px copy a title's colour is read from): from a copy at least twice as wide, which looks the same.
+    // The whole file was fetched and, while the small one was being made, sent as it was: 874 KB to a phone for 96 pixels (27 Dec 2026)
+    else if (w && size === 'original' && w * 2 <= 1280 && !m[2].endsWith('.svg')) size = `w${TMDB_W.find((x) => x >= w * 2)}`;
     if (w && w > 1280) size = 'original';
     return { url: `${cfg.tmdbImageBase}/${size}${m[2]}`, jellyfin: false };
   }
@@ -189,8 +198,8 @@ export class ImageCache {
   private readonly encodeSlots = Math.max(1, envNum(process.env, 'IMAGE_ENCODE_CONCURRENCY', Math.floor(availableParallelism() / 4)));
   private encodeLim = limiter(this.encodeSlots);
   private encodesActive = 0;
-  /** originals of misses whose encode is still running (served as is meanwhile) */
-  private originals = new Map<string, ImageResult>();
+  /** originals of misses whose encode is still running (served as is meanwhile), and that encode */
+  private originals = new Map<string, { original: ImageResult; made?: Promise<ImageResult> }>();
   /**
    * Upstream fetches at a time, per source: TMDB's CDN takes a cold page's ~190 images fine at 96 in flight (a browser on HTTP/2 to image.tmdb.org opens as many streams)
    * (190 × ~0.5 s / 96 ≈ 1 s); Jellyfin resizes on the NAS CPU, so it gets fewer.
@@ -326,7 +335,7 @@ export class ImageCache {
   private pendingPrewarm: { src: string; w: number | undefined; format: ImageFormat; webpOk: boolean; id: string }[] = [];
 
   /** the image, or why not (never throws, never waits longer than ~2 × the fetch timeout) */
-  async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {
+  async get(src: string, opts: { w?: number; format?: ImageFormat; webpOk?: boolean; /** the client is away from home: see AWAY_WAIT_MS */ away?: boolean } = {}): Promise<ImageAnswer | { failed: ImageFailure }> {
     // a recording's still (ffmpeg frame, 640 px JPEG, cached by RecStills): no resize / re-encode here
     const rec = parseRecSource(src);
     if (rec) {
@@ -344,10 +353,10 @@ export class ImageCache {
       this.touch(key);
       return hit;
     }
-    return this.inflight.run(key, () => this.load(src, key, target, w, fmt));
+    return this.inflight.run(opts.away ? `${key}|away` : key, () => this.load(src, key, target, w, fmt, !!opts.away));
   }
 
-  private async load(src: string, key: string, target: { url: string; jellyfin: boolean }, w: number | undefined, fmt: ImageFormat): Promise<ImageAnswer | { failed: ImageFailure }> {
+  private async load(src: string, key: string, target: { url: string; jellyfin: boolean }, w: number | undefined, fmt: ImageFormat, away = false): Promise<ImageAnswer | { failed: ImageFailure }> {
     await this.ready;
     const file = join(this.cfg.cacheDir, key);
     try {
@@ -367,8 +376,10 @@ export class ImageCache {
     // encoding right now (a second card / the next page asked meanwhile): the original we already have
     const pendingOriginal = this.originals.get(key);
     if (pendingOriginal) {
+      const made = away && pendingOriginal.made && heavy(pendingOriginal.original) ? await withTimeout(pendingOriginal.made.catch(() => null), AWAY_WAIT_MS, null) : null;
+      if (made) return made;
       this.stats.passthrough++;
-      return { ...pendingOriginal, passthrough: true };
+      return { ...pendingOriginal.original, passthrough: true };
     }
     const neg = this.negative.get(target.url);
     if (neg && Date.now() < neg.until) {
@@ -398,10 +409,14 @@ export class ImageCache {
     // (only when the encode pool has room: on a busy cold page every miss goes out as the original at once)
     // batch 9: a wide picture (a hero / title backdrop, >= 1280 px) takes 0.3-1.3 s to encode, so waiting 400 ms for it only delayed the
     // original that was going out anyway (measured: every cold backdrop paid the full wait): it goes out at once, the variant follows
-    const waitMs = (w ?? 0) >= WIDE_PX ? 0 : this.encodeWaitMs;
-    const busy = this.encodesActive >= this.encodeSlots || waitMs <= 0;
-    this.originals.set(key, original);
+    // away from home it is the other way round: the original is what takes long
+    const heavyAway = away && heavy(original);
+    const waitMs = heavyAway ? AWAY_WAIT_MS : (w ?? 0) >= WIDE_PX ? 0 : this.encodeWaitMs;
+    const busy = (!heavyAway && this.encodesActive >= this.encodeSlots) || waitMs <= 0;
+    const pending: { original: ImageResult; made?: Promise<ImageResult> } = { original };
+    this.originals.set(key, pending);
     const enc = this.encoding.run(key, () => this.encode(src, key, file, original, w, fmt, false).finally(() => this.originals.delete(key)));
+    pending.made = enc;
     const done = busy ? null : await withTimeout(enc.catch(() => null), waitMs, null);
     if (done) return done;
     this.stats.passthrough++;

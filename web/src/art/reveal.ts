@@ -67,6 +67,7 @@ export function warmPicture(url: string | undefined): Promise<void> | null {
   if (!url || decoded.has(url) || typeof Image === 'undefined') return null;
   const on = kept.find((k) => k.url === url);
   if (on) return on.ready;
+  if (aheadNow?.url === url) takeAhead();
   const im = new Image();
   im.decoding = 'async';
   const ready = new Promise<void>((res) => {
@@ -82,6 +83,49 @@ export function warmPicture(url: string | undefined): Promise<void> | null {
   if (kept.length > 4) kept.shift();
   return ready;
 }
+
+/** fetch a picture for a page that may be opened later: into the browser's cache only, not decoded and not kept (a phone's memory).
+ *  One at a time, and a press takes the line back (dropPictures), so a slow line never works on a page nobody opened. */
+const fetchedAhead = new Set<string>();
+const aheadLine: string[] = [];
+let aheadNow: { url: string; im: HTMLImageElement } | undefined;
+function nextAhead(): void {
+  const url = aheadNow ? undefined : aheadLine.shift();
+  if (!url) return;
+  if (decoded.has(url)) return nextAhead();
+  const im = new Image();
+  const mine = (aheadNow = { url, im });
+  im.setAttribute('fetchpriority', 'low');
+  im.onload = im.onerror = () => {
+    if (aheadNow !== mine) return;
+    aheadNow = undefined;
+    nextAhead();
+  };
+  im.src = url;
+}
+export function fetchPicture(url: string | undefined): void {
+  if (!url || decoded.has(url) || fetchedAhead.has(url) || typeof Image === 'undefined') return;
+  if (fetchedAhead.size > 60) fetchedAhead.clear();
+  fetchedAhead.add(url);
+  aheadLine.push(url);
+  nextAhead();
+}
+/** the page this picture was fetched for is opening: its own request joins the one under way, so leave that alone */
+function takeAhead(): void {
+  aheadNow = undefined;
+}
+/** something was pressed: stop fetching pictures for other pages */
+function dropPictures(): void {
+  for (const u of aheadLine.splice(0)) fetchedAhead.delete(u);
+  const now = aheadNow;
+  aheadNow = undefined;
+  if (!now) return;
+  fetchedAhead.delete(now.url);
+  now.im.onload = now.im.onerror = null;
+  now.im.src = '';
+}
+// after the press's own handlers, which take the picture they need first
+if (typeof window !== 'undefined') window.addEventListener('click', () => setTimeout(dropPictures), true);
 
 /** the page and the parts of it with an entry animation of their own (the hero text rises) */
 const parts = (page: HTMLElement): HTMLElement[] => [page, ...Array.from(page.querySelectorAll<HTMLElement>('.hero-content'))];
@@ -234,4 +278,27 @@ export function isHeld(el: Element | null): boolean {
 }
 
 /** measured logo widths, so a logo can be warmed at exactly the size its page will ask for */
+/** the width a title page on this screen asked its big picture at (an upright phone's is cropped, so it can't be worked out beforehand) */
+const TBW = 'evsiu.cinema.tbw';
+const screenKey = () => `${window.innerWidth}x${window.innerHeight}`;
+let titleArt: { key: string; w: number } | undefined;
+export function noteTitleArtWidth(w: number): void {
+  const key = screenKey();
+  if (titleArt?.key === key && titleArt.w === w) return;
+  titleArt = { key, w };
+  try {
+    localStorage.setItem(TBW, JSON.stringify(titleArt));
+  } catch {
+    /* storage unavailable */
+  }
+}
+export function titleArtWidth(): number | undefined {
+  try {
+    titleArt ??= JSON.parse(localStorage.getItem(TBW) ?? 'null') ?? undefined;
+  } catch {
+    /* storage unavailable */
+  }
+  return titleArt?.key === screenKey() ? titleArt.w : undefined;
+}
+
 export const logoWidth: { title: number; hero: number } = { title: 0, hero: 0 };

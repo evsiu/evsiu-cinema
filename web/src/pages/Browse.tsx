@@ -62,7 +62,7 @@ function GenrePill({ g, focusKey }: { g: Genre; focusKey: string }) {
   const nav = useNavigate();
   const hold = useSubtiles('genre', { g }, g.name);
   return (
-    <Focusable focusKey={focusKey} extraProps={hold} className="chip lane-pill" onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`}>
+    <Focusable focusKey={focusKey} extraProps={hold} className="chip lane-pill" to={`/genre/${g.id}`} onEnter={() => nav(`/genre/${g.id}`)} label={g.name} testId={`genre-${g.id}`}>
       {g.name}
     </Focusable>
   );

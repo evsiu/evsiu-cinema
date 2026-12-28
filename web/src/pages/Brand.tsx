@@ -16,6 +16,7 @@ import { narrowRows } from '../components/FindBand';
 import { CatalogActions } from '../components/CatalogActions';
 import { ErrorNote } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
+import { registerAhead } from '../data/pages';
 import { CatalogSkeleton, CatalogView } from './Home';
 import { keepForBack, keptForBack, usePageState } from '../nav/restore';
 import { arrivingRows, readRow } from './tileRows';
@@ -56,6 +57,16 @@ function collectionReads(source: ReturnType<typeof useApp>['source'], ids: strin
 const REFRESH_MS = 10 * 60_000;
 
 const isSeasonId = (id: string): boolean => id === 'season' || id.startsWith('season-');
+
+// the same reads as the page's own (useBrandPage below), started when the tile is rested on or pressed
+registerAhead('/brand/', (source, id) => {
+  if (keptForBack(`brand:${id}`)) return;
+  const brand = isSeasonId(id) ? undefined : brandById(id);
+  const cols = isSeasonId(id) ? seasonTileById(id, new Date(), { kids: !!source.currentProfile()?.isKids })?.collections : brand?.collections;
+  if (brand?.service) void source.getService(brand.service);
+  for (const c of cols ?? []) void source.getCuratedCollection?.(c, { limit: 100, date: undefined });
+  if (brand) void source.getTileSeries?.(id);
+});
 
 function useBrandPage(id: string, tile: SeasonTile | undefined, brand: BrandDef | undefined) {
   const { source, profile } = useApp();
