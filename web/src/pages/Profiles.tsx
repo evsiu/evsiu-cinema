@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { Profile } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { ProfileAvatar } from '../components/Avatar';
@@ -7,9 +7,6 @@ import { Icon } from '../components/Icon';
 import { ErrorNote, Modal, Spinner } from '../components/ui';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { useSubtiles } from '../components/useSubtiles';
-
-/** (the app's first download has no room for a screen that only an ended party's link opens) */
-const PartyEnded = lazy(() => import('../party/PartyEnded').then((m) => ({ default: m.PartyEnded })));
 
 /** one "Who's watching?" tile; holding OK offers Switch / Manage (PIN and admin steps stay in the page's handlers) */
 function ProfileTile({ p, current, busy, enter, manage }: { p: Profile; current: boolean; busy: boolean; enter: () => void; manage?: () => void }) {
@@ -170,46 +167,6 @@ export function ProfilesPage() {
           </div>
         </form>
       </Modal>
-    </div>
-  );
-}
-
-/**
- * A watch-party link (/party/<ticket>): sign in first if needed, then open the party's play page, which joins the group.
- * The ticket is signed and expires (server/src/security/guest.ts); a guest's own profile is enough to use it.
- */
-export function PartyPage() {
-  const { source, profile } = useApp();
-  const nav = useNavigate();
-  const { ticket = '' } = useParams();
-  const [err, setErr] = useState<Error | null>(null);
-  useEffect(() => {
-    if (!profile) {
-      nav(`/profiles?next=${encodeURIComponent(`/party/${ticket}`)}`, { replace: true });
-      return;
-    }
-    const wt = source.watchTogether();
-    if (!wt.openParty) return setErr(new Error('Watch parties aren’t available here.'));
-    let on = true;
-    void wt
-      .openParty(ticket)
-      .then(({ groupId, path }) => on && nav(`${path}${path.includes('?') ? '&' : '?'}party=${encodeURIComponent(groupId)}`, { replace: true }))
-      .catch((e: Error) => on && setErr(e));
-    return () => void (on = false);
-  }, [profile?.id, ticket]); // eslint-disable-line react-hooks/exhaustive-deps
-  const gone = err as (Error & { status?: number; play?: string }) | null;
-  if (gone?.status === 410) return <Suspense fallback={<div className="profiles-page"><Spinner label="Joining the watch party" /></div>}><PartyEnded play={gone.play} /></Suspense>;
-  return (
-    <div className="profiles-page" data-testid="party-page">
-      <h1 className="profiles-title">Watch party</h1>
-      {err ? <ErrorNote error={err} /> : <Spinner label="Joining the watch party" />}
-      {err && (
-        <FocusSection focusKey="PARTY-foot" className="profiles-foot" row>
-          <Focusable className="btn btn-pill" onEnter={() => nav('/')} testId="party-home">
-            Go home
-          </Focusable>
-        </FocusSection>
-      )}
     </div>
   );
 }

@@ -16,11 +16,8 @@
 /* a tablet held upright: the wordmark and the tab pill used to touch — the seal stays, the word goes, the pill may scroll */
 @media (min-width: 761px) and (max-width: 1100px) {
   .tabbar-wrap { grid-template-columns: auto minmax(0, 1fr) auto; gap: 0.7rem; }
-  .tabbar-wrap .brand { grid-column: 1; }
   .tabbar-wrap .brand-word, .tabbar-wrap .brand-sub { display: none; }
-  .tabbar-wrap .tabbar { grid-column: 2; justify-self: center; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-  .tabbar-wrap .tabbar::-webkit-scrollbar { display: none; }
-  .tabbar-wrap .top-right { grid-column: 3; }
+  .tabbar-wrap .tabbar { justify-self: center; min-width: 0; }
 }
 
 /* safe areas: a notch / Dynamic Island / home bar never covers the first or last line */

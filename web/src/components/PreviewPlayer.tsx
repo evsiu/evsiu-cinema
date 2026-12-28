@@ -27,6 +27,8 @@ const YT_LEAD_S = 1.5;
 let fitCanvas: HTMLCanvasElement | undefined;
 const END_FADE_S = 2.5;
 const BUFFER_GIVEUP_MS = 1200;
+/** a picture on screen that has not moved at this many looks in a row (half a second apart) is stuck */
+const STILL_LOOKS = 5;
 const YT_POLL_MS = 250;
 /** preview sound is ramped in / out over 400 ms (to Settings → Preview volume, default 60) */
 const SOUND_RAMP_MS = 400;
@@ -136,6 +138,19 @@ function usePageVisible(): boolean {
 }
 
 
+
+/** no sound, and nothing more is loaded: a <video> taken off the page keeps doing both */
+function silence(el: HTMLVideoElement): void {
+  try {
+    el.muted = true;
+    el.volume = 0;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  } catch {
+    /* already gone */
+  }
+}
 
 /**
  * A preview layer for a title. Mount it and set `active` once the dwell has passed; set `active` false (or unmount) to
@@ -397,6 +412,21 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     k = setTimeout(check, Math.max(0, ms - (performance.now() - srcAt.current)));
     return () => clearTimeout(k);
   }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Firefox runs out of film without a `waiting` event (27 Dec 2026): the trailer stood still on screen and went on taking the slow line.
+  // Looks are counted, not time, so a device whose page was busy for a while is not taken for a stuck trailer
+  useEffect(() => {
+    if (phase !== 'on') return;
+    let at = -1;
+    let still = 0;
+    const k = setInterval(() => {
+      const v = video.current;
+      if (!v || v.paused) return;
+      still = v.currentTime === at ? still + 1 : 0;
+      at = v.currentTime;
+      if (still >= STILL_LOOKS) giveUp('stands still');
+    }, 500);
+    return () => clearInterval(k);
+  }, [src, phase, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   // hidden after a stall / pause and not back within 4 s: give up
   useEffect(() => {
     if (phase !== 'hidden') return;
@@ -494,18 +524,7 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     () => () => {
       stopRamp.current?.();
       audible.current = false;
-      const el = video.current;
-      if (el) {
-        try {
-          el.muted = true;
-          el.volume = 0;
-          el.pause();
-          el.removeAttribute('src');
-          el.load();
-        } catch {
-          /* already gone */
-        }
-      }
+      if (video.current) silence(video.current);
       try {
         yt.current?.mute();
       } catch {
@@ -514,6 +533,13 @@ function PreviewRun({ t, active, sound = false, volume = 60, onPlaying, onSoundB
     },
     [],
   );
+  // a preview that ended or gave up takes its <video> off the page while this component stays, so the cleanup above finds nothing to stop
+  // later: a removed <video> goes on loading its clip (27 Dec 2026, an iPhone on a slow line: 12 MB of trailer came in during the fetch)
+  const drawn = useRef<HTMLVideoElement | null>(null);
+  useLayoutEffect(() => {
+    if (gone && drawn.current) silence(drawn.current);
+    drawn.current = video.current;
+  });
   /** a pause right after unmuting is the browser refusing sound, not the trailer pausing */
   const refusedSound = () => unmutedAt.current > 0 && Date.now() - unmutedAt.current < 1500;
 
