@@ -5,7 +5,7 @@
 // back 1.2 s after you return); pressing Down slides the hero up with the backdrop at half scroll speed while the rows
 // rise over the gradient.
 import { hueVars, titleColourArt, useArtHue } from '../fx/titleHue';
-import { followIndex, HERO_FOCUS_IDLE_MS, HERO_PREVIEW_HOLD_MS, HERO_SLIDE_MS } from './heroRules';
+import { followIndex, highlightPlace, type HighlightPlace, PAGE_TOP_PX, HERO_FOCUS_IDLE_MS, HERO_PREVIEW_HOLD_MS, HERO_SLIDE_MS } from './heroRules';
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -132,6 +132,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   /** this hero is (mostly) on screen */
   const onScreen = useRef(true);
   const pvStartedAt = useRef(0);
+  /** the remote's highlight rests on the row under the banner, the banner still filling the screen: the trailer plays, without sound */
+  const [under, setUnder] = useState(false);
   const n = items.length;
   // the list can change under the banner (the Home data refreshes, a title leaves): the banner stays on the title it shows,
   // wherever that title now sits, and an index past the end can't empty the banner (followIndex). Adjusted during render, so no
@@ -344,21 +346,32 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const quiet = performance.now() - movedAt;
       if (quiet < KEYS_QUIET_MS) return void schedule(KEYS_QUIET_MS - quiet + 50, byPointer);
       const cur = tRef.current;
-      const focused = document.querySelector('[data-focused="true"]');
       // only a D-pad / keyboard user's focus down in the rows holds the preview back; a stale highlight left on a tile (touch, mouse) must not
-      const focusElsewhere = !!focused && !root.current?.contains(focused) && !onBar(focused) && document.documentElement.classList.contains('kbd');
+      const at = placeOf(document.querySelector('[data-focused="true"]'));
+      const focusElsewhere = at === 'rows' && document.documentElement.classList.contains('kbd');
       if (!cur) return;
       // not on screen / tab hidden right now: look again shortly, so a slide that came up meanwhile still gets its preview
       if (document.hidden || unattended()) return void schedule(0, byPointer);
       if (!onScreen.current) return void schedule(1500, byPointer);
       if (focusElsewhere && !byPointer) return;
       pvStartedAt.current = performance.now();
+      setUnder(at === 'under' && document.documentElement.classList.contains('kbd'));
       setPvFor(cur.id);
       setPreview(true);
     }, ms);
   };
   // focus on the top bar / search capsule is still "looking at the hero": the preview keeps playing there; only the rows hold it back
   const onBar = (el: Element | null) => !!el?.closest?.('[data-testid="tabbar"], .hero-top');
+  // where the highlight is (heroRules.ts, rule 8). A row that fits under the banner is reached without the page moving, so the banner is
+  // still what the person looks at. A title card has a preview of its own (one trailer at a time), and a menu or sheet covers the banner
+  const placeOf = (el: Element | null): HighlightPlace =>
+    highlightPlace({
+      none: !el,
+      banner: !!el && (!!root.current?.contains(el) || onBar(el)),
+      pageAtTop: window.scrollY <= PAGE_TOP_PX,
+      inPage: !!el && !!root.current?.parentElement?.contains(el),
+      titleCard: !!el?.closest('.card'),
+    });
   const pvAway = useRef(() => undefined as void);
   const pvBack = useRef(() => undefined as void);
   pvAway.current = () => {
@@ -392,29 +405,41 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     schedule(HERO_RETURN_MS);
   };
   useEffect(() => {
-    // after a key: if focus left the hero, pause the drift and drop the preview. Once parked ('idle') nothing to do per
-    // key — coming back is handled by the hero buttons' onFocused (startPreviewTimer)
-    const look = (moved: boolean) =>
-      !root.current?.classList.contains('idle') &&
+    // after a key: if focus left the banner, pause the drift; if the banner is no longer what is looked at, drop the preview. Once parked
+    // ('idle') further down the page nothing to do per key: coming back is handled by the hero buttons' onFocused (startPreviewTimer)
+    const look = (moved: boolean) => {
+      if (root.current?.classList.contains('idle') && window.scrollY > PAGE_TOP_PX && !previewRef.current && !previewTimer.current) return;
       requestAnimationFrame(() => {
         const focused = document.querySelector('[data-focused="true"]');
         if (moved && !focused) return;
-        const inHero = !!root.current?.querySelector('[data-focused="true"]') || onBar(focused);
+        const at = focused ? placeOf(focused) : 'rows';
         // the Ken Burns drift pauses while you're in the rows: glass over a moving backdrop would be re-blurred every frame
-        root.current?.classList.toggle('idle', !inHero);
-        if (!inHero) {
+        root.current?.classList.toggle('idle', at !== 'banner');
+        setUnder(at === 'under');
+        if (at === 'rows') {
           clearTimeout(previewTimer.current);
           previewTimer.current = undefined;
           setPreview(false);
-        }
+        } else if (at === 'under' && !previewRef.current && !previewTimer.current) pvBack.current();
       });
+    };
     const onKey = () => look(false);
     // on a busy device the cursor lands more than a frame after the key: the look above still saw it in the hero, and the preview (with
     // its sound) played on under the rows until the next key. So look again when the cursor lands (not after a click or a touch).
-    const onLand = () => document.documentElement.classList.contains('kbd') && look(true);
+    const kbd = () => document.documentElement.classList.contains('kbd');
+    const onLand = () => kbd() && look(true);
+    // the page leaves its top, or is back at it, after the cursor has landed
+    let top = window.scrollY <= PAGE_TOP_PX;
+    const onScroll = () => {
+      const now = window.scrollY <= PAGE_TOP_PX;
+      if (now === top) return;
+      top = now;
+      if (kbd()) look(true);
+    };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, { passive: true });
     document.addEventListener('focusin', onLand);
-    return () => (window.removeEventListener('keydown', onKey), document.removeEventListener('focusin', onLand), clearTimeout(previewTimer.current));
+    return () => (window.removeEventListener('keydown', onKey), window.removeEventListener('scroll', onScroll), document.removeEventListener('focusin', onLand), clearTimeout(previewTimer.current));
   }, []);
 
   // the sound toggle leaves with the preview: focus steps back to "More info"
@@ -465,7 +490,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         {prev !== null && prev !== i && <Art key={`p${items[prev]?.id}`} image={heroArt(items[prev], pp)} className="hero-img out" eager />}
         {peek !== null && peek !== i && <Art key={`k${items[peek]?.id}`} image={heroArt(items[peek], pp)} className="hero-img peek" eager />}
         <Art key={t.id} image={heroArt(t, pp)} className={`hero-img in kenburns${prev === null && !slide ? ' h1st' : ''}`} eager fb={pp ? 'poster' : 'backdrop'} />
-        {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
+        {pvFor === t.id && <TrailerPreview key={`v${t.id}`} t={t} active={preview} sound={sound && !under} volume={pvVolume} onSoundBlocked={soundBlocked} onPlaying={setPlaying} onActivate={() => (noteTitle(t), nav(titlePath(t)))} className="hero-preview" testId="hero-preview" />}
         </div>
         <div className="scrim-left" />
         <div className="scrim-bottom" />

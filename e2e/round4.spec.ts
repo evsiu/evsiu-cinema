@@ -88,10 +88,17 @@ test('hero: a preview fades in on its own (~1.8 s), sound ramped in after the re
   // player is at full volume
   await expect.poll(() => page.getByTestId('hero-preview').locator('video').evaluate((v) => [(v as HTMLVideoElement).muted, Math.round((v as HTMLVideoElement).volume * 10) / 10]), { timeout: 3000 }).toEqual([false, 1]);
   await expect(page.getByTestId('hero-sound')).toHaveAttribute('aria-label', 'Mute preview');
-  await page.keyboard.press('ArrowDown'); // focus leaves the hero → preview stops
+  // focus goes down the page → the preview stops (on a row reached with the page still at its top it plays on: hero-under.spec.ts)
+  for (let i = 0; i < 5 && (await page.evaluate(() => window.scrollY)) <= 8; i++) {
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(600);
+  }
   await expect(page.getByTestId('hero-preview')).toHaveCount(0);
   // round 11: back in the hero → it plays again (round 10 played once and never came back)
-  await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 5 && !(await page.locator('.hero [data-focused="true"]').count()); i++) {
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(600);
+  }
   await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-phase', 'on', { timeout: 4000 });
 });
 

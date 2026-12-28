@@ -3,7 +3,7 @@
 // GET /api/preview/… → ffmpeg copy-mux → a native <video>. Timings asserted (and logged):
 //   • web hover: no panel before 400 ms; the clip on screen ≲ 1.5 s after the pointer came to rest;
 //   • keyboard / D-pad focus: the panel at 1.2 s of settled focus (pre-buffered from 600 ms), the clip right after;
-//   • hero: on its own ~1.8 s after it shows; leaves with focus, and comes back when focus returns;
+//   • hero: on its own ~1.8 s after it shows; leaves when focus takes the page down, and comes back when focus returns;
 //   • title page: opened from a playing preview, it continues from the same moment (Netflix);
 //   • YouTube fallback (the server says "not ready"): cropped 1.25, starts 8 s in, shown after ≥ 1.5 s of PLAYING, and
 //     the status ask itself started the server's resolution.
@@ -166,11 +166,17 @@ test('hero: starts on its own ~1.8 s after it shows; leaves with focus, comes ba
   expect(onMs).toBeGreaterThanOrEqual(1700);
   expect(onMs).toBeLessThan(3500);
   await expect(page.getByTestId('hero-preview')).toHaveAttribute('data-kind', 'direct');
-  // focus goes down into the rows: the preview leaves
-  await page.keyboard.press('ArrowDown');
+  // focus goes down into the rows and the page moves: the preview leaves (it plays on while the page is at its top: hero-under.spec.ts)
+  for (let i = 0; i < 5 && (await page.evaluate(() => window.scrollY)) <= 8; i++) {
+    await press(page, 'ArrowDown');
+    await page.waitForTimeout(500);
+  }
   await expect(page.getByTestId('hero-preview')).toHaveCount(0, { timeout: 2000 });
   // and comes back (a fresh run — round 10 played once and never returned)
-  await page.keyboard.press('ArrowUp');
+  for (let i = 0; i < 5 && !(await page.locator('.hero [data-focused="true"]').count()); i++) {
+    await press(page, 'ArrowUp');
+    await page.waitForTimeout(500);
+  }
   const t1 = Date.now();
   await expect(phaseOn(page, 'hero-preview')).toHaveCount(1, { timeout: 4000 });
   console.log(`[r11] hero: back on screen ${Date.now() - t1} ms after focus returned`);
