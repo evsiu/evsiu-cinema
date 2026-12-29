@@ -113,6 +113,7 @@ export class PartyEngine {
   private tickTimer: unknown = null;
   /** the one keeping time answers someone else's press with where its picture really is (a remote shows the truth) */
   private confirmTimer: unknown = null;
+  private silentTimer: unknown = null;
   private pingTimer: unknown = null;
   private retryTimer: unknown = null;
   private failures = 0;
@@ -167,7 +168,7 @@ export class PartyEngine {
     // goodbye goes out after anything still being sealed (an "end"), then the connection closes
     const bye = this.send({ k: 'bye' }, this.status === 'live');
     this.stopped = true;
-    for (const t of [this.waitTimer, this.tickTimer, this.confirmTimer, this.pingTimer, this.retryTimer, this.pongTimer]) if (t) this.clearTimer(t);
+    for (const t of [this.waitTimer, this.tickTimer, this.confirmTimer, this.silentTimer, this.pingTimer, this.retryTimer, this.pongTimer]) if (t) this.clearTimer(t);
     const ws = this.ws;
     if (ws) ws.onclose = null;
     void bye.finally(() => {
@@ -353,9 +354,12 @@ export class PartyEngine {
     return { k: 'hello', title: this.d.player.title(), want, b: this.ctlS, ...(this.d.remote ? { remote: true } : {}), ...(!want && this.controller === this.d.me ? { ctl: true } : {}), ...(this.d.host ? { host: true } : {}) };
   }
 
-  /** (a function is read when the message is actually sealed: one queued behind another still carries "now") */
-  private send(m: PartyMsg | (() => PartyMsg), leaving = false): Promise<boolean> {
-    const run = this.sendChain.then(() => this.sendNow(typeof m === 'function' ? m() : m, leaving));
+  /** (a function is read when the message is actually sealed: one queued behind another still carries "now"; null: no longer to be said) */
+  private send(m: PartyMsg | (() => PartyMsg | null), leaving = false): Promise<boolean> {
+    const run = this.sendChain.then(() => {
+      const msg = typeof m === 'function' ? m() : m;
+      return msg ? this.sendNow(msg, leaving) : false;
+    });
     this.sendChain = run.catch(() => undefined);
     return run;
   }
@@ -547,6 +551,9 @@ export class PartyEngine {
         this.controller = from;
         this.moved(s.title);
         this.last = { pos: s.pos, playing: s.playing, ts, title: s.title };
+        // (this device's own next word, if it was keeping time, is not said any more: the others took it for the time-keeper's)
+        this.scheduleTick();
+        this.listen();
         this.emit({ type: 'navigate', title: s.title });
       }
       return;
@@ -570,6 +577,7 @@ export class PartyEngine {
     // (our own message too: if someone else's control came just before it in the relay's order, ours is the one that
     // stands, and this device has to come back to it)
     if (isMe && !s.ctl) return this.scheduleTick();
+    if (!isMe) this.listen();
     // where the sender's player is now: its position then, plus the time since (relay clock)
     const elapsed = s.playing ? Math.max(0, (this.relayNow() - ts) / 1000) : 0;
     const target = s.pos + elapsed;
@@ -727,8 +735,25 @@ export class PartyEngine {
       void this.stateNow(false).then(() => this.scheduleTick());
     }, PARTY.tickMs);
   }
+  /** someone else keeps the time and has just spoken: heard from again before long, or its last word no longer counts. A speed
+   *  set to close a small drift would otherwise stay for good, and the party drift apart with nobody noticing */
+  private listen() {
+    if (this.silentTimer) this.clearTimer(this.silentTimer);
+    this.silentTimer = this.setTimer(() => {
+      this.silentTimer = null;
+      if (this.stopped || this.controller === this.d.me) return;
+      this.setRate(1);
+      // (if several take over at once, they settle on one: see onState)
+      if (this.d.remote || !this.last?.playing) return;
+      // (not able to now, a film still loading or a wait: looked at again)
+      if (this.status !== 'live' || !this.d.player.playing() || this.selfStalled || this.waiting.size || !sameTitle(this.on, this.d.player.title())) return this.listen();
+      this.controller = this.d.me;
+      void this.stateNow(false).then(() => this.scheduleTick());
+    }, PARTY.silentMs);
+  }
   private stateNow(ctl: boolean, playing = this.d.player.playing() || this.heldForWait, act?: 'play' | 'pause' | 'seek'): Promise<boolean> {
-    return this.send(() => ({ k: 'state', playing, pos: Math.max(0, this.d.player.pos()), title: this.d.player.title(), ctl, b: this.ctlS, ...(act ? { act } : {}) }));
+    // (only the one keeping time says where the party is: it may have changed hands since this was asked for)
+    return this.send(() => (!ctl && this.controller !== this.d.me ? null : { k: 'state', playing, pos: Math.max(0, this.d.player.pos()), title: this.d.player.title(), ctl, b: this.ctlS, ...(act ? { act } : {}) }));
   }
 
   /** this device's player started or stopped by itself: the controller states it at once (and keeps ticking). Holding for

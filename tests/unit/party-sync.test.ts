@@ -245,6 +245,8 @@ interface Device {
   remote?: boolean;
   host?: boolean;
   title?: PartyTitle;
+  /** its sender id (a split between two time-keepers is settled by the smaller one) */
+  me?: string;
 }
 interface Member {
   dev: Device;
@@ -260,7 +262,7 @@ async function world(devices: Device[], seed = 7) {
   const relay = new Relay(w, rand);
   const room = newRoomId();
   const key = newRoomKey();
-  const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: MOVIE, h: 'Edison', x: w.t + PARTY.inviteMs };
+  const invite: PartyInvite = { v: 1, r: 'wss://relay.test', i: room, k: key, t: devices[0]?.title ?? MOVIE, h: 'Edison', x: w.t + PARTY.inviteMs };
   const people: Member[] = [];
   const join = async (dev: Device) => {
     // a remote plays nothing: the app's own stand-in, which shows what the screens say
@@ -270,7 +272,7 @@ async function world(devices: Device[], seed = 7) {
     const engine = new PartyEngine({
       invite,
       name: dev.name,
-      me: newSenderId(),
+      me: dev.me ?? newSenderId(),
       sealer: jitterySealer(rand),
       player,
       remote: dev.remote,
@@ -467,6 +469,53 @@ describe('watch party sync across devices', () => {
     }
     expect(pausesForTv).toBe(PARTY.waitMax);
     expect(desk.engine.chatLines.some((l) => /connection is slow/.test(l.text))).toBe(true);
+  }, 30_000);
+
+  // live, 29 Dec 2026: the host's own next word was still on a timer when the guest took over. With the host's id the smaller one the
+  // guest gave the time back to it, the host thought the guest had it, and nobody kept time: the guest stayed at 94 % speed for good
+  it.each([
+    ['host', '0'.repeat(16), 'z'.repeat(16)],
+    ['guest', 'z'.repeat(16), '0'.repeat(16)],
+  ])('the next episode picked by a guest: one keeps the time after it, and all stay together (the %s has the smaller id)', async (_who, hostId, guestId) => {
+    const { w, people, spread } = await world([{ ...DESKTOP, title: show(1, 1), me: hostId }, { ...IPAD, quirks: { canRate: true }, title: show(1, 1), me: guestId }]);
+    const [host, guest] = people;
+    await press(w, host, 'play');
+    await w.advance(PARTY.tickMs * 2 + 2500); // (the host's next word is due in a moment)
+    const opens = (m: Member, at: number) => {
+      m.player.t = show(1, 2);
+      m.player.seek(at);
+      m.player.play();
+      m.engine.localTitle();
+    };
+    opens(guest, 0);
+    await w.advance(900);
+    expect(host.events.filter((e) => e.type === 'navigate')).toHaveLength(1);
+    opens(host, 0);
+    host.engine.catchUp();
+    await w.advance(20_000);
+    expect(host.engine.controller).toBe(guest.engine.controller);
+    for (let i = 0; i < 6; i++) {
+      await w.advance(10_000);
+      expect(spread().spread).toBeLessThan(0.6);
+    }
+  }, 30_000);
+
+  it('a time-keeper that says nothing any more: nobody is left at the wrong speed, and someone who plays takes over', async () => {
+    const { w, people, spread } = await world([DESKTOP, { ...SAFARI_PHONE, skew: 0 }, { ...IPAD, skew: 0 }]);
+    const [desk, phone, ipad] = people;
+    await press(w, desk, 'play');
+    await w.advance(5000);
+    // the one keeping time is still in the party, but silent (an older version, a page the device put to sleep)
+    (desk.engine as unknown as { scheduleTick: () => void }).scheduleTick = () => undefined;
+    phone.player.rate!(0.94);
+    (phone.engine as unknown as { nudging: boolean }).nudging = true;
+    await w.advance(PARTY.silentMs + PARTY.tickMs * 3);
+    const deskId = (desk.engine as unknown as { d: { me: string } }).d.me;
+    expect(phone.engine.controller).toBe(ipad.engine.controller);
+    expect(phone.engine.controller).not.toBe(deskId);
+    await w.advance(60_000);
+    expect(Math.abs(phone.player.pos() - ipad.player.pos())).toBeLessThan(0.6);
+    expect(spread().playing).toEqual([true]);
   }, 30_000);
 
   it('someone who joins with an old link is brought to the episode the party is on now', async () => {

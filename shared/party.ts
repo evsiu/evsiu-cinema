@@ -139,6 +139,9 @@ export const PARTY = {
   waitWindowMs: 120_000,
   /** no answer to a ping for this long: the connection is dead (a phone that slept, a network change), reconnect */
   pongMs: 10_000,
+  /** playing, and the one keeping time has said nothing for this long (three of its words, and longer than a wait): a nudge ends, and
+   *  someone who plays keeps the time from here */
+  silentMs: 14_000,
   /** a press made while reconnecting is sent once back, if it is still this fresh */
   pendingMs: 15_000,
 } as const;

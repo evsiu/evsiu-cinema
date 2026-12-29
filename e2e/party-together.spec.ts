@@ -154,6 +154,9 @@ test('the next episode, picked by anyone: everyone goes there and stays, and a p
     await a.waitForTimeout(700);
   }
   await expect.poll(async () => Math.abs((await video(a))!.t - (await video(b))!.t), { timeout: 15_000 }).toBeLessThan(2);
+  // one of them keeps the time, and both know who (29 Dec 2026: each thought the other did, and one stayed at 94 % speed)
+  const keeper = (p: Page) => p.evaluate(() => (window as unknown as { __evsiuParty: { engineRef: { controller: string | null } } }).__evsiuParty.engineRef.controller);
+  expect(await keeper(a)).toBe(await keeper(b));
   // the phone: it names the new episode, and its press reaches both screens without taking anyone back
   await expect(phone.locator('.party-remote-title')).toContainText(/E\d+/);
   await expect(phone.getByTestId('party-remote-play')).toHaveText('Pause', { timeout: 10_000 });
