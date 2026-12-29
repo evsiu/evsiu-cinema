@@ -14,9 +14,6 @@
   .brand-tile-season { --bt-w: 11.5rem; }
 }
 html.layout-tv .brand-tile-season { --bt-min: var(--tv-lab, 22px); --bt-chip: var(--tv-lab, 22px); }
-@media (min-width: 1501px) {
-  html.layout-tv .brand-tile-season { --bt-w: 19.5rem; } /* a 22 px two-line name still takes <= 35% of the tile */
-}
 
 /* the row: no heading, tiles centred when they fit; when they overflow the auto margins collapse to 0 and it scrolls from the start */
 .row-seasons .brand-track { padding-top: 1.3rem; }

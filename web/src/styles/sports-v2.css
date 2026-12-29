@@ -12,8 +12,7 @@
 .sx2 .sx-g2 { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 14px 34px rgba(0, 0, 0, .4); }
 
 /* TV safe zone: the content keeps 96px at the sides and 54px at the bottom; washes and art still bleed to the edge */
-html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
-@media (min-width: 1101px) { html.layout-tv .sx2 { --gutter: 5vw; } }
+html.layout-tv .sx2 { --gutter: 5vw; padding-bottom: 3.4rem; }
 
 /* score card B: team wash split left/right, team slivers on the edges, lead bar under the sides */
 .sx2 .sg-card.g4.has-sides { background: var(--sx-g2); box-shadow: inset 6px 0 0 var(--ta), inset -6px 0 0 var(--tb); }

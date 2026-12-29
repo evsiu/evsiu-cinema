@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
 import { PartyScene } from './PartyScene';
+import '../styles/party.css';
 
 export function PartyEnded({ play, onRetype }: { /** the title's own play page */ play?: string; /** back to the box, to paste another link */ onRetype?: () => void }) {
   const nav = useNavigate();

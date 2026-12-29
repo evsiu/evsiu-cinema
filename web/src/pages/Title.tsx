@@ -54,6 +54,7 @@ import { supportsDownloads } from '../downloads';
 import { canDownloadProfile } from '../downloads/plan';
 import { DlEpisodeButton, DlMenuRow, DlMovieButton, DlProvider, DlShowMenu } from '../downloads/TitleDownloads';
 import '../styles/download.css';
+import '../styles/about-sheet.css';
 import '../styles/action-row.css';
 import '../styles/title-facts.css';
 import { titleTags } from '../../../shared/title-tags';
