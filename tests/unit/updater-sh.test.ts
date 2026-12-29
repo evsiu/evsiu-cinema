@@ -506,6 +506,23 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
 });
 
 describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
+  it('in the middle of a first install from a commit (no version noted, no tag in the checkout): the newest release is not put over it', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace(/^EVSIU_VERSION=.*\n/m, ''));
+    git(box.bundle, 'tag', '-d', 'v1.0.0', 'v1.1.0');
+    const at = git(box.bundle, 'rev-parse', 'HEAD');
+    const now = { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) };
+    expect(await run('check', now)).toMatch(/doesn't say which version it is yet/);
+    expect(calls()).not.toMatch(/pull/);
+    // up, and as new as the newest release
+    runs('1.1.0');
+    await run('check', now);
+    expect(git(box.bundle, 'rev-parse', 'HEAD')).toBe(at);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0' });
+    // Update now still goes ahead when nothing says the version
+    rmSync(join(box.fake, 'healthz'));
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
+  });
+
   it('outside the install window: only notes the new release (Settings shows "available")', async () => {
     await run('check', { GITHUB_TOKEN: KEY });
     expect(head()).toBe('v1.0.0');

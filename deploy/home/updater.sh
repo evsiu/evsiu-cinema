@@ -667,8 +667,9 @@ check() { # check [force]
     log "noted as $cur, but the app is still $runs: updating from $runs"
     RUNS=$runs cur=$runs
   fi
-  # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
+  # installed from a commit, not a release (EVSIU_VERSION unset): the running app knows, else it counts as the release it was built on
   # (v1.2.3-4-gabc → v1.2.3), so only a newer release replaces it, never the same or an older one
+  if [ -z "$cur" ] && [ -n "$runs" ]; then RUNS=$runs cur=$runs; fi
   if [ -z "$cur" ]; then
     cur=$(git -C "${EVSIU_BUNDLE:-../..}" describe --tags --match 'v[0-9]*' 2>/dev/null || true)
     cur=${cur%%-*}
@@ -707,6 +708,9 @@ check() { # check [force]
   fi
   [ "${1:-}" = force ] || auto_on || { log "$tag available; automatic updates are off"; return 0; }
   [ "${1:-}" = force ] || in_window || return 0
+  # nothing says which version this is and the app doesn't answer: it may be in the middle of its first install (29 Dec 2026: an
+  # install between 4 and 8 AM had the newest release put over it half way). Only a press goes on then
+  if [ "${1:-}" != force ] && [ -z "$cur" ]; then log "$tag waits: the app doesn't say which version it is yet (looks again in 30 min)"; return 0; fi
   if [ "${1:-}" != force ] && playing; then log "$tag waits: someone is watching (looks again in 30 min)"; return 0; fi
   install "$tag" || true
 }
