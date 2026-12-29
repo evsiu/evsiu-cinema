@@ -15,7 +15,9 @@
 #   updater.sh rollback    back to the version before the last update
 #   updater.sh finish      connect the services for the installed version (the loop does it once per version by itself)
 #   updater.sh verify REF  exit 0 if REF (repo@sha256:…) is signed by the release workflow
-# Off: Settings > Setup > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
+# Off: Settings > Software update > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
+# Every update someone asked for ends with a result the page can show ($STATUS_DIR/result.json), and what was done is in
+# $STATUS_DIR/update.log. An update only counts as installed once the running app itself says it is the new version.
 set -eu
 
 REPO=${GITHUB_RELEASE_REPO:-evsiu/evsiu-cinema}
@@ -49,7 +51,21 @@ gh_git() {
 }
 registry_login() { [ -z "$TOKEN" ] || printf '%s' "$TOKEN" | docker login ghcr.io -u token --password-stdin > /dev/null 2>&1 || true; }
 
-log() { echo "$(date '+%Y-%m-%d %H:%M') $*"; }
+# on the container's log, and in update.log for Settings > Software update > Details
+log() {
+  l_line="$(date '+%Y-%m-%d %H:%M') $*"
+  echo "$l_line"
+  if [ -d "$STATUS_DIR" ]; then echo "$l_line" >> "$STATUS_DIR/update.log" 2> /dev/null || true; fi
+}
+trim_log() {
+  if [ "$(wc -l < "$STATUS_DIR/update.log" 2> /dev/null || echo 0)" -gt 400 ]; then
+    tail -200 "$STATUS_DIR/update.log" > "$STATUS_DIR/update.log.tmp" && mv "$STATUS_DIR/update.log.tmp" "$STATUS_DIR/update.log"
+  fi
+}
+# git refuses a checkout that belongs to another user, and this container is root: allow this one folder
+if [ -z "${GIT_CONFIG_COUNT:-}" ] && [ -n "${EVSIU_BUNDLE:-}" ]; then
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$EVSIU_BUNDLE"
+fi
 # a value with a $ # quote or space sits in single quotes in .env (install.sh's envq says why)
 envget() { grep -E "^$1=" "$ENVF" 2>/dev/null | tail -1 | cut -d= -f2- | sed "/^'.*'\$/{s/^'//;s/'\$//;s/\\\\'/'/g;}" || true; }
 envset() {
@@ -72,6 +88,17 @@ progress() {
     && mv "$STATUS_DIR/progress-$1.json.tmp" "$STATUS_DIR/progress-$1.json"
 }
 progress_done() { rm -f "$STATUS_DIR/progress-$1.json"; }
+
+# How it ended, for Settings > Software update (shared/software-update.ts has the words for each CODE). An update that was
+# asked for always gets one, also when there was nothing to do: a press that ends in silence reads as broken (Dec 2026).
+#   result STATE CODE FROM TO     STATE: updated, current (nothing newer), later (nothing changed, try again), failed
+ASKED=
+result() {
+  if [ -z "$ASKED" ]; then case $1 in updated|failed) ;; *) return 0 ;; esac; fi
+  mkdir -p "$STATUS_DIR"
+  printf '{"at":%s,"state":"%s","code":"%s","from":"%s","to":"%s"}\n' "$(($(date +%s) * 1000))" "$1" "$2" "$3" "$4" > "$STATUS_DIR/result.json.tmp" \
+    && mv "$STATUS_DIR/result.json.tmp" "$STATUS_DIR/result.json"
+}
 
 # the share of an image pull that is done: layers pulled (or already here) of the layers the image has. Empty: not known yet
 pull_frac() {
@@ -294,17 +321,72 @@ mark() { # mark PHASE TRIES (with install's variables: tag cur ref prev_ref prev
 }
 unmark() { rm -f "$STATUS_DIR/installing"; }
 
+# the version the running app says it is; empty when it doesn't answer (stopped, or a build from before it said so)
+app_version() {
+  docker exec evsiu-cinema sh -c 'wget -T 5 -qO- "http://127.0.0.1:${PORT:-8080}/healthz"' 2> /dev/null < /dev/null \
+    | sed -n 's/.*"build":{"server":{"version":"\([0-9]*\.[0-9]*\.[0-9]*\)".*/v\1/p' | head -1
+}
+
+# The checkout at REF, also when files in it were changed by hand. Git refuses to switch then, and until v0.18.10 that went
+# unnoticed: the old files were built again and noted as the new version, so every later "Update now" found nothing newer
+# (Dec 2026). Now the changes are kept in $STATUS_DIR/hand-edits-COMMIT.patch and put back on top where they still fit.
+files_to() { # files_to REF
+  bgit() { git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false "$@"; }
+  f_err=$(bgit checkout -q "$1" 2>&1) && return 0
+  # a git that was cut off half way leaves its lock behind
+  case $f_err in *index.lock*) rm -f "$EVSIU_BUNDLE/.git/index.lock"; bgit checkout -q "$1" 2> /dev/null && return 0 ;; esac
+  f_at=$(bgit rev-parse --short HEAD)
+  f_keep=$STATUS_DIR/hand-edits-$f_at
+  (umask 077; bgit diff --binary HEAD > "$f_keep.patch")
+  # files of the owner's own that the release brings too
+  bgit ls-files -o --exclude-standard | while IFS= read -r f; do
+    if bgit cat-file -e "$1:$f" 2> /dev/null; then (umask 077; mkdir -p "$f_keep/$(dirname "$f")" && cp -p "$EVSIU_BUNDLE/$f" "$f_keep/$f"); fi
+  done
+  log "files changed by hand: $(bgit diff --name-only HEAD | tr '\n' ' ')(kept in $f_keep.patch)"
+  if ! f_err=$(bgit checkout -qf "$1" 2>&1); then log "couldn't put the files of $1 in place: $(printf '%s' "$f_err" | tail -1 | cut -c1-160)"; return 1; fi
+  [ -s "$f_keep.patch" ] || return 0
+  # the release's own example first: it has the versions this .env doesn't list yet
+  if bgit apply "$f_keep.patch" 2> /dev/null && docker compose --env-file ../.env.example --env-file .env config -q > /dev/null 2>&1 < /dev/null; then
+    log "the changes made by hand still fit: kept"
+  else
+    bgit checkout -qf "$1"
+    log "the changes made by hand don't fit $1: left out"
+  fi
+}
+
+# back to REF after an update that didn't work out, with the owner's own changes to it as they were
+files_back() { # files_back REF
+  files_to "$1" || return 1
+  b_keep=$STATUS_DIR/hand-edits-$(git -C "$EVSIU_BUNDLE" rev-parse --short HEAD).patch
+  if [ -s "$b_keep" ] && git -C "$EVSIU_BUNDLE" diff --quiet HEAD; then git -C "$EVSIU_BUNDLE" apply "$b_keep" 2> /dev/null || true; fi
+}
+
+# the services' new versions, downloaded while everything still runs: the app is only down for the restart itself
+services_frac() { awk -v i="$PF_I" -v n="$PF_N" -v f="$(pull_frac "$1")" 'BEGIN { printf "%.3f", (i + f) / n }'; }
+get_services() {
+  progress update 4 7 "Downloading the services"
+  imgs=$(docker compose config --images 2> /dev/null < /dev/null | sort -u | while IFS= read -r x; do
+    [ -z "$x" ] || docker image inspect "$x" > /dev/null 2>&1 < /dev/null || echo "$x"
+  done)
+  PF_I=0 PF_N=$(printf '%s\n' "$imgs" | grep -c . || true)
+  for x in $imgs; do
+    watch_run update 4 7 "Downloading the services" services_frac "$STATUS_DIR/pull.log" docker pull "$x" || log "couldn't download $x yet: trying again at the restart"
+    PF_I=$((PF_I + 1))
+  done
+}
+
 install() { # install TAG
   tag=$1 ref=
-  cur=$(envget EVSIU_VERSION); prev_img=$(envget EVSIU_IMAGE)
+  cur=${RUNS:-$(envget EVSIU_VERSION)}; prev_img=$(envget EVSIU_IMAGE)
   log "installing $tag (from ${cur:-unknown})"
   # 1. the image, checked before anything changes
   # a release is published a few minutes before CI finishes its image: not there yet = try again later, not a failure
-  # the bar: 1 checking, 2 downloading (layers) or getting the release, 3 its signature or the build (steps), 4 switching over,
-  # 5 starting up (no share to measure: it waits for the health checks), 6 connecting the services
+  # the bar (shared/software-update.ts names the same steps): 1 checking, 2 downloading (layers) or getting the release, 3 its
+  # signature or the build (steps), 4 downloading the services it moves to (the app still runs), 5 restarting, 6 starting up
+  # (no share to measure: it waits for the health checks), 7 connecting the services
   registry_login
   build=0
-  if ! watch_run update 2 6 "Downloading" pull_frac "$STATUS_DIR/pull.log" docker pull "$IMAGE:${tag#v}"; then
+  if ! watch_run update 2 7 "Downloading" pull_frac "$STATUS_DIR/pull.log" docker pull "$IMAGE:${tag#v}"; then
     out=$(tail -5 "$STATUS_DIR/pull.log" 2>/dev/null)
     case $out in
       # the app image is private: it refuses a pull without a key, and also with a key it isn't shared with (a friend's
@@ -315,52 +397,68 @@ install() { # install TAG
         if [ -n "$TOKEN" ]; then log "$tag: the app image isn't shared with this GitHub key: building $tag here instead"
         else log "$tag: the image can't be downloaded without a GitHub key: building $tag here instead"; fi
         build=1 ;;
-      *"manifest unknown"*|*"not found"*|*"NotFound"*) log "$tag: image not published yet"; return 0 ;;
+      *"manifest unknown"*|*"not found"*|*"NotFound"*) log "$tag: image not published yet"; result later not-ready "$cur" "$tag"; return 0 ;;
       *"no space left"*)
         log "$tag: not enough free disk for the update"
         status "$cur" "$tag" false "$cur" "$tag" "not enough free disk for the update: free some space"
+        result failed disk "$cur" "$tag"
         return 1 ;;
       *)
         # offline, GitHub busy, a dropped connection: nothing changed yet, the next look tries again
         log "$tag: couldn't download the update ($(printf '%s' "$out" | tail -1 | cut -c1-120)): trying again later"
+        result later download "$cur" "$tag"
         return 0 ;;
     esac
   fi
   if [ "$build" = 0 ]; then
-    progress update 3 6 "Checking it is genuine"
+    progress update 3 7 "Checking it is genuine"
     ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
     if ! verify "$ref"; then
       log "signature check FAILED for $ref: not installing"
       status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
+      result failed signature "$cur" "$tag"
       return 1
     fi
   fi
   # 2. the bundle (compose files, setup CLI) at the release tag
-  if [ "$build" = 1 ]; then progress update 2 6 "Getting the release"; fi
+  if [ "$build" = 1 ]; then progress update 2 7 "Getting the release"; fi
   prev_ref=$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)
   # with the key, else (a public copy, a key GitHub refuses) without it
   if ! gh_git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag" \
     && ! { [ -n "$TOKEN" ] && git -C "$EVSIU_BUNDLE" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"; }; then
-    d="couldn't download the update from GitHub"
-    if [ -n "$TOKEN" ]; then case $(http_code "$API/repos/$REPO") in 401|404) d="GitHub key refused: make a new one (SELF-HOSTING.md)" ;; esac; fi
+    d="couldn't download the update from GitHub" c=download
+    if [ -n "$TOKEN" ]; then case $(http_code "$API/repos/$REPO") in 401|404) d="GitHub key refused: make a new one (SELF-HOSTING.md)" c=key ;; esac; fi
     log "$tag: $d"
     status "$cur" "$tag" false "$cur" "$tag" "$d"
+    result failed "$c" "$cur" "$tag"
     return 1
   fi
   mark prepare 0
-  git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$tag"
+  # the files in place are the release's, or nothing goes on: a build of anything else would be the old version again
+  if ! files_to "$tag" || [ "$(git -C "$EVSIU_BUNDLE" rev-parse HEAD)" != "$(git -C "$EVSIU_BUNDLE" rev-parse "refs/tags/$tag^{commit}")" ]; then
+    files_to "$prev_ref" || true
+    unmark
+    status "$cur" "$tag" false "$cur" "$tag" "couldn't put the new files in place: see updater/update.log"
+    result failed files "$cur" "$tag"
+    return 1
+  fi
   if [ "$build" = 1 ]; then
     # keep the running build for a rollback: the new one takes the evsiu-cinema:local name
     case $prev_img in evsiu-cinema:local|'') docker tag evsiu-cinema:local evsiu-cinema:prev 2>/dev/null && prev_img=evsiu-cinema:prev ;; esac
     mark prepare 0
     envset EVSIU_IMAGE evsiu-cinema:local
     # BuildKit writes its plain step log when the output isn't a terminal: the bar counts the finished steps
-    if ! watch_run update 3 6 "Building" build_frac "$STATUS_DIR/build.log" docker compose build app; then
+    if ! watch_run update 3 7 "Building" build_frac "$STATUS_DIR/build.log" docker compose build app; then
       log "$tag: the build failed (see $STATUS_DIR/build.log): staying on ${cur:-this version}"
-      git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+      # the reason, for Details on the page
+      grep -vE '^[[:space:]]*$' "$STATUS_DIR/build.log" | tail -6 | cut -c1-200 >> "$STATUS_DIR/update.log" || true
+      why=build
+      if grep -qi 'no space left' "$STATUS_DIR/build.log"; then why=disk; fi
+      files_back "$prev_ref"
       envset EVSIU_IMAGE "$prev_img"
       unmark
       status "$cur" "$tag" false "$cur" "$tag" "couldn't build the update here: see updater/build.log"
+      result failed "$why" "$cur" "$tag"
       return 1
     fi
     ref=evsiu-cinema:local
@@ -395,32 +493,44 @@ app_links() {
 }
 
 switch_over() {
-  progress update 4 6 "Switching over"
   envset EVSIU_IMAGE "$ref"; envset EVSIU_VERSION "$tag"
   sync_tags "$EVSIU_BUNDLE/deploy/.env.example"
+  get_services
+  progress update 5 7 "Restarting"
+  # a page that follows this asks every 2 seconds: let it read "Restarting" before the app that answers it goes away
+  sleep "${SEEN_S:-3}"
   new_dirs
   up_stack
-  progress update 5 6 "Starting up"
+  progress update 6 7 "Starting up"
   if healthy && stack_ok; then
+    # the app has the last word on which version it is
+    runs=$(app_version)
+    if [ -n "$runs" ] && [ "$runs" != "$tag" ]; then
+      log "the app that started is $runs, not $tag: rolling back"
+      go_back "rolled back: the app that started was still $runs" wrong-version
+      return 1
+    fi
     sync_profiles
-    if watch_run update 6 6 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
+    if watch_run update 7 7 "Connecting the services" setup_frac "$STATUS_DIR/setup.log" docker compose --profile setup run --rm -T -e SETUP_PROGRESS=on setup apply --skip "$SKIP_SETUP"; then echo "$tag" > "$STATUS_DIR/setup-done"; fi
     # setup can write a key the app reads (SPORTARR_API_KEY on the first update with Sportarr): no-op when nothing changed
     app_links || log "Radarr and Sonarr aren't connected to the app yet: trying again later"
     log "now on $tag"
     status "$tag" "$tag" true "$cur" "$tag" ""
+    result updated "" "$cur" "$tag"
     unmark
     progress_done update
     recreate_self
     return 0
   fi
   log "$tag did not turn healthy: rolling back"
-  go_back "rolled back: not healthy"
+  go_back "rolled back: not healthy" unhealthy
 }
-go_back() { # go_back WHY
+go_back() { # go_back WHY CODE
   mark rollback 0
-  progress update 5 6 "Going back to the version before"
+  progress update 6 7 "Going back to the version before"
   rollback
   status "$cur" "$tag" false "$cur" "$tag" "$1"
+  result failed "$2" "$cur" "$tag"
   unmark
   return 1
 }
@@ -452,13 +562,14 @@ resume() {
   case $phase in
     prepare)
       log "getting $tag was cut off: starting over"
-      git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+      files_back "$prev_ref" || true
       [ -z "$prev_img" ] || envset EVSIU_IMAGE "$prev_img"
+      result failed cut-off "$cur" "$tag"
       unmark ;;
     switch)
       if [ "$tries" -gt 3 ]; then
         log "the update to $tag was cut off again and again: rolling back"
-        go_back "rolled back: the update kept being cut off"
+        go_back "rolled back: the update kept being cut off" cut-off
       else
         log "the update to $tag was cut off: finishing it"
         mark switch "$tries"
@@ -466,7 +577,7 @@ resume() {
       fi ;;
     *)
       log "going back to ${cur:-the previous version} was cut off: finishing it"
-      go_back "rolled back: not healthy" ;;
+      go_back "rolled back: not healthy" unhealthy ;;
   esac
 }
 
@@ -523,7 +634,7 @@ recreate_self() {
 rollback() {
   [ -f "$STATUS_DIR/previous" ] || { log "nothing to roll back to"; return 1; }
   read -r prev_ref prev_img prev_ver < "$STATUS_DIR/previous"
-  git -C "$EVSIU_BUNDLE" -c advice.detachedHead=false checkout -q "$prev_ref"
+  files_back "$prev_ref" || true
   envset EVSIU_IMAGE "$prev_img"; envset EVSIU_VERSION "${prev_ver:-}"
   sync_tags "$STATUS_DIR/previous-tags"
   up_stack
@@ -536,8 +647,16 @@ check() { # check [force]
   resume || true
   # the update that was cut off is finished now, and the helper it started is about to replace this updater
   if helper_pending; then return 0; fi
-  [ "${1:-}" != force ] || progress update 1 6 "Checking for a new version"
+  ASKED= RUNS=
+  if [ "${1:-}" = force ]; then ASKED=1; progress update 1 7 "Checking for a new version"; fi
+  trim_log
   cur=$(envget EVSIU_VERSION)
+  # .env can name a version that was never really installed (files_to says how): what runs is what counts
+  runs=$(app_version)
+  if [ -n "$cur" ] && [ -n "$runs" ] && newer "$cur" "$runs"; then
+    log "noted as $cur, but the app is still $runs: updating from $runs"
+    RUNS=$runs cur=$runs
+  fi
   # installed from a commit, not a release (EVSIU_VERSION unset): it counts as the release it was built on
   # (v1.2.3-4-gabc → v1.2.3), so only a newer release replaces it, never the same or an older one
   if [ -z "$cur" ]; then
@@ -550,25 +669,32 @@ check() { # check [force]
     code=$(http_code "$API/repos/$REPO")
     case $code in
       401) log "GitHub refused the key (expired, or no longer invited)"
+           result failed key "${cur:-}" ""
            status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)" ;;
       404) if [ -n "$TOKEN" ]; then
              log "the key can't see $REPO (invite not accepted, or 'repo' box not ticked)"
+             result failed key "${cur:-}" ""
              status "${cur:-}" "" false "${cur:-}" "" "GitHub key refused: make a new one (SELF-HOSTING.md)"
            else
              # the copy went private: GitHub answers, but not for this repository without a key
              log "the repository is private now: updates need a GitHub key"
+             result failed key-needed "${cur:-}" ""
              status "${cur:-}" "" false "${cur:-}" "" "Updates need your GitHub key (SELF-HOSTING.md)"
            fi ;;
-      403|429) log "GitHub is limiting requests right now: trying again later" ;;
-      '') log "GitHub can't be reached (offline?): trying again later" ;;
-      *) log "no release found (GitHub said $code)" ;;
+      403|429) log "GitHub is limiting requests right now: trying again later"; result later busy "${cur:-}" "" ;;
+      '') log "GitHub can't be reached (offline?): trying again later"; result later offline "${cur:-}" "" ;;
+      *) log "no release found (GitHub said $code)"; result later busy "${cur:-}" "" ;;
     esac
     return 0
   fi
   # the key works again: forget the old "key refused"
   grep -qE 'GitHub key (refused|need)|need your GitHub key' "$STATUS_DIR/last.json" 2>/dev/null && rm -f "$STATUS_DIR/last.json"
   status "${cur:-}" "$tag"
-  if [ -n "$cur" ] && ! newer "$tag" "$cur"; then return 0; fi
+  if [ -n "$cur" ] && ! newer "$tag" "$cur"; then
+    [ -z "$ASKED" ] || log "nothing newer than $cur"
+    result current "" "$cur" "$tag"
+    return 0
+  fi
   [ "${1:-}" = force ] || auto_on || { log "$tag available; automatic updates are off"; return 0; }
   [ "${1:-}" = force ] || in_window || return 0
   if [ "${1:-}" != force ] && playing; then log "$tag waits: someone is watching (looks again in 30 min)"; return 0; fi
@@ -602,6 +728,12 @@ case ${1:-loop} in
     # an update checks out a new copy of this script, but a running shell keeps the copy it started with:
     # start again from the new one once it changes (the same process, so the container keeps running)
     self=$(md5sum < "$0")   # busybox in the docker:cli image has md5sum, not cksum
+    # a bar left by an updater that was stopped half way: nothing is running now (one that got further is finished below)
+    if [ -f "$STATUS_DIR/progress-update.json" ] && [ ! -f "$STATUS_DIR/installing" ]; then
+      log "the last update was cut off before it changed anything"
+      result failed cut-off "" ""
+      progress_done update
+    fi
     while true; do
       # first an update that was cut off, whatever the hour: the app may be stopped
       if [ -f "$STATUS_DIR/installing" ]; then resume || true; progress_done update; fi
@@ -613,13 +745,15 @@ case ${1:-loop} in
         progress_done update
         last=$now
       fi
-      # "Update now" on Settings > Setup leaves a request file: looked for every minute
+      # "Update now" on Settings > Software update leaves a request file: looked for every minute
       i=0
       while [ "$i" -lt 30 ]; do
         # (left in place while the helper replaces this updater: the new one picks it up)
         if [ -f "$STATUS_DIR/now" ] && ! helper_pending; then
+          # the bar first, then the request away: the page never sees a moment with neither
+          progress update 1 7 "Checking for a new version"
           rm -f "$STATUS_DIR/now"
-          log "update requested on Settings > Setup"
+          log "update requested on Settings > Software update"
           check force || true
           progress_done update
           last=$(date +%s)

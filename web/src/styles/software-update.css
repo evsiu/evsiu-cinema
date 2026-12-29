@@ -1,0 +1,142 @@
+/* Settings > Software update (pages/SoftwareUpdatePage.tsx). Chromium 85 safe: no :is/:where/:has/color-mix/inset/aspect-ratio. */
+.update-page .update-head h2 {
+  margin: 0 0 0.5rem;
+  font-size: 2rem;
+  font-weight: 300;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+html.layout-tv .update-page .update-head h2 {
+  font-size: 2.4rem;
+}
+.update-page .update-head p {
+  margin: 0 0 0.35rem;
+  max-width: 44rem;
+  color: var(--ink2);
+  line-height: 1.45;
+}
+.update-page .update-head code {
+  color: var(--ink);
+  font-size: 0.95em;
+  overflow-wrap: anywhere;
+}
+.update-page .update-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 0.9rem;
+  border-radius: 50%;
+  color: #fff;
+  background: #30a14e;
+}
+.update-page .update-mark.is-bad {
+  background: #d63a31;
+}
+.update-page .update-mark.is-later {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.14);
+}
+html[data-theme='day'] .update-page .update-mark.is-later {
+  background: rgba(0, 0, 0, 0.1);
+}
+.update-page .update-run {
+  max-width: 44rem;
+  margin-top: 1.2rem;
+}
+.update-page .update-run .work-bar {
+  height: 6px;
+  border-radius: 6px;
+}
+.update-page .update-steps {
+  list-style: none;
+  margin: 1.2rem 0 0;
+  padding: 0;
+}
+.update-page .update-steps li {
+  display: flex;
+  align-items: center;
+  min-height: 2.1rem;
+  color: var(--ink2);
+}
+.update-page .update-steps li.is-on {
+  color: var(--ink);
+  font-weight: 500;
+}
+.update-page .update-steps li.is-next {
+  opacity: 0.6;
+}
+.update-page .update-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.8rem;
+}
+/* the step that runs: a ring that turns while the server works */
+.update-page .is-on .update-tick {
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: var(--ink);
+  border-radius: 50%;
+  animation: update-turn 1s linear infinite;
+}
+html[data-theme='day'] .update-page .is-on .update-tick {
+  border-color: rgba(0, 0, 0, 0.2);
+  border-top-color: var(--ink);
+}
+@keyframes update-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-page .is-on .update-tick {
+    animation: none;
+  }
+}
+.update-page .update-frac {
+  margin-left: 0.6rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+}
+.update-page .update-now {
+  margin: 1rem 0 0;
+}
+.update-page .update-aside {
+  margin: 0.9rem 0 0;
+  min-height: 1.4em;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.setup-page.update-page .update-actions {
+  margin-top: 1.4rem;
+}
+.update-page .update-log {
+  max-width: 100%;
+  margin: 0.6rem 0 0;
+  padding: 1rem 1.2rem;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink2);
+  font: 400 0.85rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+html[data-theme='day'] .update-page .update-log {
+  background: rgba(0, 0, 0, 0.06);
+}
+/* Settings: a newer version, in words where the red dot used to be */
+.set-word {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #fff;
+  background: #0a6cdb;
+}

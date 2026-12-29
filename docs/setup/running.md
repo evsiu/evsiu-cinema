@@ -25,7 +25,8 @@ characters are ever shown.
 - New versions install by themselves between 4 and 8 AM, never while someone is watching.
 - If a new version doesn't start properly, the last one comes back by itself.
 - Your keys, profiles and watch history are never touched.
-- Update now, or turn automatic updates off, in **Settings › Setup**.
+- Update now, or turn automatic updates off, in **Settings › Software update** on the admin profile. It shows every step and says how it ended. The server restarts during the update, so anything that is playing stops.
+- Changed a file in evsiu's folder by hand? The change is kept if it still fits the new version, else it is saved as `<data folder>/config/evsiu/updater/hand-edits-….patch`.
 - Go back one version: `sudo /opt/evsiu/deploy/home/install.sh --rollback`
 
 A release comes out about once a week when something changed. On 0.18.6 or older and updates don't work? See

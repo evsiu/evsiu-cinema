@@ -1,6 +1,8 @@
 // The demo's Settings > Setup: same groups as the server (shared/setup-fields.ts), values kept in memory only, and
 // Test answers by shape (an address and a key of the right length work). Nothing is stored or sent anywhere.
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../../shared/setup-fields';
+import { UPDATE_STEPS, type UpdateResult } from '../../../../shared/software-update';
+import type { Updates } from '../../pages/SoftwareUpdatePage';
 import { clampPlan, estimate, recommend, type Machine, type Plan } from '../../../../shared/storage-plan';
 
 const vals = new Map<string, string>([
@@ -22,8 +24,30 @@ let key = false;
 const indexers = ['NZBgeek'];
 // the demo's AltMount: one provider; "Add another" puts more in
 const providers = ['news.newshosting.com'];
-// "Check for updates" in the demo: the bar's first step for a few seconds, like the updater looking at GitHub
-let checkUntil = 0;
+// Software update in the demo. ?mockUpdate=ok: 1.5.0 is out and installs; =fail: it doesn't start and goes back; =silent: an updater
+// from before results were written, which stops without a word; without it a check finds nothing newer. The server is away for the restart.
+const UPD = typeof location === 'undefined' ? '' : (/[?&]mockUpdate=(\w+)/.exec(location.search)?.[1] ?? '');
+const STEP_MS = 1500;
+const LABELS = ['Checking for a new version', 'Downloading', 'Building', 'Downloading the services', 'Restarting', 'Starting up', 'Connecting the services'];
+let current = 'v1.4.2';
+const latest = UPD ? 'v1.5.0' : 'v1.4.2';
+let began = 0;
+let result: UpdateResult | undefined;
+const log: string[] = [];
+/** where the pretend update is now; its end is noted once */
+const updateStep = (): { step: number; frac?: number } | undefined => {
+  if (!began) return undefined;
+  const t = (Date.now() - began) / STEP_MS;
+  const last = latest === current ? 1 : UPD === 'silent' ? 3 : UPD === 'fail' ? 6 : 7;
+  if (t < last) return { step: Math.floor(t) + 1, ...(t >= 1 && t < 4 ? { frac: Math.round((t % 1) * 100) / 100 } : {}) };
+  const from = current;
+  began = 0;
+  if (last === 1) result = { at: Date.now(), state: 'current', from, to: from };
+  else if (UPD === 'fail') result = { at: Date.now(), state: 'failed', code: 'unhealthy', from, to: latest };
+  else if (UPD !== 'silent') result = { at: Date.now(), state: 'updated', from, to: (current = latest) };
+  if (result) log.push(UPD === 'fail' ? `${latest} did not turn healthy: rolling back` : `now on ${current}`);
+  return undefined;
+};
 // Storage and speed in the demo: a 1 TB disk, 32 GB memory, a 500 Mbit/s line, 20 Usenet connections, no pins
 const machine: Machine = { freeGb: 640, ramGb: 32, lineMbps: 500, connections: 20, pins: false };
 let storagePlan: Plan | undefined;
@@ -44,10 +68,9 @@ const view = () => ({
   canRestart: true,
   updates: updates(),
 });
-const updates = () => {
-  const checking = Date.now() < checkUntil;
-  if (!checking) requested = false;
-  return { auto, present: true, current: 'v1.4.2', latest: 'v1.4.2', checkedAt: Date.now(), requested: requested || undefined, key: key || undefined, ...(checking ? { progress: { step: 1, steps: 6, label: 'Checking for a new version' } } : {}) };
+const updates = (): Updates => {
+  const at = updateStep();
+  return { auto, present: true, current, latest, checkedAt: Date.now(), requested: requested || undefined, key: key || undefined, ...(at ? { progress: { ...at, steps: UPDATE_STEPS.length, label: LABELS[at.step - 1]! } } : result ? { result } : {}) };
 };
 
 export const mockSetup = {
@@ -81,7 +104,8 @@ export const mockSetup = {
       if (paused && (g.id === 'prowlarr' || g.id === 'indexer')) return { id: g.id, label: g.label, state: 'bad' as const, detail: `${indexers.join(', ')} paused by Prowlarr after errors (its connection, API key or daily limit)`, paused: [...indexers] };
       return { id: g.id, label: g.label, state: missing ? ('bad' as const) : ('ok' as const), detail };
     });
-    return { current: 'v1.4.2', services, attention: services.filter((x) => x.state === 'bad' && !(paused && x.id === 'indexer')).map(({ id, label, detail }) => ({ id, label, detail })) };
+    const u = updates();
+    return { current, update: latest === current ? undefined : latest, updating: !!u.progress || undefined, services, attention: services.filter((x) => x.state === 'bad' && !(paused && x.id === 'indexer')).map(({ id, label, detail }) => ({ id, label, detail })).concat(result?.state === 'failed' ? [{ id: 'updates', label: 'Updates', detail: 'rolled back: not healthy' }] : []) };
   },
   restart: async () => {
     pending = false;
@@ -93,9 +117,16 @@ export const mockSetup = {
     return { ok: true, detail: k ? 'Key works: updates use it from the next check' : 'Key removed', updates: view().updates };
   },
   updateNow: async () => {
+    const was = updates();
     requested = true;
-    checkUntil = Date.now() + 6000;
-    return view().updates;
+    log.push('update requested on Settings > Software update');
+    setTimeout(() => ((began = Date.now()), (requested = false), (result = undefined), log.push(latest === current ? `nothing newer than ${current}` : `installing ${latest} (from ${current})`)), 400);
+    return { ...was, requested: true };
+  },
+  softwareUpdate: async () => {
+    // the restart: the server answers nobody
+    if (began && Math.floor((Date.now() - began) / STEP_MS) === 4) throw new Error("Can't reach your server");
+    return { ...updates(), log: [...log] };
   },
   addIndexer: async (name: string, k: string) => {
     if (!name.trim()) throw new Error("Type the indexer's name (NZBgeek, NZBFinder…) or its web address");

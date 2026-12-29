@@ -10,6 +10,7 @@ import type { Config } from '../config';
 import { HttpError } from '../errors';
 import { cleanValue, hint, SETUP_FIELDS, SETUP_GROUPS } from '../../../shared/setup-fields';
 import type { JobProgress } from '../../../shared/progress';
+import { isNewer, parseResult, type UpdateResult } from '../../../shared/software-update';
 import { readJob } from '../setup/jobs';
 import { addIndexer, indexerWant, prowlarrIndexers } from '../setup/indexer';
 import { addProvider, altmountProviders, cleanProviderAdd, providerSummary, type ProviderLine } from '../setup/providers';
@@ -54,7 +55,7 @@ export async function testGithubKey(key: string, f: typeof fetch = fetch, repo =
 }
 
 export interface SetupDeps {
-  adminSession: (req: FastifyRequest) => Session;
+  adminSession: (req: FastifyRequest, following?: boolean) => Session;
   ip: (req: FastifyRequest) => string;
   limit: (cls: string, who: string) => void;
   store: SetupStore;
@@ -88,23 +89,34 @@ export interface UpdateStatus {
   stuck?: boolean;
   /** an update (or the services being connected after one) running right now: the bar on Settings > Setup */
   progress?: JobProgress;
+  /** how the last update that was asked for (or installed by itself) ended */
+  result?: UpdateResult;
 }
 
+/** the newer release this server can move to */
+export const updateAvailable = (u: UpdateStatus): string | undefined => (u.present && isNewer(u.latest, u.current) ? u.latest : undefined);
 
-/** a newer release than the one running (v-prefixed or not) */
-export function updateAvailable(u: UpdateStatus): string | undefined {
-  if (!u.present || !u.latest || !u.current) return undefined;
-  const n = (x: string) => x.replace(/^v/, '').split('.').map(Number);
-  const [a, b] = [n(u.latest), n(u.current)];
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]! ? u.latest : undefined;
-  return undefined;
+/** the end of the updater's own log, for Settings › Software update › Details; never a key */
+export function readUpdateLog(dir: string, lines = 40): string[] {
+  try {
+    return readFileSync(join(dir, 'update.log'), 'utf8').trimEnd().split('\n').slice(-lines)
+      .map((l) => l.replace(/\b(gh[a-z]_|github_pat_)\w+/g, '••••').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, 240));
+  } catch {
+    return [];
+  }
 }
 
 const VERSION = /^v?\d+\.\d+\.\d+$/;
 
-const withProgress = (dir: string): Pick<UpdateStatus, 'progress'> => {
+const withProgress = (dir: string): Pick<UpdateStatus, 'progress' | 'result'> => {
+  // the bar before the result: the updater writes the result first, so a page never sees an update that is over without its end
   const p = readJob(dir, 'update') ?? readJob(dir, 'finish');
-  return p ? { progress: p } : {};
+  if (p) return { progress: p };
+  try {
+    return { result: parseResult(JSON.parse(readFileSync(join(dir, 'result.json'), 'utf8'))) };
+  } catch {
+    return {};
+  }
 };
 
 function request(dir: string): Pick<UpdateStatus, 'requested' | 'stuck' | 'key'> {
@@ -423,7 +435,7 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     // an update that failed (rolled back, signature, GitHub key refused) is shown until the next one works
     const u = readUpdateStatus(d.updaterDir);
     if (u.auto && u.last && !u.last.ok) attention.push({ id: 'updates', label: 'Updates', detail: u.last.detail || 'The last update was rolled back' });
-    return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, services: list, update: updateAvailable(u), current: u.current || undefined, managed: u.present || u.expected ? 'updater' : 'deploys' };
+    return { problem: setupBootProblem() ? 'A saved value stopped the server starting' : undefined, attention, services: list, update: updateAvailable(u), current: u.current || undefined, updating: !!u.progress || (!!u.requested && !u.stuck) || undefined, managed: u.present || u.expected ? 'updater' : 'deploys' };
   });
 
   // Storage and speed: the playback storage plan for this machine, its estimates, and Save (handed to the updater)
@@ -461,6 +473,13 @@ export function registerSetupRoutes(app: FastifyInstance, _cfg: Config, catalog:
     catalog.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'setup.restart', target: 'server', ip: d.ip(req), ok: true });
     setTimeout(d.restart, 300).unref?.();
     return { ok: true };
+  });
+
+  // Settings › Software update follows an update with this one: small, no service is asked anything
+  app.get(SETUP_API.updates, async (req, reply) => {
+    d.adminSession(req, true);
+    void reply.header('Cache-Control', 'no-store');
+    return { ...readUpdateStatus(d.updaterDir), log: readUpdateLog(d.updaterDir) };
   });
 
   app.put<{ Body: { auto?: unknown } }>(SETUP_API.updates, async (req) => {

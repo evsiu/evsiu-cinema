@@ -111,6 +111,7 @@ const ChangePicturePage = route(loadProfiles5, 'ChangePicturePage');
 const LivePage = route(loadLive, 'LivePage');
 const LiveTabRedirect = route(loadLive, 'LiveTabRedirect');
 const SetupPage = route(() => import('./pages/SetupPage'), 'SetupPage');
+const SoftwareUpdatePage = route(() => import('./pages/SoftwareUpdatePage'), 'SoftwareUpdatePage');
 
 // focus / hover dwell on a sidebar item or tab (data/pages.ts prefetchPage) also warms the route's chunk
 registerChunk('/search', SearchPage.preload);
@@ -125,6 +126,7 @@ registerChunk('/sports/team/', TeamPage.preload);
 registerChunk('/sports/game/', GamePage.preload);
 registerChunk('/sports/player/', AthletePage.preload);
 registerChunk('/settings', SettingsPage.preload);
+registerChunk('/settings/update', SoftwareUpdatePage.preload);
 registerChunk('/live', LivePage.preload);
 registerChunk('/mylist', MyListPage.preload);
 registerChunk('/sports', SportsPage.preload);
@@ -384,6 +386,7 @@ function Shell() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/settings/picture" element={<ChangePicturePage />} />
             <Route path="/settings/setup" element={<SetupPage />} />
+            <Route path="/settings/update" element={<SoftwareUpdatePage />} />
             <Route path="/settings/:section" element={<SettingsPage />} />
             <Route path="/multiview" element={<MultiviewPage />} />
             <Route path="/remote" element={<RemotePage />} />

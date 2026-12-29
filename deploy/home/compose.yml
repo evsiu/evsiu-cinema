@@ -435,7 +435,7 @@ services:
     mem_limit: 256m
 
   # automatic updates from tagged releases (updater.sh): verify the signature, update, roll back if unhealthy.
-  # Off: Settings > Setup > Automatic updates, or AUTO_UPDATE=off in .env.
+  # Off: Settings > Software update > Automatic updates, or AUTO_UPDATE=off in .env.
   updater:
     <<: *base
     image: docker:${DOCKER_CLI_TAG:?run ./install.sh}

@@ -1,4 +1,4 @@
-// Settings › Setup (demo data): long jobs show a bar (Update now), the indexer row reads what Prowlarr has and Add puts
+// Settings › Setup (demo data): the indexer row reads what Prowlarr has and Add puts
 // one more in, and a test shows a working bar while it runs. Phone, desktop and TV layouts.
 import { expect, test } from '@playwright/test';
 
@@ -10,25 +10,6 @@ async function openSetup(page: import('@playwright/test').Page, q: string) {
   await page.waitForSelector('[data-testid="home"]', { timeout: 20000 });
   await page.goto(`/settings/setup?${q}`);
   await expect(page.getByTestId('setup-open-indexer')).toBeVisible();
-}
-
-for (const layout of ['', '&layout=tv']) {
-  test(`Update now: a bar with its step, gone when the check is done${layout ? ' (TV)' : ''}`, async ({ page }) => {
-    await openSetup(page, `mockSpeed=6&fx=off${layout}`);
-    await page.getByTestId('setup-update-now').click();
-    const bar = page.getByTestId('setup-update-bar');
-    await expect(bar).toBeVisible();
-    await expect(bar).toHaveAttribute('role', 'progressbar');
-    // a check with nothing newer yet: the row says so once, no step count
-    await expect(page.getByTestId('setup-update-now')).toContainText('Checking for updates');
-    await expect(page.getByTestId('setup-update-line')).not.toContainText('1 of 6');
-    // no border on the bar, a thin track
-    const look = await bar.evaluate((el) => ({ border: getComputedStyle(el).borderTopWidth, h: el.getBoundingClientRect().height }));
-    expect(look.border).toBe('0px');
-    expect(look.h).toBeLessThanOrEqual(4);
-    await expect(bar).toHaveCount(0, { timeout: 15000 });
-    await expect(page.getByTestId('setup-update-line')).toHaveText(/Last checked/);
-  });
 }
 
 test('the indexer row says what Prowlarr has, and Add puts another one in', async ({ page }) => {

@@ -165,7 +165,7 @@ $env:EVSIU_GITHUB_TOKEN = Read-Host 'GitHub key'
 irm -Headers @{ Authorization = "token $env:EVSIU_GITHUB_TOKEN" } https://raw.githubusercontent.com/evsiu/evsiu-cinema/integration/deploy/home/install.ps1 | iex
 ```
 
-Already installed, or the key stopped working? Paste a new one in **Settings › Setup › GitHub key**.
+Already installed, or the key stopped working? Paste a new one in **Settings › Software update › GitHub key**.
 
 ## Extras you can add
 

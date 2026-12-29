@@ -22,8 +22,8 @@ import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
 import { normalizeHoldMs } from '../../../shared/hold';
 import { forgetServer, savedServer } from '../app/savedServer';
-import { setupLine } from './setupLine';
-import { useSetupHealth } from './useSetupHealth';
+import { setupLine, softwareLine } from './setupLine';
+import { useSetupHealth, type SetupHealth } from './useSetupHealth';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
@@ -408,21 +408,34 @@ function HoldSpeedSetting() {
   );
 }
 
-/** Settings › Setup row: says which service needs attention (a missing key, a paused indexer, an update that rolled back),
- * else whether this server runs the newest release ("Version 0.18.3 · Up to date"), so nobody has to wonder */
+/** the updates' own trouble is on the Software update row, everything else on Setup's */
+const isUpdate = (a: { id?: string }) => a.id === 'updates';
+
+/** Settings › Setup row: says which service needs attention (a missing key, a paused indexer) */
 function SetupRow({ source, onOpen }: { source: CinemaSource; onOpen: () => void }) {
   const h = useSetupHealth(source).health;
-  const need = h ? [...(h.problem ? ['Server settings'] : []), ...h.attention.map((a) => a.label)] : [];
-  const update = h?.update?.replace(/^v/, '') ?? '';
-  const current = h?.current?.replace(/^v/, '') ?? '';
-  const deploys = h?.managed === 'deploys';
+  const need = h ? [...(h.problem ? ['Server settings'] : []), ...h.attention.filter((a) => !isUpdate(a)).map((a) => a.label)] : [];
   return (
     <Focusable className={`setting${need.length ? ' setting-says' : ''}`} focusKey="SET-setup" onEnter={onOpen} testId="open-setup">
       <span className="setting-label">
         Setup
-        <small data-testid="setup-attention">{setupLine(need, update, current, deploys)}</small>
+        <small data-testid="setup-attention">{setupLine(need)}</small>
       </span>
-      {(need.length > 0 || !!update) && <span className="setup-attn-dot" aria-hidden />}
+      {need.length > 0 && <span className="setup-attn-dot" aria-hidden />}
+      <Icon name="chevronRight" size={16} />
+    </Focusable>
+  );
+}
+
+/** Settings › Software update row: the version that runs and what is true about it, in words */
+function SoftwareUpdateRow({ health: h, focusKey, testId }: { health: SetupHealth | null; focusKey: string; testId: string }) {
+  const nav = useNavigate();
+  return (
+    <Focusable className="setting setting-says" focusKey={focusKey} to="/settings/update" onEnter={() => nav('/settings/update')} testId={testId}>
+      <span className="setting-label">
+        Software update
+        <small>{h ? softwareLine({ update: h.update, current: h.current, deploys: h.managed === 'deploys', updating: h.updating, failed: h.attention.some(isUpdate) }) : ''}</small>
+      </span>
       <Icon name="chevronRight" size={16} />
     </Focusable>
   );
@@ -495,7 +508,7 @@ function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof
 
 type IconName = Parameters<typeof Icon>[0]['name'];
 /** one category of Settings: a row in the list (phones) or the side list (wide screens), and the page it opens */
-type Category = { id: string; title: string; icon: IconName; band: number; body: ReactNode; dot?: boolean };
+type Category = { id: string; title: string; icon: IconName; band: number; body: ReactNode; dot?: boolean; /** a word where a dot would leave it a guess */ word?: string };
 
 /** the side list + pane from this width up (TVs always); narrower screens get the list, then one page per category */
 const SPLIT_MIN = 900;
@@ -514,12 +527,6 @@ function useSplit(): boolean {
 
 /** old in-page anchors (#notifications from the bell, #tmdb from a service page) open the category that holds them */
 const ANCHOR_TO_CATEGORY: Record<string, string> = { notifications: 'notifications', tmdb: 'demo', stats: 'stats', 'cant-get': 'stats', install: 'install' };
-
-/** Settings › Server: the Setup row says which service needs attention; the side list shows the same as a dot */
-function useSetupAttention(source: CinemaSource, admin: boolean): boolean {
-  const h = useSetupHealth(source, admin).health;
-  return !!h && (!!h.problem || h.attention.length > 0 || !!h.update);
-}
 
 export default function SettingsPage() {
   const { settings, profile, source, setProfile } = useApp();
@@ -540,7 +547,9 @@ export default function SettingsPage() {
   }, [settings.ads, admin, source]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = useAppUpdate();
   const tv = !!nativeSound() || !!update || tvWebSoundAvailable() || import.meta.env.VITE_SERVER_SETUP === '1' || inWebOsShell();
-  const setupDot = useSetupAttention(source, admin);
+  const health = useSetupHealth(source, admin).health;
+  const softwareWord = health?.updating ? 'Updating' : health?.update ? 'Update' : undefined;
+  const softwareNews = !!softwareWord || !!health?.attention.some(isUpdate);
   const split = useSplit() && !new URLSearchParams(loc.search).has('setlist');
 
   const group = (title: string, heading = true) => {
@@ -669,10 +678,13 @@ export default function SettingsPage() {
       title: 'Server',
       icon: 'settings',
       band: 3,
-      dot: setupDot,
+      // a service that needs attention is the red dot its row explains; a new version is a word
+      dot: !!health && (!!health.problem || health.attention.some((a) => !softwareWord || !isUpdate(a))),
+      word: softwareWord,
       body: (
         <section className="settings-section" id="admin-tools">
           <FocusSection focusKey="SETTINGS-setup" className="settings-list">
+            <SoftwareUpdateRow health={health} focusKey="SET-software" testId="open-software-update" />
             <SetupRow source={source} onOpen={() => nav('/settings/setup')} />
           </FocusSection>
           <Suspense fallback={null}><StorageSection /></Suspense>
@@ -814,10 +826,12 @@ export default function SettingsPage() {
     setFocus(`SET-nav-${open.id}`);
   }, split && isTvLayout());
 
-  const updateBanner = update?.ready && (
+  // on Settings' first screen, not three pages down: a newer version of the server (admin), or of this TV's app
+  const updateBanner = (update?.ready || (softwareNews && open?.id !== 'server')) && (
     <section className="settings-section settings-update-ready" data-testid="update-ready">
       <FocusSection focusKey="SETTINGS-update-ready" className="settings-list">
-        <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />
+        {softwareNews && open?.id !== 'server' && <SoftwareUpdateRow health={health} focusKey="SET-software-top" testId="software-update-top" />}
+        {update?.ready && <UpdateRow st={update} focusKey="SET-update-top" testId="setting-update-top" />}
       </FocusSection>
     </section>
   );
@@ -836,6 +850,7 @@ export default function SettingsPage() {
         {c.id === 'profile' && profile ? <ProfileAvatar p={profile} className="set-nav-avatar" /> : <Icon name={c.icon} size={asRow ? 20 : 18} />}
       </span>
       <span className="set-cat-title">{c.title}</span>
+      {c.word && <span className="set-word" data-testid={`settings-word-${c.id}`}>{c.word}</span>}
       {c.dot && <span className="setup-attn-dot" aria-hidden />}
       {asRow && <Icon name="chevronRight" size={16} />}
     </Focusable>

@@ -148,6 +148,16 @@ describe('Setup page: automatic updates switch', () => {
     expect(r.body).not.toContain(SECRET);
     expect(readFileSync(join(upd, 'auto'), 'utf8').trim()).toBe('off');
   });
+  it('Software update follows it with a small answer of its own, for the admin only', async () => {
+    writeFileSync(join(dir, 'updater', 'update.log'), '2026-12-29 01:00 installing v1.3.0\n');
+    const r = await app.inject({ method: 'GET', url: SETUP_API.updates, headers: H(admin) });
+    expect(r.json()).toMatchObject({ present: true, latest: 'v1.3.0', log: ['2026-12-29 01:00 installing v1.3.0'] });
+    expect((await app.inject({ method: 'GET', url: SETUP_API.updates })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: SETUP_API.updates, headers: H(kids) })).statusCode).toBe(403);
+    // two screens following an update for a minute: neither is refused, and the admin's own presses still count
+    const many = await Promise.all(Array.from({ length: 70 }, () => app.inject({ method: 'GET', url: SETUP_API.updates, headers: H(admin), remoteAddress: '192.168.7.7' })));
+    expect(many.every((x) => x.statusCode === 200)).toBe(true);
+  });
   it('Update now: leaves the request the updater picks up within a minute, even with automatic updates off', async () => {
     const r = await app.inject({ method: 'POST', url: SETUP_API.updateNow, headers: H(admin), payload: {} });
     expect(r.statusCode).toBe(200);

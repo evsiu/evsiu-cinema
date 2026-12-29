@@ -100,7 +100,7 @@ need_key() { # ask for the GitHub key: required while the repository is private,
     echo "  Your GitHub key (this copy goes private soon: without a key, updates stop then). To make one:"
     key_steps
     read -r -s -p "  GitHub key (Enter to skip for now): " GH_TOKEN < /dev/tty; echo
-    [ -z "$GH_TOKEN" ] && { warn "No GitHub key: updates are built on this computer, and stop once the copy is private (Settings › Setup will say so)"; return 0; }
+    [ -z "$GH_TOKEN" ] && { warn "No GitHub key: updates are built on this computer, and stop once the copy is private (Settings › Software update will say so)"; return 0; }
     repo_visible || die "GitHub refused that key. Make a new one (steps above) and run this again."
     return 0
   fi

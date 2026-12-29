@@ -36,7 +36,7 @@ const MFA_TTL = 12 * 3600_000;
 
 export interface Round5 {
   /** admin profile + 2FA step-up + the admin rate limit, for routes registered elsewhere (janitor.ts) */
-  adminSession: (req: FastifyRequest) => Session;
+  adminSession: (req: FastifyRequest, following?: boolean) => Session;
   limit: (cls: string, who: string) => void;
 }
 
@@ -72,10 +72,11 @@ export function registerRound5(app: FastifyInstance, cfg: Config, catalog: LiveC
   };
 
   /** admin + 2FA step-up */
-  const adminSession = (req: FastifyRequest): Session => {
+  /** following: a page that asks every two seconds how a job is going spends only the general allowance, or two screens on it would use up the admin's */
+  const adminSession = (req: FastifyRequest, following = false): Session => {
     const s = session(req);
     if (!s.profile.isAdmin) throw new HttpError(403, 'Only the admin profile can do that');
-    limit('admin', s.userId);
+    if (!following) limit('admin', s.userId);
     const tf = twoFactor(s);
     if (ENFORCE_2FA && cfg.requireAdmin2fa && !tf.enrolled) throw new HttpError(403, 'Set up two-factor authentication first (Settings → Security).', undefined, 'mfa_enrol');
     if (tf.required && !tf.verified) throw new HttpError(401, 'Enter the 6-digit code from your authenticator app.', undefined, 'mfa_required');
