@@ -44,7 +44,7 @@ test('hub: the rail opens on LIVE, scroll right = coming up, scroll left = recor
   if (s0.live > cw / 2 + 20) await expect(tl).toHaveAttribute('data-seg', 'past', { timeout: 8000 });
   await page.getByTestId('tl-jump-live').click();
   await expect(tl).toHaveAttribute('data-seg', 'live');
-  await expect(page.getByTestId('tl-summary')).toContainText(/live|nothing live/);
+  await expect(page.getByTestId('tl-jump-live')).toHaveText(/Live \d+/); // the counts stand on these buttons, once
 });
 
 test('hub: Coming up pressed the moment the rail is there still goes there', async ({ page }) => {

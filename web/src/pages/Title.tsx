@@ -22,7 +22,7 @@ import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
-import { gateProps, UnreleasedNote, useGate } from '../components/UnreleasedNote';
+import { gateProps, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
 import '../styles/people.css';
@@ -200,7 +200,7 @@ function TitlePeek({ t }: { t: TitleSummary }) {
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <TitleFactsLine t={t} bits={metaBits} />
+        <TitleFactsLine t={t} bits={metaBits} said={isUnreleased(t) || (onWay && shownAvailability(t).state === 'preparing')} />
         <div className="title-actions peek-actions" aria-hidden="true">
           <span className={`btn btn-capsule btn-play-wide${isUnreleased(t) ? ' is-unavailable' : ''}`}>
             <span className="play-main">
@@ -225,13 +225,12 @@ function TitlePeek({ t }: { t: TitleSummary }) {
  * with the room (title-facts.css); a tag that doesn't fit is left out whole, last ones first, and stays listed under "Picture and sound"
  * lower on the page. A phone and an upright tablet get two tidy lines: facts, tags.
  */
-function TitleFactsLine({ t, bits }: { t: TitleSummary & Pick<TitleDetail, 'facts'>; bits: string[] }) {
+function TitleFactsLine({ t, bits, said }: { t: TitleSummary & Pick<TitleDetail, 'facts'>; bits: string[]; /** the Play button already says it ("Coming Nov 20", "Getting ready") */ said: boolean }) {
   const langs = langBadge(t.facts?.spokenLanguages);
   return (
     <div className="title-meta" data-testid="title-meta">
       <div className="tm-facts">
-        {/* not out yet: the short form here ("Coming Nov 20"), the full sentence stands beside the button */}
-        <AvailabilityMark a={shownAvailability(t)} long={!isUnreleased(t)} unreleased={t.unreleased} />
+        {!said && <AvailabilityMark a={shownAvailability(t)} unreleased={t.unreleased} />}
         {bits.map((m) => (
           <span key={m} className={`tm-bit${m === t.genres.slice(0, 2).join(', ') ? ' tm-genres' : ''}`}>
             {m}
@@ -461,7 +460,11 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const metaBits = [t.year ? String(t.year) : '', t.genres.slice(0, 2).join(', '), t.kind === 'movie' && p.runtimeMin ? formatRuntime(p.runtimeMin) : t.kind === 'show' && t.seasons?.length ? `${t.seasons.length} Season${t.seasons.length > 1 ? 's' : ''}` : ''].filter(Boolean);
   // two clocks can name a day (the clean-up's and the server's own rule): the earliest one is the day it goes
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
-  const coming = comingLine(t.kind, t.facts);
+  // the day Play waits for stands on the button; the line under the title is for another day ("In theaters ..." before it can be played)
+  const comingOn = gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) : '';
+  const comingWord = comingOn && isUnreleased(nextEp) && !isUnreleased(t) ? `S${nextEp!.season} E${nextEp!.number} · ${comingOn}` : comingOn;
+  const next = comingLine(t.kind, t.facts);
+  const coming = next && comingOn && next.endsWith(comingOn.replace('Coming ', '')) ? undefined : next;
   const listedDay = t.listed && !isOut(t.listed) ? outLabel(t.listed) : undefined;
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
   const seasonNow = t.seasons?.find((x) => x.number === seasonShown);
@@ -486,7 +489,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         ) : (
           <h1 className="title-name">{t.title}</h1>
         )}
-        <TitleFactsLine t={t} bits={metaBits} />
+        <TitleFactsLine t={t} bits={metaBits} said={isUnreleased(t) || (onWay && shownAvailability(t).state === 'preparing')} />
         {/* what happens next and when it goes: one quiet line, never stacked */}
         {(listedDay || coming || leaves) && (
           <div className="title-when">
@@ -524,7 +527,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             }}
           >
             <span className="play-main">
-              {gate.label ? <span className="play-word">{comingBadge(isUnreleased(nextEp) ? nextEp : t) || 'Coming soon'}</span> : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
+              {gate.label ? <span className="play-word">{comingWord}</span> : onWay ? (<><i className="onway-ring" aria-hidden="true" /> <span className="play-word">Getting ready</span></>) : (<><PlayWheel cta={cta} size={26} /> <span className="play-word">{playLabel}</span></>)}
               {/* approved variant A: "Resume · 1h 12m left" on one line inside the pill */}
               {resumable && cta.left && !gate.label && !onWay ? (
                 <span className="play-progress" data-testid="play-left">
@@ -534,7 +537,6 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               ) : null}
             </span>
           </Focusable></MetalPill>
-          <UnreleasedNote label={gate.label} testId="title-unreleased" />
           {theCut && !gate.label && <CutPicker cuts={t.cuts!} now={theCut} onPick={setCut} />}
           {resumable && !gate.label && (
             <Focusable className="btn btn-pill btn-from-start" label="Start from beginning" title="Start from beginning" focusKey="TITLE-restart" onEnter={() => nav(playPath(p, nextEp?.id, { restart: true }))} testId="title-restart">
@@ -664,7 +666,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
         )}
         {onWay && !gate.label && !searchDown && (
           <p className="title-onway" role="status" data-testid="title-onway">
-            {notifying ? 'You can keep browsing. We’ll tell you when it’s ready.' : 'Finding a copy. You can keep browsing; it keeps going.'}
+            {notifying ? 'You can keep browsing. We’ll tell you when it’s ready.' : 'You can keep browsing; it keeps going.'}
           </p>
         )}
         <FocusSection focusKey="TITLE-desc" className="title-desc" row>
@@ -713,10 +715,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                   </FxArt>
                   <div className="card-meta">
                     <span className="card-title">{x.title}</span>
-                    <span className="card-caption">
-                      {x.kind}
-                      {x.runtimeMin ? ` · ${formatRuntime(x.runtimeMin)}` : ''}
-                    </span>
+                    <span className="card-caption">{[x.title.toLowerCase().includes(x.kind.toLowerCase()) ? '' : x.kind, x.runtimeMin ? formatRuntime(x.runtimeMin) : ''].filter(Boolean).join(' · ')}</span>
                   </div>
                 </Focusable>
               ))}
@@ -736,7 +735,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                   </FxArt>
                   <div className="card-meta">
                     <span className="card-title">{v.name}</span>
-                    <span className="card-caption">{v.type}</span>
+                    {!v.name.toLowerCase().includes(v.type.toLowerCase()) && <span className="card-caption">{v.type}</span>}
                   </div>
                 </Focusable>
               ))}
@@ -827,7 +826,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
           const outAt = outLabel(e.airDate);
           const notOut = isUnreleased(e) || (!e.unreleased && !e.listed && !isOut(e.airDate));
           const out = !notOut;
-          const why = notOut ? (isUnreleased(e) ? e.unreleased!.label : `Not released yet — ${outAt}`) : '';
+          const why = notOut ? (isUnreleased(e) ? comingBadge(e) : `Coming ${outAt}`) : '';
           const gated = gateProps(why, toast);
           const ecta = playCta({ progress: e.user?.progress, played: e.user?.played, runtimeSec: (e.runtimeMin ?? 0) * 60 });
           return (
@@ -971,11 +970,13 @@ function Details({ t, profileKids }: { t: TitleDetail; profileKids: boolean }) {
             {t.source.path && <p className="path">{t.source.path}</p>}
           </>
         ) : (
-          <p>{isUnreleased(t) ? `${t.unreleased!.label}. It can’t be downloaded or played until it’s out.` : 'Not in your library yet. Pressing Play requests it and streams as soon as it lands.'}</p>
+          <p>{isUnreleased(t) ? 'It can’t be downloaded or played until it’s out.' : 'Not in your library yet. Pressing Play requests it and streams as soon as it lands.'}</p>
         )}
-        <p>
-          <AvailabilityMark a={shownAvailability(t)} long unreleased={t.unreleased} />
-        </p>
+        {!isUnreleased(t) && (
+          <p>
+            <AvailabilityMark a={shownAvailability(t)} />
+          </p>
+        )}
       </Focusable>
     </FocusSection>
   );

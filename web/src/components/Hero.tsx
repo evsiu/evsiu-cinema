@@ -504,13 +504,13 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           <h1 className="hero-title">{t.title}</h1>
         )}
         <div className="hero-meta">
-          <AvailabilityMark a={shownAvailability(t)} unreleased={t.unreleased} />
+          {!gate.label && <AvailabilityMark a={shownAvailability(t)} />}
           {meta && <span>{meta}</span>}
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
           <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            {gate.label ? comingBadge(t) || 'Coming soon' : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+            {gate.label ? comingBadge(t) : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable></MetalPill>
           <Focusable
             className="btn btn-circle"

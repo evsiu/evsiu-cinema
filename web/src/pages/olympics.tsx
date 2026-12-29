@@ -61,7 +61,7 @@ function Medals({ hide }: { hide: boolean }) {
   const rows = t ? (all ? t.rows : t.rows.slice(0, 10)) : [];
   return (
     <section className="lg-block" data-testid="oly-medals">
-      <h2 className="lg-h">Medal tables <small>{t ? `${t.games.label} · final` : 'past Games'}</small></h2>
+      <h2 className="lg-h">Medal tables {!t && <small>past Games</small>}</h2>
       {t && (
         <FocusSection focusKey="OLY-medal-games" className="oly-seg oly-seg-wrap" row>
           {t.options.map((o) => (

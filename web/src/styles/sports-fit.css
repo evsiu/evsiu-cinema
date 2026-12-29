@@ -5,7 +5,7 @@
 @media (min-width: 1600px) { .sx2 { --gutter: 6rem; } }
 
 /* ---- 14px floor (phone, tablet, desktop): small labels that were set in rem fractions ---- */
-html:not(.layout-tv) .sx2 :is(.lg-kicker, .lg-back, .gm-back, .lg-pill, .seg, .gm-state, .gm-mid small, .gm-nets i, .s4-kick, .sg-day small, .st-grid.st-head > span, .lg-h small, .st-hint, .st-streak, .sg-state, .sg-cast, .sg-more, .tl-sum, .tl-jump, .tl-jump em, .div span, .st-legend span, .gp-tier, .gm-form em,
+html:not(.layout-tv) .sx2 :is(.lg-kicker, .lg-back, .gm-back, .lg-pill, .seg, .gm-state, .gm-mid small, .gm-nets i, .s4-kick, .sg-day small, .st-grid.st-head > span, .lg-h small, .st-hint, .st-streak, .sg-state, .sg-cast, .sg-more, .tl-jump, .tl-jump em, .div span, .st-legend span, .gp-tier, .gm-form em,
   .r-W, .r-L, .gm-series em, .gm-h, .gx-mid, .span small, .s4-ld-who small, .gm-side small, .gm-ls b, .tot, .gm-pf-set em, .gm-pf-txt small, .s4-news-txt small, .ev-bw,
   .f1-fl, .f1-move, .f1-twins, .f1-step small, .tl-badge, .li i, .tl-when small, .oly-game small, .st-l10c, .s4-stage-lg, .s4-stage-live, .tl-sub, .sw-badge, .muted.st-hint) { font-size: max(14px, .9rem); }
 html:not(.layout-tv) .sx2 :is(small, dt, .oly-count span, .f1h-count span, .sg-field li > *, .sg-bouts li > *, .tm-date, .tm-ha, .tm-t, .tm-res, .pp-tile em, .f1-tname small, .f1-step span, .f1-tgap, .f1-tpos, .li b) { font-size: max(14px, .9rem); }
@@ -120,7 +120,7 @@ html:not(.layout-tv) body .sx2 :is(.pp-tile span, .tp-fcol b, .pp-team > span, .
 html.layout-tv .ap-radar.mini .ap-axis { font-size: 34px; }
 html.layout-tv .ap-radar.mini { margin-inline: 1.2rem; max-width: calc(100% - 2.4rem); } /* room for the words left and right of the web: they stood on the picture and past the edge */
 /* TV floors for the figures and labels that sit in plain <dd>, <li> and F1 / athlete cells (selected by tag or class; page sheets size them smaller) */
-html.layout-tv body .sx2 :is(dd, li > b, li > em, .f1-tpos, .f1-tpts, .f1-tgap, .f1-team > b, .f1-step strong, .f1-block > b, .f1-round > b, .pp-stage-foot b, .pp-sel b, .pp-award b) { font-size: max(1.25rem, var(--tv-dat)); }
+html.layout-tv body .sx2 :is(dd, li > b, li > em, .f1-tpos, .f1-tpts, .f1-tgap, .f1-team > b, .f1-step strong, .f1-block > b, .f1-round > b, .pp-sel b, .pp-award b) { font-size: max(1.25rem, var(--tv-dat)); }
 html.layout-tv body .sx2 :is(li > span, .f1-tname, .f1-tmname, .pp-sel, .pp-nx-vs, .pp-nx-when, .pp-award, .f1-round) { font-size: max(1rem, var(--tv-lab)); }
 /* phone: the table's cells hold the 14px floor; a 360px screen gives the name the flag's room back */
 @media (max-width: 760px) {

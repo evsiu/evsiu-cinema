@@ -1,17 +1,4 @@
-/* "Not released yet" (components/UnreleasedNote.tsx): greyed, still focusable, reason beside it. No :is / :where / aspect-ratio / dvh. */
-.unreleased-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--ink1);
-  font-size: 0.95rem;
-  line-height: 1.2;
-}
-.title-actions .unreleased-note,
-.hero-actions .unreleased-note {
-  align-self: center;
-  margin-left: 0.4rem;
-}
+/* "Not released yet" (components/UnreleasedNote.tsx): greyed, still focusable, its own words say when it comes. No :is / :where / aspect-ratio / dvh. */
 /* a control that can't act yet: grey, not dimmed to illegibility (the label stays readable at 10 ft) */
 html .focusable.is-unavailable {
   opacity: 0.62;
@@ -63,18 +50,17 @@ html .card.is-unavailable.is-focused { box-shadow: none !important; }
   background: rgba(14, 15, 20, 0.82);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
+@media (max-width: 760px) {
+  html:not(.layout-tv) .poster .coming-badge { left: 0.35rem; bottom: 0.35rem; padding: 0.15rem 0.35rem; max-width: calc(100% - 0.7rem); letter-spacing: 0; white-space: nowrap; }
+  html:not(.layout-tv) .poster .coming-badge .cb-word { display: none; }
+}
 html.layout-tv .coming-badge {
   font-size: 1.1rem;
   padding: 0.25rem 0.65rem;
 }
-.hero-actions .btn-capsule + .unreleased-note,
-.title-actions .btn-capsule + .unreleased-note {
-  max-width: 22rem;
-}
-/* Fire TV: Play / + / info stay on one row; the reason beside Play shrinks instead of pushing the buttons down */
+/* Fire TV: Play / + / info stay on one row */
 html.layout-tv .hero-actions,
 html.layout-tv .title-actions { flex-wrap: nowrap; }
-html.layout-tv .title-actions .unreleased-note { min-width: 0; max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* a listed day that can't be trusted: Play works, the day is only mentioned */
 .listed-day { margin: 0.2rem 0 0.9rem; color: var(--ink2); font-size: 0.95rem; font-weight: 400; }
 .ep-meta .listed-day { display: block; margin: 0.2rem 0 0; font-size: 0.9rem; }
