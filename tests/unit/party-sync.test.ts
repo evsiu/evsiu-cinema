@@ -518,6 +518,49 @@ describe('watch party sync across devices', () => {
     expect(spread().playing).toEqual([true]);
   }, 30_000);
 
+  // live, 29 Dec 2026: a pause moved one screen a little (a jump that loads for seconds in a 4K film); the others noted it as someone
+  // to wait for, and the Play after it was forgotten on every one of them
+  it.each([['still loading when the party is paused', true], ['loading because of the pause', false]])('someone %s: the next Play starts everyone, however long it loads', async (_what, before) => {
+    for (const loads of [500, 6000, 40_000]) {
+      const { w, people, spread } = await world([DESKTOP, { ...IPAD, skew: 0 }, FIRE_TV]);
+      const [desk, ipad, tv] = people;
+      await press(w, desk, 'play');
+      await w.advance(5000);
+      if (before) ipad.engine.localStall();
+      if (before) await w.advance(500);
+      await press(w, desk, 'pause');
+      await w.advance(1500);
+      if (!before) ipad.engine.localStall();
+      await w.advance(700);
+      // (a jump and Play in one go: the jump's own word, still "paused", comes back to the TV after its Play)
+      tv.player.userSeek(600);
+      tv.engine.localSeek();
+      tv.player.play();
+      tv.engine.localPlay();
+      await w.advance(loads);
+      ipad.engine.localReady();
+      await w.advance(4000);
+      expect(spread().playing, `loading for ${loads} ms`).toEqual([true]);
+      await w.advance(10_000);
+      expect(spread().spread).toBeLessThan(PARTY.driftSec + 0.25);
+    }
+  }, 30_000);
+
+  it('Play pressed while someone is still loading: held for them, and everyone goes on when they are ready or their time is up', async () => {
+    for (const ready of [true, false]) {
+      const { w, people, spread } = await world([DESKTOP, { ...IPAD, skew: 0 }, FIRE_TV]);
+      const [desk, ipad, tv] = people;
+      // (as an older version sends it: also while the party is paused)
+      for (const p of [desk, tv]) (p.engine as unknown as { waiting: Map<string, number> }).waiting.set((ipad.engine as unknown as { d: { me: string } }).d.me, w.t);
+      for (const p of [desk, tv]) (p.engine as unknown as { waitTimer: unknown }).waitTimer = w.set(() => (p.engine as unknown as { waitTimeout: () => void }).waitTimeout(), PARTY.waitMs);
+      await press(w, desk, 'play');
+      await w.advance(2000);
+      if (ready) ipad.engine.localReady();
+      await w.advance(PARTY.tickMs + (ready ? 500 : PARTY.waitMs));
+      expect(spread().playing).toEqual([true]);
+    }
+  }, 30_000);
+
   it('someone who joins with an old link is brought to the episode the party is on now', async () => {
     const { w, people, join } = await world([{ ...DESKTOP, title: show(1, 5) }]);
     await press(w, people[0], 'play');

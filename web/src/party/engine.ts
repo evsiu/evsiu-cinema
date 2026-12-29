@@ -454,6 +454,9 @@ export class PartyEngine {
         return this.onState(e.from, msg, ts, isMe, s);
       case 'wait': {
         if (isMe) return;
+        // the party is paused: there is nothing to hold (a jump made while paused loads its picture meanwhile). Kept, it held back
+        // the next Play (29 Dec 2026)
+        if (this.last && !this.last.playing && !this.d.player.playing()) return;
         // a member whose connection keeps running dry is no longer waited for: the party would stop every few seconds
         const recent = (this.waits.get(e.from) ?? []).filter((t) => this.now() - t < PARTY.waitWindowMs);
         recent.push(this.now());
@@ -608,10 +611,21 @@ export class PartyEngine {
         this.jump(target);
       } else this.setRate(1);
     }
-    if (s.playing && !p.playing() && !this.waiting.size) p.play();
+    if (s.playing && !p.playing()) {
+      if (!this.waiting.size) p.play();
+      // (someone is still loading: held for them, and it goes on when they are ready or their time is up. Not held, a Play pressed
+      // in that moment was forgotten and everyone stayed paused)
+      else this.heldForWait = true;
+    }
     // (told even when it isn't playing yet: a player still loading must not start by itself into a paused party)
     if (!s.playing) p.pause();
     if (!s.playing) this.heldForWait = false;
+    // (a pause: whoever was waited for has all the time it needs now, and says so again if it still loads after the next Play)
+    if (s.ctl && !s.playing && this.waiting.size) {
+      this.waiting.clear();
+      this.emitWaiting();
+      this.checkWaiting();
+    }
     if (s.ctl && !isMe) this.emit({ type: 'applied', what: s.act ?? (!s.playing ? 'pause' : 'play'), by: this.displayName(from) });
     if (s.ctl && !isMe) this.confirm();
     this.scheduleTick();
@@ -789,6 +803,8 @@ export class PartyEngine {
   }
   /** this player ran dry: the others wait for it (up to PARTY.waitMs), and it keeps no time meanwhile (its clock stands still) */
   localStall(): void {
+    // (paused: nobody is held up by a picture that loads now)
+    if (this.last && !this.last.playing) return;
     this.selfStalled = true;
     if (this.tickTimer) this.clearTimer(this.tickTimer);
     this.tickTimer = null;
