@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { playbackVolume, PLAYER_VOLUME_KEY, resolvePreviewVolume, splitPreviewVolume, withOwnPreviewVolume } from '../../shared/previewVolume';
+import { playbackVolume, PLAYER_VOLUME_KEY, resolvePreviewVolume, splitPreviewSwitches, splitPreviewVolume, withOwnPreviewSwitches, withOwnPreviewVolume } from '../../shared/previewVolume';
 import { playerGain, previewLevel } from '../../web/src/components/previewGain';
 import { DEFAULT_SETTINGS } from '../../shared/types';
 
@@ -73,5 +73,32 @@ describe('the preview level belongs to the device', () => {
     const r = splitPreviewVolume({ ...shown, theme: 'day' }, shown, profile);
     expect(r.own).toBeNull();
     expect(r.shared).toEqual({ ...profile, theme: 'day' });
+  });
+});
+
+describe('a TV has its own preview switches', () => {
+  const off = { ...DEFAULT_SETTINGS, autoplayPreviews: false, previewSound: false };
+  it('a new profile starts with previews and their sound on, on every device', () => {
+    for (const tv of [true, false]) expect(withOwnPreviewSwitches(DEFAULT_SETTINGS, null, tv)).toMatchObject({ autoplayPreviews: true, previewSound: true, previewVolumeMode: 'match' });
+  });
+  it('switched off on a computer or phone, they still play with sound on a TV', () => {
+    expect(withOwnPreviewSwitches(off, null, true)).toMatchObject({ autoplayPreviews: true, previewSound: true });
+    expect(withOwnPreviewSwitches(off, null, false)).toEqual(off);
+  });
+  it('switched off on the TV itself they stay off there, and the profile keeps its own', () => {
+    const shown = withOwnPreviewSwitches(DEFAULT_SETTINGS, null, true);
+    const r = splitPreviewSwitches({ ...shown, previewSound: false }, shown, DEFAULT_SETTINGS, null, true);
+    expect(r).toEqual({ own: { previewSound: false }, shared: DEFAULT_SETTINGS });
+    expect(withOwnPreviewSwitches(DEFAULT_SETTINGS, r.own, true)).toMatchObject({ autoplayPreviews: true, previewSound: false });
+    // a second switch keeps the first
+    const now = withOwnPreviewSwitches(DEFAULT_SETTINGS, r.own, true);
+    expect(splitPreviewSwitches({ ...now, autoplayPreviews: false }, now, DEFAULT_SETTINGS, r.own, true).own).toEqual({ previewSound: false, autoplayPreviews: false });
+  });
+  it('another setting changed on the TV never writes the TV\'s switches to the profile', () => {
+    const shown = withOwnPreviewSwitches(off, null, true);
+    expect(splitPreviewSwitches({ ...shown, theme: 'day' }, shown, off, null, true)).toEqual({ own: null, shared: { ...off, theme: 'day' } });
+  });
+  it('a computer or phone changes the profile, as before', () => {
+    expect(splitPreviewSwitches(off, DEFAULT_SETTINGS, DEFAULT_SETTINGS, null, false)).toEqual({ own: null, shared: off });
   });
 });
