@@ -4,7 +4,7 @@
 // (rolled back), the automatic run waiting for the install window and for nobody watching, "Update now" from
 // Settings › Setup, and the updater reloading itself after an update. The real-Docker run is the updates workflow.
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -41,6 +41,7 @@ case "$1" in
   run) # cosign verify: like the real one, refuses anything but an image reference as its last argument
     for last in "$@"; do :; done
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
+    cat "$F/verify-err" >&2 2>/dev/null
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
   exec) cat "$F/healthz" 2>/dev/null; exit 0 ;; # the running app's own answer
@@ -453,9 +454,21 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
 
   it('a signature that does not check out: never installed', async () => {
     fake('verify', '1');
+    fake('verify-err', 'Error: no matching signatures: none of the expected identities matched what was in the certificate\nmain.go:69: error during command execution\n');
     expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/signature check FAILED/);
     expect(head()).toBe('v1.0.0');
     expect(statusJson().last?.detail).toBe('signature check failed');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'signature', to: 'v1.1.0' });
+  });
+
+  it('a signature check that could not be made: never installed either, and the page gets the reason', async () => {
+    fake('verify', '1');
+    fake('verify-err', 'Error: loading config file: open /creds/config.json: permission denied\n');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/signature check FAILED/);
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'check', from: 'v1.0.0', to: 'v1.1.0' });
+    expect(readFileSync(join(box.status, 'update.log'), 'utf8')).toMatch(/open \/creds\/config\.json: permission denied\n.*signature check FAILED/);
   });
 
   it('the new version does not turn healthy: everything goes back by itself (files, image, version, service tags)', async () => {
@@ -532,6 +545,31 @@ describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
 });
 
 describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
+  it('Update now pressed while an update was already on its way: once that one is in, the page keeps "updated"', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace('EVSIU_VERSION=v1.0.0', 'EVSIU_VERSION=v1.1.0'));
+    writeFileSync(join(box.status, 'now'), '1\n');
+    utimesSync(join(box.status, 'now'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    writeFileSync(join(box.status, 'result.json'), JSON.stringify({ at: 5, state: 'updated', code: '', from: 'v1.0.0', to: 'v1.1.0' }));
+    const p = spawn('sh', [join(box.home, 'updater.sh')], { cwd: box.home, env: env({ TICK_S: '0.2', UPDATE_EVERY_H: '1000' }) });
+    let out = '';
+    p.stdout.on('data', (b) => (out += String(b)));
+    const until = async (re: RegExp) => {
+      for (const t0 = Date.now(); !re.test(out) && Date.now() - t0 < 20_000; ) await new Promise((r) => setTimeout(r, 100));
+      return out;
+    };
+    try {
+      expect(await until(/already in/)).toMatch(/the update asked for is already in/);
+      expect(existsSync(join(box.status, 'now'))).toBe(false);
+      expect(resultJson()).toMatchObject({ state: 'updated', from: 'v1.0.0', to: 'v1.1.0' });
+      // pressed after it: looked for again, as ever
+      writeFileSync(join(box.status, 'now'), '2\n');
+      expect(await until(/nothing newer/)).toMatch(/update requested on Settings > Software update/);
+      expect(resultJson()).toMatchObject({ state: 'current' });
+    } finally {
+      p.kill('SIGKILL');
+    }
+  });
+
   it('picks up "Update now" from Settings › Setup, then reloads itself from the updated script', async () => {
     const p = spawn('sh', [join(box.home, 'updater.sh')], { cwd: box.home, env: env({ GITHUB_TOKEN: KEY, TICK_S: '0.2', UPDATE_EVERY_H: '1000' }) });
     let out = '';

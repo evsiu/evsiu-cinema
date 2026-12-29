@@ -140,3 +140,7 @@ html[data-theme='day'] .update-page .update-log {
   color: #fff;
   background: #0a6cdb;
 }
+/* a hint is read in full: on a phone's width it was cut off, and its hidden end lay under the value */
+html body .settings-page.settings-calm.update-page .setting-label small {
+  white-space: normal;
+}

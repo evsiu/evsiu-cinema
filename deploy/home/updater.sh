@@ -413,10 +413,20 @@ install() { # install TAG
   if [ "$build" = 0 ]; then
     progress update 3 7 "Checking it is genuine"
     ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:${tag#v}" | grep "^$IMAGE@sha256:" | head -1)
-    if ! verify "$ref"; then
+    if ! verify "$ref" 2> "$STATUS_DIR/verify.log"; then
+      cat "$STATUS_DIR/verify.log" >&2
+      # cosign's own words, for Details on the page
+      grep -vE '^[[:space:]]*$' "$STATUS_DIR/verify.log" | tail -3 | cut -c1-300 >> "$STATUS_DIR/update.log" || true
+      # a signature that isn't right, or a check that couldn't be made (the login unreadable, no internet)? Neither is installed
+      # (an install on 0.18.6 failed on its login file for two weeks and nothing on the page said so: Dec 2026)
+      if grep -qiE 'no (matching )?signatures|none of the expected identities|invalid signature|failed to verify signature' "$STATUS_DIR/verify.log"; then
+        why=signature d="signature check failed"
+      else
+        why=check d="the signature check couldn't be made: see updater/verify.log"
+      fi
       log "signature check FAILED for $ref: not installing"
-      status "$cur" "$tag" false "$cur" "$tag" "signature check failed"
-      result failed signature "$cur" "$tag"
+      status "$cur" "$tag" false "$cur" "$tag" "$d"
+      result failed "$why" "$cur" "$tag"
       return 1
     fi
   fi
@@ -749,6 +759,12 @@ case ${1:-loop} in
       i=0
       while [ "$i" -lt 30 ]; do
         # (left in place while the helper replaces this updater: the new one picks it up)
+        # (pressed while an update was already on its way, and that one is in: the press has its answer. Asking again would end
+        # in "nothing newer" on the page of someone who has just been updated)
+        if [ -f "$STATUS_DIR/now" ] && [ "$STATUS_DIR/now" -ot "$STATUS_DIR/result.json" ] && grep -q '"state":"updated"' "$STATUS_DIR/result.json"; then
+          rm -f "$STATUS_DIR/now"
+          log "the update asked for is already in"
+        fi
         if [ -f "$STATUS_DIR/now" ] && ! helper_pending; then
           # the bar first, then the request away: the page never sees a moment with neither
           progress update 1 7 "Checking for a new version"
