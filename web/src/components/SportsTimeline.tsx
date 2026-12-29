@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
-import { onlySport, timelineSummary, buildTimelineCached, timelineNow, timelineScopeKey, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
+import { onlySport, buildTimelineCached, timelineNow, timelineScopeKey, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
 import type { SportGroup } from '../../../shared/sports';
 import type { LiveChannel, RecordingsData } from '../../../shared/types';
 import { Art } from './ui';
@@ -278,7 +278,6 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     <section className="tl" ref={section} data-testid="sports-timeline" data-preview={policy.mode === 'stream' ? 'stream' : `still:${policy.reason}`} data-engine={policy.engine} data-device={policy.device} data-seg={seg} aria-label={`${title}: live now, coming up and recorded`}>
       <div className="tl-head">
         <h2 className="tl-h">{tl.live.length > 0 && <i className="tl-dot" />}{title}{scope?.label ? <span className="muted"> · {scope.label}</span> : null}</h2>
-        <span className="tl-sum" data-testid="tl-summary">{loading ? '' : timelineSummary(tl)}</span>
         <FocusSection focusKey={k('JUMP')} className="tl-jumps" row>
           {jump('past', 'Recorded', tl.past.length, goPast)}
           {jump('live', 'Live', liveSportCount(tl), () => goLive(true))}

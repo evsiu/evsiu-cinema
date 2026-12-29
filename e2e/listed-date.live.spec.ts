@@ -26,7 +26,6 @@ for (const [name, viewport, q] of [['a phone', { width: 360, height: 740 }, ''],
     await page.setViewportSize(viewport);
     await open(page, film({ listed: '2031-09-28' }), FILM + q);
     await expect(page.getByTestId('title-listed')).toHaveText('Listed for Sep 28, 2031');
-    await expect(page.getByTestId('title-unreleased')).toHaveCount(0);
     const text = (await page.getByTestId('title-listed').boundingBox())!;
     expect(text.x >= 0 && text.x + text.width <= viewport.width).toBe(true);
     await page.getByTestId('title-play').click();
@@ -36,7 +35,9 @@ for (const [name, viewport, q] of [['a phone', { width: 360, height: 740 }, ''],
 
 test('a date nobody disputes: Play stays greyed, and the long date fits its button', async ({ page }) => {
   await open(page, film({ unreleased: { label: 'Not released yet — Sep 28, 2031', until: '2031-09-28' } }), FILM);
-  await expect(page.getByTestId('title-unreleased')).toHaveText(/Not released yet/);
+  await expect(page.getByTestId('title-play')).toHaveText('Coming Sep 28, 2031');
+  // the day is said once on the page's top (Edison, 28 Dec 2026)
+  expect((await page.locator('.title-hero').innerText()).match(/Sep 28|not released/gi)).toEqual(['Sep 28']);
   await expect(page.getByTestId('title-listed')).toHaveCount(0);
   expect(await page.getByTestId('title-play').evaluate((e) => { const w = e.querySelector('.play-word')!.getBoundingClientRect(); const b = e.getBoundingClientRect(); return w.left >= b.left && w.right <= b.right; })).toBe(true);
   await page.getByTestId('title-play').click({ force: true });
@@ -56,4 +57,16 @@ test('an episode with a doubtful date plays from its tile; one that is not out d
   await expect(page).toHaveURL(new RegExp(SHOW));
   await page.getByTestId('episode-1-1').click();
   await expect(page).toHaveURL(/\/play\/tmdb-tv-900101/);
+});
+
+test('the waiting screen of a film that is not out says the day once and asks nobody to watch steps that are not running', async ({ page }) => {
+  const event = { step: 'requested', stage: 'not-released', message: 'Not released yet — Sep 28, 2031', progress: 0.1 };
+  await open(page, (t) => t, FILM);
+  // answered here: a real request would stay on the shared fake server, and later tests (live.spec's Ashfall) would see its film arrive
+  await page.route('**/api/request', (r) => r.fulfill({ json: { titleId: 'tmdb-movie-960005', availability: { state: 'preparing' }, event } }));
+  await page.route('**/api/status/**', (r) => r.fulfill({ json: { titleId: 'x', availability: { state: 'preparing' }, event } }));
+  await page.goto('/play/tmdb-movie-960005');
+  await expect(page.getByTestId('prepare')).toHaveAttribute('data-verdict', 'not-released');
+  expect((await page.getByTestId('prepare').innerText()).match(/Sep 28|not released|not out/gi)).toEqual(['Not out', 'Sep 28']);
+  await expect(page.getByTestId('prepare-ledger')).toHaveCount(0);
 });

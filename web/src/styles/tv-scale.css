@@ -1,0 +1,41 @@
+/* How big things are on a TV (28 Dec 2026, Edison on the Zidoo: "way too zoomed in, tiles are too big").
+   Two kinds of size, never one: WORDS are measured for the sofa (rem, tokens.css and the --tv-lab / --tv-dat floors); PICTURES are measured in columns.
+   On 26 Dec words got their right size by a bigger rem, and every tile grew with it: a film picture took 29% of the screen, three to a row.
+   Columns are Apple's own TV grid on the 90vw between the page's edges, 2.05vw apart (40 of 1920): posters 6 to a row, brand and season tiles 5,
+   film and episode pictures 4. Written in vw, so a Fire TV, a Google TV, a Zidoo, a Samsung and an LG show the same picture. Imported last (main.tsx).
+   The same columns for sheets that load with their pages: seasonal.css (collections), title-facts.css, sports-b3.css. e2e/screen-sizes.spec.ts holds the limits on every page. */
+html.layout-tv {
+  --row-gap: 2.05vw;
+  --poster-w: 13.2vw;
+  --poster-h: 19.8vw;
+  --land-w: 20.9vw;
+  --land-h: 11.76vw;
+  --tile-w: 16.3vw;
+  --tile-h: 9.17vw;
+}
+/* one edge and one corner on every TV: a Fire TV's page is 960 px wide, where 5rem and 22 px were half as big again as on the others.
+   The edge is what a TV may cut off, no more */
+html.layout-tv { --gutter: 5vw; --radius: 0.8vw; --radius-lg: 1.15vw; --atv-r-plate: 1.15vw; }
+
+/* ---- rows of pictures ---- */
+html.layout-tv .brand-track { gap: var(--row-gap); }
+html.layout-tv .brand-tile { width: var(--tile-w); height: var(--tile-h); }
+html.layout-tv .brand-tile-season { --bt-w: var(--tile-w); }
+/* a page of posters: 7 to a row. The card's own size is set here too, so its picture keeps the poster's shape (no aspect-ratio in Chromium 85) */
+html.layout-tv .title-grid, html.layout-tv .page.list-page .title-grid { --poster-w: 11.3vw; --poster-h: 16.95vw; grid-template-columns: repeat(auto-fill, var(--poster-w)); column-gap: 1.8vw; }
+/* the chart: the numeral follows its poster */
+html.layout-tv .row-top10 .top10-card { padding-left: 4.6vw; }
+html.layout-tv .row-top10 .top10-card.two { padding-left: 7.4vw; }
+html.layout-tv .top10-card .top10-num { font-size: 10.4vw; }
+
+html.layout-tv .person-card, html.layout-tv .cast-track .person-card { width: 11.7vw; }
+html.layout-tv .person-photo:not(.xl):not(.big) { width: 10.2vw; height: 10.2vw; }
+
+/* ---- the big picture at the top: its name, and the buttons under it ---- */
+html.layout-tv .hero-logo { width: 28vw; height: 8.4vw; margin-bottom: 1.2vw; }
+html.layout-tv body .hero .hero-title { font-size: 4.3vw; max-width: 44vw; }
+html.layout-tv .page-title { font-size: 3.7vw; }
+html.layout-tv .btn-capsule { height: 3.5vw; min-width: 11.5vw; padding: 0 1.9vw; }
+html.layout-tv .btn-capsule .pw { width: 2.8vw; height: 2.8vw; margin: -0.6vw 0; }
+html.layout-tv .hero .btn-circle, html.layout-tv .title-page .title-actions .btn-circle { width: 3.5vw; height: 3.5vw; min-height: 0; }
+html.layout-tv .state-actions .btn:not(.btn-circle), html.layout-tv .dl-actions .btn:not(.btn-circle) { min-height: 0; height: 3.5vw; min-width: 7.5vw; padding: 0 1.9vw; }

@@ -236,13 +236,6 @@ export function onlySport(tl: Timeline, sport: SportGroup | 'all'): Timeline {
   return { ...tl, past: tl.past.filter(keep), live: tl.live.filter(keep), future: tl.future.filter(keep) };
 }
 
-/** "3 live · 12 coming up · 5 recorded" */
-export function timelineSummary(tl: Timeline): string {
-  const n = liveSportCount(tl);
-  const bits = [n ? `${n} live` : 'nothing live', tl.future.length ? `${tl.future.length} coming up` : '', tl.past.length ? `${tl.past.length} recorded` : ''].filter(Boolean);
-  return bits.join(' · ');
-}
-
 /** the cache key of a rail's scope (what SportsTimeline passes to buildTimelineCached) */
 export const timelineScopeKey = (scope?: TlScope): string => JSON.stringify([scope?.league?.id, scope?.group, scope?.words, scope?.broadcasts]);
 

@@ -410,31 +410,13 @@ html.kbd .chip.is-focused .muted {
 .mark-info {
   background: var(--info);
 }
-.avail-preparing .avail-word {
-  color: var(--wait);
+/* getting ready: one open ring, the same shape as the Play button's, still and in the text colour */
+.avail-preparing .avail-mark {
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
 }
 
-.coonley .cr-track {
-  fill: none;
-  stroke: var(--line2);
-  stroke-width: 1;
-}
-.coonley .cr-value {
-  fill: none;
-  stroke: var(--wait);
-  stroke-width: 6;
-  stroke-linecap: butt;
-  transition: stroke-dasharray 600ms var(--ease);
-}
-.coonley .cr-thin {
-  stroke-width: 3;
-  stroke: var(--wait);
-  opacity: 0.7;
-}
-.coonley .cr-core {
-  fill: var(--wait);
-  opacity: 0.9;
-}
 .spinner {
   display: grid;
   place-items: center;

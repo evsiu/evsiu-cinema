@@ -15,10 +15,9 @@
 }
 .tm-facts { display: flex; flex: none; align-items: center; gap: 0.55rem; max-width: 100%; height: var(--tm-h); white-space: nowrap; overflow: hidden; }
 .tm-facts > .avail { flex: none; }
-.tm-facts > .avail-unreleased .avail-mark { display: none; }
 .tm-facts > .tm-bit { flex: none; }
 .tm-facts > .tm-genres { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; } /* only the genres give way */
-.tm-facts > .tm-bit::before { content: '·'; margin-right: 0.55rem; color: var(--ink3); }
+.tm-facts > * + .tm-bit::before { content: '·'; margin-right: 0.55rem; color: var(--ink3); } /* between two facts, never before the first */
 .tm-tags { display: flex; flex: 1 1 0; min-width: 0; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4rem var(--tm-gap); height: var(--tm-h); overflow: hidden; }
 .title-page .tm-tags > * { flex: none; height: var(--tm-h); min-height: 0; white-space: nowrap; padding-top: 0; padding-bottom: 0; }
 .title-page .tm-tags > .badge { padding-left: 0.5rem; padding-right: 0.5rem; font-size: 0.8rem; color: var(--ink); }
@@ -43,15 +42,13 @@ html.layout-tv .title-when > p { font-size: max(var(--tv-lab), 1em) !important; 
 @media (min-width: 761px) {
   html.layout-tv .title-when { flex-wrap: nowrap; white-space: nowrap; }
 }
-/* a Fire TV: a lower logo keeps the whole page's top on the screen, and the details stand closer so the picture and sound tags fit in any font */
+/* a Fire TV: the details stand closer so the picture and sound tags fit in any font */
 @media (max-width: 1100px) {
   html.layout-tv .title-page .title-meta { --tm-gap: 0.4rem; gap: 0.6rem; }
   html.layout-tv .tm-facts { gap: 0.4rem; }
-  html.layout-tv .tm-facts > .tm-bit::before { margin-right: 0.4rem; }
+  html.layout-tv .tm-facts > * + .tm-bit::before { margin-right: 0.4rem; }
   html.layout-tv .title-page .tm-tags > .badge { padding-left: 0.4rem; padding-right: 0.4rem; }
   html.layout-tv .tm-facts > .tm-bit, html.layout-tv .tm-facts .avail-word, html.layout-tv .tm-tags > .tm-score { font-size: var(--tv-lab) !important; }
-  html.layout-tv .title-page .title-logo { height: 8.5rem; width: 30rem; }
-  html.layout-tv body .title-page .title-name { font-size: 3.4rem; line-height: 1.04; max-width: 48rem; }
 }
 /* the title never reaches the top bar, however much stands under it */
 @media (min-width: 761px) { .title-page .title-hero { padding-top: calc(var(--tab-h) + 1.8rem); } }
@@ -64,8 +61,12 @@ html.layout-tv .title-when > p { font-size: max(var(--tv-lab), 1em) !important; 
 @media (max-width: 760px) {
   .title-page .title-meta { --tm-gap: 0.4rem; }
   .tm-facts { gap: 0.4rem; }
-  .tm-facts > .tm-bit::before { margin-right: 0.4rem; }
+  .tm-facts > * + .tm-bit::before { margin-right: 0.4rem; }
   .title-page .title-hero > .title-actions { margin-top: 1.1rem; margin-bottom: 1.1rem; }
-  /* "Not released yet" under the buttons, not between them (it pushed the last one onto a third row) */
-  .title-page .title-actions > .unreleased-note { order: 9; flex: 1 0 100%; margin: 0; padding-left: 0; }
 }
+
+/* TV sizes in shares of the screen: see tv-scale.css. Every button in the row has one height */
+html.layout-tv .title-page .title-logo { width: 28vw; height: 8.4vw; }
+html.layout-tv body .title-page .title-name { font-size: 4.3vw; line-height: 1.04; }
+html.layout-tv .title-page .title-actions .btn-play-wide { height: 3.5vw; min-height: 0; min-width: 9.6vw; padding: 0 1.9vw; }
+html.layout-tv .title-page .title-actions .btn-from-start, html.layout-tv .title-page .title-actions .cut-btn, html.layout-tv .title-actions > .dl-btn:not(.dl-ep) { height: 3.5vw; min-height: 0; }

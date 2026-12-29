@@ -33,7 +33,7 @@ function MatchCard({ m, hide }: { m: CricketMatch; hide: boolean }) {
     <Focusable as="div" className="ck-card" testId="cricket-match" label={label}>
       <div className="ck-meta"><span>{m.type || 'Match'}</span>{m.event && <span>{m.event}</span>}{m.venue && <span>{m.venue}</span>}</div>
       {hide ? (
-        <p className="ck-res">{m.teams.join(' v ')}<br /><small className="ck-credit">Result hidden (spoiler-free)</small></p>
+        <p className="ck-res">{m.teams.join(' v ')}</p>
       ) : (
         <>
           {m.innings.map((i, k) => (
@@ -63,14 +63,14 @@ function LiveCard({ m, hide }: { m: CricketLiveMatch; hide: boolean }) {
   const label = `${m.teams.map((x) => x.name).join(' v ')}. ${live ? m.status : m.state === 'post' ? 'Finished' : `Starts ${startLabel(m.start)}`}${hide && m.state !== 'pre' ? '. Score hidden' : ''}`;
   return (
     <Focusable as="div" className={`ck-card ck-live-card k-${m.state}`} testId="cricket-live-match" label={label}>
-      <div className="ck-meta"><span className={`ck-state${live ? ' live' : ''}`}>{live && <i className="sg-dot" />}{m.state === 'pre' ? 'Upcoming' : m.state === 'post' ? 'Finished' : m.status}</span><span>{m.league}</span>{m.venue && <span>{m.venue}</span>}</div>
+      <div className="ck-meta">{live && <span className="ck-state live"><i className="sg-dot" />{m.status}</span>}<span>{m.league}</span>{m.venue && <span>{m.venue}</span>}</div>
       {m.teams.map((tm, k) => (
         <div key={k} className="ck-inn ck-live-inn">
           <span className="ck-tn"><i className="ck-crest" aria-hidden="true">{tm.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</i>{tm.name}{!hide && tm.winner ? ' ·' : ''} {!hide && tm.winner && <em>won</em>}</span>
           <b className="ck-live-score">{m.state === 'pre' ? '' : hide ? '·' : tm.score || 'Yet to bat'}</b>
         </div>
       ))}
-      <p className="ck-res ck-live-note">{m.state === 'pre' ? <>Starts {startLabel(m.start)}</> : hide ? 'Score and situation hidden (spoiler-free)' : m.note || m.status}</p>
+      {(m.state === 'pre' || !hide) && <p className="ck-res ck-live-note">{m.state === 'pre' ? <>Starts {startLabel(m.start)}</> : m.note || m.status}</p>}
       {!hide && m.state === 'in' && m.closeOfPlay && <p className="ck-credit">{m.closeOfPlay}</p>}
       {m.matchDays && <p className="ck-credit">{m.matchDays}</p>}
     </Focusable>
@@ -115,12 +115,12 @@ export function CricketPage() {
         <span className="lm-mark" aria-hidden="true">CRK</span>
         <div className="lm-row">
           <Focusable className="chip sm lg-back" focusKey="CK-back" onEnter={() => nav('/sports')} testId="league-back" label="All sports"><Icon name="back" size={16} /> All sports</Focusable>
-          <div className="lm-title"><small className="lg-kicker">{settings.sportsV2 ? 'Cricket' : 'Cricket · live scores and recent matches'}</small><h1>Cricket</h1></div>
+          <div className="lm-title"><small className="lg-kicker">Live scores and recent matches</small><h1>Cricket</h1></div>
         </div>
       </header>
       <div className="lg-body ck-wrap">
         <section className="lg-block" data-testid="cricket-live">
-          <h2 className="lg-h">Live and upcoming {liveMatches.length > 0 && <small>{liveNow.length} live · {soon.length} upcoming</small>}</h2>
+          <h2 className="lg-h">Live and upcoming {liveMatches.length > 0 && <small>{liveNow.length} live · {soon.length} upcoming{hide ? ' · scores hidden' : ''}</small>}</h2>
           {lv.data === undefined && lv.loading ? <Spinner /> : !liveAns || !liveAns.available ? (
             <p className="muted" data-testid="cricket-live-unavailable">Live scores are unavailable right now. Recent results below are not affected.</p>
           ) : !liveMatches.length ? (
@@ -147,7 +147,7 @@ export function CricketPage() {
             </FocusSection>
             {days.map((dd) => (
               <section key={dd.date} className="lg-block" data-testid="cricket-day">
-                <h2 className="lg-h">{dayLabel(dd.date)} <small>{dd.list.length} {dd.list.length === 1 ? 'match' : 'matches'}</small></h2>
+                <h2 className="lg-h">{dayLabel(dd.date)} <small>{dd.list.length} {dd.list.length === 1 ? 'match' : 'matches'}{hide ? ' · results hidden' : ''}</small></h2>
                 <div className="ck-list">{dd.list.map((m) => <MatchCard key={m.id} m={m} hide={hide} />)}</div>
               </section>
             ))}

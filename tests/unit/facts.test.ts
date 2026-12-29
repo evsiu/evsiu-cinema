@@ -62,9 +62,9 @@ describe('helpers', () => {
 import { comingLine } from '../../shared/facts';
 describe('comingLine', () => {
   const now = new Date(2026, 9, 26, 10); // Mon 26 Oct 2026
-  it('a show with a next episode: weekday, date and a countdown; far dates drop the countdown', () => {
-    expect(comingLine('show', { countries: [], spokenLanguages: [], companies: [], networks: [], keywords: [], nextEpisode: { season: 2, number: 4, airDate: '2026-11-07' } }, now)).toBe('Next episode · S2 E4 · Sat, Nov 7 · in 12 days');
-    expect(comingLine('show', { countries: [], spokenLanguages: [], companies: [], networks: [], keywords: [], nextEpisode: { season: 1, number: 1, airDate: '2026-10-27' } }, now)).toContain('tomorrow');
+  it('a show with a next episode: weekday and date, said once; the day itself says today', () => {
+    expect(comingLine('show', { countries: [], spokenLanguages: [], companies: [], networks: [], keywords: [], nextEpisode: { season: 2, number: 4, airDate: '2026-11-07' } }, now)).toBe('Next episode · S2 E4 · Sat, Nov 7');
+    expect(comingLine('show', { countries: [], spokenLanguages: [], companies: [], networks: [], keywords: [], nextEpisode: { season: 1, number: 1, airDate: '2026-10-26' } }, now)).toBe('Next episode · S1 E1 · today');
     expect(comingLine('show', { countries: [], spokenLanguages: [], companies: [], networks: [], keywords: [], nextEpisode: { season: 3, number: 1, airDate: '2027-03-02' } }, now)).toBe('Next episode · S3 E1 · Tue, Mar 2, 2027');
   });
   it('ended / canceled shows, an aired next episode is ignored', () => {

@@ -297,7 +297,8 @@ test('Preparing: transient poll errors are retried, a stalled state says so, Not
   // (a "no release" stage is its own halted state since the fast no-release change: not the generic 'stuck' verdict; Search again is the primary action)
   await expect(page.getByTestId('prepare')).toHaveAttribute('data-verdict', 'no-release');
   await expect(page.getByTestId('prepare')).toHaveAttribute('data-stage', 'no-releases');
-  await expect(page.getByTestId('prepare-no-release')).toContainText('No working copy');
+  await expect(page.getByTestId('prepare-stage')).toHaveText('No copy found');
+  await expect(page.getByTestId('prepare-msg')).toContainText('keep checking for new uploads');
   await expect(page.getByTestId('prepare-retry')).toBeVisible();
   await page.screenshot({ path: 'test-results/screens/c8-prepare-stuck-1080.png' });
   const notify = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/notify'));

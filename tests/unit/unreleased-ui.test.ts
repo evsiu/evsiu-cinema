@@ -20,8 +20,8 @@ vi.hoisted(() => {
   g.addEventListener = () => undefined;
   g.location = { href: 'http://localhost/', search: '', hash: '', pathname: '/' };
 });
-const { AvailabilityMark } = await import('../../web/src/components/ui');
-const { ComingBadge, gateProps, UnreleasedNote } = await import('../../web/src/components/UnreleasedNote');
+const { AvailabilityMark, posterMarkShown } = await import('../../web/src/components/ui');
+const { ComingBadge, gateProps } = await import('../../web/src/components/UnreleasedNote');
 const { activation, Focusable } = await import('../../web/src/nav/spatial');
 
 const NOW = Date.parse('2026-11-02T12:00:00Z');
@@ -97,19 +97,21 @@ describe('BFF mapping', () => {
 describe('web controls', () => {
   const u = { until: '2099-01-01', label: 'Not released yet — Jan 1, 2099' };
   it('the availability mark says when it comes, not "Get"', () => {
-    const on = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true, unreleased: u }));
-    expect(on).toContain('Not released yet — Jan 1, 2099');
+    const on = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, unreleased: u }));
+    expect(on).toContain('Coming Jan 1, 2099');
+    expect(on).not.toContain('Not released yet');
     expect(on).not.toContain('On demand');
     expect(on).toContain('data-unreleased="true"');
-    const out = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' }, long: true }));
+    const out = renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ondemand' } }));
     expect(out).toContain('On demand');
     expect(out).not.toContain('data-unreleased');
     // on the NAS wins over a stale field
-    expect(renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ready' }, long: true, unreleased: u }))).toContain('Ready');
+    expect(renderToStaticMarkup(createElement(AvailabilityMark, { a: { state: 'ready' }, unreleased: u }))).toContain('Ready');
   });
-  it('note and badge render only while unreleased', () => {
-    expect(renderToStaticMarkup(createElement(UnreleasedNote, { label: u.label }))).toContain('data-testid="unreleased-note"');
-    expect(renderToStaticMarkup(createElement(UnreleasedNote, { label: '' }))).toBe('');
+  it('the badge renders only while unreleased, and the corner mark leaves the day to it', () => {
+    expect(posterMarkShown({ availability: { state: 'requested' }, unreleased: u })).toBe(false);
+    expect(posterMarkShown({ availability: { state: 'requested' } })).toBe(true);
+    expect(posterMarkShown({ availability: { state: 'ready' }, unreleased: u })).toBe(true);
     expect(renderToStaticMarkup(createElement(ComingBadge, { x: { unreleased: u } }))).toContain('Coming');
     expect(renderToStaticMarkup(createElement(ComingBadge, { x: {} }))).toBe('');
   });
@@ -121,7 +123,7 @@ describe('web controls', () => {
     const run = activation(g.unavailable, () => calls.push('play'), g.onBlocked);
     run?.();
     expect(calls).toEqual([]);
-    expect(toasts).toEqual([u.label]);
+    expect(toasts).toEqual(['Not out yet']);
     // an available control runs its action
     activation(undefined, () => calls.push('play'), undefined)?.();
     expect(calls).toEqual(['play']);

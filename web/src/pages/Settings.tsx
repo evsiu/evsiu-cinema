@@ -27,6 +27,7 @@ import { useSetupHealth, type SetupHealth } from './useSetupHealth';
 import { Icon } from '../components/Icon';
 import { isTvClient } from '../art/loader';
 import '../styles/sports.css';
+import '../styles/about-sheet.css'; // the About page's build table
 import '../styles/settings-calm.css';
 import '../styles/settings-glass.css';
 import { doesFocusableExist, Focusable, FocusSection, getCurrentFocusKey, nextFocusKey, setFocus, useBackHandler, useInitialFocus } from '../nav/spatial';
@@ -125,6 +126,8 @@ const HINTS: Record<string, string> = {
   downloadKeepDays: 'Unwatched downloads renew when online',
   liveSaveQuality: 'For Start from beginning. Live stays full quality',
 };
+/** switches a TV keeps for itself (shared/previewVolume.ts) */
+const TV_OWN = new Set<string>(['autoplayPreviews', 'previewSound']);
 const GROUPS: { title: string; keys: string[] }[] = [
   { title: 'Playback', keys: ['quality', 'autoplayNext', 'askResume', 'stillWatchingAfter', 'prepareNext', 'prewarm'] },
   { title: 'Language & subtitles', keys: ['defaultAudioLang', 'originalLanguage', 'subtitleMode', 'defaultSubtitleLang', 'extraAudioLang', 'subtitleSize', 'subtitleStyle'] },
@@ -482,7 +485,7 @@ function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof
           const cur = s.opts.find((o) => o.v === stored) ?? s.opts[0]!;
           // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
           const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
-          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : optHint(s.key, cur.v) ?? HINTS[s.key];
+          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : optHint(s.key, cur.v) ?? (TV_OWN.has(s.key) && isTvLayout() ? 'On this TV only' : HINTS[s.key]);
           return (
             <Fragment key={s.key}>
               <PickRow

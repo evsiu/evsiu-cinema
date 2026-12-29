@@ -43,7 +43,6 @@ import './styles/responsive.css';
 import './styles/tv.css';
 import './styles/prepare.css';
 import './styles/downloads.css';
-import './styles/about-sheet.css';
 import './styles/title-menu.css';
 import './styles/player-glass.css';
 import './styles/play-dock.css';
@@ -67,6 +66,7 @@ import './styles/hue.css'; // hints of colour: content hue as light over the unc
 import './styles/glass-lit.css'; // the highlight (tab, sub-tab, button you are on) is lit glass on every device
 import './styles/glass-baked.css'; // the Zidoo's 4K menus: the same glass, drawn once instead of every frame
 import './styles/top-bar.css'; // the top bar, the phone bar and Back: one frosted glass on every device
+import './styles/tv-scale.css'; // TVs: how many pictures fit in a row, and the size of the big name and its buttons
 import './glass/boot'; // Liquid Glass: per-element lens + rim (Chromium), frost + rim elsewhere; inert on glass-lite
 
 startDiagnostics();

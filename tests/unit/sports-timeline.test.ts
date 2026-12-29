@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimeline, isAiringSport, liveSportCount, onlySport, sportOf, timelineSummary } from '../../shared/sports-timeline';
+import { buildTimeline, isAiringSport, liveSportCount, onlySport, sportOf } from '../../shared/sports-timeline';
 import { leagueById } from '../../shared/sports';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../shared/types';
 
@@ -65,8 +65,6 @@ describe('sports timeline', () => {
     expect(sportOf('Premier League: Arsenal v Spurs')).toBe('Soccer');
     expect(sportOf('Live', 'NBA TV')).toBe('Basketball');
     expect(sportOf('Cooking')).toBeUndefined();
-    expect(timelineSummary(buildTimeline(CH, REC, undefined, { now: NOW }))).toMatch(/live · .* coming up · 2 recorded/);
-    expect(timelineSummary(buildTimeline([], undefined, undefined, { now: NOW }))).toBe('nothing live');
   });
 });
 
@@ -159,7 +157,6 @@ describe('sportsOnlyGuide', () => {
     // ESPN airs a game, F1 TV airs Qualifying (no sports word, not tagged), NBA TV airs a studio show
     expect(t.live).toHaveLength(3);
     expect(liveSportCount(t)).toBe(1);
-    expect(timelineSummary(t)).toMatch(/^1 live · /);
     // the Watch tab badge applies the same test to the same channels' current programmes
     const badge = CH.map((c) => c.programs.find((p) => Date.parse(p.start) <= NOW && Date.parse(p.end) > NOW)).filter((p) => isAiringSport(p) && p).length;
     expect(badge).toBe(1);

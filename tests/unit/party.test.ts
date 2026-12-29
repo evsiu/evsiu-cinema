@@ -416,6 +416,20 @@ describe('party engine', () => {
     expect(people.map((p) => p.player.playing())).toEqual([true, true, true]);
   });
 
+  it('a press says where it was made, even when this player has been moved before it is sent', async () => {
+    const { clock, people } = await party(2);
+    const [a, b] = people;
+    b.player.seek(30);
+    b.engine.localSeek();
+    b.player.play();
+    b.engine.localPlay();
+    b.player.seek(4); // someone else's older word lands here while the press is being sealed
+    await clock.advance(20);
+    expect(Math.round(a.player.pos())).toBe(30);
+    expect(Math.round(b.player.pos())).toBe(30);
+    expect([a.player.playing(), b.player.playing()]).toEqual([true, true]);
+  });
+
   it('chat reaches everyone, is length-capped and rate-limited; names that clash get a tag', async () => {
     const { clock, people } = await party(3);
     const [a, b] = people;

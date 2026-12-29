@@ -12,8 +12,7 @@
 .sx2 .sx-g2 { background: var(--sx-g2); border: 1px solid var(--sx-line); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 14px 34px rgba(0, 0, 0, .4); }
 
 /* TV safe zone: the content keeps 96px at the sides and 54px at the bottom; washes and art still bleed to the edge */
-html.layout-tv .sx2 { --gutter: 6rem; padding-bottom: 3.4rem; }
-@media (min-width: 1101px) { html.layout-tv .sx2 { --gutter: 5vw; } }
+html.layout-tv .sx2 { --gutter: 5vw; padding-bottom: 3.4rem; }
 
 /* score card B: team wash split left/right, team slivers on the edges, lead bar under the sides */
 .sx2 .sg-card.g4.has-sides { background: var(--sx-g2); box-shadow: inset 6px 0 0 var(--ta), inset -6px 0 0 var(--tb); }
@@ -145,8 +144,6 @@ html.layout-tv .sm-t { font-size: 4.2px; }
 .sx2 .pp-stage .pp-bignum { left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 20rem; line-height: 1; letter-spacing: -.04em; opacity: .12; }
 .sx2 .pp-stage .ap-cutout { height: 400px; }
 .sx2 .pp-stage .ap-circle { margin-bottom: 10px; }
-.sx2 .pp-stage-foot { position: absolute; left: 0; right: 0; bottom: 66px; z-index: 2; display: flex; align-items: center; gap: .9rem; padding: 1rem 1.4rem; background: linear-gradient(180deg, rgba(8, 11, 16, 0), rgba(8, 11, 16, .78)); }
-.sx2 .pp-stage-foot span { display: flex; flex-direction: column; min-width: 0; } .sx2 .pp-stage-foot small { color: var(--sx-mute); font-size: .8em; } .sx2 .pp-stage-foot b { font-size: 1.05em; }
 .sx2 .pp-main { min-height: 580px; }
 /* bio tab: a 4:5 crop beside the facts */
 .sx2 .pp-bio-wrap { display: flex; gap: 1.6rem; align-items: flex-start; flex-wrap: wrap; }
@@ -164,7 +161,6 @@ html.layout-tv .sm-t { font-size: 4.2px; }
 .sx2 .pp-nx-body .pp-nx-vs { grid-column: auto; opacity: .7; } .sx2 .pp-nx-body .pp-nx-when { grid-column: auto; margin-top: 0; font-weight: 400; } .sx2 .pp-nx-body .pp-nx-chips { grid-column: auto; margin-top: .4rem; }
 .sx2 .pp-nextcard[data-focused="true"] { outline: 4px solid rgba(142, 193, 255, 0.55); outline-offset: 4px; transform: scale(1.04); }
 @media (max-width: 900px) {
-  .sx2 .pp-stage-foot { bottom: 0; }
   .sx2 .pp-stage { height: 340px; padding-bottom: 70px; border-radius: 24px 24px 0 0; }
   .sx2 .pp-stage .pp-bignum { font-size: 16rem; }
   .sx2 .pp-stage .ap-cutout { height: 250px; width: auto; max-width: none; }
@@ -268,7 +264,6 @@ html.layout-tv .sx2 .btn,
 html.layout-tv .sx2 .card-caption,
 html.layout-tv .sx2 .card-title,
 html.layout-tv .sx2 .avail-word,
-html.layout-tv .sx2 .tl-sum,
 html.layout-tv .sx2 .tl-jump,
 html.layout-tv .sx2 .tl-title,
 html.layout-tv .sx2 .tl-sub,

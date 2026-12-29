@@ -71,8 +71,8 @@ function useLoaderSize(): number {
     const w = window.innerWidth, h = window.innerHeight;
     const byW = w >= 1600 ? 560 : w >= 861 ? 400 : 260;
     const html = document.documentElement;
-    // a TV never draws the swarm under 440 px (the ledger sits beside it); elsewhere it may shrink with the height
-    if (html.classList.contains('layout-tv') || html.classList.contains('native-tv')) return Math.max(440, Math.min(byW, Math.round(h * 0.7)));
+    // a TV: the same share of every screen. A fixed 440 px took most of a Fire TV's 960 px page and left the text one word wide
+    if (html.classList.contains('layout-tv') || html.classList.contains('native-tv')) return Math.round(Math.min(w * 0.29, h * 0.52));
     return Math.max(200, Math.min(byW, Math.round(h * 0.56)));
   };
   const [n, setN] = useState(calc);
@@ -175,7 +175,6 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   useEffect(() => () => void (endedRef.current && clearPrepareStart(startKey)), [startKey]);
   // nothing was looked for: search itself is down, and the server tries again by itself
   const searchDown = (live ?? last)?.stage === 'indexers-down';
-  const kicker = cancelling ? 'Cancelling…' : searchDown ? 'Waiting for search' : failed ? 'Could not finish' : notOut ? 'Not released yet' : noRelease ? 'Not available right now' : notice === 'importing' ? 'Adding it to the library' : notice === 'try-another' ? 'That copy didn’t work' : verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' ? 'Taking longer than usual' : episodeLabel ? 'Getting your episode' : 'Getting it ready';
   // the swarm is the ONE progress indicator: real step (+ measured bytes while a source loads, + this step's time against what it usually takes)
   // the swarm is the ONE progress indicator, driven by the honest model (shared/prepare-progress.ts): monotonic, a retry is droplets (not a
   // step back), a stall is a slower dimmer swarm, nothing known = an idle swarm. The model's fraction is mapped onto the swarm's four stage
@@ -189,7 +188,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const progress = last?.step === 'ready' ? 1 : view.fraction === undefined || view.mode === 'unknown' ? null : swarmProgressFrom(view.fraction, weights.sec);
   const stageGroup: Record<string, number> = { request: 0, adding: 0, searching: 1, chosen: 2, fetching: 2, importing: 3, library: 3, verifying: 3, ready: 4 };
   const modelStage = view.stageId ? STAGES[stageGroup[view.stageId] ?? 0] : undefined;
-  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : searchDown ? 'Search is down' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying ? 'Trying another copy' : modelStage ?? steps[activeIdx]!.stage;
+  const stageName = offline && last?.step !== 'ready' ? 'You’re offline' : cancelling ? 'Cancelling' : searchDown ? 'Search is down' : failed ? 'Could not finish' : notOut ? 'Not out yet' : noRelease ? 'No copy found' : last?.step === 'ready' ? 'Ready' : view.stageId === 'verifying' ? STAGE_CAPTION.verifying : view.retrying || notice === 'try-another' ? 'Trying another copy' : modelStage ?? steps[activeIdx]!.stage;
   const stalledNow = view.stalled || waiting || noRelease || cancelling;
   const hint = cancelling || failed || noRelease || searchDown ? null : pe?.degraded ? 'Reconnecting to your services' : view.stalled || verdict.state === 'stuck' ? 'Waiting on the server' : verdict.state === 'slow' || view.slow ? 'Taking longer than usual' : null;
   // source line: only what the server sent; each part is shown only when present
@@ -204,9 +203,22 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   if (view.retries > 0) bits.push(`${view.retries} ${view.retries === 1 ? 'retry' : 'retries'}`);
   if (m.measured) bits.push(`${fmtBytes(m.doneBytes!)} of ${fmtBytes(m.sizeBytes!)}`, ...(m.speedBps ? [fmtSpeed(m.speedBps)] : []));
   const sourceLine = bits.join(' · ');
-  // everyone reads the same plain line; the server's own words only when something is in the way (they say what)
-  const trouble = failed || searchDown || noRelease || view.stalled || !!pe?.degraded;
-  const line = cancelling ? 'Stopping and removing partial files. This takes a few seconds.' : trouble && last?.message ? last.message : 'It plays by itself when it’s ready.';
+  // One line says what is going on, and it never says again what the word under the bubbles says (Edison, 28 Dec 2026). The server's own words
+  // only when something is in the way that a plain line can't name; for the person who runs the server they are under Details.
+  const trouble = failed || searchDown || view.stalled || !!pe?.degraded;
+  const outOn = notOut ? /—\s*(.+)$/.exec((live ?? last)?.message ?? '')?.[1] : undefined;
+  const line = cancelling
+    ? 'Removing partial files. This takes a few seconds.'
+    : notOut
+      ? `${outOn ? `Coming ${outOn}. ` : ''}We’ll get it by itself once it’s out.`
+      : noRelease
+        ? 'We keep checking for new uploads. You can leave, or search again at any time.'
+        : notice === 'try-another'
+          ? 'The copy that was found can’t be used, so another one is being tried.'
+          : trouble && last?.message
+            ? last.message
+            : 'It plays by itself when it’s ready.';
+  const serverSaid = trouble && !notice ? '' : last?.message;
   const ready = last?.step === 'ready';
   const rankOfId = (id: string) => LEDGER.findIndex((r) => r.ids.includes(id));
   // the active row: the model's stage when it has one, else the furthest step reached; everything before it is done
@@ -221,7 +233,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
   const liveFigure = m.measured && !noRelease ? `${Math.round(m.fraction * 100)}%` : '';
   // nothing but "waiting" is known: the hero arrangement (swarm centred and large, title under it)
   const tvLayout = typeof document !== 'undefined' && (document.documentElement.classList.contains('layout-tv') || document.documentElement.classList.contains('native-tv'));
-  // (on a TV under 900 px tall the 440 px swarm and a centred title would not fit: it keeps the side-by-side arrangement)
+  // (on a TV under 900 px tall the swarm and a centred title would not fit: it keeps the side-by-side arrangement)
   const hero = (!tvLayout || window.innerHeight >= 900) && !failed && !noRelease && !cancelling && !ready && (events.length === 0 || (last?.step === 'requested' && !src && !pe?.queue && !m.measured));
   const artUrl = artRaw(title.backdrop) ? sizedUrl(artRaw(title.backdrop)!, 96) : undefined;
   const paused = !!(view.stalled && /paused/i.test(pe?.message ?? ''));
@@ -242,30 +254,23 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
         {/* the one indicator: the swarm. Always mounted (never remounted between states), so every change is a glide */}
         <div className="prepare-loader" data-testid="prepare-loader" data-progress={progress === null ? "" : progress.toFixed(2)}>
           <GlassLoader size={loaderSize} label={`Preparing: ${stageName}`} progress={progress} art={art} palette={loaderPal} failed={failed} ready={last?.step === 'ready'} stalled={stalledNow} shedSeq={view.retries} taskKey={startKey} fx={fx} onFinished={onFinished} />
-          <span className="prepare-stage" data-testid="prepare-stage" aria-live="polite">{stageName}</span>
+          {/* the list beside it already names this step on its lit row: then the word is only read out, not drawn a second time */}
+          <span className={`prepare-stage${!hero && !notOut && stageName === LEDGER[activeRow]?.label ? ' is-listed' : ''}`} data-testid="prepare-stage" aria-live="polite">{stageName}</span>
           {hint && <span className="prepare-hint" data-testid="prepare-hint">{hint}</span>}
         </div>
         <div className="prepare-body">
           <div className="prepare-headtext">
-            <span className="kicker">{kicker}</span>
             <h1 className="prepare-title">{title.title}</h1>
             {episodeLabel && <span className="prepare-ep">{episodeLabel}</span>}
           </div>
 
           <div className="prepare-meter" data-testid="prepare-meter" role="progressbar" aria-label={`Preparing ${title.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={!noRelease && m.measured ? Math.round(m.fraction * 100) : undefined}>
             <div className="prepare-numbers">
-              {noRelease ? (
-                <>
-                  <span data-testid="prepare-halted">{notOut ? 'Waiting for its release' : `Stopped at “${steps[activeIdx]?.label ?? 'Finding a copy'}”`}</span>
-                  <span data-testid="prepare-eta">{notOut ? 'Nothing to fetch yet' : 'Nothing to wait for right now'}</span>
-                </>
-              ) : m.measured ? (
-                <>
-                  <span className="prepare-pct" data-testid="prepare-pct">
-                    {Math.round(m.fraction * 100)}%
-                  </span>
-                </>
-              ) : null}
+              {m.measured && !noRelease && (
+                <span className="prepare-pct" data-testid="prepare-pct">
+                  {Math.round(m.fraction * 100)}%
+                </span>
+              )}
               {!noRelease && (
                 <span className="prepare-elapsed" data-testid="prepare-elapsed">
                   {fmtElapsed(now - startedAt)} elapsed
@@ -280,42 +285,17 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
           </p>
           {admin && details && !cancelling && (
             <p className="prepare-source muted" data-testid="prepare-source">
-              {[trouble ? '' : last?.message, sourceLine].filter(Boolean).join(' · ') || 'Nothing to show yet'}
-            </p>
-          )}
-          {notOut && (
-            <p className="prepare-msg muted" data-testid="prepare-not-released">
-              This isn’t out yet, so there is nothing to fetch. Nothing is wrong: it is kept on your list and fetched automatically once it can be found.
-            </p>
-          )}
-          {noRelease && !notOut && (
-            <p className="prepare-msg muted" data-testid="prepare-no-release">
-              No working copy of this can be found right now. Nothing is wrong on your side: we’ll keep checking for new uploads, and you can search again at any time.
-            </p>
-          )}
-          {notice === 'importing' && (
-            <p className="prepare-msg muted" data-testid="prepare-importing">
-              It has arrived and is being added to your library. This takes a few seconds, then it plays.
-            </p>
-          )}
-          {notice === 'try-another' && (
-            <p className="prepare-msg muted" data-testid="prepare-try-another-note">
-              The copy that was found can’t be used. Another one is already being tried; you can also ask for a different one right now.
+              {[serverSaid, sourceLine].filter(Boolean).join(' · ') || 'Nothing to show yet'}
             </p>
           )}
           {verdict.state === 'slow' && !noRelease && !searchDown && (
             <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="slow">
-              {verdict.reason} You don’t have to wait here: we’ll tell you when it’s ready.
+              {verdict.reason}
             </p>
           )}
-          {verdict.state === 'stuck' && !noRelease && !searchDown && (
-            <p className="prepare-msg muted" data-testid="prepare-verdict" data-state="stuck">
-              This won’t start on its own soon. Leave it with us: it keeps trying and we’ll tell you the moment it’s ready.
-            </p>
-          )}
-
+          {/* (nothing is being worked on for a title that isn't out: no list) */}
           {/* the stage ledger: a check when done, a dot (and the live figure) on the active row, the time each stage was reached; rows not reached are dimmed */}
-          <ol className="prepare-ledger" data-testid="prepare-ledger" aria-label="Stages">
+          {!notOut && <ol className="prepare-ledger" data-testid="prepare-ledger" aria-label="Stages">
             {LEDGER.map((r, i) => {
               const done = i < activeRow || ready;
               const active = i === activeRow && !ready;
@@ -329,7 +309,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 </li>
               );
             })}
-          </ol>
+          </ol>}
 
           <FocusSection focusKey="PREP" className="prepare-actions" row>
             {notice === 'try-another' && onRetry && (
@@ -350,7 +330,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
                 Back
               </Focusable>
             )}
-            {admin && !noRelease && (
+            {admin && !notOut && (
               <Focusable className="btn" focusKey="PREP-details" onEnter={() => setDetails((v) => !v)} selected={details} testId="prepare-details">
                 {details ? 'Hide details' : 'Details'}
               </Focusable>
@@ -372,7 +352,7 @@ export function PrepareView({ title, episodeLabel, events, stamps, onLeave, onNo
               </Focusable>
             )}
           </FocusSection>
-          <p className="muted small">{notOut ? 'You can leave; it is fetched automatically once it is out.' : noRelease ? 'You can leave; it keeps checking for new uploads.' : waiting ? 'You can leave; it keeps going.' : 'You can leave this screen. It keeps going in the background.'}</p>
+          {!failed && !noRelease && !cancelling && !ready && <p className="muted small">You can leave this screen. It keeps going in the background.</p>}
         </div>
       </div>
     </div>
