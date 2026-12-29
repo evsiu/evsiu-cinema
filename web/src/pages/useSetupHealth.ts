@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 
 export type ServiceCheck = { id: string; label: string; state: 'ok' | 'warn' | 'bad'; detail: string; paused?: string[] };
-export type SetupHealth = { problem?: string; attention: Array<{ id?: string; label: string; detail?: string }>; services?: ServiceCheck[]; update?: string; current?: string; managed?: string };
+export type SetupHealth = { problem?: string; attention: Array<{ id?: string; label: string; detail?: string }>; services?: ServiceCheck[]; update?: string; current?: string; managed?: string; updating?: boolean };
 
 const EVERY_MS = 30_000;
 
@@ -18,7 +18,7 @@ export function useSetupHealth(source: unknown, on = true, redo: unknown = 0, ti
     const ask = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       api.setupHealth!().then(
-        (health) => live && set((was) => (!timed && was.health && JSON.stringify(was.health.attention) === JSON.stringify(health.attention) && was.health.problem === health.problem && was.health.update === health.update && was.health.current === health.current ? was : { health, at: Date.now(), failed: false })),
+        (health) => live && set((was) => (!timed && was.health && JSON.stringify(was.health.attention) === JSON.stringify(health.attention) && was.health.problem === health.problem && was.health.update === health.update && was.health.current === health.current && was.health.updating === health.updating ? was : { health, at: Date.now(), failed: false })),
         // an old answer is not shown as today's truth
         () => live && set({ health: null, at: 0, failed: true }),
       );

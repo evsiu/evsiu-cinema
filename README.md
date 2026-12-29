@@ -63,7 +63,7 @@ the app:
 ### Afterwards
 
 - **Updates** install by themselves. [More about updates](docs/setup/running.md#updates)
-- **Change anything** in the app, under **Settings › Setup**: accounts, storage, updates.
+- **Change anything** in the app, under **Settings › Setup**: accounts and storage. Updates are under **Settings › Software update**.
 - **Remove it** with [one command](docs/setup/running.md#remove-it).
 
 ## What it does

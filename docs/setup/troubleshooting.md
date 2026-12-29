@@ -74,9 +74,10 @@ Commands that start with `sudo` go in the server's terminal. On a Windows server
 
 | You see | Do this |
 |---|---|
-| "Updates need your GitHub key", or "GitHub key refused" | [Make a key](../../SELF-HOSTING.md#github-key-for-a-private-copy) and paste it in **Settings › Setup › GitHub key** |
-| "last update rolled back" | Nothing. You're on the version that worked, and the next release tries again |
-| "couldn't build the update here" | Often the disk is full. Free some space, then press **Update now**. The details are in `<data folder>/config/evsiu/updater/build.log` |
+| "Updates need your GitHub key", or "GitHub key refused" | [Make a key](../../SELF-HOSTING.md#github-key-for-a-private-copy) and paste it in **Settings › Software update › GitHub key** |
+| **Update now** ends in an error | Press **Show details** there: the last lines say why |
+| "did not start correctly" | Nothing. You're on the version that worked, and the next release tries again |
+| "could not be built" | Often the disk is full. Free some space, then press **Update now**. The details are in `<data folder>/config/evsiu/updater/build.log` |
 
 ## Older versions
 
@@ -84,6 +85,34 @@ Updates stopped working on these. Run the line for your version once. After that
 
 | Your version | Run once |
 |---|---|
+| 0.18.10 or older, **Update now** does nothing | The lines [below](#update-now-does-nothing) |
 | 0.18.4 to 0.18.6 with a GitHub key | `sudo docker exec -e GITHUB_TOKEN= -e STATUS_DIR=/tmp/once evsiu-updater sh updater.sh now` |
 | 0.18.3 | `sudo docker exec -e GITHUB_TOKEN= evsiu-updater sh updater.sh now` |
 | 0.18.2 or older, "Not started yet" | `sudo docker restart evsiu-updater` |
+
+### Update now does nothing
+
+Two faults in older updaters cause this, and neither can repair itself:
+
+- Up to 0.18.6, with a GitHub key saved, the signature check fails with `open /creds/config.json: permission denied`.
+- Up to 0.18.10, when a file in evsiu's folder was changed by hand, the old version is kept but the new one is noted.
+
+These lines save your changes to a file, put evsiu's own files back, take only the updater from the newest release and start the
+update. The signature is still checked. Everything restarts, so playback will stop.
+
+```bash
+cd /opt/evsiu
+url=https://github.com/evsiu/evsiu-cinema.git
+tag=$(git ls-remote --tags --refs $url 'v*' | sed 's|.*/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+sudo git diff HEAD > ~/evsiu-my-edits.patch
+sudo git checkout -f HEAD -- .
+sudo sed -i '/^EVSIU_VERSION=/d' deploy/home/.env
+sudo git fetch -q --depth 1 $url "refs/tags/$tag:refs/tags/$tag"
+sudo git checkout "$tag" -- deploy/home/updater.sh
+sudo docker restart evsiu-updater
+sudo docker exec evsiu-updater touch /status/now
+sudo docker logs -f --since 1m evsiu-updater
+```
+
+It has worked when the log says `now on` and the new version. Press Ctrl+C to leave the log. If it says
+`rolling back` instead, your version from before is back; `sudo git apply ~/evsiu-my-edits.patch` puts your own changes back too.

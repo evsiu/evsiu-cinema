@@ -46,10 +46,10 @@ The release commit (the version in `package.json`) hangs off `integration`'s hea
 1. Every 6 hours it asks GitHub for the latest release. Nothing happens if it's not newer, or if updates are off.
 2. Between 4 and 8 AM local time, once nothing is playing (or right away on **Update now**): pulls the image and checks its signature (without a GitHub key it builds the release on the computer instead). The certificate must name
    `github.com/evsiu/evsiu-cinema/.github/workflows/docker.yml@refs/tags/vX.Y.Z`. No valid signature, no update.
-3. Moves its checkout to the tag (compose files, setup tool), pins the image digest in `.env`, recreates the stack.
-4. The app must report healthy within 3 minutes. If not, the previous tag and digest go back by themselves.
+3. Moves its checkout to the tag (compose files, setup tool; files changed by hand are kept where they still fit, else set aside), downloads the services' new versions while everything still runs, pins the image digest in `.env`, recreates the stack.
+4. The app must report healthy within 3 minutes, and say itself that it is the new version. If not, the previous tag and digest go back by themselves.
 5. Finishes setup with the new version's setup tool, once per version (connects anything new, such as Bazarr or a new
-   default), then writes the result to Settings › Setup.
+   default), then writes how it ended (`result.json`, `update.log`) for Settings › Software update.
 
 The TV apps update through the server: every 3 hours `apk-fetch` takes the APKs from the latest release (checksums verified; the
 last good app stays until its successor is there), and each app is offered its own build only. See [every-device.md](every-device.md).

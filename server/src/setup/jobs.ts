@@ -1,4 +1,4 @@
-// The bars on Settings › Setup for the long jobs the updater runs (deploy/home/updater.sh progress()): an update, the
+// The bars on Settings › Setup and Software update for the long jobs the updater runs (deploy/home/updater.sh progress()): an update, the
 // services being connected after one, a Usenet provider or storage change. One small file per job in its folder.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

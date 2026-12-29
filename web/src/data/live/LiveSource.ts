@@ -739,7 +739,11 @@ export class LiveSource implements CinemaSource {
   setupRestart(): Promise<{ ok: boolean }> {
     return this.call('/api/admin/setup/restart', { method: 'POST', body: '{}' });
   }
-  /** Setup › updates: the switch ('updates'), "Update now" ('update-now', POST), the GitHub key ('github-key') */
+  /** Settings › Software update: what runs, what is out, the bar, how the last one ended, the updater's log */
+  setupUpdates<T = unknown>(): Promise<T> {
+    return this.call('/api/admin/setup/updates', { background: true });
+  }
+  /** Software update: the switch ('updates'), "Update now" ('update-now', POST), the GitHub key ('github-key') */
   setupSend<T = unknown>(what: string, body: unknown, method = 'PUT'): Promise<T> {
     return this.call(`/api/admin/setup/${what}`, { method, body: JSON.stringify(body) });
   }

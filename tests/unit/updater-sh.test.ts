@@ -4,7 +4,7 @@
 // (rolled back), the automatic run waiting for the install window and for nobody watching, "Update now" from
 // Settings › Setup, and the updater reloading itself after an update. The real-Docker run is the updates workflow.
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, appendFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -41,8 +41,10 @@ case "$1" in
   run) # cosign verify: like the real one, refuses anything but an image reference as its last argument
     for last in "$@"; do :; done
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
+    cat "$F/verify-err" >&2 2>/dev/null
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
+  exec) cat "$F/healthz" 2>/dev/null; exit 0 ;; # the running app's own answer
   ps) case "$*" in *status=created*) cat "$F/half" 2>/dev/null; exit 0 ;; esac; [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)
@@ -113,6 +115,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     GITHUB_RELEASE_REPO: REPO,
     GITHUB_API: api,
     HEALTH_TIMEOUT: '10',
+    SEEN_S: '0',
     UPDATE_HOUR: hourFromNow(12), // outside the install window unless a test says otherwise
     no_proxy: '127.0.0.1,localhost',
     NO_PROXY: '127.0.0.1,localhost',
@@ -136,6 +139,8 @@ function run(cmd: string, extra: Record<string, string> = {}): Promise<string> {
 const envFile = () => readFileSync(join(box.home, '.env'), 'utf8');
 const envVal = (k: string) => envFile().match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1];
 const statusJson = () => JSON.parse(readFileSync(join(box.status, 'status.json'), 'utf8')) as { current: string; latest: string; last: null | { ok: boolean; detail: string; to: string } };
+const resultJson = () => JSON.parse(readFileSync(join(box.status, 'result.json'), 'utf8')) as { state: string; code: string; from: string; to: string };
+const runs = (v: string) => fake('healthz', `{"ok":true,"mode":"live","version":"abc","build":{"server":{"version":"${v}","sha":"abc","time":""},"web":{"version":"${v}","sha":"abc","time":""}},"images":"ok"}`);
 const calls = () => (existsSync(join(box.fake, 'calls')) ? readFileSync(join(box.fake, 'calls'), 'utf8') : '');
 const head = () => git(box.bundle, 'describe', '--tags', '--exact-match');
 const fake = (name: string, v: string) => writeFileSync(join(box.fake, name), v);
@@ -293,7 +298,7 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
     clearInterval(t);
     expect(out).toMatch(/now on v1\.1\.0/);
     const labels = [...new Set(seen.map((p) => `${p.step}/${p.steps} ${p.label}`))];
-    expect(labels).toEqual(expect.arrayContaining(['3/6 Building']));
+    expect(labels).toEqual(expect.arrayContaining(['3/7 Building']));
     expect(seen.find((p) => p.label === 'Building' && typeof p.frac === 'number')?.frac).toBe(0.444);
     // steps only go forward
     const steps = seen.map((p) => p.step as number);
@@ -449,9 +454,21 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
 
   it('a signature that does not check out: never installed', async () => {
     fake('verify', '1');
+    fake('verify-err', 'Error: no matching signatures: none of the expected identities matched what was in the certificate\nmain.go:69: error during command execution\n');
     expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/signature check FAILED/);
     expect(head()).toBe('v1.0.0');
     expect(statusJson().last?.detail).toBe('signature check failed');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'signature', to: 'v1.1.0' });
+  });
+
+  it('a signature check that could not be made: never installed either, and the page gets the reason', async () => {
+    fake('verify', '1');
+    fake('verify-err', 'Error: loading config file: open /creds/config.json: permission denied\n');
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/signature check FAILED/);
+    expect(head()).toBe('v1.0.0');
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'check', from: 'v1.0.0', to: 'v1.1.0' });
+    expect(readFileSync(join(box.status, 'update.log'), 'utf8')).toMatch(/open \/creds\/config\.json: permission denied\n.*signature check FAILED/);
   });
 
   it('the new version does not turn healthy: everything goes back by itself (files, image, version, service tags)', async () => {
@@ -489,6 +506,23 @@ describe.skipIf(!hasWget)('updater.sh: Update now', () => {
 });
 
 describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
+  it('in the middle of a first install from a commit (no version noted, no tag in the checkout): the newest release is not put over it', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace(/^EVSIU_VERSION=.*\n/m, ''));
+    git(box.bundle, 'tag', '-d', 'v1.0.0', 'v1.1.0');
+    const at = git(box.bundle, 'rev-parse', 'HEAD');
+    const now = { GITHUB_TOKEN: KEY, UPDATE_HOUR: hourFromNow(0) };
+    expect(await run('check', now)).toMatch(/doesn't say which version it is yet/);
+    expect(calls()).not.toMatch(/pull/);
+    // up, and as new as the newest release
+    runs('1.1.0');
+    await run('check', now);
+    expect(git(box.bundle, 'rev-parse', 'HEAD')).toBe(at);
+    expect(statusJson()).toMatchObject({ current: 'v1.1.0', latest: 'v1.1.0' });
+    // Update now still goes ahead when nothing says the version
+    rmSync(join(box.fake, 'healthz'));
+    expect(await run('now', { GITHUB_TOKEN: KEY })).toMatch(/now on v1\.1\.0/);
+  });
+
   it('outside the install window: only notes the new release (Settings shows "available")', async () => {
     await run('check', { GITHUB_TOKEN: KEY });
     expect(head()).toBe('v1.0.0');
@@ -528,6 +562,31 @@ describe.skipIf(!hasWget)('updater.sh: the automatic run', () => {
 });
 
 describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
+  it('Update now pressed while an update was already on its way: once that one is in, the page keeps "updated"', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace('EVSIU_VERSION=v1.0.0', 'EVSIU_VERSION=v1.1.0'));
+    writeFileSync(join(box.status, 'now'), '1\n');
+    utimesSync(join(box.status, 'now'), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    writeFileSync(join(box.status, 'result.json'), JSON.stringify({ at: 5, state: 'updated', code: '', from: 'v1.0.0', to: 'v1.1.0' }));
+    const p = spawn('sh', [join(box.home, 'updater.sh')], { cwd: box.home, env: env({ TICK_S: '0.2', UPDATE_EVERY_H: '1000' }) });
+    let out = '';
+    p.stdout.on('data', (b) => (out += String(b)));
+    const until = async (re: RegExp) => {
+      for (const t0 = Date.now(); !re.test(out) && Date.now() - t0 < 20_000; ) await new Promise((r) => setTimeout(r, 100));
+      return out;
+    };
+    try {
+      expect(await until(/already in/)).toMatch(/the update asked for is already in/);
+      expect(existsSync(join(box.status, 'now'))).toBe(false);
+      expect(resultJson()).toMatchObject({ state: 'updated', from: 'v1.0.0', to: 'v1.1.0' });
+      // pressed after it: looked for again, as ever
+      writeFileSync(join(box.status, 'now'), '2\n');
+      expect(await until(/nothing newer/)).toMatch(/update requested on Settings > Software update/);
+      expect(resultJson()).toMatchObject({ state: 'current' });
+    } finally {
+      p.kill('SIGKILL');
+    }
+  });
+
   it('picks up "Update now" from Settings › Setup, then reloads itself from the updated script', async () => {
     const p = spawn('sh', [join(box.home, 'updater.sh')], { cwd: box.home, env: env({ GITHUB_TOKEN: KEY, TICK_S: '0.2', UPDATE_EVERY_H: '1000' }) });
     let out = '';
@@ -543,7 +602,7 @@ describe.skipIf(!hasWget)('updater.sh: the running loop', () => {
         while (!re.test(out) && Date.now() - t0 < ms) await new Promise((r) => setTimeout(r, 100));
         return out;
       };
-      expect(await until(/now on v1\.1\.0/)).toMatch(/update requested on Settings > Setup/);
+      expect(await until(/now on v1\.1\.0/)).toMatch(/update requested on Settings > Software update/);
       expect(existsSync(join(box.status, 'now'))).toBe(false);
       // a release changes updater.sh: the running loop restarts from the new copy
       appendFileSync(join(box.home, 'updater.sh'), '\n# changed by a release\n');
@@ -657,5 +716,83 @@ describe('updater.sh: what the progress bar measures', () => {
   it('setup: its last "progress k/n" line', () => {
     expect(measure('setup_frac', 'x\nprogress 0/9\n  jellyfin up to date\nprogress 3/9\n')).toBe('0.333');
     expect(measure('setup_frac', 'no lines')).toBe('');
+  });
+});
+
+// 29 Dec 2026: "Update now" said it would restart, then nothing, on every press. A file changed by hand made git refuse the new
+// release; that went unnoticed, the old files were built again and noted as the new version, and from then on nothing was newer.
+describe.skipIf(!hasWget)('updater.sh: files changed by hand', () => {
+  const example = () => join(box.bundle, 'deploy/.env.example');
+  it('a change to a file the release changes too: the release goes in, the change is kept aside', async () => {
+    writeFileSync(example(), 'JELLYFIN_TAG=1.0-mine\n');
+    const at = git(box.bundle, 'rev-parse', '--short', 'HEAD');
+    const out = await run('now');
+    expect(out).toMatch(/files changed by hand: deploy\/\.env\.example/);
+    expect(out).toMatch(/don't fit v1\.1\.0: left out/);
+    expect(head()).toBe('v1.1.0');
+    expect(readFileSync(example(), 'utf8')).toBe('JELLYFIN_TAG=1.1\n');
+    expect(readFileSync(join(box.status, `hand-edits-${at}.patch`), 'utf8')).toContain('+JELLYFIN_TAG=1.0-mine');
+    expect(resultJson()).toMatchObject({ state: 'updated', from: 'v1.0.0', to: 'v1.1.0' });
+  });
+  it('a change elsewhere stays in place', async () => {
+    writeFileSync(join(box.home, 'updater.sh'), `${readFileSync(join(box.home, 'updater.sh'), 'utf8')}# mine\n`);
+    expect(await run('now')).toMatch(/now on v1\.1\.0/);
+    expect(head()).toBe('v1.1.0');
+    expect(readFileSync(join(box.home, 'updater.sh'), 'utf8')).toMatch(/# mine\n$/);
+  });
+  it('the update fails after that: the change is back where it was', async () => {
+    writeFileSync(example(), 'JELLYFIN_TAG=1.0-mine\n');
+    fake('pull', 'unauthorized');
+    fake('build', '1');
+    await run('now');
+    expect(head()).toBe('v1.0.0');
+    expect(readFileSync(example(), 'utf8')).toBe('JELLYFIN_TAG=1.0-mine\n');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'build', to: 'v1.1.0' });
+  });
+  it("the files can't be put in place at all: nothing is built or switched, and it says so", async () => {
+    // git's own lock held by something that keeps coming back is the same: here the tag has a file where a folder of ours can't go
+    writeFileSync(example(), 'JELLYFIN_TAG=1.0-mine\n');
+    const real = execFileSync('sh', ['-c', 'command -v git']).toString().trim();
+    writeFileSync(join(box.fake, 'bin/git'), `#!/bin/sh\ncase "$*" in *"checkout -q"*v1.1.0) echo "error: unable to create file" >&2; exit 1 ;; esac\nexec ${real} "$@"\n`);
+    chmodSync(join(box.fake, 'bin/git'), 0o755);
+    expect(await run('now')).toMatch(/couldn't put the files of v1\.1\.0 in place/);
+    expect(calls()).not.toMatch(/compose build|compose up/);
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'files' });
+  });
+  it('an install the old bug left behind (.env says new, the app is old) updates for real', async () => {
+    writeFileSync(join(box.home, '.env'), envFile().replace('EVSIU_VERSION=v1.0.0', 'EVSIU_VERSION=v1.1.0'));
+    runs('1.0.0');
+    const out = await run('now');
+    expect(out).toMatch(/noted as v1\.1\.0, but the app is still v1\.0\.0/);
+    expect(out).toMatch(/installing v1\.1\.0 \(from v1\.0\.0\)/);
+    // the fake app still answers 1.0.0 after the switch: that is never called installed
+    expect(out).toMatch(/the app that started is v1\.0\.0, not v1\.1\.0: rolling back/);
+    expect(resultJson()).toMatchObject({ state: 'failed', code: 'wrong-version', from: 'v1.0.0', to: 'v1.1.0' });
+    expect(envVal('EVSIU_VERSION')).toBe('v1.0.0');
+  });
+});
+
+describe.skipIf(!hasWget)('updater.sh: every update someone asked for says how it ended', () => {
+  it.each([
+    ['nothing newer', () => (gh.latest = 'v1.0.0'), { state: 'current', to: 'v1.0.0' }],
+    ['release out, image not there yet', () => fake('pull', 'manifest unknown'), { state: 'later', code: 'not-ready' }],
+    ['the download dropped', () => fake('pull', 'connection reset by peer'), { state: 'later', code: 'download' }],
+    ['a full disk', () => fake('pull', 'no space left on device'), { state: 'failed', code: 'disk' }],
+    ['GitHub busy', () => (gh.repo = 403), { state: 'later', code: 'busy' }],
+    ['GitHub unreachable', () => (gh.down = true), { state: 'later', code: 'offline' }],
+    ['private, no key', () => (gh.repo = 404), { state: 'failed', code: 'key-needed' }],
+    ['did not start', () => fake('bad-image', `ghcr.io/${REPO}@sha256:feedface`), { state: 'failed', code: 'unhealthy' }],
+    ['installed', () => runs('1.1.0'), { state: 'updated', to: 'v1.1.0' }],
+  ])('%s', async (_n, arrange, want) => {
+    arrange();
+    await run('now');
+    expect(resultJson()).toMatchObject(want);
+    expect(readFileSync(join(box.status, 'update.log'), 'utf8').length).toBeGreaterThan(10);
+    expect(existsSync(join(box.status, 'progress-update.json'))).toBe(false);
+  });
+  it('a look of its own that finds nothing leaves the last result alone', async () => {
+    await run('check');
+    expect(existsSync(join(box.status, 'result.json'))).toBe(false);
   });
 });

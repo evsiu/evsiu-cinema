@@ -1,7 +1,7 @@
 // Settings > Setup (admin only): every service the server talks to, each with a light for
 // its real state (server/src/setup/health.ts), never only "a key is filled in". Open one to type its
 // address / key, Test it, and Save. Keys are write-only: a saved key shows as dots and its last 4 characters, never in
-// full. Saved values take effect after a restart (one button). Automatic updates: one switch at the top.
+// full. Saved values take effect after a restart (one button). Updates have their own page (SoftwareUpdatePage).
 import { Fragment, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../app/context';
@@ -16,11 +16,13 @@ import { StorageForm, storageWord, type StorageApi, type StorageView } from './S
 import { useSetupHealth, type ServiceCheck } from './useSetupHealth';
 import { WorkBar, workLine } from '../components/WorkBar';
 import type { JobProgress } from '../../../shared/progress';
+import { isNewer } from '../../../shared/software-update';
+import { softwareLine } from './setupLine';
+import type { Updates } from './SoftwareUpdatePage';
 
 type Field = { env: string; label: string; kind: 'url' | 'secret' | 'text'; placeholder?: string; optional?: boolean; set: boolean; source: 'saved' | 'server' | null; hint?: string };
 /** live: what the service that really holds it says (the Usenet indexers are in Prowlarr, not typed here) */
 type Group = { id: string; label: string; about: string; help?: string; required: boolean; testable: boolean; fields: Field[]; steps?: string[]; live?: { set: boolean; detail: string }; names?: string[] };
-type Updates = { auto: boolean; present: boolean; expected?: boolean; current?: string; latest?: string; checkedAt?: number; last?: { at: number; ok: boolean; to?: string; detail?: string }; requested?: boolean; stuck?: boolean; key?: boolean; progress?: JobProgress };
 type View = { groups: Group[]; restartPending: boolean; canRestart: boolean; bootProblem?: string; updates: Updates; away?: { url?: string; ip?: string }; provider?: { pending: boolean; stuck?: boolean; ok?: boolean; detail?: string; progress?: JobProgress } };
 type Api = {
   setupView: (quiet?: boolean) => Promise<View>;
@@ -66,10 +68,9 @@ export function SetupPage() {
     const t = setInterval(() => api.setupStorage!().then(setStorage, () => undefined), storageBusy ? FOLLOW_MS : 20_000);
     return () => clearInterval(t);
   }, [!!storage?.pending, storageBusy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // after "Update now": follow it until the updater has picked it up (the app may restart under us: errors just wait)
-  // a bar on screen is followed every few seconds; a request the updater hasn't looked at for minutes (stuck) only slowly
-  const waiting = !!v?.updates?.requested || !!v?.updates?.progress || !!v?.provider?.pending;
-  const slow = !v?.updates?.progress && !v?.provider?.progress && (!!v?.updates?.stuck || !!v?.provider?.stuck);
+  // a provider change is followed until AltMount has it; one the updater hasn't looked at for minutes (stuck) only slowly
+  const waiting = !!v?.provider?.pending;
+  const slow = !v?.provider?.progress && !!v?.provider?.stuck;
   useEffect(() => {
     if (!waiting || !api.setupView) return;
     const t = setInterval(() => api.setupView!(true).then(setV, () => undefined), slow ? 20_000 : FOLLOW_MS);
@@ -119,72 +120,13 @@ export function SetupPage() {
         <>
           <section className="settings-section">
             <FocusSection focusKey="SETUP-top" className="settings-list">
-              <Focusable
-                focusKey="SETUP-updates"
-                className="setting"
-                testId="setup-updates"
-                label={`Automatic updates: ${deploys ? 'On' : u?.auto ? 'On' : 'Off'}`}
-                onEnter={async () => {
-                  if (deploys) return; // updated by its deploys: there is no switch to flip here
-                  try {
-                    const next = await api.setupSend!<Updates>('updates', { auto: !u?.auto });
-                    setV({ ...v, updates: next });
-                  } catch (e) {
-                    toast((e as Error).message, 'err');
-                  }
-                }}
-              >
+              <Focusable focusKey="SETUP-updates" className="setting" testId="setup-updates" to="/settings/update" onEnter={() => nav('/settings/update')}>
                 <span className="setting-label">
-                  Automatic updates
-                  <small data-testid="setup-version">{versionLine(u)}</small>
+                  Software update
+                  <small data-testid="setup-version">{softwareLine({ update: updateAvailable(u), current: u?.current, deploys, updating: !!u?.progress || !!u?.requested, failed: updateFailed })}</small>
                 </span>
-                <span className="setting-val">{deploys ? 'On' : <>{u?.auto ? 'On' : 'Off'} <Icon name="chevronRight" size={16} /></>}</span>
+                <span className="setting-val"><Icon name="chevronRight" size={16} /></span>
               </Focusable>
-              {u?.present && api.setupSend && (
-                <Focusable
-                  focusKey="SETUP-update-now"
-                  className="setting"
-                  testId="setup-update-now"
-                  disabled={!!u.requested || !!u.progress}
-                  onEnter={async () => {
-                    try {
-                      const next = await api.setupSend!<Updates>('update-now', {}, 'POST');
-                      setV({ ...v, updates: next });
-                      toast(newer(u) ? 'Updating: the app restarts by itself in a few minutes' : 'Checking for a new version', 'ok');
-                    } catch (e) {
-                      toast((e as Error).message, 'err');
-                    }
-                  }}
-                >
-                  <span className="setting-label">
-                    {u.progress ? (u.progress.steps === 1 ? 'Finishing the update' : newer(u) ? `Updating to ${u.latest!.replace(/^v/, '')}` : u.progress.step > 1 ? 'Updating' : 'Checking for updates') : newer(u) ? `Update now to ${u.latest!.replace(/^v/, '')}` : 'Check for updates'}
-                    <small data-testid="setup-update-line">{u.progress ? (u.progress.step === 1 && u.progress.steps > 1 && !newer(u) ? '' : workLine(u.progress, 'Working')) : u.stuck ? 'Not started yet: on the server, run once: sudo docker restart evsiu-updater' : u.requested ? 'Starting…' : newer(u) ? 'Keeps your keys, profiles and data' : u.checkedAt ? `Last checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
-                    {(u.progress || (u.requested && !u.stuck)) && <WorkBar progress={u.progress} label={u.progress ? undefined : 'Starting'} testId="setup-update-bar" />}
-                  </span>
-                  <span className="setting-val">{u.requested || u.progress ? '' : newer(u) ? 'Update' : 'Check'} <Icon name="chevronRight" size={16} /></span>
-                </Focusable>
-              )}
-              {u?.present && api.setupSend && (
-                <Focusable focusKey="SETUP-github-key" className="setting" testId="setup-open-github-key" onEnter={() => setOpen(open === 'github-key' ? null : 'github-key')}>
-                  <i className={`setup-dot ${tests['github-key'] ? (tests['github-key'].ok ? (u.key ? 'ok' : 'part') : 'bad') : updateFailed && /key/i.test(u.last?.detail ?? '') ? 'bad' : u.key ? 'set' : 'part'}`} aria-hidden="true" />
-                  <span className="setting-label">
-                    GitHub key
-                    <small>{tests['github-key']?.detail ?? (u.key ? 'Saved: updates download the signed app' : 'Needed once this copy is private (it will be soon)')}</small>
-                  </span>
-                  <span className="setting-val"><Icon name={open === 'github-key' ? 'chevronDown' : 'chevronRight'} size={16} /></span>
-                </Focusable>
-              )}
-              {open === 'github-key' && api.setupSend && (
-                <KeyForm
-                  saved={!!u?.key}
-                  save={(key) => api.setupSend!<{ ok: boolean; detail: string; updates?: Updates }>('github-key', { key })}
-                  onDone={(r) => {
-                    setTests({ ...tests, 'github-key': r });
-                    if (r.updates) setV({ ...v, updates: r.updates });
-                    toast(r.detail, r.ok ? 'ok' : 'err');
-                  }}
-                />
-              )}
               {v.restartPending && (
                 <Focusable className="setting setup-restart" testId="setup-restart" disabled={restarting || !v.canRestart} onEnter={restart}>
                   <span className="setting-label">
@@ -283,72 +225,7 @@ export function SetupPage() {
   );
 }
 
-/** a newer release than the one running */
-function newer(u?: Updates): boolean {
-  if (!u?.latest || !u.current) return false;
-  const n = (x: string) => x.replace(/^v/, '').split('.').map(Number);
-  const [a, b] = [n(u.latest), n(u.current)];
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
-}
-
-function versionLine(u?: Updates): string {
-  // no updater here by design (the owner's own server, updated by its deploys): nothing is wrong, say so calmly
-  if (u && !u.present && !u.expected) return u.current ? `Version ${u.current.replace(/^v/, '')} · Kept up to date automatically` : 'Kept up to date automatically';
-  if (!u?.present) return 'Updater not running: on the server, run sudo docker restart evsiu-updater';
-  const cur = u.current ? `Version ${u.current.replace(/^v/, '')}` : 'Version unknown';
-  // a newer release that could not be installed: say why (a missing GitHub key, a rollback), not only that it exists
-  if (u.latest && u.current && u.latest !== u.current) return u.last && !u.last.ok && u.last.to === u.latest ? `${cur} · ${u.last.detail || 'last update rolled back'}` : `${cur} · ${u.latest.replace(/^v/, '')} available`;
-  if (u.last && !u.last.ok) return `${cur} · ${u.last.detail || 'last update rolled back'}`;
-  return `${cur} · up to date`;
-}
-
-/** the GitHub key for updates: steps to make one, a password box, Save (tested by the server first) */
-function KeyForm({ saved, save, onDone }: { saved: boolean; save: (key: string) => Promise<{ ok: boolean; detail: string; updates?: Updates }>; onDone: (r: { ok: boolean; detail: string; updates?: Updates }) => void }) {
-  const [key, setKey] = useState('');
-  const [busy, setBusy] = useState(false);
-  const go = async (k: string) => {
-    setBusy(true);
-    try {
-      const r = await save(k);
-      onDone(r);
-      if (r.ok) setKey('');
-    } catch (e) {
-      onDone({ ok: false, detail: (e as Error).message });
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="setup-form" data-testid="setup-form-github-key">
-      <Steps steps={GITHUB_KEY_STEPS} />
-      {busy && <WorkBar label="Testing the key with GitHub" />}
-      <FocusSection focusKey="SETUP-form-github-key" className="setup-fields">
-        <FieldRow focusKey="SETUP-field-github-key" className="setup-field">
-          <span>Key</span>
-          <input className="setup-input mono" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={saved ? 'Saved ••••' : 'ghp_…'} autoComplete="new-password" spellCheck={false} data-testid="setup-input-github-key" aria-label="GitHub key" />
-        </FieldRow>
-      </FocusSection>
-      <FocusSection focusKey="SETUP-actions-github-key" className="setup-actions" row>
-        <Focusable className="btn btn-pill btn-primary" testId="setup-save-github-key" disabled={busy || !key.trim()} onEnter={() => go(key.trim())}>
-          {busy ? 'Testing…' : 'Test and save'}
-        </Focusable>
-        {saved && (
-          <Focusable className="btn btn-pill" testId="setup-remove-github-key" disabled={busy} onEnter={() => go('')}>
-            Remove
-          </Focusable>
-        )}
-      </FocusSection>
-    </div>
-  );
-}
-
-const GITHUB_KEY_STEPS = [
-  'Accept the GitHub invite (email from GitHub) and sign in on github.com.',
-  'Settings › Developer settings › Personal access tokens › Tokens (classic) › Generate new token (classic).',
-  'Tick repo and read:packages, choose No expiration, then Generate token.',
-  'Copy the key (starts with ghp_), paste it here, then Test and save.',
-];
+const updateAvailable = (u?: Updates) => (u?.present && isNewer(u.latest, u.current) ? u.latest : undefined);
 const AWAY_SETUP = [
   'On the computer running evsiu Media, run: sudo /opt/evsiu/deploy/home/install.sh --tailscale',
   'Open the sign-in link it prints and log in to your own Tailscale account (free).',

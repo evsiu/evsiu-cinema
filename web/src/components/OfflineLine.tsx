@@ -10,8 +10,8 @@ export function OfflineLine({ serverOnly = false }: { /** Who's watching: only t
   const silent = useSilent();
   const nav = useNavigate();
   const { pathname } = useLocation();
-  // (the Downloads page says it itself, with what still plays)
-  if (pathname.startsWith('/downloads') || (!silent && (online || serverOnly))) return null;
+  // (the Downloads page says it itself, with what still plays; Software update restarts the server on purpose and says so)
+  if (pathname.startsWith('/downloads') || (online && pathname.startsWith('/settings/update')) || (!silent && (online || serverOnly))) return null;
   if (online || serverOnly)
     return (
       <div className="offline-line offline-line-say glass glass-dark" role="status" data-testid="server-silent">
