@@ -110,10 +110,13 @@ test('a TV joins the party: its own player follows, it controls the others, sees
   await expect(a.getByTestId('party-status')).toContainText('Party · 2', { timeout: 20_000 });
   await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'status' && c.text === 'Party · 2'), { timeout: 20_000 }).toBe(true);
 
-  // A pauses: the TV's player is told to pause
+  // A pauses: the TV's player is told to pause (this pause: a slow start can have held the TV for a moment before it)
+  await expect.poll(async () => (await video(a))?.paused, { timeout: 20_000 }).toBe(false);
   await showBar(a);
+  const pauses = async () => (await tvCommands(tv)).filter((c) => c.cmd === 'pause').length;
+  const before = await pauses();
   await a.getByTestId('vp-playpause').click();
-  await expect.poll(async () => (await tvCommands(tv)).some((c) => c.cmd === 'pause'), { timeout: 10_000 }).toBe(true);
+  await expect.poll(pauses, { timeout: 10_000 }).toBeGreaterThan(before);
 
   // the viewer on the TV jumps to 0:30 and presses play: A follows (the mock film is a minute long)
   await tvEvent(tv, { type: 'party', act: 'seek', positionSec: 30, playing: false });

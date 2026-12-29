@@ -1203,7 +1203,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         playNow(true);
       },
       pause: () => {
-        if (video.current?.paused) return;
+        // (standing still but about to play, once a jump has landed: that play is called off too, or the pause was lost here)
+        // (a film that has not started yet still has to: that is what brings it to the party's spot, where it is paused)
+        if (video.current?.paused) return void (started.current && (wantPlay.current = false));
         partyApplied.current = { kind: 'pause', at: Date.now() };
         pauseNow(true);
       },
@@ -3353,6 +3355,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setBuf(out);
     },
     play: (v) => {
+      // right after a pause, nobody's press: word of an earlier play that comes late, or Safari's engine starting the film again by itself
+      // (a pause while a jump lands; 28 Dec 2026). Taken for a press, it set a whole watch party playing again
+      if (!wantPlay.current && Date.now() - intent.current < 700) {
+        if (!v.paused) v.pause();
+        return;
+      }
       // back after a long pause (overnight): the transcode was reaped / the stream link may be stale — re-create the
       // session at this position before playing on, instead of failing a few seconds in
       // live timeshift: play on from where it was paused as long as that spot (or what we hold of it) still joins the window the relay

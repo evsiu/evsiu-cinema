@@ -747,7 +747,9 @@ export class PartyEngine {
     this.setRate(1);
     this.landing = null;
     this.last = { pos: Math.max(0, this.d.player.pos()), playing: playing ?? this.d.player.playing(), ts: this.relayNow(), title: this.d.player.title() };
-    void this.stateNow(true, playing, act).then((ok) => {
+    // (the spot of the press itself: by the time it is sealed, someone else's word may have moved this player)
+    const { pos, playing: was } = this.last;
+    void this.send(() => ({ k: 'state', playing: was, pos, title: this.d.player.title(), ctl: true, b: this.ctlS, act })).then((ok) => {
       if (!ok && !this.stopped) this.pending = { act, at: this.now() };
     });
   }
