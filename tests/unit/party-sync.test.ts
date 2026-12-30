@@ -500,6 +500,58 @@ describe('watch party sync across devices', () => {
     }
   }, 30_000);
 
+  // live, 30 Dec 2026 (update 104): what the host said about the old episode crossed the guest's "next episode" on the way. The guest took it
+  // for the party's word and went back, while the host went on: the two had swapped episodes
+  it.each([
+    ['the regular word of the one keeping time', 'tick'],
+    ['a pause', 'pause'],
+    ['a jump', 'seek'],
+    ['the "go" after a wait', 'go'],
+  ])('the next episode, crossed by %s about the old one: nobody goes back', async (_what, kind) => {
+    for (const [hostId, guestId] of [['0'.repeat(16), 'z'.repeat(16)], ['z'.repeat(16), '0'.repeat(16)]])
+      for (let early = -300; early <= 300; early += 20) {
+        const { w, people } = await world([{ ...DESKTOP, title: show(1, 1), me: hostId }, { ...IPAD, skew: 0, title: show(1, 1), me: guestId }, { ...DESKTOP, name: 'Third', host: false, title: show(1, 1) }]);
+        const [host, guest] = people;
+        await press(w, host, 'play');
+        await w.advance(PARTY.tickMs * 2 + 1000);
+        const opens = (m: Member, t: PartyTitle) => {
+          m.player.t = t;
+          m.player.seek(0);
+          m.player.play();
+          m.engine.localTitle();
+          m.engine.catchUp();
+        };
+        // (every page opens the episode it is sent to a moment later, like the real one)
+        const seen = new Map<Member, number>();
+        const follow = () => {
+          for (const m of people) {
+            const n = m.events.filter((e) => e.type === 'navigate') as { title: PartyTitle }[];
+            if (n.length > (seen.get(m) ?? 0)) {
+              seen.set(m, n.length);
+              const t = n.at(-1)!.title;
+              w.set(() => opens(m, t), 400);
+            }
+          }
+        };
+        const says = () => {
+          const e = host.engine as unknown as { stateNow: (ctl: boolean, playing?: boolean) => Promise<boolean> };
+          if (kind === 'tick') void e.stateNow(false);
+          else if (kind === 'go') void e.stateNow(true, true);
+          else if (kind === 'pause') (host.player.pause(), host.engine.localPause());
+          else (host.player.userSeek(300), host.engine.localSeek());
+        };
+        w.set(says, 300 + early);
+        w.set(() => opens(guest, show(1, 2)), 300);
+        for (let i = 0; i < 400; i++) {
+          await w.advance(50);
+          follow();
+        }
+        expect(people.map((m) => m.player.t.episode), `${kind} ${early} ms after, host ${hostId[0]}`).toEqual([2, 2, 2]);
+        expect(guest.events.filter((e) => e.type === 'navigate')).toHaveLength(0);
+        expect(people.map((m) => m.player.playing())).toEqual([true, true, true]);
+      }
+  }, 60_000);
+
   it('a time-keeper that says nothing any more: nobody is left at the wrong speed, and someone who plays takes over', async () => {
     const { w, people, spread } = await world([DESKTOP, { ...SAFARI_PHONE, skew: 0 }, { ...IPAD, skew: 0 }]);
     const [desk, phone, ipad] = people;
