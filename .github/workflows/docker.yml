@@ -87,7 +87,8 @@ jobs:
           for i in $(seq 60); do curl -fs http://127.0.0.1:18080/health && break; sleep 1; done
           time curl -fsS -F file=@jfk.wav -F language=en -F response_format=verbose_json http://127.0.0.1:18080/inference | tee out.json
           docker logs ears 2>&1 | tail -5; docker stats --no-stream ears; docker rm -f ears
-          grep -qi 'what you can do for your country' out.json
+          # (a line may be cut anywhere, so the words are compared without the cuts)
+          jq -r '.text' out.json | tr -s '[:space:]' ' ' | grep -qi 'ask what you can do for your country'
       # deploy/home/updater.sh verifies this signature (certificate = this workflow at refs/tags/vX.Y.Z) before it installs
       - uses: sigstore/cosign-installer@v3
         if: github.event_name != 'pull_request'
