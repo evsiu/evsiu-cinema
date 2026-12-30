@@ -127,6 +127,9 @@ export class PartyEngine {
   private heldForWait = false;
   /** what the party is on (the invite's title, then every episode it moves to) */
   private on: PartyTitle;
+  /** the episode the party moved away from last, who moved it, and the relay number of that word (Infinity: this device moved it and
+   *  has not heard its own word back yet) */
+  private left: { title: PartyTitle; by: string; s: number } | null = null;
   /** where the party was when it last said so (relay clock): a player that opens or gets ready later goes there */
   private last: { pos: number; playing: boolean; ts: number; title: PartyTitle } | null = null;
   /** this device has been in the party (a relay that is full now is a reconnection to wait for, not a refusal) */
@@ -288,6 +291,8 @@ export class PartyEngine {
         this.lastRelayS = 0;
         this.ctlS = 0;
         this.failures = 0;
+        // (nor does a word come back that was on its way when the connection broke)
+        if (this.left) this.left.s = 0;
         this.relayPeers = f.peers;
         // a (re)connection: everyone's relay ids are new; members are matched again when they next speak
         for (const m of this.members.values()) m.relayId = undefined;
@@ -534,6 +539,7 @@ export class PartyEngine {
     // (nor does the "go" after a wait, which nobody pressed: a pause made at the same moment stands)
     if (s.ctl && !s.act && s.b !== undefined && s.b < this.ctlS && sameTitle(this.d.player.title(), s.title)) return;
     if (s.ctl) this.ctlS = Math.max(this.ctlS, relayS);
+    if (this.outOfDate(from, s, isMe, relayS)) return;
     const mine = this.d.player.title();
     // a phone remote that has not heard of the episode the party is on: its button still counts, its spot and episode do not
     // (they took everyone back to the episode before)
@@ -552,7 +558,7 @@ export class PartyEngine {
       if (!isMe && fromCtl && sameShow(mine, s.title) && this.now() - this.lastEpisodeMove > PARTY.episodeEveryMs) {
         this.lastEpisodeMove = this.now();
         this.controller = from;
-        this.moved(s.title);
+        this.moved(s.title, from, relayS);
         this.last = { pos: s.pos, playing: s.playing, ts, title: s.title };
         // (this device's own next word, if it was keeping time, is not said any more: the others took it for the time-keeper's)
         this.scheduleTick();
@@ -575,7 +581,7 @@ export class PartyEngine {
       else return;
     }
     if (s.ctl) this.agreed = { playing: s.playing };
-    this.moved(s.title);
+    this.moved(s.title, from, relayS);
     if (s.ctl || !isMe) this.last = { pos: s.pos, playing: s.playing, ts, title: s.title };
     // (our own message too: if someone else's control came just before it in the relay's order, ours is the one that
     // stands, and this device has to come back to it)
@@ -632,10 +638,23 @@ export class PartyEngine {
   }
   /** the party is on this episode now: of the same show only (or the first word of which episode it is, when the party was
    *  started before its title's details were in) */
-  private moved(t: PartyTitle) {
+  private moved(t: PartyTitle, by: string, relayS: number) {
     if (sameTitle(this.on, t) || !(sameShow(this.on, t) || (this.on.kind !== t.kind && t.kind === 'show' && this.on.id === t.id))) return;
+    if (sameShow(this.on, t)) this.left = { title: this.on, by, s: relayS };
     this.on = t;
     this.emit({ type: 'title', title: t });
+  }
+  /** a word about another episode, said before its sender knew the party had moved on: the two crossed on the way. Followed, it took
+   *  the one who had just picked the next episode back to the old one, while everyone else went on (29 Dec 2026, live) */
+  private outOfDate(from: string, s: Extract<PartyMsg, { k: 'state' }>, isMe: boolean, relayS: number): boolean {
+    const l = this.left;
+    if (!l) return false;
+    if (isMe && s.ctl && l.s === Infinity && sameTitle(s.title, this.on)) l.s = relayS;
+    // (the one who moved it may go back again, and a phone remote's button counts whatever episode it is on: see onState)
+    if (from === l.by || this.members.get(from)?.remote || !sameShow(this.on, s.title) || sameTitle(this.on, s.title)) return false;
+    // whatever comes before this device's own word comes before it for everyone: its own stands
+    if (l.s === Infinity) return true;
+    return sameTitle(l.title, s.title) && s.b !== undefined && s.b < l.s;
   }
   /** a play or pause seen on this player is news for the party: not when the party is already there. A film that starts by
    *  itself once it has loaded (someone joining late, a new stream after a long pause or a quality change) is only catching
@@ -767,7 +786,9 @@ export class PartyEngine {
   }
   private stateNow(ctl: boolean, playing = this.d.player.playing() || this.heldForWait, act?: 'play' | 'pause' | 'seek'): Promise<boolean> {
     // (only the one keeping time says where the party is: it may have changed hands since this was asked for)
-    return this.send(() => (!ctl && this.controller !== this.d.me ? null : { k: 'state', playing, pos: Math.max(0, this.d.player.pos()), title: this.d.player.title(), ctl, b: this.ctlS, ...(act ? { act } : {}) }));
+    // (nor does a player still on the episode the party has just left: its page is on the way to the next one)
+    const old = () => !this.d.remote && sameShow(this.on, this.d.player.title()) && !sameTitle(this.on, this.d.player.title());
+    return this.send(() => ((!ctl && this.controller !== this.d.me) || old() ? null : { k: 'state', playing, pos: Math.max(0, this.d.player.pos()), title: this.d.player.title(), ctl, b: this.ctlS, ...(act ? { act } : {}) }));
   }
 
   /** this device's player started or stopped by itself: the controller states it at once (and keeps ticking). Holding for
@@ -824,11 +845,13 @@ export class PartyEngine {
     const t = this.d.player.title();
     this.members.get(this.d.me)!.title = t;
     if (this.d.player.follow || sameTitle(this.on, t)) return;
-    if (!sameShow(this.on, t)) return this.moved(t);
-    this.moved(t);
+    if (!sameShow(this.on, t)) return this.moved(t, this.d.me, 0);
+    this.moved(t, this.d.me, Infinity);
     this.last = { pos: Math.max(0, this.d.player.pos()), playing: true, ts: this.relayNow(), title: t };
     // (playing: it is about to; "paused" would hold the others on their first frame)
-    void this.stateNow(true, true);
+    void this.stateNow(true, true).then((ok) => {
+      if (!ok && this.left?.s === Infinity) this.left.s = 0;
+    });
   }
   async chat(text: string): Promise<'sent' | 'slow' | 'empty' | 'offline'> {
     const t = text.replace(/\s+/g, ' ').trim().slice(0, PARTY.chatMax);
