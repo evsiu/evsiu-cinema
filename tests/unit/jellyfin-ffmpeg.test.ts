@@ -68,3 +68,31 @@ describe('jellyfin ffmpeg wrapper: the sound it converts', () => {
     expect(run(a, { EVSIU_FF_OFF: '1' })).toEqual(a);
   });
 });
+
+describe('jellyfin ffmpeg wrapper: HDR on a card without OpenCL', () => {
+  // what Jellyfin ran for Harry Potter S1 E1 on an AMD card (29 Dec 2026)
+  const VF = 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,scale_vaapi=w=1920:h=872:extra_hw_frames=24,hwdownload,format=p010le,hwupload=derive_device=opencl,tonemap_opencl=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0,hwdownload,format=nv12,hwupload_vaapi';
+  const hdr = ['-init_hw_device', 'opencl=ocl:0.0', '-filter_hw_device', 'ocl', '-hwaccel', 'vaapi', '-hwaccel_output_format', 'vaapi', '-i', 'file:/m/a b.mkv', '-codec:v:0', 'hevc_vaapi', '-vf', VF, '-codec:a:0', 'copy', '-f', 'hls', '-y', '/t/x.m3u8'];
+  const card = (o: { opencl: boolean; tonemapx: boolean }) => {
+    const f = join(dir, `card-${o.opencl}-${o.tonemapx}`);
+    writeFileSync(f, `#!/bin/sh\ncase "$*" in\n*"-init_hw_device opencl"*"-f null"*) exit ${o.opencl ? 0 : 237} ;;\n*tonemapx*"-f null"*) exit ${o.tonemapx ? 0 : 8} ;;\nesac\nfor a in "$@"; do printf "%s\\n" "$a"; done\n`);
+    chmodSync(f, 0o755);
+    return { EVSIU_FF_REAL: f, EVSIU_FF_OCLFILE: `${f}.ok` };
+  };
+  it('the colours are done on the processor, everything else stays on the card', () => {
+    const out = run(hdr, card({ opencl: false, tonemapx: true }));
+    expect(out.join(' ')).not.toMatch(/opencl|ocl/);
+    expect(after(out, '-init_hw_device')).toBe('vaapi=evsiuva');
+    expect(after(out, '-filter_hw_device')).toBe('evsiuva');
+    expect(after(out, '-vf')).toBe('setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,scale_vaapi=w=1920:h=872:extra_hw_frames=24,hwdownload,format=p010le,tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=nv12,hwupload_vaapi');
+    expect(out).toContain('file:/m/a b.mkv');
+    expect(out).toHaveLength(hdr.length);
+  });
+  it('a card with OpenCL, an ffmpeg without the other filter, and the off switch: as Jellyfin asked', () => {
+    const good = card({ opencl: true, tonemapx: true });
+    expect(run(hdr, good)).toEqual(hdr);
+    expect(run(hdr, good)).toEqual(hdr);
+    expect(run(hdr, card({ opencl: false, tonemapx: false }))).toEqual(hdr);
+    expect(run(hdr, { ...card({ opencl: false, tonemapx: true }), EVSIU_FF_TONEMAP: '0' })).toEqual(hdr);
+  });
+});
