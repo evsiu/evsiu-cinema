@@ -147,6 +147,8 @@ const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows, vttOf, windowCues, type Cue } from './playback/subwindow';
+import { SPEECH_BIN, SPEECH_MODEL, SpeechSubs } from './playback/speechsubs';
+import { SOUND_INDEX } from '../../shared/subs/online';
 import { parseSubtitleText, TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
 import { traced } from './trace';
@@ -349,6 +351,16 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         },
         log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`),
       });
+    }
+    // subtitles made from the sound for a title nobody has any for (playback/speechsubs.ts); the model is fetched once, a while after the start
+    if ((process.env.SUB_SPEECH ?? '').toLowerCase() !== 'off' && process.env.NODE_ENV !== 'test' && existsSync(SPEECH_BIN)) {
+      const speech = new SpeechSubs({ dir: join(cfg.cacheDir, 'speech'), bin: SPEECH_BIN, model: SPEECH_MODEL, needFree: 1.5e9, ...(process.env.SUB_SPEECH_THREADS ? { threads: envNum(process.env, 'SUB_SPEECH_THREADS', 4) } : {}), log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`) });
+      cat.speech = speech;
+      const get = () => void speech.prepare().catch((e: Error) => app.log.warn(`[subtitles] speech model: ${e.message}`));
+      setTimeout(get, 120_000).unref();
+      const speechTick = setInterval(get, 3_600_000);
+      speechTick.unref();
+      app.addHook('onClose', async () => { clearInterval(speechTick); speech.close(); });
     }
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
@@ -2251,6 +2263,25 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     void p.then((c) => c === null && onlineFiles.delete(path));
     return p;
   };
+  /** window `win` in the language being heard: from the subtitle sites when they have it (waited for once a play, a few seconds), else from the
+   *  sound, which is listened to meanwhile. The first lines made from the sound say so, on every device. null: not there yet */
+  const heardCues = async (pt: PlayToken, win: number, ms: number): Promise<{ cues: Cue[] } | null> => {
+    const { file, spec, code, lang } = pt.sound!;
+    const sr = catalog?.subRequests;
+    const listening = catalog?.speech?.window(file, spec, lang, win, ms) ?? Promise.resolve(null);
+    if (sr?.enabled) {
+      if (sr.status(pt.itemId, code).status !== 'ready') await catalog!.requestSubtitle(pt.itemId, code).catch((e: Error) => app.log.warn({ lang: code, why: e.message }, 'subtitle search not started'));
+      if (!pt.soundWaited) await sr.settled(pt.itemId, code, 8000);
+      pt.soundWaited = true;
+      const path = sr.pathOf(pt.itemId, code);
+      const found = path ? await onlineCues(path) : null;
+      if (found) return { cues: windowCues(found, win) };
+    }
+    const cues = await listening;
+    if (!cues?.length || pt.soundSaid) return cues && { cues };
+    pt.soundSaid = true;
+    return { cues: cues.map((c, i) => (i ? c : { ...c, text: `${c.text}\n(made from the sound, may be wrong)` })) };
+  };
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   // a Play's picked language starts at its position with the Play (audiohls.ts prestart); the player's own requests then join that job
@@ -2389,7 +2420,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         : null;
       const fileSrc: CueSource | null = tr.path ? { kind: 'file', path: tr.path } : null;
       // windows: read at the playback position (an embedded track) or cut from the whole file; a whole track (native players): the file or Jellyfin's track
-      const src: CueSource | null = tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
+      const src: CueSource | null = tr.from === SOUND_INDEX ? (pt.sound ? { kind: 'window', read: async (w) => { const h = await heardCues(pt, w, 18_000); return h && vttOf(h.cues); } } : null) : tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
       const wholeSrc = fileSrc ?? urlSrc;
       if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
       const win = tw[2] === undefined ? null : Number(tw[2]);
@@ -2409,6 +2440,13 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     const fw = /^evsiu\/f\/([a-z]{2})\/(\d+)\.vtt$/.exec(rest);
     if (fw) {
       const lang = fw[1]!;
+      if (pt.sound?.code === lang) {
+        catalog.streamActive(s, pt.playSessionId);
+        const h = await heardCues(pt, Number(fw[2]), 18_000);
+        if (h) return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vttOf(h.cues));
+        if (!catalog.speech?.usable && catalog.subRequests?.status(pt.itemId, lang).status !== 'working') return reply.code(404).send({ error: 'No subtitle site has these', code: 'subs_none' });
+        return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+      }
       const sr = catalog.subRequests;
       if (!sr?.enabled) return reply.code(404).send({ error: 'No such subtitle track' });
       catalog.streamActive(s, pt.playSessionId);

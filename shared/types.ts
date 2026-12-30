@@ -1100,6 +1100,8 @@ export interface Track {
   translated?: { from: number };
   /** subtitles only: not in the copy; looked for on the subtitle sites while the title plays (shared/subs/online.ts) */
   online?: boolean;
+  /** made from the film's sound when no subtitle site has any (shared/subs/speech.ts) */
+  sound?: boolean;
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
    *  Kept in the list so native players can still map indexes to the file's embedded tracks; menus leave it out. */
   dup?: boolean;

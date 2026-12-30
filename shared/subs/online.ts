@@ -21,6 +21,13 @@ export function onlineLanguages(subs: Track[], want: (string | undefined)[]): st
   return [...new Set(codes)].filter((l) => !hasOwnSubtitles(subs, l) && !subs.some((t) => t.translated && lang3(t.language) === lang3(l)));
 }
 
+/** the language being heard, on a server that can listen (speech.ts): looked for on the subtitle sites, and made from the sound when nobody
+ *  has it. It is also what the other languages are translated from when the copy has no text to translate */
+export const SOUND_INDEX = 970_000;
+export function soundTrack(lang: string, cues: string): Track {
+  return { index: SOUND_INDEX, label: `${variantLabel(lang) ?? langName(lang)} · Automatic`, language: lang, format: 'vtt', cues, online: true, sound: true };
+}
+
 export function onlineTrack(lang: string, i: number, cues: string): Track {
   return { index: ONLINE_BASE + i, label: `${variantLabel(lang) ?? langName(lang)} · Found online`, language: lang, format: 'vtt', cues, online: true };
 }

@@ -65,10 +65,29 @@ jobs:
           build-args: |
             BUILD_SHA=${{ github.sha }}
           push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # subtitles made from the sound: the image's own listener, the real model and a recording everybody knows
+      - name: The image hears a real recording
+        if: github.event_name == 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          img="$(echo "$TAGS" | head -1)"
+          src=server/src/playback/speechsubs.ts
+          url="$(grep -o "https://huggingface.co/[^']*" "$src" | head -1)"
+          sum="$(grep -oE "sha256: '[0-9a-f]{64}'" "$src" | head -1 | cut -d"'" -f2)"
+          mkdir -p /tmp/speech && cd /tmp/speech
+          curl -fsSL --retry 3 -o model.bin "$url" && echo "$sum  model.bin" | sha256sum -c -
+          curl -fsSL --retry 3 "$(grep -o 'https://files.pythonhosted.org[^ ]*' "$GITHUB_WORKSPACE/Dockerfile")" | tar xz --strip-components 3 --wildcards '*/whisper.cpp/samples/jfk.wav'
+          docker run -d --name ears -p 18080:18080 -v /tmp/speech:/m:ro --entrypoint nice "$img" -n 19 /usr/local/lib/whisper/whisper-server -m /m/model.bin --host 0.0.0.0 --port 18080 -t 4 -nlp -sow -ml 84 -ng
+          for i in $(seq 60); do curl -fs http://127.0.0.1:18080/health && break; sleep 1; done
+          time curl -fsS -F file=@jfk.wav -F language=en -F response_format=verbose_json http://127.0.0.1:18080/inference | tee out.json
+          docker logs ears 2>&1 | tail -5; docker stats --no-stream ears; docker rm -f ears
+          grep -qi 'what you can do for your country' out.json
       # deploy/home/updater.sh verifies this signature (certificate = this workflow at refs/tags/vX.Y.Z) before it installs
       - uses: sigstore/cosign-installer@v3
         if: github.event_name != 'pull_request'

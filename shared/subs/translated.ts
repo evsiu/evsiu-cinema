@@ -32,8 +32,10 @@ function hasReal(real: Track[], code: string): boolean {
 
 /** the real track to translate from: a full text track the server can read, English first (translates best), then the original language */
 export function translationSource(subs: Track[], original?: string): Track | undefined {
-  const ok = subs.filter((t) => !t.dup && !t.translated && t.format === 'vtt' && (t.cues || t.url) && !partial(t) && !/\b(sdh|cc)\b/i.test(t.label));
-  const okAny = ok.length ? ok : subs.filter((t) => !t.dup && !t.translated && t.format === 'vtt' && (t.cues || t.url) && !partial(t));
+  const ok = subs.filter((t) => !t.dup && !t.translated && !t.sound && t.format === 'vtt' && (t.cues || t.url) && !partial(t) && !/\b(sdh|cc)\b/i.test(t.label));
+  const okAny = ok.length ? ok : subs.filter((t) => !t.dup && !t.translated && !t.sound && t.format === 'vtt' && (t.cues || t.url) && !partial(t));
+  // nothing to read at all, or only pictures: what is heard
+  if (!okAny.length) return subs.find((t) => t.sound);
   return okAny.find((t) => lang3(t.language) === 'eng') ?? (original ? okAny.find((t) => lang3(t.language) === lang3(original)) : undefined) ?? okAny[0];
 }
 

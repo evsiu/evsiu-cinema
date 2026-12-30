@@ -56,8 +56,10 @@ import type { ClientClass } from '../../../shared/quality/caps';
 import { planRenditions } from '../playback/renditionplan';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
 import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
-import { plannedTranslations } from '../../../shared/subs/translated';
-import { hasOwnSubtitles, onlineLanguages, onlineTrack } from '../../../shared/subs/online';
+import { plannedTranslations, translationSource } from '../../../shared/subs/translated';
+import { hasOwnSubtitles, onlineLanguages, onlineTrack, soundTrack } from '../../../shared/subs/online';
+import { speechLang } from '../../../shared/subs/speech';
+import type { SpeechSubs } from '../playback/speechsubs';
 import { translationOn } from '../playback/subtranslate';
 import { baseTitleId, CUT_IDS, cutLabel, cutOfRelease, parseCutId, THEATRICAL, type CutId } from '../../../shared/cuts';
 import type { HedgeQuery } from '../pipeline/hedged-search';
@@ -185,6 +187,11 @@ export interface PlayToken {
   /** translated subtitles (playback/subtranslate.ts): the real track they're made from (its window spec inside the file, its external
    *  file, or its full Jellyfin URL), its language, and each translated track's target language */
   trans?: { from: number; fromLang?: string; spec?: string; path?: string; url?: string; lang: Record<number, string> };
+  /** subtitles made from the sound (playback/speechsubs.ts): the file, the sound track being heard, its language and the model's name for it */
+  sound?: { file: string; spec: string; code: string; lang: string };
+  /** this play was told once that its lines are made from the sound; the subtitle sites were waited for once; memory only */
+  soundSaid?: boolean;
+  soundWaited?: boolean;
 }
 
 export interface MultiAudio {
@@ -209,12 +216,12 @@ type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCa
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'trans'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; trans?: PlayToken['trans']; live?: LivePart } {
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'trans' | 'sound'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; trans?: PlayToken['trans']; sound?: PlayToken['sound']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
     ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.trans ? { trans: t.trans } : {}), ...(live ? { live } : {}) };
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.trans ? { trans: t.trans } : {}), ...(t.sound ? { sound: t.sound } : {}), ...(live ? { live } : {}) };
 }
 
 /** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
@@ -224,7 +231,7 @@ export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayTo
   return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
 }
 
-export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs' | 'trans'> & LivePart {
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs' | 'trans' | 'sound'> & LivePart {
   if (!extra) return {};
   try {
     const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
@@ -241,7 +248,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.trans && typeof x.trans.lang === 'object' ? { trans: x.trans } : {}), ...live };
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.trans && typeof x.trans.lang === 'object' ? { trans: x.trans } : {}), ...(x.sound && typeof x.sound.file === 'string' && /^a:\d+$/.test(x.sound.spec) ? { sound: x.sound } : {}), ...live };
   } catch {
     return {};
   }
@@ -777,6 +784,8 @@ export class LiveCatalog {
   cuts?: Cuts;
   /** subtitles in any language from the title menu (pipeline/subrequests.ts: Bazarr); undefined without BAZARR_URL / BAZARR_API_KEY */
   subRequests?: SubtitleRequests;
+  /** subtitles made from the sound; null: this server can't, or it is switched off */
+  speech: SpeechSubs | null = null;
   /** AltMount's own queue (position + percentage for the Preparing screen; direct clean-up on Cancel). Unset without ALTMOUNT_URL / ALTMOUNT_API_KEY or with ALTMOUNT_QUEUE=off */
   altQueue?: AltMountQueue;
   private resumePinner: ResumePinner | null = null;
@@ -4606,6 +4615,23 @@ export class LiveCatalog {
       }
       else for (const t of tracks.subs) delete t.cues;
     }
+    // Nothing here to read (no text subtitles; pictures at most): what is heard, as subtitles (playback/speechsubs.ts). The subtitle sites
+    // are asked first; the other languages below are translated from it.
+    if (!isLive && !preview && !o.extra && !o.download && this.speech?.usable && src.Path && !translationSource(tracks.subs)) {
+      const own = streams.filter((x) => x.Type === 'Audio' && !x.IsExternal);
+      const st = own.find((x) => x.Index === (audioIndex ?? audioChoice?.index)) ?? own.find((x) => x.IsDefault) ?? own[0];
+      const tag = st?.Language && lang3(st.Language) !== 'und' ? st.Language : undefined;
+      const code = lang2((tag ?? original ?? '').toLowerCase()).split('-')[0]!;
+      const spec = typeof st?.Index === 'number' ? fileAudioSpec(streams, st.Index) : undefined;
+      // (a track that doesn't say its language: the model listens for itself)
+      const model = speechLang(tag);
+      const ptok = this.playTokens.get(token);
+      if (ptok && spec && model && /^[a-z]{2}$/.test(code) && (await readableSoon(src.Path))) {
+        ptok.sound = { file: src.Path, spec, code, lang: model };
+        this.playTokens.persist(token, playExtraOf(ptok));
+        tracks.subs.push(soundTrack(code, `${streamBase}/evsiu/f/${code}`));
+      }
+    }
     // Subtitles in any language (server/src/playback/subtranslate.ts): every app language the title has no real track in gets a
     // "Translated" track, made window by window from its best real text track (English first). SUB_TRANSLATE=off: none.
     if (!isLive && !preview && !o.extra && translationOn(process.env)) {
@@ -4624,7 +4650,7 @@ export class LiveCatalog {
         };
         for (const t of plan.tracks) {
           t.cues = `${streamBase}/evsiu/t/${t.index}`;
-          t.url = `${streamBase}/evsiu/t/${t.index}.vtt`;
+          if (!plan.source.sound) t.url = `${streamBase}/evsiu/t/${t.index}.vtt`;
         }
         tracks.subs.push(...plan.tracks);
         this.playTokens.persist(token, playExtraOf(ptok));
@@ -4635,7 +4661,7 @@ export class LiveCatalog {
     if (!isLive && !preview && !o.extra && !o.download && !untracked && this.subRequests?.enabled) {
       const yours = typeof o.subtitleLang === 'string' && langCode(o.subtitleLang) ? o.subtitleLang : this.viewerLangs(s.userId)[0]!;
       const mine = lang2(yours.toLowerCase()).split('-')[0]!;
-      const offer = onlineLanguages(tracks.subs, [mine]).filter((l) => !this.subRequests!.gaveUp(itemId, l));
+      const offer = onlineLanguages(tracks.subs, [mine]).filter((l) => !tracks.subs.some((t) => t.sound && t.language === l)).filter((l) => !this.subRequests!.gaveUp(itemId, l));
       offer.forEach((l, i) => tracks.subs.push(onlineTrack(l, i, `${streamBase}/evsiu/f/${l}`)));
       const heardLang = streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index))?.Language ?? original ?? undefined;
       // (a language the viewer hears and reads anyway is only looked for when nothing at all is there for it)
