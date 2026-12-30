@@ -13,7 +13,7 @@ import { API, GUEST_HEADER, SESSION_HEADER, VIEWER_LANG_HEADER, type LoginRespon
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
-  type TitleDetail, type TitleKind, type TitleSummary, type TitleVideo,
+  type TitleDetail, type TitleKind, type TitleSpecials, type TitleSummary, type TitleVideo,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
 
@@ -449,6 +449,9 @@ export class LiveSource implements CinemaSource {
   }
   titleVideos(id: string): Promise<TitleVideo[]> {
     return this.call(API.showVideos(id));
+  }
+  titleSpecials(id: string, find?: boolean): Promise<TitleSpecials> {
+    return this.call(API.specials(id, find));
   }
   findCuts(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>> {
     return this.call(API.cuts(id));

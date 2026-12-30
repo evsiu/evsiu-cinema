@@ -254,6 +254,12 @@ export interface Season {
   availability: Availability;
 }
 
+/** a show's specials (deleted scenes, webisodes ...): only those that can be played. `pending`: nobody has looked for the rest yet */
+export interface TitleSpecials {
+  season?: Season;
+  pending?: boolean;
+}
+
 /** TMDB facts for the title page (shared/facts.ts) */
 export interface TitleFacts {
   status?: string;
@@ -326,6 +332,10 @@ export interface TitleDetail extends TitleSummary {
   videos?: TitleVideo[];
   /** a show whose seasons' own videos are not read yet: GET /api/title/show/:id/videos has the whole list */
   videosPending?: boolean;
+  /** the show has specials: they are asked for after the page is drawn (titleSpecials) */
+  specialsPending?: boolean;
+  /** season 0, kept apart from `seasons`: never the next episode, never part of "the whole show" */
+  specials?: Season;
   tagline?: string;
   cast: Credit[];
   crew: Credit[];
@@ -1443,6 +1453,8 @@ export interface CinemaSource {
   findCuts?(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>>;
   /** a show's page that came with `videosPending`: its videos with every season's */
   titleVideos?(id: string): Promise<TitleVideo[]>;
+  /** a show's specials that can be played; `find`: look for copies of the rest first */
+  titleSpecials?(id: string, find?: boolean): Promise<TitleSpecials>;
   /** "..." menu > a language the copy doesn't have: get its audio from another copy, lined up with ours (POST /api/audio-request/:id) */
   requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/audio-request/:id?lang=) */

@@ -414,9 +414,10 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     return it ? withUd(it, req.query.userId) : reply.code(404).send();
   });
   jf.get('/Shows/:id/Seasons', async () => J.seasons);
-  jf.get('/Shows/:id/Episodes', async (req) => {
+  jf.get<{ Params: { id: string } }>('/Shows/:id/Episodes', async (req) => {
     const start = new URL(req.url, 'http://x').searchParams.get('startItemId');
-    const eps = start ? J.episodes.slice(J.episodes.findIndex((e) => e.Id === start)) : J.episodes;
+    const list = [...J.episodes, ...(opts.extraJellyfinItems ?? []).filter((i) => i.Type === 'Episode' && i.SeriesId === req.params.id && i.ParentIndexNumber === 0)];
+    const eps = start ? list.slice(list.findIndex((e) => e.Id === start)) : list;
     return { Items: eps, TotalRecordCount: eps.length, StartIndex: 0 };
   });
   jf.post<{ Params: { id: string } }>('/Items/:id/PlaybackInfo', async (req) => {

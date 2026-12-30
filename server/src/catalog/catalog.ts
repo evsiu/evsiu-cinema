@@ -42,7 +42,7 @@ import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, 
 import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   Availability, BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TitleCut, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleExtra, TitleVideo, TrailerRef,
+  SportsEvent, TitleCut, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleExtra, TitleSpecials, TitleVideo, TrailerRef,
 } from '../../../shared/types';
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
@@ -61,6 +61,8 @@ import { translationOn } from '../playback/subtranslate';
 import { baseTitleId, CUT_IDS, cutLabel, cutOfRelease, parseCutId, THEATRICAL, type CutId } from '../../../shared/cuts';
 import type { HedgeQuery } from '../pipeline/hedged-search';
 import type { CutFilm, Cuts } from '../pipeline/cuts';
+import { matchSpecials, specialName, type LibrarySpecial, type Specials } from '../pipeline/specials';
+import { isOut } from '../../../shared/release';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import { lacksLanguage } from '../../../shared/other-copy';
 import type { SubReqState, SubTarget, SubtitleRequests } from '../pipeline/subrequests';
@@ -1852,6 +1854,7 @@ export class LiveCatalog {
     let facts: TitleFacts | undefined;
     let videos: TitleVideo[] | undefined;
     let videosPending = false;
+    let specialsPending = false;
     // My List ✓ for a title on the watchlist (Jellyfin's favourite flag only knows titles on the NAS): read alongside the detail
     const wlKeysP = withTimeout(this.watchlistKeys(s).catch(() => null), 2000, null);
     if (pid.src === 'tmdb') {
@@ -1921,6 +1924,7 @@ export class LiveCatalog {
         const more = this.seasonVideosKnown(pid.tmdbId, (d.seasons ?? []).map((x) => x.seasonNumber), tl);
         if (more) videos = withSeasonVideos(videos, more, trailerFromDetail?.key);
         else videosPending = true;
+        specialsPending = hasSpecials(d.seasons);
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
         base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? null), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -2024,6 +2028,8 @@ export class LiveCatalog {
         this.jf.userCached(s.userId, `episodes:${sid}`, () => this.jf.episodes(s.token, s.userId, sid)),
         this.jfNextOf(s, sid),
       ]);
+      // the library's own specials; those TMDB lists for a page opened by its library id, when its details are at hand
+      specialsPending ||= jfSeasons.some((x) => x.IndexNumber === 0);
       seasons = jfSeasons
         .filter((x) => (x.IndexNumber ?? 0) > 0)
         .map((x) => ({ number: x.IndexNumber ?? 0, name: x.Name ?? `Season ${x.IndexNumber}`, availability: { state: 'ready' as const }, episodes: eps.filter((e) => e.SeasonId === x.Id).map((e) => episodeFrom(e, base.id)) }));
@@ -2035,6 +2041,7 @@ export class LiveCatalog {
       const gone = await epStatesP;
       if (gone) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => (gone.get(`${e.season}:${e.number}`)?.state === 'get' ? { ...e, availability: { state: 'ondemand' as const } } : e)) }));
       if (showTmdb && this.episodes.enabled) seasons = await withTimeout(this.withMissingEpisodes(s, showTmdb, base.id, seasons, await epStatesP), this.speed.titleEpisodesBudgetMs, this.inTmdbOrder(showTmdb, seasons), () => console.warn(`[title] episode list for tmdb ${showTmdb} not ready in ${this.speed.titleEpisodesBudgetMs} ms: showing only the episodes on the NAS`));
+      if (!specialsPending && showTmdb && pid.src === 'jf' && this.episodes.enabled) specialsPending = hasSpecials((await withTimeout(this.tvDetails(s, showTmdb), 50, null))?.seasons);
     } else if (seasons) {
       const st = await epStatesP;
       if (st) seasons = seasons.map((q) => ({ ...q, episodes: q.episodes.map((e) => {
@@ -2095,6 +2102,7 @@ export class LiveCatalog {
       ...(facts ? { facts } : {}),
       ...(videos?.length ? { videos } : {}),
       ...(videosPending ? { videosPending } : {}),
+      ...(specialsPending ? { specialsPending } : {}),
       tagline,
       collection,
       cast,
@@ -2139,6 +2147,78 @@ export class LiveCatalog {
     const d = await this.cs.tv(pid.tmdbId, s.seerrUserId);
     const lists = await this.seasonVideos(pid.tmdbId, (d.seasons ?? []).map((x) => x.seasonNumber), this.trailerLang(s, 'tv', pid.tmdbId, [id]));
     return withSeasonVideos(t.videos ?? [], lists, t.trailer?.key);
+  }
+
+  // ---------- specials (pipeline/specials.ts) ----------
+
+  specials?: Specials;
+
+  /** Sonarr's numbers for an episode the app names in TMDB's. Only a special's are turned here: the others are found from their place (placeFor) */
+  private sonarrPair(tmdbId: number, p: EpPair): EpPair {
+    return p.season < 1 ? this.order.toLibrary(tmdbId, p) : { season: p.season, episode: p.episode };
+  }
+
+  /**
+   * The show's specials that can be played: in the library, on their way, or found by a search. Never part of `seasons`, so they are not the next
+   * episode, not counted as a season, and "mark the whole show" / "download all" leave them alone. `find`: look for copies too (one indexer search,
+   * remembered); without it the answer says whether that is worth asking.
+   */
+  async showSpecials(s: Session, id: string, find = false): Promise<TitleSpecials> {
+    // (the page itself refuses a profile that may not see the show)
+    const t = await this.title(s, 'show', id);
+    const pid = parseTitleId(id);
+    const itemId = t.jellyfinId ?? (pid?.src === 'jf' ? pid.itemId : undefined);
+    const tmdb = pid?.src === 'tmdb' ? pid.tmdbId : t.tmdbId;
+    const [states, d] = await Promise.all([tmdb ? this.episodeStates(s, tmdb) : null, tmdb && this.cs ? this.tvDetails(s, tmdb) : null]);
+    const eps = itemId ? (await this.jf.userCached(s.userId, `episodes:${itemId}`, () => this.jf.episodes(s.token, s.userId, itemId))).filter((e) => e.ParentIndexNumber === 0 && e.IndexNumber) : [];
+    // one Sonarr says has no file any more is a ghost: it is not in the library
+    const mine = eps.map((e) => episodeFrom(e, t.id)).filter((e) => e.availability.state === 'ready' && states?.get(`0:${e.number}`)?.state !== 'get');
+    const keys = [...new Set([...(tmdb ? [`ep:tmdb:${tmdb}`] : []), ...(d?.externalIds?.tvdbId ? [`ep:tvdb:${d.externalIds.tvdbId}`] : [])])];
+    const placed = (list: Episode[]) => this.withLedgerPlaces(s, keys, [{ number: 0, name: '', availability: { state: 'ready' }, episodes: list }], eps)[0]!.episodes;
+    const season = (list: Episode[]): Season | undefined => list.length ? {
+      number: 0, name: 'Specials', episodes: [...list].sort((a, b) => a.number - b.number),
+      availability: { state: list.every((e) => e.availability.state === 'ready') ? 'ready' : list.some((e) => e.availability.state === 'ready') ? 'partial' : 'ondemand' },
+    } : undefined;
+    const listed = tmdb && this.episodes.enabled && hasSpecials(d?.seasons) ? (await this.seasonOf(s, tmdb, 0))?.episodes ?? [] : [];
+    if (!tmdb || !d || !listed.length) return { season: season(placed(mine)) };
+
+    const names = [d.name, d.originalName].filter((x): x is string => !!x);
+    const tvdbId = d.externalIds?.tvdbId;
+    let pending = !!tvdbId && !!this.specials?.pending(tmdb, listed.length);
+    if (find && pending) {
+      await withTimeout(this.specials!.look({ tmdbId: tmdb, tvdbId: tvdbId!, names, listed: listed.length }), 20_000, undefined);
+      pending = false;
+    }
+    const found = this.specials?.found(tmdb) ?? [];
+    const rows = [...new Set([...(states ?? [])].flatMap(([k, v]) => (v.ep && k.startsWith('0:') ? [v.ep] : [])))];
+    const library: LibrarySpecial[] = [...rows.map((e) => ({ number: e.episodeNumber, name: e.title, airDate: e.airDate })), ...mine.map((e) => ({ number: e.number, name: e.title, airDate: e.airDate })), ...found];
+    const pairs = matchSpecials(listed.map((e) => ({ number: e.episodeNumber, name: e.name, airDate: e.airDate })), library);
+    this.order.learn(tmdb, [...pairs].map(([a, b]) => ({ tmdb: { season: 0, episode: a }, library: { season: 0, episode: b } })));
+
+    const back = new Map([...pairs].map(([a, b]) => [b, a]));
+    const inLibrary = new Set(mine.map((e) => e.number));
+    const copies = new Set(found.map((f) => f.number));
+    const numbers = new Set(listed.map((e) => e.episodeNumber));
+    // ("wanted" in Sonarr is no proof of a copy)
+    const canGet = (n: number) => !inLibrary.has(n) && (copies.has(n) || states?.get(`0:${n}`)?.state === 'importing');
+    const more: Episode[] = [];
+    for (const e of listed) {
+      const n = pairs.get(e.episodeNumber);
+      if (n === undefined || !canGet(n)) continue;
+      more.push({
+        id: `tmdbep-${tmdb}-0-${e.episodeNumber}`, showId: t.id, season: 0, number: n, title: e.name, overview: e.overview ?? '', runtimeMin: 0,
+        still: tmdbImg('w500', e.stillPath) ?? { kind: 'proc', seed: `${t.id}-${e.id}`, label: e.name, variant: 'still' }, availability: episodeAvailability(states?.get(`0:${n}`)?.state, { state: 'ondemand' }), airDate: e.airDate ?? undefined,
+      });
+    }
+    // one only the library's list has, under a number TMDB does not use for another
+    for (const e of rows) {
+      const n = e.episodeNumber;
+      if (back.has(n) || numbers.has(n) || !canGet(n) || !specialName(e.title)) continue;
+      more.push({ id: `tmdbep-${tmdb}-0-${n}`, showId: t.id, season: 0, number: n, title: e.title!, overview: '', runtimeMin: 0, still: { kind: 'proc', seed: `${t.id}-0-${n}`, label: e.title!, variant: 'still' }, availability: episodeAvailability(states?.get(`0:${n}`)?.state, { state: 'ondemand' }), airDate: e.airDate ?? undefined });
+    }
+    // places are kept under the library's numbers; the page shows TMDB's
+    const all = placed([...mine, ...more.filter((e) => isOut(e.airDate))]).map((e) => ({ ...e, number: back.get(e.number) ?? e.number }));
+    return { season: season(all), ...(pending ? { pending } : {}) };
   }
 
   // ---------- a film's versions (shared/cuts.ts, pipeline/cuts.ts) ----------
@@ -3086,7 +3166,8 @@ export class LiveCatalog {
       const at = await this.libraryPair(s, tmdbId, ep);
       if (startedBy(episodeKeys({ tmdb: tmdbId, tvdb }, at.season, at.episode)) || keepEntriesHold(othersKeep, { kind: 'episode', tmdbId, tvdbId: tvdb, season: at.season, episodes: [at.episode] })) { out.kept++; continue; }
       const place = await this.placeFor(s, tmdbId, ep.season, ep.episode);
-      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
+      const own = this.sonarrPair(tmdbId, ep);
+      const run = () => this.episodes.cancelEpisode(tvdb, own.season, own.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
       const r = await run();
       this.sweepCancel(`ep:${tmdbId}:${ep.season}:${ep.episode}`, run);
       ledger.drop(k);
@@ -4062,7 +4143,8 @@ export class LiveCatalog {
       const tvdb = await this.tvdbFor(s, pid.tmdbId);
       if (!tvdb || !this.episodes.enabled) return none;
       const place = await this.placeFor(s, pid.tmdbId, ep.season, ep.episode);
-      const run = () => this.episodes.cancelEpisode(tvdb, ep.season, ep.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
+      const own = this.sonarrPair(pid.tmdbId, ep);
+      const run = () => this.episodes.cancelEpisode(tvdb, own.season, own.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
       const r = await run();
       this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
@@ -5789,10 +5871,11 @@ export class LiveCatalog {
     }
     // out by another source than Sonarr: TMDB's air day has come, or its date can't be trusted (a later episode has aired)
     const air = await withTimeout(this.episodeAirDate(s, ep.tmdb, ep.season, ep.episode), 1500, undefined);
+    const own = this.sonarrPair(pid.tmdbId, ep);
     const out = !!air && (Date.parse(air) <= Date.now() || (await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode)));
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, ep.season, ep.episode, await this.placeFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, audioLang, yours: this.viewerLangs(s.userId), out });
+      r = await this.episodes.getEpisode(tvdb, own.season, own.episode, await this.placeFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, asked: { season: ep.season, episode: ep.episode }, audioLang, yours: this.viewerLangs(s.userId), out });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;
@@ -6482,6 +6565,8 @@ export function pickNamed(list: { id: number; name: string }[] | undefined, q: s
 export const onlyAvailable = (): boolean => process.env.STREAM_AVAILABLE_ONLY !== '0';
 
 /** an episode's availability from Sonarr's state (undefined: keep what it was) */
+const hasSpecials = (seasons?: { seasonNumber: number; episodeCount?: number }[]): boolean => !!seasons?.some((x) => x.seasonNumber === 0 && x.episodeCount !== 0);
+
 function episodeAvailability(st: EpisodeState | undefined, fallback: import('../../../shared/types').Availability): import('../../../shared/types').Availability {
   if (st === 'importing') return { state: 'preparing', progress: 0.95, note: 'Adding to library' };
   if (st === 'searching') return { state: 'preparing', progress: 0.1, note: 'Searching' };

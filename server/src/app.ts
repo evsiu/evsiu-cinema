@@ -23,6 +23,7 @@ import type { SearchState } from '../../shared/search-state';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { Cuts, cutsOn } from './pipeline/cuts';
+import { Specials } from './pipeline/specials';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -851,6 +852,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   app.get<{ Params: { id: string } }>('/api/title/movie/:id/cuts', async (req) => catalog.findCuts(session(req), req.params.id));
   // a show's videos with its seasons' own, when its page came without them
   app.get<{ Params: { id: string } }>('/api/title/show/:id/videos', async (req) => catalog.showVideos(session(req), req.params.id));
+  // its specials that can be played; `find` looks for copies (pipeline/specials.ts: one indexer search at most)
+  app.get<{ Params: { id: string }; Querystring: { find?: string } }>('/api/title/show/:id/specials', async (req) => catalog.showSpecials(session(req), req.params.id, req.query.find === '1'));
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
@@ -1880,6 +1883,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker, onHits: (tmdb, hits, best) => cat.cuts?.hear(tmdb, hits, best) });
       cat.cuts?.attach({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, ranker, triage: () => cat.prefilter.triage });
       cat.attachResolver(resolver);
+      cat.specials = new Specials({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, store: { all: () => cat.state.kvAll('specials'), put: (k, v) => cat.state.kvPut('specials', k, v), remove: (k) => cat.state.kvDelete('specials', k) }, log: (msg, d) => app.log.info({ ...d }, `[specials] ${msg}`) });
     }
     // Settings > Can't get (catalog/gaps.ts, CANT_GET=off): titles nobody could supply, why, re-checked when an indexer / provider changes
     if ((process.env.CANT_GET ?? 'on').toLowerCase() !== 'off') {
