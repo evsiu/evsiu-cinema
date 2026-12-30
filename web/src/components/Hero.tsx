@@ -9,7 +9,7 @@ import { followIndex, highlightPlace, type HighlightPlace, PAGE_TOP_PX, HERO_FOC
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { comingBadge } from '../../../shared/release-gate';
+import { comingBadge, comingEpisode } from '../../../shared/release-gate';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
@@ -453,6 +453,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const gateLabelNow = gateLabel(t);
   const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
+  // caught up on this show: the button says when the next episode comes, and opens the show page (Edison, 30 Dec 2026)
+  const waits = gate.label ? '' : comingEpisode(t.nextOut);
   const playLabel = isPlayable(t.availability) ? cta.label : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
   // Up from the hero: with the top bar present the central router picks the nearest row above (rects are measured live
@@ -509,8 +511,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
-          <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            {gate.label ? comingBadge(t) : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+          <MetalPill><Focusable className={`btn btn-capsule${waits ? ' btn-waits' : ''}`} focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && (waits ? (noteTitle(t), nav(titlePath(t))) : nav(playPath(t)))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
+            {gate.label ? comingBadge(t) : waits || (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable></MetalPill>
           <Focusable
             className="btn btn-circle"

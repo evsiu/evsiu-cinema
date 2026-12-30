@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { canFloat, usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
+import { isUnreleased } from '../../../shared/release-gate';
 import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
@@ -542,8 +543,11 @@ export default function PlayerPage() {
         let t = await getTitleCached(source, kind, id!);
         if (!readyIn(t).ready) t = await source.getTitle(kind, id!);
         if (!alive) return;
-        setTitle(t);
         const { ep, ready } = readyIn(t);
+        // Play on the show itself (evsiu Home, a link, a banner loaded earlier) and its next episode is not out yet: the show page says the
+        // day and has every episode that is out. Never a waiting screen, never an old episode
+        if (!episodeId && isUnreleased(ep)) return void rnav(`/title/show/${encodeURIComponent(t.id)}`, { replace: true });
+        setTitle(t);
         if (ready) return begin();
         // not on the NAS yet: Play goes straight to the Preparing screen (load / offload — nothing is asked, nothing is "downloaded")
         setPhase('preparing');

@@ -21,7 +21,7 @@ import { asCut, cutNow } from '../data/cuts';
 import { menuLangs } from '../components/titleMenuLogic';
 import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
-import { comingBadge, isUnreleased } from '../../../shared/release-gate';
+import { comingBadge, comingEpisode, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, useGate } from '../components/UnreleasedNote';
 import { comingLine, money } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
@@ -462,7 +462,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const leaves = [t.nasLeaves, t.leavingOn ? { at: t.leavingOn, why: undefined, episode: undefined } : undefined].filter((x): x is NonNullable<typeof x> => !!x).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0];
   // the day Play waits for stands on the button; the line under the title is for another day ("In theaters ..." before it can be played)
   const comingOn = gate.label ? comingBadge(isUnreleased(nextEp) ? nextEp : t) : '';
-  const comingWord = comingOn && isUnreleased(nextEp) && !isUnreleased(t) ? `S${nextEp!.season} E${nextEp!.number} · ${comingOn}` : comingOn;
+  const comingWord = comingOn && isUnreleased(nextEp) && !isUnreleased(t) ? comingEpisode(nextEp) : comingOn;
   const next = comingLine(t.kind, t.facts);
   const coming = next && comingOn && next.endsWith(comingOn.replace('Coming ', '')) ? undefined : next;
   const listedDay = t.listed && !isOut(t.listed) ? outLabel(t.listed) : undefined;
@@ -472,7 +472,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const seasonWatched = seasonEps.length > 0 && seasonEps.every((e) => e.user?.played);
   const markLabel = `Mark ${t.kind === 'show' ? 'the whole show ' : ''}as ${watched ? 'unwatched' : 'watched'}`;
   return (
-    <DlProvider t={t} enabled={canDownload} season={seasonShown} play={gate.label ? undefined : (ep) => nav(playPath(t, ep ?? nextEp?.id))}>
+    <DlProvider t={t} enabled={canDownload} season={seasonShown} play={(t.kind === 'show' ? isUnreleased(t) : gate.label) ? undefined : (ep) => nav(playPath(t, ep ?? nextEp?.id))}>
     <div className={`page title-page${enter ? '' : ' no-enter'}${hue != null ? ' hue-on' : ''}`} style={hueVars(hue)} data-testid="title-page" data-title-id={t.id}>
       <div className="title-backdrop" aria-hidden="true" ref={backdropRef}>
         <Art image={t.backdrop} eager fb="backdrop" under={peekedBackdrop.get(t.id) ? shownArt.get(peekedBackdrop.get(t.id)!) : undefined} />
@@ -631,7 +631,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
               <span>Share</span>
               <Icon name="share" size={20} />
             </Focusable>
-            <DlMenuRow gated={!!gate.label} onPick={() => setActionsOpen(false)} />
+            <DlMenuRow gated={t.kind === 'show' ? isUnreleased(t) : !!gate.label} onPick={() => setActionsOpen(false)} />
             {canDrop && (
               <Focusable className="tmenu-row danger" onEnter={() => (setActionsOpen(false), setDropAsk(true))} testId="title-remove-nas" label="Offload">
                 <span>Offload</span>

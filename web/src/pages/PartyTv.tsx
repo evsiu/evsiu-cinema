@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyTitle } from '../../../shared/party';
+import { comingEpisode } from '../../../shared/release-gate';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { Focusable, FocusSection, useInitialFocus } from '../nav/spatial';
@@ -509,6 +510,8 @@ function PickTitle({ onPick }: { onPick: (t: PartyTitle) => void }) {
   const [cw, setCw] = useState<{ t: TitleSummary; ep?: { id: string; season: number; number: number } }[]>([]);
   const [hits, setHits] = useState<TitleSummary[]>([]);
   const [busy, setBusy] = useState(false);
+  /** shows whose next episode is not out yet: said on their row, never picked */
+  const [waits, setWaits] = useState<Record<string, string>>({});
   useEffect(() => {
     let alive = true;
     void source
@@ -546,6 +549,8 @@ function PickTitle({ onPick }: { onPick: (t: PartyTitle) => void }) {
         const d = await source.getTitle('show', t.id);
         const all = d.seasons?.flatMap((s) => s.episodes) ?? [];
         const e = all.find((x) => x.id === d.nextEpisodeId) ?? all.find((x) => x.season > 0) ?? all[0];
+        const soon = comingEpisode(e);
+        if (soon) return setWaits((w) => ({ ...w, [t.id]: soon }));
         if (e) ep = { season: e.season, number: e.number };
       }
       onPick({ kind: t.kind === 'show' ? 'show' : 'movie', id: t.id, name: t.title, ...(ep ? { season: ep.season, episode: ep.number } : {}) });
@@ -562,7 +567,7 @@ function PickTitle({ onPick }: { onPick: (t: PartyTitle) => void }) {
         {list.map(({ t, ep }) => (
           <button key={`${t.id}-${ep ? `${ep.season}x${ep.number}` : ''}`} type="button" className="party-pick-row" onClick={() => void pick(t, ep)} disabled={busy} data-testid="party-pick-title">
             <span>{t.title}</span>
-            {ep && <em>{`S${ep.season} E${ep.number}`}</em>}
+            {ep ? <em>{`S${ep.season} E${ep.number}`}</em> : waits[t.id] && <em data-testid="party-pick-soon">{waits[t.id]}</em>}
           </button>
         ))}
       </div>

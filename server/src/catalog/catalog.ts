@@ -123,7 +123,7 @@ import { multiAudioGate, transcodeChannels, retargetInfo, retargetTranscodeUrl, 
 import type { MediaCaps } from '../../../shared/quality/caps';
 import { awayLimit } from '../../../shared/quality/away';
 import { ProgressService, type PlayMeta, type ReportOutcome } from './progress';
-import { episodeKeys, keepEntriesHold, cutKey, movieKey, parseCutKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow } from '../../../shared/ledger';
+import { episodeKeys, keepEntriesHold, cutKey, movieKey, parseCutKey, parseKey, resumable, rowActivity, rowProgress, titleKeyOf, type KeepEntry, type LedgerRow, type ShowPlace } from '../../../shared/ledger';
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import { keepJustListed, type IndexedItem } from './tmdbindex';
@@ -1133,7 +1133,7 @@ export class LiveCatalog {
     this.snapSessions.set(`home:${s.userId}`, s);
     const r = await this.homeSnaps.get(`home:${s.userId}`);
     this.scheduleHeads();
-    return { ...r, value: this.localizeTrailers(s, r.value) };
+    return { ...r, value: await this.withNextOut(s, this.localizeTrailers(s, r.value)) };
   }
 
   /** build this profile's Home now (after sign-in: the picker → Home transition finds it ready) */
@@ -1309,7 +1309,7 @@ export class LiveCatalog {
     const key = `${page}|${s.profile.isKids ? `kids:${s.profile.maxCert ?? 'PG'}` : 'all'}`;
     this.snapSessions.set(key, s);
     const r = await this.pageSnaps.get(key);
-    return { ...r, value: this.localizeTrailers(s, r.value) };
+    return { ...r, value: await this.withNextOut(s, this.localizeTrailers(s, r.value)) };
   }
 
   private async buildPage(key: string): Promise<SnapshotValue<HomeData | ServicePage>> {
@@ -1996,6 +1996,8 @@ export class LiveCatalog {
 
     let seasons: Season[] | undefined = seerrSeasons;
     let nextEpisodeId: string | undefined;
+    /** the next episode is not out yet: an episode that is here speaks for the show's languages */
+    let langEpisodeId: string | undefined;
     // round 9: per-episode state from Sonarr (only that episode is ever fetched): Get / Searching / Adding to library
     const showTmdb = base.kind === 'show' ? (pid.src === 'tmdb' ? pid.tmdbId : Number(jfItem?.ProviderIds?.Tmdb) || undefined) : undefined;
     const epStatesP = base.kind === 'show' && showTmdb ? this.episodeStates(s, showTmdb) : Promise.resolve(null);
@@ -2049,7 +2051,21 @@ export class LiveCatalog {
       const [sn, en] = [seen.season, place.kind === 'next' ? seen.episode + 1 : seen.episode];
       const all = seasons.flatMap((q) => q.episodes).filter((e) => e.season > 0 || e.season === sn);
       const want = all.find((e) => e.season === sn && e.number === en) ?? (place.kind === 'next' && sn > 0 ? all.filter((e) => e.season > sn || (e.season === sn && e.number > en)).sort((a, b) => a.season - b.season || a.number - b.number)[0] : undefined);
-      if (want && !tmdbUnreleased(want.airDate, want.availability.state === 'ready' || want.availability.state === 'partial' || episodeOut(want, await epStatesP), Date.now())) nextEpisodeId = want.id;
+      // not out yet: still this one, and Play says its day. It used to fall back to the oldest episode in the library (30 Dec 2026)
+      if (want) {
+        if (tmdbUnreleased(want.airDate, want.availability.state === 'ready' || want.availability.state === 'partial' || episodeOut(want, await epStatesP), Date.now())) langEpisodeId = nextEpisodeId;
+        nextEpisodeId = want.id;
+      }
+      // the show's list came without it (TMDB slow, no Sonarr): the one it waits for is added, so Play never names the oldest episode here
+      const wait = want || !showTmdb ? undefined : await withTimeout(this.nextOutOf(s, showTmdb, place).catch(() => undefined), 800, undefined);
+      if (wait) {
+        const id = `tmdbep-${showTmdb}-${wait.season}-${wait.number}`;
+        const e: Episode = { id, showId: base.id, season: wait.season, number: wait.number, title: `Episode ${wait.number}`, overview: '', runtimeMin: base.runtimeMin ?? 0, still: base.backdrop, availability: { state: 'ondemand' }, airDate: wait.unreleased.until };
+        const q = seasons.find((x) => x.number === wait.season);
+        seasons = q ? seasons.map((x) => (x === q ? { ...x, episodes: [...x.episodes, e].sort((x1, x2) => x1.number - x2.number) } : x)) : [...seasons, { number: wait.season, name: `Season ${wait.season}`, availability: { state: 'ondemand' as const }, episodes: [e] }].sort((x1, x2) => x1.number - x2.number);
+        langEpisodeId = nextEpisodeId;
+        nextEpisodeId = id;
+      }
     }
     // episodes that have not aired and are not on the NAS: Play / Get are disabled with "Not released yet — <date>" (TMDB / Sonarr air date)
     if (seasons) {
@@ -2065,8 +2081,9 @@ export class LiveCatalog {
     const video = streams.find((x) => x.Type === 'Video');
     // the title menu's languages: a show has no tracks of its own, so the episode Play would start speaks for it (one cached item read)
     let langStreams = streams;
-    if (base.kind === 'show' && !streams.length && nextEpisodeId?.startsWith('jfep-')) {
-      const ep = await withTimeout(this.jf.itemCached(s.token, s.userId, nextEpisodeId.slice(5)).catch(() => undefined), 1500, undefined);
+    const langFrom = langEpisodeId ?? nextEpisodeId;
+    if (base.kind === 'show' && !streams.length && langFrom?.startsWith('jfep-')) {
+      const ep = await withTimeout(this.jf.itemCached(s.token, s.userId, langFrom.slice(5)).catch(() => undefined), 1500, undefined);
       langStreams = ep?.MediaStreams ?? ep?.MediaSources?.[0]?.MediaStreams ?? [];
     }
     const audio = langStreams.filter((x) => x.Type === 'Audio');
@@ -4239,8 +4256,49 @@ export class LiveCatalog {
       const want = season * 10_000 + episode;
       const hit = eps.find((e) => at(e) === want) ?? (place.kind === 'next' && season > 0 ? eps.filter((e) => at(e) > want).sort((a, b) => at(a) - at(b))[0] : undefined);
       if (hit?.Id) return hit.Id;
+      // caught up: never an old episode instead of the one that is not out yet
+      const wait = await withTimeout(this.nextOutOf(s, Number(series.ProviderIds?.Tmdb) || undefined, place).catch(() => undefined), 1500, undefined);
+      if (wait) throw new HttpError(409, `S${wait.season} E${wait.number}: ${wait.unreleased.label}`, undefined, 'not_released');
     }
     return (await this.jfNextOf(s, series.Id!))?.Id ?? undefined;
+  }
+
+  /**
+   * The episode a caught-up profile waits for, when it is not out yet: the title page's rule (TMDB's day, unless Sonarr's own day has come,
+   * a copy is here already, or a later episode of the season has aired). Undefined: there is one to play, the show is over, or no day is known.
+   */
+  private async nextOutOf(s: Session, tmdb: number | undefined, place: ShowPlace | null): Promise<TitleSummary['nextOut']> {
+    if (!this.cs || !tmdb || place?.kind !== 'next') return undefined;
+    const sizes = (await this.tvDetails(s, tmdb))?.seasons;
+    if (!sizes?.length) return undefined;
+    const r = await resolveNext(
+      this.order.toTmdb(tmdb, { season: place.row.season!, episode: place.row.episode! }),
+      sizes.map((q) => ({ seasonNumber: q.seasonNumber, episodeCount: (q as { episodeCount?: number }).episodeCount })),
+      async (n) => (await this.seasonOf(s, tmdb, n))?.episodes?.map((e) => ({ episodeNumber: e.episodeNumber, airDate: e.airDate })) ?? null,
+      Date.now(),
+    );
+    if (r?.kind !== 'unaired' || !r.airDate) return undefined;
+    if (await this.episodeDoubtful(s, tmdb, r.season, r.episode)) return undefined;
+    const at = this.order.toLibrary(tmdb, { season: r.season, episode: r.episode });
+    const own = (await this.episodeStates(s, tmdb))?.get(`${at.season}:${at.episode}`)?.ep;
+    if (own && (own.hasFile || (own.airDate && !episodeGate(own, Date.now()).unreleased))) return undefined;
+    const unreleased = tmdbUnreleased(r.airDate, false, Date.now());
+    return unreleased ? { season: r.season, number: r.episode, unreleased } : undefined;
+  }
+
+  /**
+   * The banner is shared by every profile; what its Play would start is not. A show this profile is caught up on carries the episode it
+   * waits for. The ledger answers at once for the rest; a day not known in time is left out (the player then opens the show page itself).
+   */
+  private async withNextOut<T extends { hero: TitleSummary[] }>(s: Session, v: T): Promise<T> {
+    const hero = await Promise.all(v.hero.map(async (t) => {
+      const { nextOut: _old, ...rest } = t;
+      if (t.kind !== 'show' || !t.tmdbId) return rest;
+      const place = this.progress.placeIn(s.userId, this.showKeys(undefined, t.tmdbId));
+      const nextOut = place?.kind === 'next' ? await withTimeout(this.nextOutOf(s, t.tmdbId, place).catch(() => undefined), 400, undefined) : undefined;
+      return nextOut ? { ...rest, nextOut } : rest;
+    }));
+    return { ...v, hero };
   }
 
   private async playOnce(s: Session, titleId: string, o: PlayOptions): Promise<PlaybackSession> {
