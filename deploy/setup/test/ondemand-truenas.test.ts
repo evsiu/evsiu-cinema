@@ -106,12 +106,12 @@ async function boot(dir: string) {
       return { status: 201, json: { id: 99, name: r.json.name, commandName: 'Application Indexer Sync', status: 'started' } };
     })
     .on('GET', '/api/v1/command/{id}', () => ({ json: { id: 99, name: 'ApplicationIndexerSync', status: 'completed' } }));
-  // the Usenet indexer "appears" once Edison has pressed Enter (the 3rd listing = the second `prowlarr` step)
+  // the Usenet indexer "appears" once Edison has pressed Enter (the 2nd listing = the second `prowlarr` step)
   const listIndexers = prowlarr.server as any;
   const origRoutes: Map<string, any> = listIndexers.routes;
   origRoutes.set('GET /api/v1/indexer', () => {
     indexerReads++;
-    if (indexerReads >= 3 && !prowlarr.state.indexers.some((x) => x.protocol === 'usenet')) prowlarr.state.indexers.push({ id: id(), name: 'NZBgeek', protocol: 'usenet', enable: true, tags: [], fields: [], priority: 25, appProfileId: 1 });
+    if (indexerReads >= 2 && !prowlarr.state.indexers.some((x) => x.protocol === 'usenet')) prowlarr.state.indexers.push({ id: id(), name: 'NZBgeek', protocol: 'usenet', enable: true, tags: [], fields: [], priority: 25, appProfileId: 1 });
     return { json: prowlarr.state.indexers };
   });
 
@@ -220,7 +220,7 @@ function envFor(b: Awaited<ReturnType<typeof boot>>, dir: string, extra: Record<
     OD_STATE: join(dir, 'state.json'), OD_MOUNT: '/mnt/apps/appdata/evsiu-ondemand/mount', OD_LAN_HOST: '192.168.1.20',
     OD_RADARR_URL: b.urls.radarr!, OD_SONARR_URL: b.urls.sonarr!, OD_PROWLARR_URL: b.urls.prowlarr!, OD_ALTMOUNT_URL: b.urls.altmount!,
     OD_MAINTAINERR_URL: b.urls.maintainerr!, OD_CLEANUPARR_URL: b.urls.cleanuparr!, OD_QBIT_URL: b.urls.qbittorrent!, OD_JELLYFIN_URL: b.urls.jellyfin!,
-    OD_ALTMOUNT_PORT: '3000', OD_FS_PORT: '8191', OD_RADARR_MEDIA_DEST: '/media', OD_SONARR_MEDIA_DEST: '/media',
+    OD_ALTMOUNT_PORT: '3000', OD_RADARR_MEDIA_DEST: '/media', OD_SONARR_MEDIA_DEST: '/media',
     RADARR_API_KEY: KEYS.radarr, SONARR_API_KEY: KEYS.sonarr, PROWLARR_API_KEY: KEYS.prowlarr, SEERR_API_KEY: KEYS.seerr, JELLYFIN_API_KEY: KEYS.jellyfin,
     USENET_HOST: 'news.example-provider.com', USENET_PORT: '563', USENET_SSL: 'true', USENET_USER: USENET.user, USENET_PASS: USENET.pass, USENET_CONNECTIONS: '30',
     ALTMOUNT_API_KEY: 'f'.repeat(32), ALTMOUNT_ADMIN_USER: 'evsiu', ALTMOUNT_ADMIN_PASSWORD: 'altmount-admin-pw-77', ALTMOUNT_WEBDAV_USER: 'rclone', ALTMOUNT_WEBDAV_PASSWORD: 'webdav-pw-0000',
@@ -287,10 +287,10 @@ describe('ondemand-install.sh: embedded configurator against the contract fakes'
       expect(st.delayprofiles[0]).toMatchObject({ preferredProtocol: 'usenet', torrentDelay: 10, usenetDelay: 0 });
       expect(first[`arr ${kind}`]).toContain('test "AltMount": OK');
     }
-    // Prowlarr: proxy pointed at the new FlareSolverr, tested, 1337x back on, the sync ran
+    // Prowlarr: FlareSolverr is retired, so an old proxy and a paused indexer stay as they are; the sync ran
     const proxy = b.prowlarr.state.indexerproxies[0]!;
-    expect(proxy.fields!.find((f) => f.name === 'host')!.value).toBe('http://192.168.1.20:8191/');
-    expect(b.prowlarr.state.indexers.find((i) => i.name === '1337x')!.enable).toBe(true);
+    expect(proxy.fields!.find((f) => f.name === 'host')!.value).toBe('http://flaresolverr:8191/');
+    expect(b.prowlarr.state.indexers.find((i) => i.name === '1337x')!.enable).toBe(false);
     expect(b.commands()).toBe(1);
     // qBittorrent: malware names blocked (existing pattern kept), seeding limits
     expect(String(b.prefs.excluded_file_names).split('\n')).toEqual(expect.arrayContaining(['*.lnk', '*.exe', '*.scr', '*.bat', '*.zipx']));
@@ -486,7 +486,7 @@ exit 0`);
       expect(t).toContain(`RCLONE_MOUNT_ROOT=${mount}`);
       // the app compose sent to TrueNAS: pinned images, the shared mount, the round-1 rclone flags
       const create = readFileSync(join(st, 'create.json'), 'utf8');
-      for (const s of ['ghcr.io/javi11/altmount:v0.3.2', 'rclone/rclone:1.75.2', 'ghcr.io/maintainerr/maintainerr:3.30.1', 'ghcr.io/cleanuparr/cleanuparr:2.10.11', 'ghcr.io/flaresolverr/flaresolverr:v3.5.2', 'propagation: rshared', '--vfs-cache-max-size 200G', '--dir-cache-time 1s', '--links --use-cookies']) expect(create).toContain(s);
+      for (const s of ['ghcr.io/javi11/altmount:v0.3.2', 'rclone/rclone:1.75.2', 'ghcr.io/maintainerr/maintainerr:3.30.1', 'ghcr.io/cleanuparr/cleanuparr:2.10.11', 'propagation: rshared', '--vfs-cache-max-size 200G', '--dir-cache-time 1s', '--links --use-cookies']) expect(create).toContain(s);
       expect(create).not.toContain('OBSCURED-PASS'); // the obscured WebDAV password lives in rclone.env (0600) only
       // the ix-arr update: only radarr + sonarr got the volume; rollback written
       const upd = readFileSync(join(st, 'arr-update.json'), 'utf8');
@@ -544,7 +544,7 @@ describe('ondemand scripts: static checks', () => {
     mkdirSync(base);
     writeFileSync(join(base, 'altmount.env'), 'JWT_SECRET=x\n');
     writeFileSync(join(base, 'rclone.env'), 'RCLONE_CONFIG_USENET_PASS=y\n');
-    const subst: Record<string, string> = { __ALTMOUNT_IMAGE__: 'ghcr.io/javi11/altmount:v0.3.2', __RCLONE_IMAGE__: 'rclone/rclone:1.75.2', __FLARESOLVERR_IMAGE__: 'ghcr.io/flaresolverr/flaresolverr:v3.5.2', __MAINTAINERR_IMAGE__: 'ghcr.io/maintainerr/maintainerr:3.30.1', __CLEANUPARR_IMAGE__: 'ghcr.io/cleanuparr/cleanuparr:2.10.11', __BASE__: base, __MEDIA__: '/mnt/tank/media', __MOUNT__: join(base, 'mount'), __AM_PORT__: '3000', __FS_PORT__: '8191', __MT_PORT__: '6246', __CL_PORT__: '11011', __WEBDAV_USER__: 'rclone' };
+    const subst: Record<string, string> = { __ALTMOUNT_IMAGE__: 'ghcr.io/javi11/altmount:v0.3.2', __RCLONE_IMAGE__: 'rclone/rclone:1.75.2', __MAINTAINERR_IMAGE__: 'ghcr.io/maintainerr/maintainerr:3.30.1', __CLEANUPARR_IMAGE__: 'ghcr.io/cleanuparr/cleanuparr:2.10.11', __BASE__: base, __MEDIA__: '/mnt/tank/media', __MOUNT__: join(base, 'mount'), __AM_PORT__: '3000', __MT_PORT__: '6246', __CL_PORT__: '11011', __WEBDAV_USER__: 'rclone' };
     for (const [k, v] of Object.entries(subst)) t = t.split(k).join(v);
     expect(t).not.toMatch(/__[A-Z_]+__/);
     writeFileSync(join(dir, 'compose.yml'), t);
@@ -552,7 +552,7 @@ describe('ondemand scripts: static checks', () => {
     if (r.error) return; // no docker compose here
     expect(r.status, r.stderr).toBe(0);
     const cfg = JSON.parse(r.stdout);
-    expect(Object.keys(cfg.services).sort()).toEqual(['altmount', 'cleanuparr', 'flaresolverr', 'maintainerr', 'rclone']);
+    expect(Object.keys(cfg.services).sort()).toEqual(['altmount', 'cleanuparr', 'maintainerr', 'rclone']);
     expect(cfg.services.rclone.volumes[0].bind.propagation).toBe('rshared');
     expect(cfg.services.altmount.volumes.find((v: any) => v.target === join(base, 'mount')).bind.propagation).toBe('rslave');
   });
