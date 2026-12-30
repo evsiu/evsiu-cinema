@@ -65,10 +65,14 @@ if [ "${EVSIU_FF_FOLD:-1}" != 0 ]; then
   fi
 fi
 if [ "${EVSIU_FF_TONEMAP:-1}" != 0 ]; then
-  ocl=""; vf=""; new=""; prev=""
+  # devs: every device up to the OpenCL one. On an Intel card that one is made from another ("opencl=ocl@va"): asked for alone, ffmpeg refuses
+  # the name, and a card whose OpenCL works was taken for one without
+  ocl=""; devs=""; vf=""; new=""; prev=""
   for a in "$@"; do
     case "$prev" in
-      -init_hw_device) case "$a" in opencl=*) ocl=$a ;; esac ;;
+      -init_hw_device)
+        [ -n "$ocl" ] || devs="$devs -init_hw_device $a"
+        case "$a" in opencl=*) ocl=$a ;; esac ;;
       -vf|-filter_complex) vf=$a ;;
     esac
     prev=$a
@@ -77,7 +81,8 @@ if [ "${EVSIU_FF_TONEMAP:-1}" != 0 ]; then
     OK=${EVSIU_FF_OCLFILE:-/tmp/evsiu-opencl-ok}
     X='tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format='
     if [ -n "$ocl" ] && [ ! -e "$OK" ]; then
-      if "$REAL" -v quiet -init_hw_device "$ocl" -f lavfi -i nullsrc=s=64x64 -frames:v 1 -f null - </dev/null >/dev/null 2>&1; then
+      # shellcheck disable=SC2086
+      if "$REAL" -v quiet $devs -f lavfi -i nullsrc=s=64x64 -frames:v 1 -f null - </dev/null >/dev/null 2>&1; then
         : 2>/dev/null >"$OK" || true
       elif "$REAL" -v quiet -f lavfi -i nullsrc=s=64x64 -vf "format=p010le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,${X}nv12" -frames:v 1 -f null - </dev/null >/dev/null 2>&1; then
         new=$(printf '%s\n' "$vf" | sed -E "s/hwupload=derive_device=opencl,tonemap_opencl=[^,]*,hwdownload,format=(nv12|yuv420p)/${X}\\1/")

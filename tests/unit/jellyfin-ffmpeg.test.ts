@@ -95,4 +95,12 @@ describe('jellyfin ffmpeg wrapper: HDR on a card without OpenCL', () => {
     expect(run(hdr, card({ opencl: false, tonemapx: false }))).toEqual(hdr);
     expect(run(hdr, { ...card({ opencl: false, tonemapx: true }), EVSIU_FF_TONEMAP: '0' })).toEqual(hdr);
   });
+  it('an Intel card, whose OpenCL device is made from another one: asked for with that one, and left as Jellyfin asked', () => {
+    const f = join(dir, 'card-intel');
+    // as the real one: "opencl=ocl@va" is refused unless va was named before it
+    writeFileSync(f, '#!/bin/sh\ncase "$*" in\n*"-init_hw_device vaapi=va:"*"-init_hw_device opencl=ocl@va"*"-f null"*) exit 0 ;;\n*"opencl=ocl@va"*"-f null"*) exit 234 ;;\nesac\nfor a in "$@"; do printf "%s\\n" "$a"; done\n');
+    chmodSync(f, 0o755);
+    const intel = ['-init_hw_device', 'vaapi=va:/dev/dri/renderD128,driver=iHD', '-init_hw_device', 'qsv=qs@va', '-init_hw_device', 'opencl=ocl@va', '-filter_hw_device', 'ocl', ...hdr.slice(4)];
+    expect(run(intel, { EVSIU_FF_REAL: f, EVSIU_FF_OCLFILE: `${f}.ok` })).toEqual(intel);
+  });
 });
