@@ -1,6 +1,6 @@
 // Getting a film on a slow or dropping line (27 Dec 2026, an iPhone away from the home network: the server had the film after 13 s, the phone
 // was still loading 12 MB of trailer and then waited for an answer that never came). A small proxy in front of the real server code is the line.
-import { createServer, request, type Server } from 'node:http';
+import { createServer, request, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
@@ -17,6 +17,7 @@ let clipsAsked = 0;
 /** pictures this line never gets to the end of (while `heldArt` is on), by address */
 let heldArt = false;
 const art = new Map<string, number>();
+const artHeld = new Set<ServerResponse>();
 /** status answers that get lost on the way */
 let lose = 0;
 let asks: number[] = [];
@@ -33,8 +34,13 @@ test.beforeAll(async () => {
       res.on('close', () => (clearInterval(drip), clips--));
       return;
     }
+    // the title page opens: what Home had asked for just before it was left is not this page's (30 Dec 2026: on a busy machine a few of its
+    // row pictures were still held here, and were counted as the title page's)
+    if (path.startsWith('/title/')) for (const r of artHeld) r.destroy();
     if (heldArt && path.startsWith('/api/img?')) {
       art.set(path, (art.get(path) ?? 0) + 1);
+      artHeld.add(res);
+      res.on('close', () => artHeld.delete(res));
       res.on('close', () => (art.get(path)! > 1 ? art.set(path, art.get(path)! - 1) : art.delete(path)));
       return;
     }

@@ -10,7 +10,8 @@ const EPISODE = '/play/s-orbit?episode=s-orbit-s2e5&restart=1';
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
   errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  // (WebKit's own note about a size change told one frame later, not an error of the app: see pages.xbrowser.spec.ts)
+  page.on('pageerror', (e) => { if (!/^ResizeObserver loop/.test(e.message)) errors.push(e.message); });
 });
 test.afterEach(() => expect(errors).toEqual([]));
 
