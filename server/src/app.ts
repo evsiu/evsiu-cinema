@@ -849,6 +849,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // a film's versions, when its page came without them (pipeline/cuts.ts: one indexer search at most)
   app.get<{ Params: { id: string } }>('/api/title/movie/:id/cuts', async (req) => catalog.findCuts(session(req), req.params.id));
+  // a show's videos with its seasons' own, when its page came without them
+  app.get<{ Params: { id: string } }>('/api/title/show/:id/videos', async (req) => catalog.showVideos(session(req), req.params.id));
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));

@@ -23,14 +23,14 @@ import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, useGate } from '../components/UnreleasedNote';
-import { comingLine, money } from '../../../shared/facts';
+import { comingLine, money, videoShelves } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
 import '../styles/people.css';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, playCta } from '../../../shared/resume';
 import { ctaLabel, PlayWheel, useCta } from '../components/PlayCta';
-import type { Credit, Episode, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Episode, Rating, TitleDetail, TitleExtra, TitleKind, TitleSummary, TitleVideo } from '../../../shared/types';
 import { useApp, useData } from '../app/context';
 import { usePageTitle } from '../app/pageTitle';
 import { whenPicturesIn } from '../app/picturesIn';
@@ -125,6 +125,14 @@ export function TitlePage() {
     source.findCuts(id!).then((r) => on && r.cuts && (invalidateTitle(kind, id!), reload()), () => undefined);
     return () => void (on = false);
   }, [data?.cutsPending, kind, id, source, reload]);
+  // a show whose seasons' own videos the server has not read yet: the shelves fill in when they are known
+  const [videos, setVideos] = useState<{ id: string; list: TitleVideo[] } | null>(null);
+  useEffect(() => {
+    if (!data?.videosPending || !source.titleVideos) return;
+    let on = true;
+    source.titleVideos(id!).then((list) => on && setVideos({ id: id!, list }), () => undefined);
+    return () => void (on = false);
+  }, [data?.videosPending, id, source]);
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
@@ -161,7 +169,7 @@ export function TitlePage() {
   if (!data) return peek.current.t ? <TitlePeek t={peek.current.t} /> : <Spinner />;
   // a peek nobody saw (TV: held for the full page) is not something to replace quietly: the full page comes in as a new page
   if (peek.current.t && peek.current.unseen === undefined) peek.current.unseen = typeof document !== 'undefined' && isHeld(document.querySelector('.page.title-peek'));
-  return <TitleView t={marked(data, marks)} onMark={markLocal} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
+  return <TitleView t={marked(videos?.id === id && data.videosPending ? { ...data, videos: videos!.list } : data, marks)} onMark={markLocal} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
 }
 
 /** the backdrop the peek showed for a title (its raw art URL): the full page keeps that picture underneath until its own has loaded — no blank flash between the two */
@@ -429,7 +437,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   // (a full-screen youtube-nocookie overlay); nothing to 404 on
   const trailer = titleTrailer(t);
   const [ytOpen, setYtOpen] = useState(false);
-  // a teaser / clip / featurette from the videos shelf (YouTube key)
+  // two shelves: trailers and clips, then deleted scenes and the other extras; the library's own first in each
+  const shelves = videoShelves(t.videos);
+  const isClip = (x: TitleExtra) => x.kind === 'Trailer' || x.kind === 'Clip';
+  const ownClips = t.extras.filter(isClip);
+  const ownExtras = t.extras.filter((x) => !isClip(x));
+  // a video from one of the shelves (YouTube key)
   const [video, setVideo] = useState<{ key: string; name: string } | null>(null);
   // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -704,45 +717,8 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </button>
           </p>
         )}
-        {t.extras.length > 0 && (
-          <TitleSection title="Trailers & Extras" id="extras">
-            <SlideRow className="of-land">
-            <FocusSection focusKey="EXTRAS" className="row-track flat" row>
-              {t.extras.map((x, i) => (
-                <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
-                  <FxArt image={proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
-                    <div className="land-scrim" />
-                  </FxArt>
-                  <div className="card-meta">
-                    <span className="card-title">{x.title}</span>
-                    <span className="card-caption">{[x.title.toLowerCase().includes(x.kind.toLowerCase()) ? '' : x.kind, x.runtimeMin ? formatRuntime(x.runtimeMin) : ''].filter(Boolean).join(' · ')}</span>
-                  </div>
-                </Focusable>
-              ))}
-            </FocusSection>
-            </SlideRow>
-          </TitleSection>
-        )}
-        {t.videos && t.videos.length > 0 && (
-          <TitleSection title="Teasers, Clips & More" id="videos">
-            <SlideRow className="of-land">
-            <FocusSection focusKey="VIDEOS" className="row-track flat" row testId="videos">
-              {t.videos.map((v, i) => (
-                <Focusable key={v.key} as="div" focusKey={`VIDEOS-${i}`} className="card land-card fx video-card" onEnter={() => setVideo({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
-                  <FxArt image={{ kind: 'url', url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg` }} title={v.name} variant="land" w={400}>
-                    <div className="land-scrim" />
-                    <span className="video-play" aria-hidden="true"><Icon name="play" size={22} /></span>
-                  </FxArt>
-                  <div className="card-meta">
-                    <span className="card-title">{v.name}</span>
-                    {!v.name.toLowerCase().includes(v.type.toLowerCase()) && <span className="card-caption">{v.type}</span>}
-                  </div>
-                </Focusable>
-              ))}
-            </FocusSection>
-            </SlideRow>
-          </TitleSection>
-        )}
+        <VideoShelf title="Trailers & Clips" id="videos" own={ownClips} videos={shelves.clips} t={t} open={setVideo} />
+        <VideoShelf title={[...ownExtras.map((x) => x.kind), ...shelves.extras.map((v) => v.type)].some((k) => /^deleted scene$/i.test(k)) ? 'Deleted Scenes & Extras' : 'Extras'} id="extras" own={ownExtras} videos={shelves.extras} t={t} open={setVideo} />
         {t.cast.length + t.crew.length > 0 && (
           <TitleSection title="Cast & Crew" id="cast">
             <CastRow cast={t.cast} crew={t.crew} kind={t.kind} />
@@ -786,6 +762,48 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
       </Modal>
     </div>
     </DlProvider>
+  );
+}
+
+/** one shelf of videos: the ones beside the library's copy (the app's player), then TMDB's (YouTube, the full-screen overlay) */
+function VideoShelf({ title, id, own, videos, t, open }: { title: string; id: 'videos' | 'extras'; own: TitleExtra[]; videos: TitleVideo[]; t: TitleDetail; open: (v: { key: string; name: string }) => void }) {
+  const nav = useNavigate();
+  if (!own.length && !videos.length) return null;
+  const fk = id === 'videos' ? 'VIDEOS' : 'EXTRAS';
+  const says = (name: string, what: string) => name.toLowerCase().includes(what.toLowerCase());
+  return (
+    <TitleSection title={title} id={id}>
+      <SlideRow className="of-land">
+        <FocusSection focusKey={fk} className="row-track flat" row testId={id}>
+          {own.map((x, i) => (
+            <Focusable key={x.id} as="div" focusKey={`${fk}-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.play ?? x.kind.toLowerCase())}`)} label={says(x.title, x.kind) ? x.title : `${x.kind}: ${x.title}`} testId={`extra-${x.id}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+              <FxArt image={x.still ?? proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
+                <div className="land-scrim" />
+              </FxArt>
+              <div className="card-meta">
+                <span className="card-title">{x.title}</span>
+                <span className="card-caption">{[says(x.title, x.kind) ? '' : x.kind, x.runtimeMin ? formatRuntime(x.runtimeMin) : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+            </Focusable>
+          ))}
+          {videos.map((v, i) => {
+            const caption = [says(v.name, v.type) ? '' : v.type, v.season === undefined || says(v.name, `season ${v.season}`) ? '' : v.season ? `Season ${v.season}` : 'Specials'].filter(Boolean).join(' · ');
+            return (
+              <Focusable key={v.key} as="div" focusKey={`${fk}-${own.length + i}`} className="card land-card fx video-card" onEnter={() => open({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+                <FxArt image={{ kind: 'url', url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg` }} title={v.name} variant="land" w={400}>
+                  <div className="land-scrim" />
+                  <span className="video-play" aria-hidden="true"><Icon name="play" size={22} /></span>
+                </FxArt>
+                <div className="card-meta">
+                  <span className="card-title">{v.name}</span>
+                  {caption && <span className="card-caption">{caption}</span>}
+                </div>
+              </Focusable>
+            );
+          })}
+        </FocusSection>
+      </SlideRow>
+    </TitleSection>
   );
 }
 

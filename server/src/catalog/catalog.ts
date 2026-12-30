@@ -10,7 +10,7 @@ import { rowCountVia, TileKeeper } from './tile-keeper';
 import { dayKey, daysUntilWindowOpens, localDay, type CollectionDef } from '../../../shared/catalog/collections';
 import { relayPath } from '../live/livehls';
 import { createHash, randomBytes } from 'node:crypto';
-import { extraVideos, personFacts, titleFacts } from '../../../shared/facts';
+import { extraVideos, withSeasonVideos, personFacts, titleFacts } from '../../../shared/facts';
 import { langCode, ORIGINAL_AUDIO } from '../../../shared/title-prefs';
 import { baseLang, resolveWant, trailerWant, type TrailerLangSettings } from '../../../shared/trailer-lang';
 import { trackVariant } from '../../../shared/langdetect';
@@ -42,7 +42,7 @@ import { classifyCredit, dateCredit, isNonFiction, knownFor as knownForCredits, 
 import { maybeShortSeriesLead, tmdbCombinedCredits } from '../upstream/tmdb-credits';
 import type {
   Availability, BrowseFilters, BrowseResult, Credit, Episode, Genre, RemoteCommand, RemoteDevice, ServicePage, WatchGroup, HomeData, LiveChannel, LiveInfo, PlaybackSession, Person, PersonCollaborator, PersonCredit, Profile, Rating, Row, RowItem, SearchResults, Season,
-  SportsEvent, TitleCut, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleVideo, TrailerRef,
+  SportsEvent, TitleCut, TitleDetail, TitleFacts, TitleKind, TitleSummary, TitleExtra, TitleVideo, TrailerRef,
 } from '../../../shared/types';
 import type { Config } from '../config';
 import { JellyfinAdapter, resolveCaps, type ClientCaps } from '../upstream/jellyfin';
@@ -427,6 +427,10 @@ type TrailerLang = { want: string; original?: string };
 const langKey = (kind: 'movie' | 'tv', id: number, l: TrailerLang): string => `${kind}:${id}|${l.want}|${l.original ?? ''}`;
 
 const TILE_SERIES_TTL_MS = 12 * 3600_000;
+
+type SeasonVideos = { season: number; videos: TrailerVideo[] };
+/** Jellyfin's kinds of extra, in our words; samples and theme music are not listed */
+const EXTRA_KIND: Partial<Record<string, TitleExtra['kind']>> = { DeletedScene: 'Deleted scene', BehindTheScenes: 'Behind the scenes', Featurette: 'Featurette', Interview: 'Interview', Clip: 'Clip', Scene: 'Clip', Short: 'Featurette', Unknown: 'Featurette' };
 
 export class LiveCatalog {
   /** sign-in sessions, durable in the state DB (sessions.ts): a restart or an update signs nobody out */
@@ -1847,6 +1851,7 @@ export class LiveCatalog {
     let trailerFromDetail: TrailerRef | undefined;
     let facts: TitleFacts | undefined;
     let videos: TitleVideo[] | undefined;
+    let videosPending = false;
     // My List ✓ for a title on the watchlist (Jellyfin's favourite flag only knows titles on the NAS): read alongside the detail
     const wlKeysP = withTimeout(this.watchlistKeys(s).catch(() => null), 2000, null);
     if (pid.src === 'tmdb') {
@@ -1912,6 +1917,10 @@ export class LiveCatalog {
         }
         facts = titleFacts('show', d);
         videos = extraVideos({ ...d, relatedVideos: rv }, trailerFromDetail?.key);
+        // the seasons' own videos: with the page once they are known, else the page asks for them after it is drawn (showVideos)
+        const more = this.seasonVideosKnown(pid.tmdbId, (d.seasons ?? []).map((x) => x.seasonNumber), tl);
+        if (more) videos = withSeasonVideos(videos, more, trailerFromDetail?.key);
+        else videosPending = true;
         const cert = d.contentRatings?.results?.find((r) => r.iso_3166_1 === 'US')?.rating;
         base = { ...fromSeerr({ ...d, mediaType: 'tv', genreIds: d.genres?.map((g) => g.id) }, jfId ?? null), cert, runtimeMin: d.episodeRunTime?.[0] };
         cast = (d.credits?.cast ?? []).slice(0, 20).map((c) => ({ personId: tmdbPersonId(c.id), name: c.name, role: c.character ?? '', department: 'Acting', photo: tmdbImg('w185', c.profilePath) ?? { kind: 'proc', seed: String(c.id), label: c.name, variant: 'person' } }));
@@ -1942,6 +1951,14 @@ export class LiveCatalog {
       base = fromJellyfin(jfItem);
       ({ cast, crew } = creditsFromJellyfin(jfItem));
       tagline = jfItem.Taglines?.[0] ?? undefined;
+      // opened by its library id: its videos are TMDB's all the same
+      const tmdb = Number(jfItem.ProviderIds?.Tmdb) || 0;
+      const on = jfItem.Type === BaseItemKind.Series ? 'tv' : jfItem.Type === BaseItemKind.Movie ? 'movie' : undefined;
+      const list = on && tmdb ? await withTimeout(this.tmdbVideos(on, tmdb), 1500, undefined) : undefined;
+      if (on && list) {
+        trailerFromDetail = this.noteTrailer(on, tmdb, list, base.title, 'tmdb') ?? undefined;
+        videos = extraVideos({ relatedVideos: list }, trailerFromDetail?.key);
+      }
     }
     if (jfItem) {
       const local = fromJellyfin(jfItem);
@@ -2077,6 +2094,7 @@ export class LiveCatalog {
       ...(trailer ? { trailer } : {}),
       ...(facts ? { facts } : {}),
       ...(videos?.length ? { videos } : {}),
+      ...(videosPending ? { videosPending } : {}),
       tagline,
       collection,
       cast,
@@ -2091,11 +2109,36 @@ export class LiveCatalog {
       ...(langStreams.length && this.companions?.cfg.enabled && /^(on|1|true)$/i.test(process.env.AUDIO_REQUESTS ?? '') ? { canAddAudio: true } : {}),
       ...(langStreams.length ? { audioLangCodes: [...new Set(audio.map((a) => streamLang(a, 'audio')).filter((c) => c && c !== 'und'))], subtitleLangCodes: [...new Set(langStreams.filter((x) => x.Type === 'Subtitle').map((a) => streamLang(a, 'sub')).filter((c) => c && c !== 'und'))] } : {}),
       source: src ? { container: (src.Container ?? '').toUpperCase(), video: video?.DisplayTitle ?? '', audio: audio[0]?.DisplayTitle ?? '', sizeGb: src.Size ? Math.round(src.Size / 1e8) / 10 : undefined, bitrateMbps: src.Bitrate ? Math.round(src.Bitrate / 1e5) / 10 : undefined, path: src.Path ?? undefined } : undefined,
-      extras: (jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer', runtimeMin: 2 }] : [],
+      extras: [
+        ...((jfItem?.LocalTrailerCount ?? 0) > 0 ? [{ id: `${base.id}-trailer`, title: 'Trailer', kind: 'Trailer' as const, runtimeMin: 2 }] : []),
+        ...(await this.libraryExtras(s, jfItem)),
+      ],
       collectionId: collection ? `col-${collectionTmdb ?? collection}` : undefined,
       ...(this.providerHints.get(base.id) ?? {}),
       ...(await this.cutsOf(s, base, jfItem)),
     };
+  }
+
+  /** deleted scenes, featurettes ... that lie beside the library's copy */
+  private async libraryExtras(s: Session, item?: BaseItemDto): Promise<TitleExtra[]> {
+    if (!item?.Id || !((item.SpecialFeatureCount ?? 0) > 0)) return [];
+    const list = await withTimeout(this.jf.specialFeatures(s.token, s.userId, item.Id).catch(() => []), 1500, []);
+    return list.flatMap((x) => {
+      const kind = EXTRA_KIND[x.ExtraType ?? 'Unknown'];
+      if (!x.Id || !kind) return [];
+      const still = jfImg(x.Id, 'Primary', x.ImageTags?.Primary, 640);
+      return [{ id: x.Id, title: x.Name ?? kind, kind, runtimeMin: Math.round(ticksToSec(x.RunTimeTicks) / 60), play: `feature-${x.Id}`, ...(still ? { still } : {}) }];
+    });
+  }
+
+  /** a show page's whole video list, its seasons' included; `title` has refused a profile that may not see the show */
+  async showVideos(s: Session, id: string): Promise<TitleVideo[]> {
+    const t = await this.title(s, 'show', id);
+    const pid = parseTitleId(id);
+    if (!t.videosPending || pid?.src !== 'tmdb' || !this.cs) return t.videos ?? [];
+    const d = await this.cs.tv(pid.tmdbId, s.seerrUserId);
+    const lists = await this.seasonVideos(pid.tmdbId, (d.seasons ?? []).map((x) => x.seasonNumber), this.trailerLang(s, 'tv', pid.tmdbId, [id]));
+    return withSeasonVideos(t.videos ?? [], lists, t.trailer?.key);
   }
 
   // ---------- a film's versions (shared/cuts.ts, pipeline/cuts.ts) ----------
@@ -4267,11 +4310,19 @@ export class LiveCatalog {
     let next: PlaybackSession['next'];
     let prev: PlaybackSession['prev'];
     let nextCtx: { topId: string; tmdb: number; cur: { season: number; episode: number } | null; jfNext?: { id: string; season: number; episode: number } } | undefined;
+    // a video beside the library's copy (libraryExtras): like the trailer it keeps no place and is no screen
+    const feature = /^feature-([0-9a-f-]{32,36})$/i.exec(o.extra ?? '')?.[1];
+    const isExtra = o.extra === 'trailer' || !!feature;
     if (o.extra === 'trailer') {
       const trailers = await import('@jellyfin/sdk/lib/utils/api/library-api.js').then(({ getLibraryApi }) => getLibraryApi(this.jf.api(s.token)).getLocalTrailers({ itemId: itemId!, userId: s.userId })).then((r) => r.data).catch(() => []);
       if (!trailers[0]?.Id) throw new HttpError(404, 'No local trailer for this title');
       itemId = trailers[0].Id;
       subtitle = 'Trailer';
+    } else if (feature) {
+      const f = (await this.jf.specialFeatures(s.token, s.userId, itemId)).find((x) => x.Id === feature);
+      if (!f?.Id) throw new HttpError(404, 'This video is no longer in your library');
+      itemId = f.Id;
+      subtitle = f.Name ?? undefined;
     } else if (top.Type === BaseItemKind.Series) {
       const tmdbEp = o.episodeId?.match(/^tmdbep-(\d+)-(\d+)-(\d+)$/);
       const epJf = o.episodeId?.startsWith('jfep-')
@@ -4307,7 +4358,7 @@ export class LiveCatalog {
     // the ledger knows where this profile was even if the item is new (evicted, re-requested, re-imported)
     // the ledger (Continue Watching, Picked for you, Because you watched) holds films and shows only: a sports replay or a recording keeps
     // Jellyfin's own resume point on its own page (Edison, 12 Dec 2026)
-    const known = cid ? this.cutMeta(cid.tmdbId, cid.cut, item.Name ?? undefined, ticksToSec(item.RunTimeTicks) || undefined) : o.extra === 'trailer' || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
+    const known = cid ? this.cutMeta(cid.tmdbId, cid.cut, item.Name ?? undefined, ticksToSec(item.RunTimeTicks) || undefined) : isExtra || !(await this.jf.inCatalog(item)) ? null : this.progress.metaFor(item, top.Type === BaseItemKind.Series ? top : undefined);
     // a device download writes no progress and is no screen, but the file must stay until it is whole on the device (inUseKeepEntries)
     // a test or a measurement is nobody watching: it must not move the profile's places (they moved Edison's several times, Dec 2026)
     const untracked = !o.download && item.Type !== BaseItemKind.TvChannel && (!!o.probe || (!!o.automated && process.env.TRACK_AUTOMATED !== 'on'));
@@ -4359,7 +4410,7 @@ export class LiveCatalog {
     const maxBitrateMbps = remoteCap ? Math.min(o.maxBitrateMbps ?? Infinity, remoteCap) : o.maxBitrateMbps;
     // a trailer / preview isn't a screen: it never counts against (or is refused by) the profile's stream limit
     // (a muted live tile preview is no screen either: with four tiles, or one tile beside a channel that is playing, the stream limit refused it and the tile stayed on its logo)
-    const preview = o.extra === 'trailer' || !!o.download || (isLive && !!o.preview);
+    const preview = isExtra || !!o.download || (isLive && !!o.preview);
     if (!preview) this.checkStreams(s);
     // PlaybackInfo: the BFF's RAM cache answers repeat direct plays (Jellyfin is the slowest upstream call on this path)
     const pbKey = `${s.userId}:${itemId}:${chosenSourceId ?? ''}:${capsKey(caps)}:${audioIndex ?? ''}:${o.subtitleIndex ?? -1}:${maxBitrateMbps ?? ''}:${o.burnInSubtitles ? 1 : 0}${o.noDirect || (o.download && !o.wholeFile) || compAsk ? ':nd' : ''}`;
@@ -4422,7 +4473,7 @@ export class LiveCatalog {
     // The file's path is known from the library item already: the server-side pre-read starts now, in parallel with PlaybackInfo
     // (under a provisional id, renamed to the real PlaySessionId below), and the tail (Cues) is kicked at the same time.
     const earlySrc = chosenSource;
-    const earlyWarm = earlySrc?.Path && earlySrc.Size && o.extra !== 'trailer' && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit, !!o.probe) : undefined;
+    const earlyWarm = earlySrc?.Path && earlySrc.Size && !isExtra && !o.download && !isLive ? this.startWarm(`pre-${randomBytes(8).toString('hex')}`, earlySrc, item, startSec, caps, o.rClientMbps, !!directHit, !!o.probe) : undefined;
     const dropEarly = () => {
       if (earlyWarm) void earlyWarm.p.then(() => this.warmer.stop(earlyWarm.id), () => undefined);
     };
@@ -4686,7 +4737,7 @@ export class LiveCatalog {
     // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots).
     // It was started before PlaybackInfo (earlyWarm); it is kept when it is for the same file and start, else restarted here.
     let warm: PlaybackSession['warm'];
-    const warmEligible = !!(src.Path && src.Size && o.extra !== 'trailer' && !o.download && !isLive);
+    const warmEligible = !!(src.Path && src.Size && !isExtra && !o.download && !isLive);
     let ew = earlyWarm;
     if (ew && (!warmEligible || src.Path !== earlySrc?.Path || Math.abs(startSec - ew.startSec) > 1)) {
       await ew.p.catch(() => undefined);
@@ -4714,7 +4765,7 @@ export class LiveCatalog {
       }
       warm = { id: info.PlaySessionId, local: (this.warmer.status(info.PlaySessionId)?.state ?? st?.state) === 'local' };
     }
-    if (this.proven && src.Path && o.extra !== 'trailer' && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
+    if (this.proven && src.Path && !isExtra && !o.download && !isLive && !preview) this.proven.beginPlay({ playSessionId: info.PlaySessionId, userId: s.userId, itemId, jfPath: src.Path });
     return {
       itemId,
       titleId,
@@ -5850,17 +5901,46 @@ export class LiveCatalog {
     void p.then((r) => { if (!r) e.ttl = 600_000; });
     return p;
   }
-  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number, langs: string[] = ['en', 'null']): Promise<TrailerVideo[] | undefined> {
+  private async tmdbVideosFetch(kind: 'movie' | 'tv', id: number, langs: string[] = ['en', 'null'], season?: number): Promise<TrailerVideo[] | undefined> {
     const token = this.cfg.tmdbReadToken;
     if (!token) return undefined;
     try {
-      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+      const r = await fetch(`${this.cfg.tmdbApiBase}/${kind}/${id}${season === undefined ? '' : `/season/${season}`}/videos?include_video_language=${langs.map(encodeURIComponent).join(',')}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) return undefined;
       const j = (await r.json()) as { results?: TrailerVideo[] };
       return (j.results ?? []).map((v) => ({ key: v.key, name: v.name, type: v.type, site: v.site, size: v.size, official: v.official, iso_639_1: v.iso_639_1, published_at: v.published_at }));
     } catch {
       return undefined;
     }
+  }
+
+  /** the videos TMDB files under each season (0 = specials), one short ask per season a day */
+  private seasonLists = new Map<string, { at: number; ttl: number; got?: SeasonVideos[]; p: Promise<SeasonVideos[]> }>();
+  private seasonVideosAsk(id: number, numbers: number[], lang?: TrailerLang) {
+    const langs = [...new Set(['en', 'null', lang?.want, lang?.original].filter((x): x is string => !!x))];
+    const key = `${id}|${langs.join(',')}|${numbers.join(',')}`;
+    const hit = this.seasonLists.get(key);
+    return { langs, key, hit: hit && Date.now() - hit.at < hit.ttl ? hit : undefined };
+  }
+  /** what is known without asking: the page's own answer never waits for these, nor competes with them for TMDB (showVideos asks) */
+  private seasonVideosKnown(id: number, numbers: number[], lang?: TrailerLang): SeasonVideos[] | undefined {
+    return !this.cfg.tmdbReadToken || !numbers.length ? [] : this.seasonVideosAsk(id, numbers, lang).hit?.got;
+  }
+  private seasonVideos(id: number, numbers: number[], lang?: TrailerLang): Promise<SeasonVideos[]> {
+    if (!this.cfg.tmdbReadToken || !numbers.length) return Promise.resolve([]);
+    const { langs, key, hit } = this.seasonVideosAsk(id, numbers, lang);
+    if (hit) return hit.p;
+    let failed = false;
+    const p = mapLimit(numbers, 6, async (season) => {
+      const videos = await this.tmdbVideosFetch('tv', id, langs, season);
+      if (!videos) failed = true;
+      return { season, videos: videos ?? [] };
+    });
+    if (this.seasonLists.size >= 2000) this.seasonLists.delete(this.seasonLists.keys().next().value as string);
+    const e: { at: number; ttl: number; got?: SeasonVideos[]; p: Promise<SeasonVideos[]> } = { at: Date.now(), ttl: 86_400_000, p };
+    this.seasonLists.set(key, e);
+    void p.then((r) => { e.got = r; if (failed) e.ttl = 600_000; });
+    return p;
   }
 
   // ---------- trailer language (Edison, 14 Dec 2026: previews follow the language rule; shared/trailer-lang.ts) ----------

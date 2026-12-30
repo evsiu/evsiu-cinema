@@ -140,6 +140,10 @@ export interface FakeOptions {
   imageFailRate?: number;
   /** Jellyfin items that report a local trailer (LocalTrailerCount 1) */
   localTrailers?: string[];
+  /** TMDB's /tv/{id}/season/{n}/videos, keyed "id:n" */
+  seasonVideos?: Record<string, { key: string; name: string; type: string; site: string }[]>;
+  /** extras beside an item's file (SpecialFeatureCount, /Items/:id/SpecialFeatures) */
+  specialFeatures?: Record<string, import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto[]>;
   /** test hook: Jellyfin's fMP4 HLS picture pieces (/Videos/{id}/hls1/main/{n}.mp4) wait on this before answering 404 (stuck-jump tests) */
   pieceGate?: (n: number) => Promise<unknown> | void;
   /** test hook: a picture piece request's connection closed; answered = Jellyfin had sent its reply */
@@ -402,8 +406,10 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const it = all().find((i) => i.Id === req.params.id);
     return it && opts.localTrailers?.includes(it.Id!) ? [{ ...it, Name: `${it.Name} (Trailer)` }] : [];
   });
+  jf.get<{ Params: { id: string } }>('/Items/:id/SpecialFeatures', async (req) => opts.specialFeatures?.[req.params.id] ?? []);
   jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/Items/:id', async (req, reply) => {
-    const it = all().find((i) => i.Id === req.params.id);
+    const it = all().find((i) => i.Id === req.params.id) ?? Object.values(opts.specialFeatures ?? {}).flat().find((i) => i.Id === req.params.id);
+    if (it && opts.specialFeatures?.[it.Id!]) return { ...withUd(it, req.query.userId), SpecialFeatureCount: opts.specialFeatures[it.Id!]!.length };
     if (it && opts.localTrailers?.includes(it.Id!)) return { ...withUd(it, req.query.userId), LocalTrailerCount: 1 };
     return it ? withUd(it, req.query.userId) : reply.code(404).send();
   });
@@ -713,6 +719,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     original_language: r.originalLanguage, overview: r.overview ?? '', adult: false, origin_country: r.originCountry, profile_path: r.profilePath ?? null, known_for_department: r.knownForDepartment,
   });
   const tmdbPage = (p: { page?: number; totalPages?: number; totalResults?: number; results?: unknown[] }) => ({ page: p.page ?? 1, total_pages: p.totalPages ?? 1, total_results: p.totalResults ?? (p.results?.length ?? 0), results: (p.results ?? []).map((r) => snake(r as Record<string, unknown>)) });
+  if (opts.seasonVideos) se.get<{ Params: { id: string; n: string } }>('/3/tv/:id/season/:n/videos', async (req) => ({ id: 1, results: opts.seasonVideos![`${req.params.id}:${req.params.n}`] ?? [] }));
   se.get<{ Querystring: Record<string, string> }>('/3/trending/all/day', async (req, reply) => {
     if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
     if (Number(req.query.page ?? 1) > 1) return { page: Number(req.query.page), total_pages: 1, total_results: 0, results: [] };
