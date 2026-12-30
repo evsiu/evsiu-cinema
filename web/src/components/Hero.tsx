@@ -162,7 +162,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const [peek, setPeek] = useState<number | null>(null);
   const [slide, setSlide] = useState<'l' | 'r' | null>(null);
   const drag = useRef<{ x: number; y: number; t: number; locked: boolean; dir: number } | null>(null);
-  const draggedAt = useRef(0);
+  const draggedAt = useRef(-1e9); // not 0: that is the page's own start, and a click in its first 350 ms was taken for the end of a swipe
   const setDrag = (px: number) => root.current?.style.setProperty('--hero-drag', `${px}px`);
   const swipeHandlers = {
     onPointerDown: (e: React.PointerEvent) => {
