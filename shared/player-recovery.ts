@@ -55,6 +55,9 @@ export const DEFAULT_RECOVERY: RecoveryOptions = {
   longPauseDirectMs: 4 * 3600_000,
 };
 
+/** this much film since the last fault, short waits and all, is good playback */
+export const RAN_WELL_SEC = 60;
+
 const BACKOFF = [500, 1000, 2000, 4000, 8000, 15000];
 export const backoffMs = (n: number): number => BACKOFF[Math.max(0, Math.min(BACKOFF.length - 1, n))];
 
@@ -70,6 +73,8 @@ export class RecoveryPolicy {
   private media = 0;
   private stalls = 0;
   private resessions = 0;
+  /** seconds of film since the last fault that was acted on */
+  private ranSec = 0;
   /** the fault the last decide() was given (the player reports it to the server) */
   lastFault: Fault | null = null;
   constructor(readonly protocol: 'hls' | 'direct', readonly opts: RecoveryOptions = DEFAULT_RECOVERY, resessionsSoFar = 0) {
@@ -88,7 +93,17 @@ export class RecoveryPolicy {
 
   /** playback has been fine for `healthyMs`: start counting from zero again */
   healthy(): void {
-    this.network = this.media = this.stalls = this.resessions = 0;
+    this.network = this.media = this.stalls = this.resessions = this.ranSec = 0;
+  }
+
+  /** the clock moved this many seconds. On a weak line a film may never run `healthyMs` without a short wait, yet it does get on: RAN_WELL_SEC of film
+   *  since the last fault counts as healthy too, or a few drops spread over an hour would add up and end it. True: the counts begin again */
+  ran(sec: number): boolean {
+    if (!(sec > 0 && sec < 5)) return false; // (a jump is not playback)
+    this.ranSec += sec;
+    if (this.ranSec < RAN_WELL_SEC) return false;
+    this.healthy();
+    return true;
   }
 
   private resession(reason: string): RecoveryAction {
@@ -100,6 +115,7 @@ export class RecoveryPolicy {
 
   decide(f: Fault): RecoveryAction {
     this.lastFault = f;
+    if (f.fatal !== false) this.ranSec = 0;
     const st = faultFromStatus(f.status);
     const kind = st ?? f.kind;
     if (kind === 'auth') return this.resession(`stream link refused (${f.status ?? 'auth'})`);

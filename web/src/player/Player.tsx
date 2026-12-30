@@ -1747,7 +1747,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       // stall check looked: every count began again and the loader stayed up for ever (LG, 29 Dec 2026)
       if (step) stillSince.current = now;
       healthySince.current = healthyFrom(healthySince.current, step, now - stillSince.current, now);
-      if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
+      const ranWell = policy.ran(step);
+      if (ranWell || (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs)) {
         healthySince.current = null;
         policy.healthy();
         if (caps.tvEngine && session.protocol === 'direct') noteFileDirect(true);

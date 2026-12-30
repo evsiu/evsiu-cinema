@@ -77,6 +77,23 @@ describe('player recovery policy', () => {
     expect(p.stallsAgain).toBe(false);
   });
 
+  it('a weak line: ten seconds of film, a short wait, a real drop now and then: it plays to the end, as it always did', () => {
+    const p = new RecoveryPolicy('direct');
+    for (let drop = 0; drop < 20; drop++) {
+      for (let sec = 0; sec < 200; sec++) p.ran(1);
+      expect(p.decide({ kind: 'stall' }).step).toBe('resession');
+      expect(p.resessionCount).toBe(1);
+    }
+    // but a session that stands still after ten seconds, every time, still runs out of tries; and jumps are not playback
+    const q = new RecoveryPolicy('direct');
+    const steps = Array.from({ length: 8 }, () => {
+      for (let sec = 0; sec < 10; sec++) q.ran(1);
+      q.ran(600);
+      return q.decide({ kind: 'stall' }).step;
+    });
+    expect(steps.at(-1)).toBe('give-up');
+  });
+
   it('long pause thresholds: 30 min for hls (transcode reaped), 4 h for direct', () => {
     expect(new RecoveryPolicy('hls').longPause(29 * 60_000)).toBe(false);
     expect(new RecoveryPolicy('hls').longPause(31 * 60_000)).toBe(true);
