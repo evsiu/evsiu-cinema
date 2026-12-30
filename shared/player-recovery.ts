@@ -81,6 +81,11 @@ export class RecoveryPolicy {
     return this.resessions;
   }
 
+  /** it stalled more than once without playing well in between */
+  get stallsAgain(): boolean {
+    return this.stalls >= 2;
+  }
+
   /** playback has been fine for `healthyMs`: start counting from zero again */
   healthy(): void {
     this.network = this.media = this.stalls = this.resessions = 0;
@@ -189,4 +194,16 @@ export function loadedAhead(v: { currentTime: number; buffered: { length: number
  */
 export function clockRan(step: number, ran: boolean): boolean {
   return step > 0 ? step < 5 : ran && step > -0.5;
+}
+
+/** the clock may stand this long (a short wait for data) before good playback has to be shown again from the start */
+export const HEALTHY_STILL_MS = 3_000;
+/**
+ * Since when playback has been good: from the first look the clock ran, until it has stood still for a moment. Null: not good now.
+ * @param step seconds the clock moved since the last look
+ * @param stillMs how long the clock has stood
+ */
+export function healthyFrom(since: number | null, step: number, stillMs: number, now: number): number | null {
+  if (step > 0 && step < 5) return since ?? now;
+  return stillMs > HEALTHY_STILL_MS ? null : since;
 }

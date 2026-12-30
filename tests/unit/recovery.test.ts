@@ -1,6 +1,6 @@
 // Round 8 (8C) · player recovery policy (shared/player-recovery.ts)
 import { describe, expect, it } from 'vitest';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick } from '../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, healthyFrom, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick } from '../../shared/player-recovery';
 
 describe('player recovery policy', () => {
   it('hls network errors: startLoad with backoff 3×, then a new session', () => {
@@ -51,6 +51,30 @@ describe('player recovery policy', () => {
     // the count survives a protocol change (the page re-creates the policy with the count so far)
     const q = new RecoveryPolicy('hls', { ...DEFAULT_RECOVERY, maxResessions: 3 }, 3);
     expect(q.decide({ kind: 'auth', status: 401 }).step).toBe('give-up');
+  });
+
+  it('a film that runs ten seconds and stands still is not healthy: the counts are kept, and it is a repeated stall', () => {
+    let since: number | null = null;
+    let healthy = false;
+    let moved = 0;
+    for (let sec = 1; sec <= 30; sec++) {
+      const step = sec <= 10 ? 1 : 0;
+      if (step) moved = sec;
+      since = healthyFrom(since, step, (sec - moved) * 1000, sec * 1000);
+      if (since !== null && sec * 1000 - since > DEFAULT_RECOVERY.healthyMs) healthy = true;
+    }
+    expect(healthy).toBe(false);
+    expect(since).toBeNull();
+    // a second's wait for data does not start the count again; running on is healthy
+    expect(healthyFrom(1000, 0, 1000, 9000)).toBe(1000);
+    expect(healthyFrom(null, 1, 0, 9000)).toBe(9000);
+    const p = new RecoveryPolicy('direct');
+    p.decide({ kind: 'stall' });
+    expect(p.stallsAgain).toBe(false);
+    p.decide({ kind: 'stall' });
+    expect(p.stallsAgain).toBe(true);
+    p.healthy();
+    expect(p.stallsAgain).toBe(false);
   });
 
   it('long pause thresholds: 30 min for hls (transcode reaped), 4 h for direct', () => {
