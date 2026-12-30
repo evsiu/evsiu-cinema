@@ -57,6 +57,7 @@ import { planRenditions } from '../playback/renditionplan';
 import { fileAudioSpec, type AudioCodec, type AudioRendition } from '../playback/audiohls';
 import { fileSubSpec, SUP_CODECS, WINDOW_CODECS } from '../playback/subwindow';
 import { plannedTranslations } from '../../../shared/subs/translated';
+import { hasOwnSubtitles, onlineLanguages, onlineTrack } from '../../../shared/subs/online';
 import { translationOn } from '../playback/subtranslate';
 import { baseTitleId, CUT_IDS, cutLabel, cutOfRelease, parseCutId, THEATRICAL, type CutId } from '../../../shared/cuts';
 import type { HedgeQuery } from '../pipeline/hedged-search';
@@ -208,12 +209,12 @@ type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCa
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'trans'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; trans?: PlayToken['trans']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
     ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.trans ? { trans: t.trans } : {}), ...(live ? { live } : {}) };
 }
 
 /** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
@@ -223,7 +224,7 @@ export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayTo
   return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
 }
 
-export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> & LivePart {
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs' | 'trans'> & LivePart {
   if (!extra) return {};
   try {
     const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
@@ -240,7 +241,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.trans && typeof x.trans.lang === 'object' ? { trans: x.trans } : {}), ...live };
   } catch {
     return {};
   }
@@ -3738,10 +3739,28 @@ export class LiveCatalog {
     if (cur.status === 'working' || cur.status === 'ready') return cur;
     const it = await this.langItem(itemId);
     if (!it) throw new HttpError(404, 'Not on this server yet');
-    if ((it.MediaStreams ?? []).some((x) => x.Type === 'Subtitle' && lang3(x.Language ?? '') === lang3(lang))) return { status: 'ready', has: true };
+    if ((it.MediaStreams ?? []).some((x) => x.Type === 'Subtitle' && !x.IsForced && lang3(x.Language ?? '') === lang3(lang))) return { status: 'ready', has: true };
     const t = await this.subTarget(it);
     if (!t) throw new HttpError(404, 'Not a film or an episode');
     return sr.request(t, lang);
+  }
+
+  /** the subtitle file beside the video in this language, as the library lists it (found by an earlier search) */
+  async subtitleFileOf(itemId: string, lang: string): Promise<string | undefined> {
+    const it = await this.langItem(itemId);
+    return (it?.MediaStreams ?? []).find((x) => x.Type === 'Subtitle' && x.IsExternal && !x.IsForced && x.Path && lang3(x.Language ?? '') === lang3(lang))?.Path ?? undefined;
+  }
+
+  /** the newest files here without subtitles in a language somebody here watches in: looked for ahead of the first Play */
+  async subtitleSweep(limit: number): Promise<number> {
+    const langs = [...new Set(this.viewerLangs().map((l) => lang2(l.toLowerCase()).split('-')[0]!))].filter((l) => /^[a-z]{2}$/.test(l) && l !== 'en');
+    if (!this.subRequests?.enabled || !langs.length) return 0;
+    const qs = new URLSearchParams({ Recursive: 'true', IncludeItemTypes: 'Movie,Episode', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: String(limit), IsMissing: 'false' });
+    const r = await this.fetchImpl(`${this.cfg.jellyfinUrl}/Items?${qs}`, { headers: { Authorization: `MediaBrowser Token="${this.cfg.jellyfinApiKey}"` }, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const items = r?.ok ? (((await r.json()) as { Items?: BaseItemDto[] }).Items ?? []) : [];
+    let n = 0;
+    for (const it of items) for (const l of langs) if (it.Id && (await this.requestSubtitle(it.Id, l).catch(() => null))?.status === 'working') n++;
+    return n;
   }
 
   subtitleRequestState(itemId: string, lang: string): SubReqState {
@@ -3790,6 +3809,8 @@ export class LiveCatalog {
         if (kind) await this.onArrImported(kind, tmdb, ev.episodes);
         // extra audio languages: the new file is near the top of the library's newest
         setTimeout(() => void this.companionSweep(10).catch(() => 0), 60_000).unref?.();
+        // subtitles in the languages people here watch in (Bazarr itself only looks for English)
+        setTimeout(() => void this.subtitleSweep(5).catch(() => 0), 60_000).unref?.();
         break;
       case 'Grab':
         if (key) { this.stages.advance(key, 'grabbed'); this.watcher?.activate(key); this.waiters.notify(key); }
@@ -4606,7 +4627,19 @@ export class LiveCatalog {
           t.url = `${streamBase}/evsiu/t/${t.index}.vtt`;
         }
         tracks.subs.push(...plan.tracks);
+        this.playTokens.persist(token, playExtraOf(ptok));
       }
+    }
+    // Nothing in the viewer's language (server/src/pipeline/subrequests.ts): the subtitle sites are asked now, and the list offers the
+    // answer as a track of its own. With a translation to show meanwhile, the search is for the next play.
+    if (!isLive && !preview && !o.extra && !o.download && !untracked && this.subRequests?.enabled) {
+      const yours = typeof o.subtitleLang === 'string' && langCode(o.subtitleLang) ? o.subtitleLang : this.viewerLangs(s.userId)[0]!;
+      const mine = lang2(yours.toLowerCase()).split('-')[0]!;
+      const offer = onlineLanguages(tracks.subs, [mine]).filter((l) => !this.subRequests!.gaveUp(itemId, l));
+      offer.forEach((l, i) => tracks.subs.push(onlineTrack(l, i, `${streamBase}/evsiu/f/${l}`)));
+      const heardLang = streams.find((x) => x.Type === 'Audio' && x.Index === (audioIndex ?? audioChoice?.index))?.Language ?? original ?? undefined;
+      // (a language the viewer hears and reads anyway is only looked for when nothing at all is there for it)
+      if (offer.length || (!hasOwnSubtitles(tracks.subs, mine) && heardLang && lang3(heardLang) !== lang3(mine))) void this.requestSubtitle(itemId, mine).catch(() => undefined);
     }
     // Gapless audio languages: a transcoded (HLS) play of a file with 2+ audio tracks is served as ONE master playlist with
     // every language as its own rendition (server/src/playback/audiohls.ts), so switching language never reloads the stream.

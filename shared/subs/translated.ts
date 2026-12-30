@@ -41,7 +41,7 @@ export function translationSource(subs: Track[], original?: string): Track | und
 export function plannedTranslations(subs: Track[], o: { yours?: string; original?: string } = {}): { source: Track; tracks: Track[] } | null {
   const source = translationSource(subs, o.original);
   if (!source) return null;
-  const real = subs.filter((t) => !t.dup && !t.translated && t.format !== 'burn-in' && !partial(t));
+  const real = subs.filter((t) => !t.dup && !t.translated && !t.online && t.format !== 'burn-in' && !partial(t));
   const tracks: Track[] = [];
   translationTargets(o.yours).forEach((code, i) => {
     if (hasReal(real, code) || lang3(code) === lang3(source.language)) return;

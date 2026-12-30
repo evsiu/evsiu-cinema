@@ -146,8 +146,8 @@ const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 0);
 const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
-import { SubWindows } from './playback/subwindow';
-import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
+import { SubWindows, vttOf, windowCues, type Cue } from './playback/subwindow';
+import { parseSubtitleText, TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
 import { traced } from './trace';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
@@ -2240,6 +2240,17 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const subWindows = new SubWindows({ maxJobs: envNum(process.env, 'SUB_WINDOW_JOBS', 4) });
   const translator = translatorFromEnv(process.env, fetchImpl);
   const translated = translator ? new TranslatedSubs({ translator, maxJobs: envNum(process.env, 'SUB_TRANSLATE_JOBS', 3) }) : null;
+  /** a found subtitle file's cues, read once; null when it can't be read (or holds none) */
+  const onlineFiles = new Map<string, Promise<Cue[] | null>>();
+  const onlineCues = (path: string): Promise<Cue[] | null> => {
+    const had = onlineFiles.get(path);
+    if (had) return had;
+    const p = import('node:fs/promises').then((fs) => fs.readFile(path, 'utf8')).then((t) => parseSubtitleText(t), () => []).then((c) => (c.length ? c : null));
+    onlineFiles.set(path, p);
+    while (onlineFiles.size > 50) onlineFiles.delete(onlineFiles.keys().next().value as string);
+    void p.then((c) => c === null && onlineFiles.delete(path));
+    return p;
+  };
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   // a Play's picked language starts at its position with the Play (audiohls.ts prestart); the player's own requests then join that job
@@ -2393,6 +2404,21 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
+    }
+    // subtitles looked for while the title plays (shared/subs/online.ts): the first lines wait for the search, then come from the found file
+    const fw = /^evsiu\/f\/([a-z]{2})\/(\d+)\.vtt$/.exec(rest);
+    if (fw) {
+      const lang = fw[1]!;
+      const sr = catalog.subRequests;
+      if (!sr?.enabled) return reply.code(404).send({ error: 'No such subtitle track' });
+      catalog.streamActive(s, pt.playSessionId);
+      if (sr.status(pt.itemId, lang).status !== 'ready') await catalog.requestSubtitle(pt.itemId, lang).catch((e: Error) => req.log.warn({ lang, why: e.message }, 'subtitle search not started'));
+      const st = await sr.settled(pt.itemId, lang, 20_000);
+      const path = sr.pathOf(pt.itemId, lang) ?? (await catalog.subtitleFileOf(pt.itemId, lang).catch(() => undefined));
+      const cues = path ? await onlineCues(path) : null;
+      if (cues) return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vttOf(windowCues(cues, Number(fw[2]))));
+      if (st.status === 'failed' && !st.down) return reply.code(404).send({ error: 'No subtitle site has these', code: 'subs_none' });
+      return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
     }
     // gapless audio languages (server/src/playback/audiohls.ts): the master playlist and the per-language audio renditions
     if (rest.startsWith('evsiu/')) return evsiuAudio(req, reply, pt, s, rest);
