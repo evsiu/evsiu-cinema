@@ -4,7 +4,7 @@ import { MemoryRouter, Navigate, Route, Routes, unstable_HistoryRouter as Histor
 import { createBrowserHistory, createHashHistory, type History } from '@remix-run/router';
 import { flipBack, zoomBackPending } from './nav/flip';
 import { fadeCommitted, fadeLocation, setFadePrepare } from './nav/pageFade';
-import { useApp } from './app/context';
+import { useApp, useToasts } from './app/context';
 import { TabBar } from './components/TabBar';
 import { RouteBack } from './components/RouteBack';
 import { isTvLayout } from './app/layout';
@@ -170,8 +170,11 @@ function useHashRouter(): boolean {
 /** the admin screens a scoped admin elevation (Who's watching → Manage / Add profile) is good for */
 const ADMIN_SCOPE_RE = /^\/profiles\/(new|edit\/|manage)/;
 
+/** (on its own: a message draws itself, not the page) */
+const ToastLayer = () => <Toasts toasts={useToasts()} />;
+
 function Shell() {
-  const { profile, toasts, source, toast, settings } = useApp();
+  const { profile, source, toast, settings } = useApp();
   const favoriteTeams = settings.favoriteTeams;
   const loc = useLocation();
   // a newer build is on the server (app/updateCheck.ts): say so, with a way to take it now
@@ -402,7 +405,7 @@ function Shell() {
       </main>
       <PlayDockHost />
       <VoiceBridge />
-      <Toasts toasts={toasts} />
+      <ToastLayer />
       <ReauthSlot />
       <SubtileHost />
       <FocusBeam />

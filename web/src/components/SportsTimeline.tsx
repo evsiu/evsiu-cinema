@@ -7,7 +7,7 @@ import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { useApp, useData } from '../app/context';
+import { useApp, useData, useVersion } from '../app/context';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { onlySport, buildTimelineCached, timelineNow, timelineScopeKey, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
@@ -333,7 +333,8 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
 
 /** the rail with its own guide + DVR (36 h ahead), for pages that don't already load them: game, team, player, F1 */
 export function LiveRail(props: Omit<SportsTimelineProps, 'channels' | 'rec' | 'reload'>) {
-  const { source, version } = useApp();
+  const { source } = useApp();
+  const version = useVersion();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);
   const rec = useData(() => source.getRecordings(), [version], 'live:recordings', NO_RECORDINGS);
   return <SportsTimeline {...props} channels={guide.data} rec={rec.data} reload={() => { guide.reload(); rec.reload(); }} />;

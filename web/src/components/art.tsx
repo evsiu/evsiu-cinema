@@ -115,6 +115,11 @@ export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefine
   return w > asked ? sizedUrl(raw, w) : undefined;
 }
 
+/** the usual case, told without asking the browser: the slot's size is known from when the picture was asked for, and the picture's shape fits it.
+ *  Asking again as each picture came in laid the page out once more for every one of them (31 Dec 2026: 20-45 ms of a Fire TV's time per page) */
+export const fitsSlot = (slot: { w: number; h: number } | undefined, nw: number, nh: number): boolean =>
+  !!slot && slot.w > 1 && slot.h > 1 && nw > 0 && nh > 0 && Math.max(slot.w, (slot.h * nw) / nh) <= slot.w * 1.06;
+
 /** batch 9: the first Home hero picture's exact URL is kept for the next launch (public/boot-hints.js preloads it before the bundle has parsed). Only within 6 s of the launch: that is the first slide, before the hero rotates */
 function rememberHero(img: HTMLImageElement | null, url: string): void {
   try {
@@ -192,6 +197,13 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   };
 
   const upgraded = useRef(false);
+  /** the slot's size when the picture was asked for (read right after its width was: nothing has moved, so it costs nothing) */
+  const slot = useRef<{ w: number; h: number }>();
+  const slotWidth = (): number => {
+    const mw = measureWidth(el.current, w);
+    if (el.current) slot.current = { w: el.current.offsetWidth, h: el.current.offsetHeight };
+    return mw;
+  };
   const firstAt = useRef(0);
   const plainUrl = useRef<string>();
   /** the picture is loading in a frame of its own (Safari, art/apart.ts): the call that says it is not needed any more */
@@ -275,7 +287,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     if (!raw || !remote || !eager) return;
     attempt.current = 0;
     setFailed(false);
-    const mw = measureWidth(el.current, w);
+    const mw = slotWidth();
     const first = sizedUrl(raw, fb === 'text' ? mw : sizeInHand(raw, mw));
     if (asked) asked.current = first;
     if (fb === 'text' && el.current) {
@@ -335,7 +347,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       release.current = imageQueue.request(() => {
         started = true;
         startedAt.current = performance.now();
-        start(sizedUrl(raw, measureWidth(el.current, w)));
+        start(sizedUrl(raw, slotWidth()));
       }, p, order, () => {
         // where the card is now (the page may have been flung past it since it asked)
         const im = el.current;
@@ -403,7 +415,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       if (im && !im.getAttribute('src')) return; // flung past while it decoded: nothing to show
       if (im) {
         stampFit(im);
-        const up = !upgraded.current ? fitUpgrade(im, raw ?? '') : undefined;
+        const up = !upgraded.current && !fitsSlot(slot.current, im.naturalWidth, im.naturalHeight) ? fitUpgrade(im, raw ?? '') : undefined;
         if (up) {
           upgraded.current = true;
           const probe = new Image();
