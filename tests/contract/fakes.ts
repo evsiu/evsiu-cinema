@@ -290,8 +290,10 @@ function fakeChartSearch(query: string) {
   return { page: 1, totalPages: 1, totalResults: 2, results: [decoy, hit] };
 }
 
-export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: FastifyInstance; seerr: FastifyInstance; jfUrl: string; seerrUrl: string; calls: Call[]; state: FakeState; close: () => Promise<void> }> {
+export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: FastifyInstance; seerr: FastifyInstance; jfUrl: string; seerrUrl: string; calls: Call[]; state: FakeState; hls: { master?: string }; close: () => Promise<void> }> {
   const calls: Call[] = [];
+  /** test hook: what Jellyfin's master.m3u8 says */
+  const hls: { master?: string } = {};
   const state: FakeState = {
     ashfallInLibrary: false,
     ashfallPolls: ['movie-ashfall-pending', 'movie-ashfall-processing', 'movie-ashfall-downloading', 'movie-ashfall-mounted', 'movie-ashfall-available'],
@@ -624,7 +626,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   });
   jf.get('/videos/:id/master.m3u8', async (_req, reply) => {
     if (opts.hlsDir) return reply.type('application/vnd.apple.mpegurl').send(readFileSync(`${opts.hlsDir}/reel.m3u8`));
-    return reply.type('application/vnd.apple.mpegurl').send('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nmain.m3u8?PlaySessionId=ps-2\n');
+    return reply.type('application/vnd.apple.mpegurl').send(hls.master ?? '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nmain.m3u8?PlaySessionId=ps-2\n');
   });
   jf.get<{ Params: { id: string; n: string } }>('/Videos/:id/hls1/main/:n', async (req, reply) => {
     const n = Number(/^(-?\d+)\.mp4$/.exec(req.params.n)?.[1] ?? NaN);
@@ -894,7 +896,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   await se.listen({ port: opts.seerrPort ?? 0, host: '127.0.0.1' });
   const jfUrl = `http://127.0.0.1:${(jf.server.address() as AddressInfo).port}`;
   const seerrUrl = `http://127.0.0.1:${(se.server.address() as AddressInfo).port}`;
-  return { jellyfin: jf, seerr: se, jfUrl, seerrUrl, calls, state, close: async () => void (await Promise.all([jf.close(), se.close()])) };
+  return { jellyfin: jf, seerr: se, jfUrl, seerrUrl, calls, state, hls, close: async () => void (await Promise.all([jf.close(), se.close()])) };
 }
 
 // ---------------- Radarr + Sonarr (the ephemeral library janitor) ----------------

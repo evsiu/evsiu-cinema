@@ -152,7 +152,7 @@ Measured by `npm run bench` (see [BENCHMARKS.md](../BENCHMARKS.md) for before â†
   the same frame; the full search follows after 150 ms and is cached.
 - **Glass lite:** live `backdrop-filter` blur is replaced by a denser translucent fill on Tizen, low-end devices, or when
   the measured frame time is over 20 ms (Settings â†’ Glass effects).
-- **Player:** direct play first. Jellyfin's HLS is a single rendition, so there is no ABR ladder to tune: hls.js just keeps
+- **Player:** direct play first. Jellyfin's HLS is a single rendition; a converted film gets lower ones beside it (playback.md). hls.js keeps
   a 60 s / 120 MB forward buffer (the long buffering happens on the NAS, above); the BFF asks Jellyfin for 3 s segments.
 - **Typeahead at scale:** `LocalIndex.add` is O(1) per entry; the bench measures a 5,000-title library too.
 

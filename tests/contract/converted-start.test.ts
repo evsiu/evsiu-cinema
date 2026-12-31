@@ -96,3 +96,33 @@ describe('a converted play', () => {
     expect(r.convert).toBeUndefined();
   });
 });
+
+describe('lower qualities beside the converted one', () => {
+  const SEG = '/videos/aaaaaaaabbbbccccddddeeeeeeee0002/hls1/main';
+  const list = async (s: PlaybackSession, q = '') => (await app.inject({ method: 'GET', url: s.url + (q ? `${s.url.includes('?') ? '&' : '?'}${q}` : '') })).body;
+  const count = (m: string) => m.split('\n').filter((l) => l.startsWith('#EXT-X-STREAM-INF')).length;
+  const base = (s: PlaybackSession) => /^\/api\/stream\/[^/]+/.exec(s.url)![0];
+  /** counted a moment later: the stop is sent along, nobody waits for it */
+  const ended = async () => (await new Promise((r) => setTimeout(r, 60)), fakes.calls.filter((c) => c.path === '/Videos/ActiveEncodings').length);
+  it('are listed for a player that asks, not for one that does not, nor when Original was picked', async () => {
+    fakes.hls.master = `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080\nmain.m3u8?VideoBitrate=7808000&PlaySessionId=ps-2\n`;
+    try {
+      const s = await play();
+      expect(count(await list(s))).toBe(1);
+      expect(count(await list(s, 'ladder=1'))).toBeGreaterThan(3);
+      expect(count(await list(await play({ original: true }), 'ladder=1'))).toBe(1);
+    } finally {
+      fakes.hls.master = undefined;
+    }
+  });
+  it('ends the conversion of the quality that was left, and of the last one at the stop', async () => {
+    const s = await play();
+    const before = await ended();
+    await app.inject({ method: 'GET', url: `${base(s)}${SEG}/4.mp4?PlaySessionId=${s.playSessionId}-q2` });
+    expect(await ended()).toBe(before + 1);
+    await app.inject({ method: 'GET', url: `${base(s)}${SEG}/5.mp4?PlaySessionId=${s.playSessionId}-q2` });
+    expect(await ended()).toBe(before + 1);
+    await app.inject({ method: 'POST', url: '/api/playback/report', headers: { 'x-evsiu-session': sid }, payload: { event: 'stop', itemId: s.itemId, mediaSourceId: s.mediaSourceId, playSessionId: s.playSessionId, positionSec: 12 } });
+    expect(await ended()).toBe(before + 2);
+  });
+});

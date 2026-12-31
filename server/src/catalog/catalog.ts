@@ -127,6 +127,7 @@ import { episodeKeys, keepEntriesHold, cutKey, movieKey, parseCutKey, parseKey, 
 import { flagOffSwitch, flagOn } from '../flags';
 import { CHANNEL_DOWN_MESSAGE, ChannelHealth, hideCheckedChannels, hideUnplayable, markDeadChannels, markVpnChannels, offAirMessage } from '../../../shared/channel-health';
 import { keepJustListed, type IndexedItem } from './tmdbindex';
+import { LadderPlays } from '../playback/ladder';
 import { TranscodeKeepAlive } from '../playback/keepalive';
 import { logDeviceCaps } from '../playback/devicecaps';
 
@@ -177,6 +178,8 @@ export interface PlayToken {
   liveSound?: { ac3: boolean; eac3: boolean };
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
+  /** a converted picture whose player may be offered lower qualities beside it (server/src/playback/ladder.ts) */
+  ladder?: boolean;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[]; /** the last picture piece asked for (a jump: see app.ts jumpStuckMs) */ lastPiece?: number };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
@@ -208,12 +211,12 @@ type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCa
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; live?: LivePart } {
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'ladder'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; ladder?: boolean; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
     ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(live ? { live } : {}) };
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.ladder ? { ladder: true } : {}), ...(live ? { live } : {}) };
 }
 
 /** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
@@ -223,7 +226,7 @@ export function liveCapOf(c: PlayOptions['qualityCap'] | undefined): Pick<PlayTo
   return Number.isFinite(h) && h >= 144 && Number.isFinite(m) && m > 0 ? { liveCap: { maxHeight: Math.round(h), maxBw: Math.round(m * 1e6) } } : {};
 }
 
-export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs'> & LivePart {
+export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi' | 'subs' | 'ladder'> & LivePart {
   if (!extra) return {};
   try {
     const x = JSON.parse(extra) as ReturnType<typeof playExtraOf>;
@@ -240,7 +243,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...live };
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.ladder === true ? { ladder: true } : {}), ...live };
   } catch {
     return {};
   }
@@ -4683,6 +4686,14 @@ export class LiveCatalog {
     const bitrateMbps = srcInfo?.bitrateMbps;
     // the picture is converted: what goes out is the converted stream, often a fraction of the file (a 4K film on a phone)
     const sentMbps = jPlan.decision === 'transcode' && !isLive && !direct ? convertedMbps(src.TranscodingUrl, { mbps: bitrateMbps, codec: srcInfo?.video.codec }) : undefined;
+    // the player may be offered lower qualities beside this one (not when Original was picked: that one is never lowered unasked)
+    if (sentMbps && protocol === 'hls' && !o.original && !preview && !o.download && process.env.QUALITY_LADDER !== 'off') {
+      const ptok = this.playTokens.get(token);
+      if (ptok) {
+        ptok.ladder = true;
+        this.playTokens.persist(token, playExtraOf(ptok));
+      }
+    }
     // server-side pre-buffer: read the file ahead of playback through the rclone cache (only files on remote roots).
     // It was started before PlaybackInfo (earlyWarm); it is kept when it is for the same file and start, else restarted here.
     let warm: PlaybackSession['warm'];
@@ -4834,9 +4845,15 @@ export class LiveCatalog {
     if (this.deviceTranscode.size > 500) this.deviceTranscode.delete(this.deviceTranscode.keys().next().value as string);
     if (!prev || prev.playSessionId === playSessionId) return;
     this.keepAlive.drop(prev.playSessionId);
-    void this.jf.stopEncoding(prev.token, prev.playSessionId).catch(() => {});
+    this.endConversion(prev.token, prev.playSessionId);
   }
-  readonly keepAlive = new TranscodeKeepAlive((token, id) => this.jf.ping(token, id), { idleMs: Number(process.env.TRANSCODE_KEEPALIVE_IDLE_MIN || 10) * 60_000 });
+  /** the qualities of a converted film: which one each play is on (playback/ladder.ts) */
+  readonly ladder = new LadderPlays((token, session) => this.jf.stopEncoding(token, session));
+  /** ends a play's conversion, whichever quality it is on */
+  private endConversion(token: string, playSessionId: string): void {
+    for (const id of this.ladder.end(playSessionId)) void this.jf.stopEncoding(token, id).catch(() => undefined);
+  }
+  readonly keepAlive = new TranscodeKeepAlive((token, id) => this.jf.ping(token, this.ladder.current(id)), { idleMs: Number(process.env.TRANSCODE_KEEPALIVE_IDLE_MIN || 10) * 60_000 });
 
   /** titles being played or downloaded right now (bytes or a report within IN_USE_MIN, 30 min): retention never removes them */
   inUseKeepEntries(windowMs = Number(process.env.IN_USE_MIN || 30) * 60_000): KeepEntry[] {
@@ -6302,6 +6319,8 @@ export class LiveCatalog {
     const preview = this.previewPlays.has(b.playSessionId);
     if (b.event === 'stop') this.previewPlays.delete(b.playSessionId);
     if (b.event === 'stop') this.keepAlive.drop(b.playSessionId);
+    // Jellyfin ends the conversion of the session the report names: a lower quality of it has its own
+    if (b.event === 'stop') for (const id of this.ladder.end(b.playSessionId)) if (id !== b.playSessionId) void this.jf.stopEncoding(s.token, id).catch(() => undefined);
     if (b.event === 'stop') {
       const rp = this.resumePinPlays.get(b.playSessionId);
       this.resumePinPlays.delete(b.playSessionId);
