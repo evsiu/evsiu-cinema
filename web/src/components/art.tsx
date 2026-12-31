@@ -13,7 +13,8 @@ import { focalPos, stampFit } from '../art/fit';
 import { linkSampler } from '../data/link';
 import { noteLeft, noteLeftApart } from '../art/quiet';
 import { loadApart } from '../art/apart';
-import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
+import { endLead, takeLead } from '../art/lead';
+import { atLaunch, holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -118,9 +119,12 @@ export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefine
 /** batch 9: the first Home hero picture's exact URL is kept for the next launch (public/boot-hints.js preloads it before the bundle has parsed). Only within 6 s of the launch: that is the first slide, before the hero rotates */
 function rememberHero(img: HTMLImageElement | null, url: string): void {
   try {
-    if (!img || performance.now() > 6000 || location.pathname !== '/' || !img.classList.contains('in') || !img.closest('.hero-art') || !url.startsWith('/api/img?')) return;
+    if (!img || performance.now() > 6000 || location.pathname !== '/' || !url.startsWith('/api/img?')) return;
+    // (its logo too, 31 Dec 2026: the page shows once both are decoded)
+    const key = img.closest('.hero-logo') ? 'herologo.' : img.classList.contains('in') && img.closest('.hero-art') ? 'hero.' : '';
+    if (!key) return;
     const p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null') as { id?: string } | null;
-    if (p?.id) localStorage.setItem('evsiu.cinema.hero.' + p.id, url);
+    if (p?.id) localStorage.setItem('evsiu.cinema.' + key + p.id, url);
   } catch {
     /* storage unavailable */
   }
@@ -206,7 +210,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     upgraded.current = false;
     clearTimeout(timer.current);
     dropApart();
-    if (!isDecoded(url)) {
+    if (!isDecoded(url) && !atLaunch(url)) {
       apart.current = loadApart(url, { backdrop: !!el.current?.closest('.title-backdrop'), first: eager }, () => { apart.current = undefined; setSrc(url); }, () => { apart.current = undefined; fail(); });
     }
     setSrc(apart.current ? undefined : url);
@@ -243,6 +247,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     askedAt.delete(raw);
     if (attempt.current === 0) {
       letGo();
+      endLead(holdTok.current);
       attempt.current = 1;
       // once more, past any cached failure (proxy / CDN / browser), inside what is left of the budget
       const u = sizedUrl(raw, measureWidth(el.current, w));
@@ -290,9 +295,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       holding.current = true;
       holdReveal(holdTok.current, el.current);
     }
+    // the banner's picture has the line before the posters (art/lead.ts)
+    if (!warm.current && el.current?.matches('.hero-img.in')) takeLead(holdTok.current);
     start(first);
     return () => {
       letGo();
+      endLead(holdTok.current);
       dropApart(true);
     };
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -399,6 +407,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     clearTimeout(timer.current);
     release.current?.(); // the download is over: its slot is free while the picture decodes
     release.current = undefined;
+    if (eager) endLead(holdTok.current);
     const reveal = () => {
       if (im && !im.getAttribute('src')) return; // flung past while it decoded: nothing to show
       if (im) {

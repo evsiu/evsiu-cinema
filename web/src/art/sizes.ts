@@ -78,6 +78,8 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   const nav = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
   const lowEnd = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;
   const tile = !!img && !!img.closest?.('.card');
-  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, displayScale(img), dprFor(MAX_DPR, tile, lowEnd));
+  // three dots to a pixel: the banner's slow drift (6 %) is not worth a size class. An iPhone's needed 1289 px with it, 1216 without, and asked for
+  // 1600: more than half as much again to wait for, for nothing anyone can see (31 Dec 2026)
+  return requestWidth(css, typeof window !== 'undefined' ? window.devicePixelRatio : 1, window.devicePixelRatio >= 2.5 && img?.closest?.('.hero-art') ? 1 : displayScale(img), dprFor(MAX_DPR, tile, lowEnd));
 }
 

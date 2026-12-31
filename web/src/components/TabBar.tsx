@@ -8,6 +8,7 @@ import { prefetchPage, tabAhead, warmChunk } from '../data/pages';
 import { savingData } from '../app/netinfo';
 import { perfSnapshot } from '../app/perfmetrics';
 import { imageQueue } from '../art/loader';
+import { leading } from '../art/lead';
 import { isTvLayout } from '../app/layout';
 import { goTab } from '../nav/tabs';
 import { fadePending, subscribePending } from '../nav/pageFade';
@@ -79,7 +80,7 @@ export function TabBar() {
     const over = () => performance.now() > (perfSnapshot().firstCard ?? Infinity) + 6000 || performance.now() > 20_000;
     let t = setTimeout(function next() {
       // what is on screen goes first: pictures still loading, or a page out of sight
-      const busy = document.hidden || imageQueue.running > 0 || (left.length < 4 && !over());
+      const busy = document.hidden || leading() || imageQueue.running > 0 || (left.length < 4 && !over());
       const p = busy ? undefined : left.shift();
       if (p) tabAhead(source, p, { favoriteTeams: source.getSettings().favoriteTeams }, !isTvLayout());
       else if (!busy) warmChunk(code.shift()!);

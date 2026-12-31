@@ -28,6 +28,7 @@ import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
 import { fetchPicture, logoWidth, warmPicture } from '../art/reveal';
+import { afterLead, leading } from '../art/lead';
 import { useArtShade } from './useArtShade';
 import { unattended } from '../app/motionRest';
 import { bakedGlass } from '../app/glass';
@@ -258,15 +259,17 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
   useEffect(() => {
     if (n < 2) return;
-    const tm = setTimeout(() => {
+    let on = true;
+    const tm = setTimeout(() => afterLead(() => {
+      if (!on) return;
       const nx = items[(i + 1) % n];
       const cur = art.current?.querySelector<HTMLImageElement>('.hero-img.in');
       const bd = artRaw(heroArt(nx, pp));
       if (bd && cur && bd.includes('/api/img?')) warmPicture(sizedUrl(bd, measureWidth(cur)));
       const lg = artRaw(nx?.logo);
       if (lg && lg.includes('/api/img?')) warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560)));
-    }, 3000);
-    return () => clearTimeout(tm);
+    }), 3000);
+    return () => ((on = false), clearTimeout(tm));
   }, [i, n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // visibility + parallax: the backdrop moves at half the scroll speed (one transform write per frame)
@@ -350,6 +353,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const at = placeOf(document.querySelector('[data-focused="true"]'));
       const focusElsewhere = at === 'rows' && document.documentElement.classList.contains('kbd');
       if (!cur) return;
+      // the picture under it is still coming in: a trailer now would take half the line from it (a phone away from home, 31 Dec 2026)
+      if (leading()) return void schedule(500, byPointer);
       // not on screen / tab hidden right now: look again shortly, so a slide that came up meanwhile still gets its preview
       if (document.hidden || unattended()) return void schedule(0, byPointer);
       if (!onScreen.current) return void schedule(1500, byPointer);
