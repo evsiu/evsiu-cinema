@@ -43,7 +43,7 @@ async function signIn(page: Page, bodies: Body[]) {
 }
 const last = (bs: Body[], ev: string) => [...bs].reverse().find((b) => b.event === ev && b.positionSec > 1);
 
-test('Back from the player sends a stop at the exact playhead, stamped with this device clock and send time', async ({ page }) => {
+test('Back from the player saves the exact playhead, stamped with this device clock and send time; closing the corner player sends the stop', async ({ page }) => {
   const bodies: Body[] = [];
   await signIn(page, bodies);
   await playHarbor(page);
@@ -51,11 +51,19 @@ test('Back from the player sends a stop at the exact playhead, stamped with this
   const t = await T(page);
   await leavePlayer(page);
   await expect(page).not.toHaveURL(/\/play\//);
-  await expect.poll(() => last(bodies, 'stop')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(t - 1);
-  const stop = last(bodies, 'stop')!;
-  expect(Math.abs(stop.positionSec - t)).toBeLessThan(1.2);
-  expect(Math.abs(stop.at - Date.now())).toBeLessThan(10_000);
-  expect(Math.abs(stop.sentAt - Date.now())).toBeLessThan(10_000);
+  await expect.poll(() => last(bodies, 'progress')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(t - 1);
+  const stamped = (b: Body, at: number) => {
+    expect(Math.abs(b.positionSec - at)).toBeLessThan(1.2);
+    expect(Math.abs(b.at - Date.now())).toBeLessThan(10_000);
+    expect(Math.abs(b.sentAt - Date.now())).toBeLessThan(10_000);
+  };
+  stamped(last(bodies, 'progress')!, t);
+  // the film goes on in the corner: a stop now would end its converter on the server (30 Dec 2026)
+  expect(bodies.filter((b) => b.event === 'stop')).toEqual([]);
+  const closedAt = await T(page);
+  await click(page, 'mini-close');
+  await expect.poll(() => last(bodies, 'stop')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(closedAt - 1);
+  stamped(last(bodies, 'stop')!, closedAt);
 });
 
 test('the app hidden while playing sends a keepalive progress right away; a pause is sent with the position it paused at', async ({ page }) => {
