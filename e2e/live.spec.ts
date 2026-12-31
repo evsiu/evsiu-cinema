@@ -128,6 +128,8 @@ test('live: progress ledger — watch 40 % → Maintainerr evicts → still in U
   await expect.poll(() => video(page)).toBeGreaterThan(23.5);
   await leavePlayer(page);
   await expect(page.getByTestId('title-page')).toBeVisible();
+  // Back leaves the film in the corner, still open on the server; it ends there when the corner player is closed (30 Dec 2026)
+  await page.getByTestId('mini-close').click();
   await expect.poll(async () => (await calls(page)).some((c) => c.path === '/Sessions/Playing/Stopped' && Math.round(Number((c.body as { PositionTicks?: number })?.PositionTicks ?? 0) / 1e7) === 24)).toBe(true);
   // 2. evicted: gone from Jellyfin, still in Up Next with the ledger's position, labelled On demand
   await page.request.post('/__fake/evict');

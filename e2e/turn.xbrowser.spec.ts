@@ -17,14 +17,19 @@ const SIDE = { width: 852, height: 393 };
 /** a film that plays; `net.hold(piece)` = that piece of it is not there yet */
 async function play(page: Page, net: { hold?: (piece: number) => boolean } = {}) {
   await page.setViewportSize(UP);
+  // what the player tells the server, read in the page itself: Chromium 85 hands Playwright these requests without their text
+  await page.addInitScript(() => {
+    const said: string[] = ((window as unknown as { __said: string[] }).__said = []);
+    const real = window.fetch;
+    window.fetch = function (this: unknown, ...a: Parameters<typeof fetch>) {
+      if (String(a[0] instanceof Request ? a[0].url : a[0]).includes('/api/playback/report')) said.push((JSON.parse(String(a[1]?.body)) as { event: string }).event);
+      return real.apply(window, a);
+    };
+  });
   await page.goto(`${LIVE}/profiles`);
   const h264 = await page.evaluate(() => { const M = window.MediaSource ?? (window as unknown as { ManagedMediaSource?: typeof MediaSource }).ManagedMediaSource; return !M || (M.isTypeSupported('video/mp4;codecs="avc1.42C01E"') && M.isTypeSupported('audio/mp4;codecs="mp4a.40.2"')); });
   if (!film || made !== h264) film = realFilm((made = h264));
-  const sent = { stops: 0 };
-  await page.route('**/api/playback/report', (r) => {
-    if (r.request().postData()?.includes('"stop"')) sent.stops++;
-    return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-  });
+  await page.route('**/api/playback/report', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
   await page.route('**/api/stream/realfilm/**', async (r) => {
     const path = new URL(r.request().url()).pathname.replace('/api/stream/realfilm/', '');
     const n = Number(/^(\d+)\.mp4$/.exec(path)?.[1] ?? NaN);
@@ -64,8 +69,8 @@ async function play(page: Page, net: { hold?: (piece: number) => boolean } = {})
       }
     }).observe(document.querySelector('.player-page')!, { childList: true, subtree: true });
   });
-  return sent;
 }
+const stops = (page: Page) => page.evaluate(() => (window as unknown as { __said: string[] }).__said.filter((e) => e === 'stop').length);
 const time = (page: Page) => page.evaluate(() => document.querySelector<HTMLVideoElement>('.vp video')?.currentTime ?? 0);
 const log = (page: Page) => page.evaluate(() => (window as unknown as { __turn: string[] }).__turn);
 const same = (page: Page) => page.evaluate(() => (window as unknown as { __video: HTMLVideoElement }).__video === document.querySelector('.vp video'));
@@ -123,17 +128,17 @@ test('the film waits longer: the bubbles come over its last picture, and no pict
 });
 
 test('leaving the film with the arrow: it plays on in the corner (a TV closes it), and the server is told it ended only when it has', async ({ page }) => {
-  const sent = await play(page);
+  await play(page);
   await page.locator('.vp-back').dispatchEvent('click');
   // a TV has no corner player: leaving closes the film, and the server hears it at once
   if (await page.evaluate(() => document.documentElement.classList.contains('layout-tv'))) {
     await expect(page.locator('.vp')).toHaveCount(0);
-    return expect.poll(() => sent.stops).toBeGreaterThan(0);
+    return expect.poll(() => stops(page)).toBe(1);
   }
   await expect(page.getByTestId('mini-player')).toBeVisible();
   const at = await time(page);
   await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(at + 1.5);
-  expect(sent.stops).toBe(0);
+  expect(await stops(page)).toBe(0);
   await page.getByTestId('mini-close').click();
-  await expect.poll(() => sent.stops).toBeGreaterThan(0);
+  await expect.poll(() => stops(page)).toBe(1);
 });
