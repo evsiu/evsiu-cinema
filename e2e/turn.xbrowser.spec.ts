@@ -122,9 +122,14 @@ test('the film waits longer: the bubbles come over its last picture, and no pict
   expect(pictures).toEqual([]);
 });
 
-test('leaving the film with the arrow: it plays on in the corner, and the server is not told that it ended', async ({ page }) => {
+test('leaving the film with the arrow: it plays on in the corner (a TV closes it), and the server is told it ended only when it has', async ({ page }) => {
   const sent = await play(page);
   await page.locator('.vp-back').dispatchEvent('click');
+  // a TV has no corner player: leaving closes the film, and the server hears it at once
+  if (await page.evaluate(() => document.documentElement.classList.contains('layout-tv'))) {
+    await expect(page.locator('.vp')).toHaveCount(0);
+    return expect.poll(() => sent.stops).toBeGreaterThan(0);
+  }
   await expect(page.getByTestId('mini-player')).toBeVisible();
   const at = await time(page);
   await expect.poll(() => time(page), { timeout: 15_000 }).toBeGreaterThan(at + 1.5);
