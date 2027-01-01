@@ -1,5 +1,6 @@
 // Voice commands on the TV: what an Alexa / deep-link command turns into (a /play route). Pure; the poller is VoiceBridge.tsx.
 import type { Episode, HomeData, TitleDetail } from '../../../shared/types';
+import { isUnreleased } from '../../../shared/release-gate';
 
 /** VoiceBridge's poll: every 4 s while Alexa can queue something, every 5 minutes while the server says it is off */
 export const voicePollMs = (enabled: boolean | undefined): number => (enabled === false ? 5 * 60_000 : 4000);
@@ -52,6 +53,12 @@ export function pickFromHome(home: Pick<HomeData, 'rows'>, mode: VoiceCommand['m
   return { titleId: it.title.id, episodeId: undefined };
 }
 
+/** where a command on a show goes: its episode, or the show page when that episode is not out yet */
+function showRoute(titleId: string, t: TitleDetail | null, mode: VoiceCommand['mode']): string {
+  const id = t ? pickEpisode(t, mode) : undefined;
+  return t && isUnreleased(flatEpisodes(t).find((e) => e.id === id)) ? `/title/show/${encodeURIComponent(titleId)}` : playRoute(titleId, id);
+}
+
 export interface VoicePlan {
   /** the route to open (replace) */
   path: string;
@@ -73,14 +80,14 @@ export async function planVoice(
     if (!h) return null;
     if (c.mode === 'next') {
       const t = await api.getTitle('show', h.titleId).catch(() => null);
-      return { path: playRoute(h.titleId, t ? pickEpisode(t, 'next') : undefined), say };
+      return { path: showRoute(h.titleId, t, 'next'), say };
     }
     return { path: playRoute(h.titleId, h.episodeId), say };
   }
   if (c.kind === 'movie') return { path: playRoute(c.titleId), say };
   if (c.episodeId) return { path: playRoute(c.titleId, c.episodeId), say };
   const t = await api.getTitle(c.kind || 'show', c.titleId).catch(() => null);
-  return { path: playRoute(c.titleId, t ? pickEpisode(t, c.mode) : undefined), say };
+  return { path: showRoute(c.titleId, t, c.mode), say };
 }
 
 /** GET /api/voice/resolve (server/src/voice/alexa.ts Resolution) */

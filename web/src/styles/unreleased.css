@@ -64,3 +64,5 @@ html.layout-tv .title-actions { flex-wrap: nowrap; }
 /* a listed day that can't be trusted: Play works, the day is only mentioned */
 .listed-day { margin: 0.2rem 0 0.9rem; color: var(--ink2); font-size: 0.95rem; font-weight: 400; }
 .ep-meta .listed-day { display: block; margin: 0.2rem 0 0; font-size: 0.9rem; }
+/* "S2 E3 · Coming Sep 28, 2031" on a phone's banner: beside its two round buttons, not above them */
+@media (max-width: 760px) { html .hero .hero-actions .btn-capsule.btn-waits { min-width: 0; padding: 0 0.9rem; font-size: 0.86rem; } }

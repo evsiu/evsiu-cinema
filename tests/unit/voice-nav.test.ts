@@ -38,6 +38,13 @@ describe('planVoice', () => {
     expect((await planVoice(cmd({ titleId: 'tmdb-tv-2', kind: 'show' }), api(show('e2', 0.3))))!.path).toBe('/play/tmdb-tv-2?episode=e2');
     expect((await planVoice(cmd({ titleId: 'tmdb-tv-2', kind: 'show', mode: 'next' }), api(show('e2', 0.3))))!.path).toBe('/play/tmdb-tv-2?episode=e3');
   });
+  it('the next episode is not out yet: the show page, never a waiting screen', async () => {
+    const t = show('e3');
+    t.seasons![1].episodes[0].unreleased = { label: 'Not released yet', until: '2999-01-02' };
+    expect((await planVoice(cmd({ titleId: 'tmdb-tv-2', kind: 'show' }), api(t)))!.path).toBe('/title/show/tmdb-tv-2');
+    t.seasons![1].episodes[0].unreleased!.until = '2020-01-02'; // its day has come since
+    expect((await planVoice(cmd({ titleId: 'tmdb-tv-2', kind: 'show' }), api(t)))!.path).toBe('/play/tmdb-tv-2?episode=e3');
+  });
   it('resume with no title takes Continue Watching; nothing there is null', async () => {
     const home = { rows: [{ id: 'continue', title: 'c', layout: 'landscape', items: [{ title: { id: 'tmdb-7' }, episode: { id: 'e5' } }] }] } as unknown as HomeData;
     expect((await planVoice(cmd({ mode: 'resume' }), api(undefined, home)))!.path).toBe('/play/tmdb-7?episode=e5');

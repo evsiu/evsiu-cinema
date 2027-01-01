@@ -12,9 +12,9 @@ import { startFakes } from './fakes';
 
 export const MERIDIAN = 'tmdb-movie-900001';
 
-export async function resumeApp() {
+export async function resumeApp(o: Parameters<typeof startFakes>[0] = {}) {
   process.env.NODE_ENV = 'test';
-  const fakes = await startFakes({});
+  const fakes = await startFakes(o);
   const cfg = loadConfig({ MODE: 'live', JELLYFIN_URL: fakes.jfUrl, JELLYFIN_API_KEY: 'jf-api-key', SEERR_URL: fakes.seerrUrl, SEERR_API_KEY: 'seerr-key', TMDB_IMAGE_BASE: `${fakes.seerrUrl}/t/p`, CACHE_DIR: mkdtempSync(join(tmpdir(), 'evsiu-resume-')), WEB_DIR: '/nonexistent', LAN_CIDRS: '127.0.0.0/8' });
   const { app, catalog } = (await buildApp(cfg)) as { app: FastifyInstance; catalog: LiveCatalog };
   await app.ready();
