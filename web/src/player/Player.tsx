@@ -67,7 +67,7 @@ import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit } from '../native/bridge';
 import { dropNativePlay, handOffToNative, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/handoff';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, healthyFrom, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -669,7 +669,6 @@ export default function PlayerPage() {
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
   // its own player opens the stream)
   const loaderPal = usePlayerLoaderPalette(title, null);
-  const reconnectPal = usePlayerLoaderPalette(title, carryStill.current?.behind ?? null);
   /** a party that will show its panel: the page's own loaders sit where the picture will be, so Loading and Starting stay one bubble in one place */
   const partyAhead = !dock && !isTvClient() && (qs.get('wp') === '1' || (partyHub.current.status !== 'off' && !partyHub.current.remote));
   const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
@@ -812,6 +811,7 @@ export default function PlayerPage() {
             onFault={(pos, reason, giveUp, played, repack) => void resession(pos, reason, giveUp, played, false, repack)}
             onReconnecting={(reason) => (recoveryLog({ step: 'reconnecting', reason, pos: -1 }), setReconnecting(reason))}
             onRecovered={() => setReconnecting(null)}
+            reconnecting={phase === 'playing' || phase === 'resume' ? reconnecting : null}
             resumePrompt={
               phase === 'resume'
                 ? {
@@ -826,9 +826,6 @@ export default function PlayerPage() {
             }
           />
         </div>
-      )}
-      {reconnecting && (phase === 'playing' || phase === 'resume') && (
-        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><LoaderStage label="Loading" palette={reconnectPal} /></div>
       )}
     </div>
   );
@@ -992,6 +989,8 @@ interface VPProps {
   onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean, /** the file itself would not play here: repackage it */ repack?: boolean) => void;
   onReconnecting: (reason: string) => void;
   onRecovered: () => void;
+  /** a recovery is under way (why): the player's one loader is up, whatever its picture does */
+  reconnecting: string | null;
   /** the last picture of the session this one replaces (a recovery restart): shown dimmed under the loader until this one plays */
   initialStill?: Still | null;
   /** this play's page (/play/<title>?episode=…): what a watch-party link opens */
@@ -1002,7 +1001,7 @@ interface VPProps {
   hostParty?: boolean;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, hostParty, startPaused }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, reconnecting, initialStill, playPath, partyId, hostParty, startPaused }: VPProps) {
   const { source, settings, setSettings, toast, profile } = useApp();
   const profileName = () => profile?.name ?? 'Guest';
   const dockCtx = usePlayRoute();
@@ -1421,8 +1420,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // tell the server (best effort): it tells file faults from slow / network ones; only the former can demote a source
     const lf = policy.lastFault;
     if (lf && a.step !== 'ignore') void source.reportFault?.(session, { kind: lf.kind, status: lf.status, detail: a.reason.slice(0, 160) }, pos)?.catch(() => undefined);
-    // a TV's own player opens the film's file: it refused it, or never got it going (a line that stalls later is not the file's fault)
-    const fileRefused = !!caps.tvEngine && session.protocol === 'direct' && a.step === 'resession' && (lf?.kind === 'unsupported' || lf?.kind === 'decode' || (lf?.kind === 'stall' && !ran.current));
+    // a TV's own player opens the film's file: it refused it, or never got it going (a line that stalls once later on is not the file's fault; one that
+    // stalls again before it has played well is asked for repackaged)
+    const fileRefused = !!caps.tvEngine && session.protocol === 'direct' && a.step === 'resession' && (lf?.kind === 'unsupported' || lf?.kind === 'decode' || (lf?.kind === 'stall' && (!ran.current || policy.stallsAgain)));
     if (fileRefused && !ran.current) noteFileDirect(false);
     switch (a.step) {
       case 'ignore':
@@ -1701,6 +1701,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const silentSamples = useRef(0);
   const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
+  const stillSince = useRef(Date.now());
+  /** where the clock stood at the last 'playing' that gave the watchdog its full wait again */
+  const playingAt = useRef(-1);
   /** where this session's clock stood when it first had data: the no-picture check counts its 6 s from here */
   const picClockFrom = useRef<number | null>(null);
   const picClockLast = useRef<number | null>(null);
@@ -1797,7 +1800,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           onFault(v.currentTime, 'silent audio', false, true);
         }
       }
-      if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
+      // good playback is a clock that runs. Counted from 'playing' alone, a film that stood still after ten seconds was "healthy" before the
+      // stall check looked: every count began again and the loader stayed up for ever (LG, 29 Dec 2026)
+      if (step) stillSince.current = now;
+      healthySince.current = healthyFrom(healthySince.current, step, now - stillSince.current, now);
+      const ranWell = policy.ran(step);
+      if (ranWell || (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs)) {
         healthySince.current = null;
         policy.healthy();
         if (caps.tvEngine && session.protocol === 'direct') noteFileDirect(true);
@@ -3459,8 +3467,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPlaying(true); // the icon follows the element, whatever started it (autoplay, a session swap, the OS)
       if (adHold.current) { pauseNow(); return; } // a pre-roll / break is up: the picture waits for it
       begin();
-      progressAt.current = Date.now();
-      healthySince.current ??= Date.now();
+      // (an engine may say 'playing' over and over while its clock stands: only the first one at a spot counts)
+      if (video.current?.currentTime !== playingAt.current) progressAt.current = Date.now();
+      playingAt.current = video.current?.currentTime ?? -1;
       reconnectFrom.current = null;
       onRecovered();
     },
@@ -3550,9 +3559,10 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       {!freeze && !shown && !dry && !useAvPlay && !adBreak && title?.backdrop && (
         <div className="vp-stage-bg" aria-hidden="true"><LoadingBackdrop image={title.backdrop} /></div>
       )}
-      {((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
-        <div className={`vp-loading${freeze || dry ? ' over-frame' : ''}${dry && !freeze ? ' dry' : ''}`} aria-hidden="true" data-testid="vp-loading">
-          <LoaderStage label="Starting" palette={loaderPalette} />
+      {/* one loader for starting, stalling and recovering: a second one for the recovery stood under this one on a TV (29 Dec 2026) */}
+      {(reconnecting || (((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak)) && (
+        <div className={`vp-loading${freeze || dry ? ' over-frame' : ''}${dry && !freeze ? ' dry' : ''}`} aria-hidden="true" data-testid={reconnecting ? 'reconnecting' : 'vp-loading'} title={reconnecting ?? undefined}>
+          <LoaderStage label={reconnecting ? 'Loading' : 'Starting'} palette={loaderPalette} />
         </div>
       )}
       <div className="vp-top">

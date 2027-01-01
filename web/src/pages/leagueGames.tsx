@@ -14,6 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useData } from '../app/context';
+import { scrollHow } from '../app/fast';
 import { ErrorNote } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Focusable, FocusSection, setFocus, useBackHandler } from '../nav/spatial';
@@ -242,7 +243,7 @@ export function LeagueGames({ league, today, hide, open, onNow, guide }: {
       const p = el.querySelector(`[data-testid="lgg-panel-${CSS.escape(openId)}"]`);
       if (!p) return;
       const over = p.getBoundingClientRect().bottom - (el.getBoundingClientRect().bottom - 12);
-      if (over > 0) el.scrollBy({ top: over, behavior: document.documentElement.dataset.fx === 'off' ? 'auto' : 'smooth' });
+      if (over > 0) el.scrollBy({ top: over, behavior: scrollHow() });
     });
     return () => cancelAnimationFrame(t);
   }, [openId, el]);

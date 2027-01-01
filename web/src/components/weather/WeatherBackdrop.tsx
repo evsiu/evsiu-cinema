@@ -3,6 +3,7 @@
 // `aspect-ratio`, so give the host an explicit height). Exactly one <canvas> is added.
 import { useEffect, useRef } from 'react';
 import { report } from '../../app/diag';
+import { useFast } from '../../app/fast';
 import { create, trackWeather, weatherDiagnostics, wxOverride, type Condition, type RendererKind, type Size, type Tier, type Weather } from './wx';
 
 export interface WeatherBackdropProps {
@@ -20,8 +21,9 @@ export default function WeatherBackdrop({ condition, isDay, tier = 'auto', size 
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<Weather | null>(null);
   const ov = typeof location === 'undefined' ? {} : wxOverride(location.search); // ?wx=gl|2d|static
-  const kind = ov.renderer ?? renderer;
-  const effTier: Tier | 'auto' = ov.tier ?? tier;
+  const fast = useFast();
+  const kind = ov.renderer ?? (fast ? '2d' : renderer); // Fast mode: one still frame, without the graphics chip
+  const effTier: Tier | 'auto' = ov.tier ?? (fast ? 'off' : tier);
   useEffect(() => {
     const w = create(host.current as HTMLDivElement, { renderer: kind, tier: effTier, size });
     w.onTier = (t, why) => report('weather:tier', { tier: t, why, renderer: w.kind, fps: w.info().fps });

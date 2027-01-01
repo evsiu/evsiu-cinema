@@ -30,6 +30,7 @@ import { trailerWant } from '../../../shared/trailer-lang';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { CinemaSource, PreviewStatus, TitleSummary, TrailerRef } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { fastMode } from '../app/fast';
 import { load } from '../data/store';
 import { PLAYER_VOLUME_KEY, playbackVolume, resolvePreviewVolume } from '../../../shared/previewVolume';
 import { Art } from './art';
@@ -77,7 +78,7 @@ export const debug = (msg: string, detail?: Record<string, unknown>) => {
 
 export function previewsAllowed(enabled: boolean): boolean {
   // batch 9: no autoplay trailers on Save-Data / cellular / 2G-3G links (a hero trailer is ~700 KB the art and data would have to share the link with)
-  return enabled && !reduceMotion() && !constrainedNetwork();
+  return enabled && !fastMode() && !reduceMotion() && !constrainedNetwork();
 }
 export function youtubeAllowed(): boolean {
   // Fire TV / Android TV WebView: the YouTube iframe plays sound but shows no picture there; only the server-cut clip (a plain <video>) is used

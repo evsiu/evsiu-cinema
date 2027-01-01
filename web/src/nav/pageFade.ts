@@ -19,11 +19,15 @@
 // at most WAIT_MS while the new one gets ready (it used to be blank for that time).
 
 import { flushSync } from 'react-dom';
+import { fastMode } from '../app/fast';
 import { passPresses } from './fadePress';
 import { markPressed } from './swapMark';
 
 /** the longest the old screen is held while the new page commits and decodes its pictures (reveal's HOLD_MS + a frame) */
 export const WAIT_MS = 420;
+/** the same after a switch that has already waited its whole PREP_MS for the page's first answer (a slow line): what is missing now won't be here in a
+ *  moment either. The two waits together were 0.75 s of looking at the old page (1 Jan 2027); its pictures ease in on it instead */
+export const LATE_WAIT_MS = 200;
 /** of that, the longest the fade waits for a page to leave its loading placeholders (it then fades to the placeholders) */
 export const SKELETON_WAIT_MS = 120;
 
@@ -73,6 +77,9 @@ let running = false;
 /** a page switch is waiting for its new screen: a page that mounts now comes in by the cross-fade (art/reveal.ts asks) */
 let waiting = false;
 export const fadeWaiting = (): boolean => waiting;
+let waitMs = WAIT_MS;
+/** how long a page coming in by this fade may hold for its pictures: it has to be showing when the fade's wait ends */
+export const fadeHoldMs = (): number => waitMs - 40;
 
 /** a page still on its first-visit loading skeleton (data not cached yet): worth waiting for within the budget, so the
  *  fade goes to the real page and not to grey boxes that then fade again */
@@ -106,7 +113,7 @@ let readyWaiter: (() => Promise<void>) | null = null;
 /** a cross-fade may run now (supported, the tab is visible, no other one running, the player isn't involved) */
 function allowed(): boolean {
   const d = doc();
-  if (!d || !fadeSupported() || running || d.hidden) return false;
+  if (!d || !fadeSupported() || running || d.hidden || fastMode()) return false;
   // a poster zoom (nav/flip.ts) is already the transition
   if (d.querySelector('.flip-ghost')) return false;
   return true;
@@ -125,9 +132,10 @@ export function fadesBetween(from: string, to: string, zoomBack = false): boolea
 let inUpdate = false;
 let navInUpdate = false;
 
-function start(update: () => void, waitForPage: boolean, stale: () => boolean = () => false): void {
+function start(update: () => void, waitForPage: boolean, stale: () => boolean = () => false, wait = WAIT_MS): void {
   const d = doc()!;
   running = true;
+  waitMs = wait;
   let applied = false;
   const apply = () => {
     if (applied) return;
@@ -166,7 +174,7 @@ function start(update: () => void, waitForPage: boolean, stale: () => boolean = 
             await Promise.race([loaded(d), new Promise<void>((res) => setTimeout(res, SKELETON_WAIT_MS))]);
             await readyWaiter?.();
           }),
-          new Promise<void>((res) => setTimeout(res, WAIT_MS)),
+          new Promise<void>((res) => setTimeout(res, wait)),
         ]);
         waiting = false;
       }
@@ -200,6 +208,7 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   if (inUpdate) navInUpdate = true;
   // a newer location replaces one still getting ready (only the latest is applied: the router jumps to it)
   const token = ++prepToken;
+  if (fastMode() && fadesBetween(from, to)) return switchNow(token, from, to, update, state);
   if (!allowed() || !fadesBetween(from, to, zoomBack)) {
     setPending(null);
     return false;
@@ -217,16 +226,37 @@ export function fadeLocation(from: string, to: string, update: () => void, zoomB
   // its underline slides), and the transition starts once it is in, so the frozen part of the switch is only drawing the page
   pendingState = state;
   setPending(to);
+  let here = !needs;
+  const come = () => void (here = true);
+  void needs?.then(come, come);
   const ready = needs && Promise.race([needs, new Promise<void>((res) => setTimeout(res, PREP_MS))]);
   const slide = bar ? slid() : null; // (after the mark: its first frame is the one that shows it)
   void Promise.all([ready, slide]).then(() => {
     if (token !== prepToken) return;
-    if (allowed()) start(update, true, () => token !== prepToken);
+    if (allowed()) start(update, true, () => token !== prepToken, here ? WAIT_MS : LATE_WAIT_MS);
     else {
       setPending(null);
       update();
     }
   });
+  return true;
+}
+
+/** Fast mode: no fade and no slide to wait for. The pressed tab is marked in the next frame and the page follows in the one after it; a page whose code or
+ *  first answer is still on its way gets FAST_PREP_MS, so what is nearly here doesn't come in as grey boxes first */
+export const FAST_PREP_MS = 90;
+function switchNow(token: number, from: string, to: string, update: () => void, state: unknown): boolean {
+  const needs = prepare?.(to, from) ?? null;
+  const tab = !!tabOf(from) && !!tabOf(to) && !doc()?.hidden; // (a hidden tab draws no frame to wait for)
+  if (!needs && !tab) {
+    setPending(null);
+    return false;
+  }
+  pendingState = state;
+  setPending(to);
+  const marked = tab ? new Promise<void>((res) => requestAnimationFrame(() => setTimeout(res, 0))) : null;
+  const ready = needs && Promise.race([needs, new Promise<void>((res) => setTimeout(res, FAST_PREP_MS))]);
+  void Promise.all([marked, ready]).then(() => token === prepToken && update());
   return true;
 }
 

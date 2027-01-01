@@ -1451,7 +1451,8 @@ export interface CinemaSource {
   browse(filters: BrowseFilters): Promise<BrowseResult>;
   getGenres(): Promise<Genre[]>;
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
-  getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
+  /** `guess`: read ahead for a title nobody has pressed yet; everything else goes first */
+  getTitle(kind: TitleKind, id: string, guess?: boolean): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
   /** a film page that came with `cutsPending`: its versions (one search at most) */
   findCuts?(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>>;

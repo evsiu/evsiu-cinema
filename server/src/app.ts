@@ -852,11 +852,12 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     return k.state();
   });
   app.get<{ Params: { id: string } }>('/api/genre/:id', async (req) => catalog.genre(session(req), req.params.id));
-  app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id', async (req) => {
+  app.get<{ Params: { kind: TitleKind; id: string }; Querystring: { guess?: string } }>('/api/title/:kind/:id', async (req) => {
     const s = session(req);
     const t = await catalog.title(s, req.params.kind, req.params.id);
-    // the title page previews after 1 s: resolve its trailer now (cheap when known; URL resolution only)
-    if (t.trailer?.kind === 'youtube' && t.trailer.key && /^[A-Za-z0-9_-]{11}$/.test(t.trailer.key)) void previews.resolver.resolve(t.trailer.key, 'high').catch(() => null);
+    // the title page previews after 1 s: resolve its trailer now (cheap when known; URL resolution only). A title the app only expects to be
+    // opened (nav/intent.ts) waits behind the ones somebody is looking at
+    if (t.trailer?.kind === 'youtube' && t.trailer.key && /^[A-Za-z0-9_-]{11}$/.test(t.trailer.key)) void previews.resolver.resolve(t.trailer.key, req.query.guess ? 'low' : 'high').catch(() => null);
     const t8 = r8 ? r8.title(s, t) : t;
     // ephemeral library: "Leaves the NAS in 3 days"
     return jan ? jan.annotate(t8) : t8;

@@ -32,7 +32,7 @@ import type {
   TwoFactorSetup,
   TwoFactorStatus,
 } from "../../../shared/types";
-import { useApp, useData } from "../app/context";
+import { useApp, useData, useVersion } from "../app/context";
 import { leavesPhrase } from "../../../shared/janitor-policy";
 import type { BreakSpanView, BreakSummaryView } from "../../../shared/types";
 import { AvatarTile, ProfileAvatar } from "../components/Avatar";
@@ -995,7 +995,8 @@ export function ProfileEditorPage() {
 
 // ---------- manage profiles ----------
 export function ManageProfilesPage() {
-  const { source, version, profile: me } = useApp();
+  const { source, profile: me } = useApp();
+  const version = useVersion();
   const nav = useNavigate();
   const { run, prompt } = useAdminCall();
   const { data, error, reload } = useData(
@@ -1193,7 +1194,8 @@ export function InvitePage() {
 
 // ---------- Settings sections ----------
 export function SharingSection() {
-  const { source, profile, version, toast } = useApp();
+  const { source, profile, toast } = useApp();
+  const version = useVersion();
   const nav = useNavigate();
   const { run, prompt } = useAdminCall();
   const admin = !!profile?.isAdmin;

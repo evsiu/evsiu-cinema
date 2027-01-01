@@ -2,8 +2,10 @@
 //   Auto  -> Off when the system asks for reduced motion, Lite on a TV / low-end device / slow frame pacing, otherwise Full.
 //   Full  -> every one-shot and ambient loop. Lite -> one-shots, the LIVE ping and spinners (no sheen, parallax, tilt, stagger).
 //   Off   -> no loops and nothing longer than a fade (styles/fx.css). An explicit Full/Lite/Off choice always wins over reduced motion.
+// Fast mode (app/fast.ts) is Off whatever is chosen here.
 // "Glass effects" (blur) stays its own setting; this one is motion. It is device-level (like the layout), not per profile.
 import { load, save } from '../data/store';
+import { fastMode } from './fast';
 import { lowEndDevice } from './glass';
 
 export type FxPref = 'auto' | 'full' | 'lite' | 'off';
@@ -63,7 +65,7 @@ let wired = false;
 export function applyFx(pref: FxPref = current): FxTier {
   current = pref;
   const html = document.documentElement;
-  const tier = resolveFx(pref, readEnv());
+  const tier = fastMode() ? 'off' : resolveFx(pref, readEnv());
   html.dataset.fx = tier;
   html.dataset.fxPref = pref;
   if (!wired) {

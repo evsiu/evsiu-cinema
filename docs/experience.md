@@ -15,6 +15,23 @@ The Apple TV–style look and focus engine, Apple TV app parity, profiles and in
 | Transitions | Page push: 220 ms crossfade + scale .98 → 1. Poster → title: a hand-written FLIP zoom (the poster's rect scales to cover the backdrop, 380 ms) because View Transitions don't exist on Chromium 85; glass-lite falls back to the crossfade. |
 | Player | Floating Liquid-Glass transport (title, scrubber with trickplay, time remaining, Skip Intro glass pill). Down from the bottom row (or with the controls hidden) opens a top glass tab strip — **Info · InSight · Episodes · Subtitles · Audio** — each opening its panel below the strip. |
 
+## Fast mode
+
+Settings › Appearance › Fast mode (1 Jan 2027, `web/src/app/fast.ts`, `styles/fast.css`) is for a device that struggles, or a person who wants the quickest app there is. It is one switch, kept on the device like the layout, off until somebody turns it on. Home offers it too when a page takes longer than usual.
+
+| What | In Fast mode |
+|---|---|
+| Motion, Glass effects, Autoplay previews, Seasonal decorations | Off or Lite, whatever they are set to. Their rows say so; the choices are kept and count again when Fast mode is turned off. |
+| Changing page | No cross-fade, no poster zoom, no wait for the top bar's underline. The pressed tab is marked in the next frame and the page follows. A page whose first answer is nearly here gets 90 ms, so it doesn't come in as grey boxes. |
+| A new page | Shows at once. Only a picture the device already has is waited for (80 ms at most, normally 380 to 650). |
+| Banner | One title until you move it, with no trailer and no drift. The next title's picture is fetched only once you have started to go through them. |
+| Pictures | A TV's banner comes at 1280 px instead of 1920, other screens at twice their size at most. Posters on a TV stay as they were. |
+| Left out | The blurred page background, the title's own colour on glass, the shade measured per picture, soft stand-ins while a picture loads, live blur, standing compositor layers, the moving weather. |
+| Loader | The same swarm, drawn when the work moves on instead of 60 times a second; the graphics chip turns the picture. |
+| Stays | Every tile, shelf, word and control; the lift on the tile you are on (without the way there); where you were on Back; fetching the next page ahead. |
+
+A trailer you start yourself still plays. Films on Fire TV, Google TV and Zidoo play in the Android app's own player, which Fast mode does not change.
+
 ## Apple TV app parity
 
 | Feature | Where |

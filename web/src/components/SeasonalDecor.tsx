@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { dayKey, hash32, parseDateOverride, type CollectionDef, type CollectionGroup, type SeasonTheme } from '../../../shared/catalog/collections';
 import { useApp } from '../app/context';
+import { useFast } from '../app/fast';
 import { keepFilled, keptFilled } from '../data/seasonalKept';
 import '../styles/seasonal.css';
 
@@ -163,9 +164,10 @@ export function CollectionGlyph({ def }: { def: CollectionDef }) {
 /**
  * A faint ambient layer for the season (embers rise for Halloween, crystals fall at Christmas, petals for Valentine's
  * …): 12 motes, CSS keyframes on transform/opacity only (compositor-only), positions from a fixed seed so nothing
- * re-lays out. Off with prefers-reduced-motion, glass-lite (TVs) and the Settings toggle.
+ * re-lays out. Off with prefers-reduced-motion, glass-lite (TVs), Fast mode and the Settings toggle.
  */
 export function SeasonalBackdrop({ theme }: { theme: SeasonTheme }) {
+  const fast = useFast();
   const motes = useMemo(
     () =>
       Array.from({ length: 12 }, (_, i) => {
@@ -174,6 +176,7 @@ export function SeasonalBackdrop({ theme }: { theme: SeasonTheme }) {
       }),
     [theme],
   );
+  if (fast) return null;
   return (
     <div className={`seasonal-backdrop season-${theme}`} aria-hidden="true" data-testid="seasonal-backdrop">
       {motes.map((m, i) => (

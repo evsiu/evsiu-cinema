@@ -59,15 +59,21 @@ interface AppCtx {
   settings: Settings;
   setSettings: (s: Settings) => void;
   toast: (text: string, kind?: Toast['kind'], action?: Toast['action']) => void;
-  toasts: Toast[];
-  /** bump to make pages refetch (e.g. after My List / playback changes) */
-  version: number;
+  /** make pages refetch (e.g. after My List / playback changes); what refetches reads useVersion() */
   bump: () => void;
   /** the resolved theme (settings.theme with 'system' applied) */
   theme: 'day' | 'night';
 }
 
 const Ctx = createContext<AppCtx | null>(null);
+// What changes often has a context of its own. In one value with the rest, every message drew every card on the page again, once when it came and once
+// more when it went (31 Dec 2026: 40-57 ms of a Fire TV's time for each on Home, the second one in the middle of whatever the person did next)
+const ToastsCtx = createContext<Toast[]>([]);
+const VersionCtx = createContext(0);
+/** the messages on screen: for the one component that draws them */
+export const useToasts = (): Toast[] => useContext(ToastsCtx);
+/** counts up with every bump(): for what has to be read again then (useData does so by itself) */
+export const useVersion = (): number => useContext(VersionCtx);
 
 export function AppProvider({ source, children }: { source: CinemaSource; children: ReactNode }) {
   const [profile, setProfileState] = useState<Profile | null>(source.currentProfile());
@@ -172,8 +178,14 @@ export function AppProvider({ source, children }: { source: CinemaSource; childr
   useEffect(() => void refreshMyList(source, profile?.id, version ? 0 : 5000), [source, profile?.id, version]);
   // the page cache is per profile; a bump marks every entry stale (refetched in the background on the next visit)
   setPageScope(profile?.id, version);
-  const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme }), [source, profile, setProfile, settings, setSettings, toast, toasts, version, bump, theme]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  const value = useMemo(() => ({ source, profile, setProfile, settings, setSettings, toast, bump, theme }), [source, profile, setProfile, settings, setSettings, toast, bump, theme]);
+  return (
+    <Ctx.Provider value={value}>
+      <VersionCtx.Provider value={version}>
+        <ToastsCtx.Provider value={toasts}>{children}</ToastsCtx.Provider>
+      </VersionCtx.Provider>
+    </Ctx.Provider>
+  );
 }
 
 export function useApp(): AppCtx {
@@ -194,7 +206,7 @@ export function useApp(): AppCtx {
 const REVALIDATE_MS = 10 * 60_000;
 
 export function useData<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string, onError?: T): { data: T | undefined; error: Error | undefined; loading: boolean; reload: () => void } {
-  const { version } = useApp();
+  const version = useVersion();
   const [state, setState] = useState<{ data?: T; error?: Error; loading: boolean; key?: string }>(() => {
     const hit = cacheKey ? peekPage<T>(cacheKey) : undefined;
     return hit ? { data: hit.data, loading: !hit.fresh, key: cacheKey } : { loading: true, key: cacheKey };

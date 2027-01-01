@@ -111,20 +111,16 @@ body.party-popout { margin: 0; background: #0e1016; color: #fff; overflow: hidde
 .party-pick-list { display: flex; flex-direction: column; gap: 0.35rem; }
 .party-pick-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.75rem 1rem; border: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; font-weight: 300; text-align: left; cursor: pointer; }
 .party-pick-row em { font-style: normal; opacity: 0.6; font-size: 0.85rem; }
-/* the player page's own loaders (Loading, reconnecting) and backdrop sit over the picture, not under the panel:
+/* the player page's own loader (Loading) and backdrop sit over the picture, not under the panel:
    a party shows one bubble in one place, never two (VideoPlayer sets data-party-side; Player sets data-party-ahead before it mounts) */
 .player-page[data-party-side='1'] > .player-center,
-.player-page[data-party-side='1'] > .vp-loading,
 .player-page[data-party-side='1'] > .player-loading-bg,
 .player-page[data-party-ahead]:not([data-party-side]) > .player-center,
-.player-page[data-party-ahead]:not([data-party-side]) > .vp-loading,
 .player-page[data-party-ahead]:not([data-party-side]) > .player-loading-bg { right: var(--party-w, 360px); width: auto; }
 @media (orientation: portrait) and (max-width: 760px) {
   .player-page[data-party-side='1'] > .player-center,
-  .player-page[data-party-side='1'] > .vp-loading,
   .player-page[data-party-side='1'] > .player-loading-bg,
   .player-page[data-party-ahead]:not([data-party-side]) > .player-center,
-  .player-page[data-party-ahead]:not([data-party-side]) > .vp-loading,
   .player-page[data-party-ahead]:not([data-party-side]) > .player-loading-bg { right: 0; bottom: auto; height: 56.25vw; }
 }
 /* ---- the chat, minimized (party/PartyPanel.tsx PartyBubble): stays up while the player bar is hidden ---- */

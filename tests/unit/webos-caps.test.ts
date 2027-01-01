@@ -1,6 +1,7 @@
 // LG webOS capability rules (shared/quality/caps.ts webOsCaps): what the TV's own media pipeline does that the web-engine probes miss.
 import { describe, expect, it } from 'vitest';
 import { capsFromProbe, isWebOsUa, webOsCaps, withTvSound, WIDTH_4K } from '../../shared/quality/caps';
+import { allowBaseLayerCopy } from '../../shared/quality/path';
 import { buildDeviceProfile } from '../../shared/quality/profile';
 
 const LG_UA = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36 WebAppManager';
@@ -25,6 +26,13 @@ describe('webOsCaps', () => {
     expect(c.passthrough).toBe(true);
     const prof = JSON.stringify(buildDeviceProfile(c));
     expect(prof).toMatch(/eac3/);
+  });
+  it('an OLED C6 that says yes to 4K HEVC Main and no to Main 10 (29 Dec 2026) is a 4K HDR set: a Dolby Vision 8.1 film is copied, not converted', () => {
+    const c = webOsCaps(capsFromProbe('chromium', { ...probe, hevc: true, hevcMain8: true, hevcMain10: false }), { supported4k: false, hevcMain10: false, hevc4k: true, ac3: true, eac3: true });
+    expect(c.video).toMatchObject({ hevcMain10: true, maxWidth: WIDTH_4K, hevcLevel: 153 });
+    expect(c.hdr).toMatchObject({ hdr10: true, dv: false });
+    const url = '/videos/x/main.m3u8?AllowVideoStreamCopy=false&TranscodeReasons=VideoRangeTypeNotSupported';
+    expect(allowBaseLayerCopy(url, 'DOVIWithHDR10', c)).toContain('AllowVideoStreamCopy=true');
   });
   it('Full HD set (no 4K decode): stays 1080p SDR; a TV that refuses Dolby keeps AAC', () => {
     const c = webOsCaps(base, { supported4k: false, hevcMain10: true, ac3: false, eac3: false });

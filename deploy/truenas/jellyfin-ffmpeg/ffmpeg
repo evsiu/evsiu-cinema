@@ -22,6 +22,9 @@
 #      7.1 to 5.1 turned the side speakers down by half and went up to 5 dB past full scale (crackle in loud scenes); its stereo left the
 #      bass channel out, halved the surrounds of a 7.1 film and passed full scale too (23 Dec 2026, a tone per speaker, measured).
 #      Only where Jellyfin asks for 5.1 or its standard stereo (another stereo choice in its settings is kept). EVSIU_FF_FOLD=0 = off.
+#   5. turns HDR into normal colours on the processor where the graphics card can't. Jellyfin does that step in OpenCL, which an AMD card has
+#      only with AMD's own extra software (not in Jellyfin's image): ffmpeg stopped at once with code 237, "No such device", and no 4K HDR
+#      film ever started on a screen without HDR (29 Dec 2026). Decoding, scaling and encoding stay on the card. EVSIU_FF_TONEMAP=0 = off.
 # Everything else (transcodes without -readrate, trickplay, subtitle extraction, -version checks) is passed through untouched.
 # EVSIU_FF_OFF=1 (or the file /config/evsiu-ffmpeg/off) turns it into a plain pass-through.
 REAL=${EVSIU_FF_REAL:-/usr/lib/jellyfin-ffmpeg/ffmpeg}
@@ -57,6 +60,46 @@ if [ "${EVSIU_FF_FOLD:-1}" != 0 ]; then
       fi
       set -- "$@" "$a"
       if [ "$prev" = -ac ] && [ "$af" = 0 ]; then set -- "$@" -af "$fold"; fi
+      prev=$a
+    done
+  fi
+fi
+if [ "${EVSIU_FF_TONEMAP:-1}" != 0 ]; then
+  # devs: every device up to the OpenCL one. On an Intel card that one is made from another ("opencl=ocl@va"): asked for alone, ffmpeg refuses
+  # the name, and a card whose OpenCL works was taken for one without
+  ocl=""; devs=""; vf=""; new=""; prev=""
+  for a in "$@"; do
+    case "$prev" in
+      -init_hw_device)
+        [ -n "$ocl" ] || devs="$devs -init_hw_device $a"
+        case "$a" in opencl=*) ocl=$a ;; esac ;;
+      -vf|-filter_complex) vf=$a ;;
+    esac
+    prev=$a
+  done
+  case "$vf" in *hwupload=derive_device=opencl,tonemap_opencl=*)
+    OK=${EVSIU_FF_OCLFILE:-/tmp/evsiu-opencl-ok}
+    X='tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format='
+    if [ -n "$ocl" ] && [ ! -e "$OK" ]; then
+      # shellcheck disable=SC2086
+      if "$REAL" -v quiet $devs -f lavfi -i nullsrc=s=64x64 -frames:v 1 -f null - </dev/null >/dev/null 2>&1; then
+        : 2>/dev/null >"$OK" || true
+      elif "$REAL" -v quiet -f lavfi -i nullsrc=s=64x64 -vf "format=p010le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,${X}nv12" -frames:v 1 -f null - </dev/null >/dev/null 2>&1; then
+        new=$(printf '%s\n' "$vf" | sed -E "s/hwupload=derive_device=opencl,tonemap_opencl=[^,]*,hwdownload,format=(nv12|yuv420p)/${X}\\1/")
+        case "$new" in *opencl*) new="" ;; esac
+      fi
+    fi ;;
+  esac
+  if [ -n "$new" ]; then
+    n=$#; prev=""
+    while [ "$n" -gt 0 ]; do
+      a=$1; shift; n=$((n - 1))
+      case "$prev" in
+        -init_hw_device) [ "$a" = "$ocl" ] && a=vaapi=evsiuva ;;
+        -filter_hw_device) a=evsiuva ;;
+        -vf|-filter_complex) a=$new ;;
+      esac
+      set -- "$@" "$a"
       prev=$a
     done
   fi

@@ -2,6 +2,8 @@
 // translucent fill + specular border (and pre-blurred artwork where blur is part of the look). Auto-selected on Tizen,
 // or low-end devices and browsers drawing without a graphics card (decided once at start, never from frame timing); Settings can force
 // either mode.
+import { fastMode } from './fast';
+
 export type LiteReason = 'tv' | 'software' | 'weak' | null;
 
 /**
@@ -62,8 +64,16 @@ export function renderer(): string {
  */
 export const bakedGlass = (ua = navigator.userAgent): boolean => ZIDOO.test(ua);
 
-export function applyGlassMode(mode: 'auto' | 'full' | 'lite'): void {
+type GlassMode = 'auto' | 'full' | 'lite';
+let chosen: GlassMode = 'auto';
+/** Fast mode was switched: the same choice, decided again */
+export const refreshGlass = (): void => applyGlassMode(chosen);
+
+export function applyGlassMode(choice: GlassMode): void {
   const html = document.documentElement;
+  chosen = choice;
+  // Fast mode is lite on every device, the Zidoo's baked look included
+  const mode = fastMode() ? 'lite' : choice;
   const baked = mode !== 'lite' && bakedGlass();
   html.classList.toggle('glass-baked', baked);
   const set = (lite: boolean) => {
