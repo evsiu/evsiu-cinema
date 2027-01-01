@@ -225,6 +225,14 @@ export interface NotFoundStore {
  */
 export const TAKEDOWN_WATCH_MS = 30 * 86_400_000;
 export const TAKEDOWN_WATCH_GAP = 6 * 3_600_000;
+/**
+ * copies are listed but their indexer refuses to hand them out (a daily limit): asked again after 35 min (the refusal is remembered for 30),
+ * then every 3 h for a week. Not on the 2 min / 10 min steps: each search uses up more of the same small daily allowance.
+ */
+export const REFUSED_FIRST_GAP = 35 * 60_000;
+export const REFUSED_WATCH_GAP = 3 * 3_600_000;
+export const REFUSED_WATCH_MS = 7 * 86_400_000;
+const isRefused = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('downloads-refused');
 const isTakedown = (r: Pick<NotFoundRecord, 'rungs'>): boolean => !!r.rungs?.includes('taken-down') || !!r.rungs?.includes('copies-broken');
 const keepMs = (r: Pick<NotFoundRecord, 'rungs'>): number => (isTakedown(r) ? TAKEDOWN_WATCH_MS : 86_400_000);
 
@@ -272,13 +280,14 @@ export class NotFoundBook {
   retryDue(key: string): boolean {
     const r = this.m.get(key);
     if (!r) return false;
+    if (isRefused(r)) return this.now() - r.since < REFUSED_WATCH_MS && this.now() - r.lastTry >= (r.tries <= 1 ? REFUSED_FIRST_GAP : REFUSED_WATCH_GAP);
     const gap = this.cfg.retryMs[r.tries - 1] ?? (isTakedown(r) && this.now() - r.since < TAKEDOWN_WATCH_MS ? TAKEDOWN_WATCH_GAP : undefined);
     return gap !== undefined && this.now() - r.lastTry >= gap;
   }
 
-  /** the items being watched: taken down everywhere, or searched while every indexer was down */
+  /** the items being watched: taken down everywhere, searched while an indexer was down, or listed by an indexer that refuses downloads */
   watched(): NotFoundRecord[] {
-    return [...this.m.values()].filter((r) => isTakedown(r) || r.rungs.includes('indexers-down') || r.rungs.includes('indexers-paused'));
+    return [...this.m.values()].filter((r) => isTakedown(r) || isRefused(r) || r.rungs.includes('indexers-down') || r.rungs.includes('indexers-paused'));
   }
 
   /** the Researcher may search this item again (every retry step has run) */
