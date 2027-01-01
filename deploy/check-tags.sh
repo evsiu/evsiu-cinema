@@ -51,6 +51,8 @@ images=(
 # on any install without a key), so it is checked with the app; an upstream image named in .env is always checked
 am="$(vald ALTMOUNT_IMAGE ghcr.io/evsiu/evsiu-cinema-altmount):$(val ALTMOUNT_TAG)"
 case $am in ghcr.io/evsiu/*) [ "$SKIP_APP" = 1 ] || images+=("$am") ;; *) images+=("$am") ;; esac
+rc="$(vald EVSIU_RCLONE_IMAGE ghcr.io/evsiu/evsiu-cinema-rclone):$(val EVSIU_RCLONE_TAG)"   # the same arrangement (deploy/rclone)
+case $rc in ghcr.io/evsiu/*) [ "$SKIP_APP" = 1 ] || images+=("$rc") ;; *) images+=("$rc") ;; esac
 missing=0
 unsure=0
 # one lookup: 0 = there, 1 = the registry says it doesn't exist, 2 = no clear answer (rate limit, timeout, refused)

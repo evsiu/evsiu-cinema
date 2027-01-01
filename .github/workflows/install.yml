@@ -5,9 +5,9 @@ name: Install
 on:
   push:
     branches: [integration]
-    paths: ['deploy/home/**', 'deploy/setup/**', 'deploy/altmount/**', 'deploy/.env.example', 'Dockerfile', 'tests/install-e2e/**', '.github/workflows/install.yml']
+    paths: ['deploy/home/**', 'deploy/setup/**', 'deploy/altmount/**', 'deploy/rclone/**', 'deploy/.env.example', 'Dockerfile', 'tests/install-e2e/**', '.github/workflows/install.yml']
   pull_request:
-    paths: ['deploy/home/**', 'deploy/setup/**', 'deploy/altmount/**', 'deploy/.env.example', 'Dockerfile', 'tests/install-e2e/**', '.github/workflows/install.yml']
+    paths: ['deploy/home/**', 'deploy/setup/**', 'deploy/altmount/**', 'deploy/rclone/**', 'deploy/.env.example', 'Dockerfile', 'tests/install-e2e/**', '.github/workflows/install.yml']
   schedule:
     - cron: '20 9 * * *'   # what a friend pasting the README line today gets
   workflow_dispatch:

@@ -39,7 +39,9 @@ LAN=${OD_LAN_HOST:-$(sed -n 's/^NAS_IP=//p' "$EVSIU_ENV" 2>/dev/null | tail -1 |
 pin() { sed -n "s/^$1=\([^[:space:]#]*\).*/\1/p" "$(dirname "$0")/../.env.example" 2>/dev/null | head -1 | grep . || echo "$2"; }
 ALTMOUNT_TAG=$(pin ALTMOUNT_TAG v0.3.2)
 ALTMOUNT_CANDIDATES="$(pin ALTMOUNT_IMAGE ghcr.io/javi11/altmount) ghcr.io/kipsilabs/altmount ghcr.io/javi11/altmount docker.io/laris11/altmount"
-RCLONE_IMAGE=rclone/rclone:$(pin RCLONE_TAG 1.76.1)
+# evsiu's own rclone (deploy/rclone) when this NAS may pull it, else the stock one (which hangs on a cut-off file)
+RCLONE_IMAGE=$(pin EVSIU_RCLONE_IMAGE ghcr.io/evsiu/evsiu-cinema-rclone):$(pin EVSIU_RCLONE_TAG 1.76.1-evsiu.1)
+RCLONE_STOCK=rclone/rclone:$(pin RCLONE_TAG 1.76.1)
 FLARESOLVERR_IMAGE=ghcr.io/flaresolverr/flaresolverr:$(pin FLARESOLVERR_TAG v3.5.2)
 MAINTAINERR_IMAGE=ghcr.io/maintainerr/maintainerr:$(pin MAINTAINERR_TAG 3.34.0)
 CLEANUPARR_IMAGE=ghcr.io/cleanuparr/cleanuparr:$(pin CLEANUPARR_TAG 2.11.3)
@@ -1083,6 +1085,7 @@ if [ -z "$ALTMOUNT_IMAGE" ] || ! pull "$ALTMOUNT_IMAGE"; then
   [ -n "$ALTMOUNT_IMAGE" ] || die "no AltMount $ALTMOUNT_TAG image found in $ALTMOUNT_CANDIDATES"
   setkey "$ENVF" ALTMOUNT_IMAGE "$ALTMOUNT_IMAGE"
 fi
+pull "$RCLONE_IMAGE" || { note "$RCLONE_IMAGE not available: using $RCLONE_STOCK"; RCLONE_IMAGE=$RCLONE_STOCK; }
 for img in "$RCLONE_IMAGE" "$FLARESOLVERR_IMAGE" "$MAINTAINERR_IMAGE" "$CLEANUPARR_IMAGE"; do
   pull "$img" || die "cannot pull $img (Docker Hub / GHCR reachable?)"
 done

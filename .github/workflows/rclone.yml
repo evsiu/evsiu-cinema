@@ -1,0 +1,86 @@
+# evsiu's rclone (deploy/rclone: upstream v1.76.1 + evsiu.patch) as ghcr.io/evsiu/evsiu-cinema-rclone:<EVSIU_RCLONE_TAG from
+# deploy/.env.example>. Same arrangement as altmount.yml: the app image's access, home installs without a key build the same
+# Dockerfile, and pull requests that touch it build and test without pushing.
+name: rclone image
+
+on:
+  push:
+    branches: [integration]
+    tags: ["v*"]
+    paths: [deploy/rclone/**, tests/rclone-e2e/**, .github/workflows/rclone.yml]
+  pull_request:
+    paths: [deploy/rclone/**, tests/rclone-e2e/**, .github/workflows/rclone.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+
+concurrency:
+  group: rclone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - id: t
+        run: |
+          tag=$(sed -n 's/^EVSIU_RCLONE_TAG=//p' deploy/.env.example | head -1)
+          img=$(sed -n 's/^EVSIU_RCLONE_IMAGE=//p' deploy/.env.example | head -1)
+          grep -q "ARG VERSION=$tag\$" deploy/rclone/Dockerfile || { echo "::error::deploy/rclone/Dockerfile VERSION must equal EVSIU_RCLONE_TAG ($tag)"; exit 1; }
+          echo "ref=$img:$tag" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - uses: sigstore/cosign-installer@v3
+        if: github.event_name != 'pull_request'
+      # a release needs no new build of a version that is already published and signed (its number goes up with every change)
+      - id: have
+        if: github.ref_type == 'tag'
+        run: |
+          if cosign verify --certificate-identity-regexp "^https://github.com/${{ github.repository }}/\.github/workflows/rclone\.yml@" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "${{ steps.t.outputs.ref }}" > /dev/null; then
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
+            echo "${{ steps.t.outputs.ref }} is already published and signed" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # tested first, published after
+      - name: Go tests
+        if: steps.have.outputs.signed != 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/rclone
+          target: test
+          platforms: linux/amd64
+          cache-from: type=gha,scope=rclone
+      - if: steps.have.outputs.signed != 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/rclone
+          platforms: linux/amd64
+          load: true
+          tags: ${{ steps.t.outputs.ref }}
+          cache-from: type=gha,scope=rclone
+      # the real image, mounted the way the installs mount it, over a file that is cut off in the middle
+      - name: A damaged file ends with an error, and the mount goes on
+        if: steps.have.outputs.signed != 'yes'
+        run: bash tests/rclone-e2e/damaged.sh "${{ steps.t.outputs.ref }}"
+      - id: build
+        if: github.event_name != 'pull_request' && steps.have.outputs.signed != 'yes'
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy/rclone
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.t.outputs.ref }}
+          cache-from: type=gha,scope=rclone
+          cache-to: type=gha,scope=rclone,mode=max
+      - if: github.event_name != 'pull_request' && steps.have.outputs.signed != 'yes'
+        run: |
+          ref="${{ steps.t.outputs.ref }}"
+          cosign sign --yes "${ref%:*}@${{ steps.build.outputs.digest }}"
+          echo "Published $ref (${{ steps.build.outputs.digest }})" >> "$GITHUB_STEP_SUMMARY"

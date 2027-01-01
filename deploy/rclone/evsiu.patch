@@ -1,0 +1,227 @@
+diff --git a/fs/chunkedreader/parallel.go b/fs/chunkedreader/parallel.go
+index a76d891..e19a8d3 100644
+--- a/fs/chunkedreader/parallel.go
++++ b/fs/chunkedreader/parallel.go
+@@ -40,6 +40,8 @@ type stream struct {
+ 	readBytes int64           // bytes read from the stream
+ 	rw        *pool.RW        // buffer for read
+ 	err       chan error      // error returned from the read
++	done      chan struct{}   // closed when readFrom has finished
++	doneErr   error           // what it finished with, valid once done is closed
+ 	name      string          // name of this stream for debugging
+ }
+ 
+@@ -57,6 +59,7 @@ func (cr *parallel) newStream(ctx context.Context, offset, size int64) (s *strea
+ 		size:   size,
+ 		rw:     rw,
+ 		err:    make(chan error, 1),
++		done:   make(chan struct{}),
+ 	}
+ 	s.name = fmt.Sprintf("stream(%d,%d,%p)", s.offset, s.size, s)
+ 
+@@ -69,13 +72,19 @@ func (cr *parallel) newStream(ctx context.Context, offset, size int64) (s *strea
+ 
+ // read the file into the buffer
+ func (s *stream) readFrom(ctx context.Context) {
++	var err error
++	defer func() {
++		s.doneErr = err
++		s.err <- err
++		close(s.done)
++	}()
+ 	// Open the object at the correct range
+ 	fs.Debugf(s.cr.o, "%s: open", s.name)
+-	rc, err := operations.Open(ctx, s.cr.o,
++	rc, openErr := operations.Open(ctx, s.cr.o,
+ 		&fs.HashesOption{Hashes: hash.Set(hash.None)},
+ 		&fs.RangeOption{Start: s.offset, End: s.offset + s.size - 1})
+-	if err != nil {
+-		s.err <- fmt.Errorf("parallel chunked reader: failed to open stream at %d size %d: %w", s.offset, s.size, err)
++	if openErr != nil {
++		err = fmt.Errorf("parallel chunked reader: failed to open stream at %d size %d: %w", s.offset, s.size, openErr)
+ 		return
+ 	}
+ 	s.rc = rc
+@@ -83,7 +92,6 @@ func (s *stream) readFrom(ctx context.Context) {
+ 	fs.Debugf(s.cr.o, "%s: readfrom started", s.name)
+ 	_, err = s.rw.ReadFrom(s.rc)
+ 	fs.Debugf(s.cr.o, "%s: readfrom finished (%d bytes): %v", s.name, s.rw.Size(), err)
+-	s.err <- err
+ }
+ 
+ // eof is true when we've read all the data we are expecting
+@@ -101,6 +109,14 @@ func (s *stream) read(p []byte) (n int, err error) {
+ 		return n, nil
+ 	}
+ 	for {
++		// Look before reading: what was written before the end is then
++		// always seen by the read below
++		finished := false
++		select {
++		case <-s.done:
++			finished = true
++		default:
++		}
+ 		var nn int
+ 		nn, err = s.rw.Read(p[n:])
+ 		fs.Debugf(s.cr.o, "%s: rw.Read nn=%d, err=%v", s.name, nn, err)
+@@ -116,8 +132,21 @@ func (s *stream) read(p []byte) (n int, err error) {
+ 		if n >= len(p) {
+ 			break
+ 		}
++		if finished && nn == 0 {
++			// The source ended before the whole chunk arrived. No more data
++			// is coming, so waiting for it would block the reader for ever.
++			if n > 0 {
++				break
++			}
++			if s.doneErr != nil && s.doneErr != io.EOF {
++				return 0, s.doneErr
++			}
++			return 0, io.ErrUnexpectedEOF
++		}
+ 		// Wait for a write to happen to read more
+-		s.rw.WaitWrite(s.ctx)
++		if !finished {
++			s.rw.WaitWrite(s.ctx)
++		}
+ 	}
+ 	return n, nil
+ }
+@@ -265,7 +294,9 @@ func (cr *parallel) Read(p []byte) (n int, err error) {
+ 
+ 		// Read from the stream
+ 		stream := cr.streams[0]
+-		nn, err := stream.read(p[n:])
++		// not := here: the error has to reach the return below
++		var nn int
++		nn, err = stream.read(p[n:])
+ 		n += nn
+ 		cr.offset += int64(nn)
+ 		if err == io.EOF {
+diff --git a/fs/chunkedreader/sequential.go b/fs/chunkedreader/sequential.go
+index ee9400f..d4b5a42 100644
+--- a/fs/chunkedreader/sequential.go
++++ b/fs/chunkedreader/sequential.go
+@@ -92,6 +92,12 @@ func (cr *sequential) Read(p []byte) (n int, err error) {
+ 			if err == io.ErrUnexpectedEOF {
+ 				err = io.EOF
+ 			}
++			// The source ended before the end of the file. Calling that
++			// io.EOF makes the VFS cache ask again and again without ever
++			// counting an error, while its reader waits for ever.
++			if size := cr.o.Size(); err == io.EOF && size >= 0 && cr.offset < size {
++				err = io.ErrUnexpectedEOF
++			}
+ 			return
+ 		}
+ 	}
+diff --git a/fs/chunkedreader/short_test.go b/fs/chunkedreader/short_test.go
+new file mode 100644
+index 0000000..c1bdbe8
+--- /dev/null
++++ b/fs/chunkedreader/short_test.go
+@@ -0,0 +1,103 @@
++package chunkedreader
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"fmt"
++	"io"
++	"testing"
++	"time"
++
++	"github.com/rclone/rclone/fs"
++	"github.com/rclone/rclone/fstest/mockobject"
++	"github.com/rclone/rclone/lib/multipart"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++)
++
++// cutObject delivers nothing from offset bad on
++type cutObject struct {
++	fs.Object
++	content []byte
++	bad     int64
++	openErr error
++	readErr error
++}
++
++type cutReader struct {
++	io.Reader
++	err error
++}
++
++func (r cutReader) Read(p []byte) (int, error) {
++	n, err := r.Reader.Read(p)
++	if err == io.EOF && r.err != nil {
++		err = r.err
++	}
++	return n, err
++}
++func (r cutReader) Close() error { return nil }
++
++func (o cutObject) Open(ctx context.Context, options ...fs.OpenOption) (io.ReadCloser, error) {
++	start, end := int64(0), int64(len(o.content))-1
++	for _, opt := range options {
++		if r, ok := opt.(*fs.RangeOption); ok {
++			start, end = r.Start, r.End
++		}
++	}
++	if end < o.bad {
++		return cutReader{Reader: bytes.NewReader(o.content[start : end+1])}, nil
++	}
++	if o.openErr != nil {
++		return nil, o.openErr
++	}
++	return cutReader{Reader: bytes.NewReader(o.content[start:max(start, o.bad)]), err: o.readErr}, nil
++}
++
++// A source that ends before the whole chunk arrived must give what there is and then an error, never wait for ever
++func TestShortRead(t *testing.T) {
++	for _, streams := range []int{0, 3} {
++		t.Run(fmt.Sprintf("Streams%d", streams), func(t *testing.T) { testShortRead(t, streams) })
++	}
++}
++
++func testShortRead(t *testing.T, streams int) {
++	const size = 5*multipart.BufferSize + 99
++	const bad = 2*multipart.BufferSize + 1234
++	broken := errors.New("broken")
++	content := makeContent(t, size)
++	for _, test := range []struct {
++		name             string
++		openErr, readErr error
++		want             error
++		wantN            int
++	}{
++		{name: "EndsEarly", want: io.ErrUnexpectedEOF, wantN: bad},
++		{name: "ReadError", readErr: broken, want: broken, wantN: bad},
++		{name: "OpenError", openErr: broken, want: broken, wantN: 2 * multipart.BufferSize},
++	} {
++		t.Run(test.name, func(t *testing.T) {
++			o := cutObject{Object: mockobject.New("cut.bin").WithContent(content, mockobject.SeekModeNone), content: content, bad: bad, openErr: test.openErr, readErr: test.readErr}
++			cr := New(context.Background(), o, multipart.BufferSize, multipart.BufferSize, streams)
++			type result struct {
++				got []byte
++				err error
++			}
++			done := make(chan result, 1)
++			go func() {
++				got, err := io.ReadAll(cr)
++				done <- result{got, err}
++			}()
++			select {
++			case r := <-done:
++				require.ErrorIs(t, r.err, test.want)
++				assert.Equal(t, test.wantN, len(r.got))
++				assert.True(t, bytes.Equal(content[:len(r.got)], r.got))
++			case <-time.After(10 * time.Second):
++				t.Fatal("the reader hangs")
++			}
++			_ = cr.Close()
++		})
++	}
++}

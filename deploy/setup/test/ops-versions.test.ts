@@ -81,6 +81,23 @@ for i in ['ghcr.io/jellyfin/jellyfin:12.4@sha256:ab', 'docker.io/library/node:22
   });
 });
 
+describe.runIf(spawnSync('python3', ['--version']).status === 0)("svc-update.py and evsiu's own rclone", () => {
+  it('leaves its version alone and still knows it as the one that holds the mount', () => {
+    const r = py(`
+import importlib.util, json
+spec = importlib.util.spec_from_file_location('s', 'svc-update.py'); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+img = 'ghcr.io/evsiu/evsiu-cinema-rclone:1.76.1-evsiu.1'
+print(m.plan_custom({'evsiu-ondemand': {'services': {'rclone': {'image': img}}}}, {'RCLONE_TAG': '9.9.9', 'EVSIU_RCLONE_TAG': '9.9.9-evsiu.1'}, set()))
+c = {'mnt': {'Config': {'Image': img}, 'Mounts': [{'Source': '/r', 'Destination': '/r', 'Propagation': 'rshared'}]},
+     'sonarr': {'Config': {'Image': 'x/sonarr:1'}, 'Mounts': [{'Source': '/r/tv', 'Destination': '/tv'}]}}
+m.sh = lambda *a, **k: (0, ' '.join(c)) if a[1] == 'ps' else (0, json.dumps([c[a[2]]]))
+print(m.mount_dependents())
+`);
+    expect(r.stderr).toBe('');
+    expect(r.stdout.trim().split('\n')).toEqual(['[]', "[('sonarr', '/tv')]"]);
+  });
+});
+
 describe('deploy/home/updater.sh: service versions move with a release', () => {
   it('sync_tags writes the release list into .env, keeps KEEP_TAGS, and the saved list puts it back', () => {
     const dir = mkdtempSync(join(tmpdir(), 'evsiu-upd-'));
