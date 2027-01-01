@@ -5,8 +5,8 @@ import { activeCue, parsePgs, type PgsCue } from '../../../shared/subs/pgs';
 import { parseVtt as parseWindow, WIN_SEC, windowOf } from '../../../shared/subs/cuewindow';
 
 export type Dispose = () => void;
-/** what the lines at the playhead wait for: 'loading', or 'untranslated' when the server could not translate them (it is asked again); false: they are here */
-export type SubsWait = 'loading' | 'untranslated' | false;
+/** what the lines at the playhead wait for: 'loading', or 'untranslated' when the server could not translate them (it is asked again), 'none' when no subtitle site has them; false: they are here */
+export type SubsWait = 'loading' | 'untranslated' | 'none' | false;
 export type OnWaiting = (waiting: SubsWait) => void;
 
 /** The rectangle the video picture actually occupies inside the element (object-fit: contain letterboxing). */
@@ -244,6 +244,8 @@ export interface CueWindowsOpts {
   lang: string;
   /** the first window has not arrived yet / has (false): the player may say "Subtitles loading" or that the translation failed */
   onWaiting?: OnWaiting;
+  /** looked for on the subtitle sites while the title plays: the server may answer that nobody has them */
+  online?: boolean;
   fetchImpl?: typeof fetch;
 }
 
@@ -280,7 +282,7 @@ export function attachCueWindows(video: HTMLVideoElement, base: string, o: CueWi
 const AT_ONCE = 2;
 
 /** asks for the windows around the playhead (the one it is in, then the next), each once, again after a failure; `take` stores an answer */
-function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: OnWaiting; fetchImpl?: typeof fetch }): Dispose {
+function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take: (r: Response) => Promise<void>, o: { onWaiting?: OnWaiting; online?: boolean; fetchImpl?: typeof fetch }): Dispose {
   const done = new Set<number>();
   const busy = new Map<number, AbortController>();
   const tries = new Map<number, number>();
@@ -306,7 +308,7 @@ function loadWindows(video: HTMLVideoElement, urlOf: (w: number) => string, take
       })
       .catch((e: Error) => {
         if (gone.signal.aborted) return;
-        if (!stop && w === windowOf(video.currentTime)) setWaiting(e.message === '502' ? 'untranslated' : 'loading');
+        if (!stop && w === windowOf(video.currentTime)) setWaiting(e.message === '502' ? 'untranslated' : e.message === '404' && o.online ? 'none' : 'loading');
         // it gives up on a window after a few quick tries, and starts over a little later (a translator that refused comes back)
         if ((tries.get(w) ?? 0) >= 5) setTimeout(() => !stop && (tries.delete(w), tick()), 30_000);
         // the NAS answered late or not at all: ask again shortly (a cold stretch of the file gets faster as it is cached)

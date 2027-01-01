@@ -58,7 +58,7 @@ function expectHome(stack: Stack): void {
   expect(j.encoding.TranscodingTempPath).toBe('/cache/transcodes');
   expect(j.folders.find((f) => f.Name === 'Movies')!.LibraryOptions).toMatchObject({ EnableRealtimeMonitor: true, EnableLUFSScan: false });
   const b = stack.others.bazarr.state;
-  expect(b.settings.general).toMatchObject({ movie_default_profile: 2, serie_default_profile: 2, adaptive_searching: false, enabled_providers: HOME_SUBTITLE_PROVIDERS });
+  expect(b.settings.general).toMatchObject({ movie_default_profile: 1, serie_default_profile: 1, adaptive_searching: false, enabled_providers: HOME_SUBTITLE_PROVIDERS });
   expect(b.profiles.map((p: any) => [p.profileId, p.name])).toEqual([[1, 'EN'], [2, 'Everything']]);
   expect(b.profiles[1].items.map((i: any) => i.language)).toEqual(HOME_LANGUAGES);
   expect(b.settings.subf2m!.user_agent).toMatch(/^Mozilla/);

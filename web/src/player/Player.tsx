@@ -16,6 +16,7 @@ import { languageNotes } from '../../../shared/subs/language-notes';
 import { effectivePrefs, subtitleMode, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
+import { langName } from '../../../shared/lang-names';
 import { audioWarmUrls } from '../../../shared/audio-warm';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
@@ -2026,12 +2027,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const t = session.subtitleTracks.find((x) => x.index === sub);
     // a text track the server reads window by window from the file: shown at once (no wait for a whole-film extraction)
     if (t?.cues && !useAvPlay && (t.format ?? 'vtt') === 'vtt') {
-      const dispose = attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
+      const dispose = attachCueWindows(v, t.cues, { label: t.label, lang: t.language, online: t.online, onWaiting: setSubsWaiting });
       return () => dispose();
     }
     // Samsung's own player draws under the page: text and picture subtitles are drawn over it; styled ones come as plain text
     const host = useAvPlay ? avObject.current?.parentElement ?? undefined : undefined;
-    if (t?.cues && host && t.format !== 'pgs') return attachCueOverlay(v, host, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
+    if (t?.cues && host && t.format !== 'pgs') return attachCueOverlay(v, host, t.cues, { label: t.label, lang: t.language, online: t.online, onWaiting: setSubsWaiting });
     if (t?.cues && t.format === 'pgs') return attachPgsWindows(v, t.cues, { host, onWaiting: setSubsWaiting });
     if (!t?.url || (!useAvPlay && t.format !== 'pgs' && t.format !== 'ass')) return;
     let dispose: Dispose | undefined;
@@ -2883,6 +2884,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     saidUntranslated.current = sub;
     toast(cantTranslate, 'err');
   }, [cantTranslate, sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the picked subtitles are not in this copy: the server is looking for them on the subtitle sites, or nobody has them */
+  const askedSub = session.subtitleTracks.find((t) => t.index === sub && t.online);
+  const foundSub = askedSub ? (subsWaiting === 'none' ? `No ${langName(lang2(askedSub.language))} subtitles were found for this title` : `Looking for ${langName(lang2(askedSub.language))} subtitles`) : null;
   const pickSub = (index: number) => {
     closeSoon();
     if (index !== -1) lastSub.current = index;
@@ -3525,7 +3529,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </span>
           )}
           {wdts && <span className="pill" data-testid="wdts-status">Subtitles on for 15 s</span>}
-          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">{cantTranslate ?? 'Subtitles loading'}</span>}
+          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">{cantTranslate ?? foundSub ?? 'Subtitles loading'}</span>}
         </div>
       </div>
 

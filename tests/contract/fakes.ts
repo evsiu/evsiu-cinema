@@ -360,7 +360,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   jf.get<{ Querystring: Record<string, string> }>('/Items', async (req) => {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('isFavorite') === 'true') return J.favorites;
-    const ids = q.getAll('ids').flatMap((x) => x.split(','));
+    const ids = [...q.getAll('ids'), ...q.getAll('Ids')].flatMap((x) => x.split(','));
     if (ids.length) {
       const hit = all().filter((i) => ids.includes(i.Id!)).map((i) => withUd(i, q.get('userId')));
       return { Items: hit, TotalRecordCount: hit.length, StartIndex: 0 };
