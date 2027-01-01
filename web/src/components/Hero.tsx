@@ -343,8 +343,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (document.hidden || unattended()) return void waitForAttention(() => schedule(HERO_RETURN_MS, byPointer));
     // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs; off screen: only once it is back
     if (onScreen.current) prefetchPreview(source, tRef.current, true);
-    previewTimer.current = setTimeout(() => {
+    const run = () => {
       previewTimer.current = undefined;
+      // the picture under it is still coming in: a trailer now would take half the line from it (a phone away from home, 31 Dec 2026)
+      if (leading()) return void (previewTimer.current = setTimeout(run, 300));
       // the remote is moving right now: a trailer's first frames (player, decoder, a full-screen layer) would land in the middle of the move
       const quiet = performance.now() - movedAt;
       if (quiet < KEYS_QUIET_MS) return void schedule(KEYS_QUIET_MS - quiet + 50, byPointer);
@@ -353,8 +355,6 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       const at = placeOf(document.querySelector('[data-focused="true"]'));
       const focusElsewhere = at === 'rows' && document.documentElement.classList.contains('kbd');
       if (!cur) return;
-      // the picture under it is still coming in: a trailer now would take half the line from it (a phone away from home, 31 Dec 2026)
-      if (leading()) return void schedule(500, byPointer);
       // not on screen / tab hidden right now: look again shortly, so a slide that came up meanwhile still gets its preview
       if (document.hidden || unattended()) return void schedule(0, byPointer);
       if (!onScreen.current) return void schedule(1500, byPointer);
@@ -363,7 +363,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       setUnder(at === 'under' && document.documentElement.classList.contains('kbd'));
       setPvFor(cur.id);
       setPreview(true);
-    }, ms);
+    };
+    previewTimer.current = setTimeout(run, ms);
   };
   // focus on the top bar / search capsule is still "looking at the hero": the preview keeps playing there; only the rows hold it back
   const onBar = (el: Element | null) => !!el?.closest?.('[data-testid="tabbar"], .hero-top');
