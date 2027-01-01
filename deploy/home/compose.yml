@@ -244,13 +244,6 @@ services:
       start_period: 60s
     mem_limit: 512m
 
-  flaresolverr:
-    <<: *base
-    image: ghcr.io/flaresolverr/flaresolverr:${FLARESOLVERR_TAG:?run ./install.sh}
-    container_name: flaresolverr
-    environment: { TZ: "${TZ:-UTC}", LOG_LEVEL: info }
-    mem_limit: 1g
-
   # quality profiles ("Best available", "Best quality"): run once by install.sh, after each update that changes them, then daily
   recyclarr:
     <<: *base

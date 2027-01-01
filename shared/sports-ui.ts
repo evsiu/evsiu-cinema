@@ -89,3 +89,6 @@ export function parChip(v: string | undefined): { text: string; tone: 'under' | 
   if (!Number.isFinite(n)) return { text: v ?? '–', tone: 'none' };
   return { text: n < 0 ? `−${-n}` : `+${n}`, tone: n < 0 ? 'under' : n > 0 ? 'over' : 'even' };
 }
+
+/** a score of 100 or more (basketball): at full size two of them are wider than the card on a TV (web/src/styles/sports-studio.css) */
+export const threeDigits = (...scores: (string | number | undefined)[]): boolean => scores.some((x) => String(x ?? '').length > 2);

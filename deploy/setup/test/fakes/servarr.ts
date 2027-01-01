@@ -136,7 +136,7 @@ export function servarrFake(kind: Kind, name: string, spec: SpecValidator, apiKe
         return { json: o.maskFields ? mask(next) : next };
       });
     }
-    if (path === 'downloadclient' && spec.ops.some((x) => x.key === `DELETE ${v}/${path}/{id}`)) {
+    if (['downloadclient', 'indexerproxy'].includes(path) && spec.ops.some((x) => x.key === `DELETE ${v}/${path}/{id}`)) {
       s.on('DELETE', `${v}/${path}/{id}`, (r) => {
         const i = list.findIndex((x) => String(x.id) === r.params.id);
         if (i < 0) throw new HttpStatus(404);

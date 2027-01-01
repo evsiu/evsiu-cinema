@@ -28,6 +28,9 @@ Edison and his friends ask in general terms ("we need a new feature"). That alwa
 - A new page gets a line in `e2e-engines/pages.ts`. `tests/unit/every-device.test.ts` fails when a device was missed: fix the gap, never the test.
 - In the pull request and the reply, say which devices the change reaches and which were tested.
 
+## Removed means removed for everyone (Edison, 29 Dec 2026)
+What is taken off Edison's server, or out of a release, also goes from friends' servers: the program, its image and the settings that pointed at it. Steps and checks: `deploy/PARITY.md`, "Taking something away". After removing something on his server by hand, do the same in `deploy/home` in the same piece of work. An owner's own files and settings are never deleted.
+
 ## Never slower than before (27 Dec 2026)
 Every pull request runs against the version before it, press by press (`.github/workflows/speed.yml`, `scripts/speed-gate.mjs`), and fails when one got slower. Fix the slowdown; never loosen the limits. Only a slowdown Edison wants (a new animation) goes through, with a line in the pull request's description: `Slower on purpose: what and why`.
 - Both builds look at the same made-up library (the new one's `tests/live-fake` and `fakes.ts`), and only what really comes over the network counts.
