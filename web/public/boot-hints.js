@@ -32,18 +32,35 @@ try {
   }
   if (location.pathname === base && p) {
     var h = localStorage.getItem('evsiu.cinema.hero.' + p.id);
-    if (h && h.indexOf('/api/img?') === 0) {
-      var l = document.createElement('link');
-      l.rel = 'preload';
-      l.as = 'image';
-      l.href = h;
-      document.head.appendChild(l);
+    var started = false;
+    var pictures = function () {
+      if (started) return;
+      started = true;
+      if (h && h.indexOf('/api/img?') === 0) {
+        var l = document.createElement('link');
+        l.rel = 'preload';
+        l.as = 'image';
+        l.href = h;
+        document.head.appendChild(l);
+      }
+      window.__evsiuArt = [h, localStorage.getItem('evsiu.cinema.herologo.' + p.id)].filter(function (u) { return u && u.indexOf('/api/img?') === 0; }).map(function (u) {
+        var a = { url: u, im: new Image() };
+        a.im.src = u;
+        if (a.im.decode) a.im.decode().then(function () { a.ok = true; }, function () {});
+        return a;
+      });
+    };
+    // once the app's own code is in: nothing shows without it, and on a slow line that has to fetch it (a first start, a new version) the pictures
+    // made it 0.1 s later. Kept on the device, which is the usual start, it is there at once
+    try {
+      new PerformanceObserver(function (list, me) {
+        if (!list.getEntries().some(function (e) { return /\/assets\/index-[\w-]+\.js/.test(e.name); })) return;
+        me.disconnect();
+        pictures();
+      }).observe({ type: 'resource', buffered: true });
+      setTimeout(pictures, 2000);
+    } catch (e) {
+      pictures();
     }
-    window.__evsiuArt = [h, localStorage.getItem('evsiu.cinema.herologo.' + p.id)].filter(function (u) { return u && u.indexOf('/api/img?') === 0; }).map(function (u) {
-      var a = { url: u, im: new Image() };
-      a.im.src = u;
-      if (a.im.decode) a.im.decode().then(function () { a.ok = true; }, function () {});
-      return a;
-    });
   }
 } catch (e) {}
