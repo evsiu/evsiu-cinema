@@ -1,6 +1,7 @@
 // Sports Studio pieces (design canvas "evsiu Media: Sports Studio and refinements", boards 60 to 68): the pop-out cutout, the live hero card with the
 // jersey watermark, and the team-colour wash. Everything is CSS + plain elements (transform / opacity only, no filters on TV), styled in sports-studio.css.
 // The faceless silhouette cutout is gone (people art lives in components/sportsArt.tsx): the card is the team-colour wash, the abbreviation watermark and the score.
+import { threeDigits } from '../../../shared/sports-ui';
 import { useNavigate } from 'react-router-dom';
 import { Focusable } from '../nav/spatial';
 import { airsOn } from '../../../shared/networks';
@@ -37,7 +38,7 @@ export function BoardInner({ g, league, hide, mine }: { g: SportGame; league: st
         <span className={`st-bdg${live ? ' hot' : ''}`}>{live && <i className="b3-livedot" />}{live ? 'LIVE' : g.state === 'post' ? 'FINAL' : 'UP NEXT'} · {lg ? leagueMark(lg.short) : league}{mine ? ' ★' : ''}</span>
         <span className="st-clk"><StateText g={g} hide={hide} /></span>
       </div>
-      <div className="st-sc">
+      <div className={`st-sc${!hide && g.state !== 'pre' && threeDigits(s0.score, s1.score) ? ' wide' : ''}`}>
         <b>{hide || g.state === 'pre' ? '·' : s0.score}</b>
         <small>{s0.short || s0.name} · {s1.short || s1.name}</small>
         <b>{hide || g.state === 'pre' ? '·' : s1.score}</b>
