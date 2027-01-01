@@ -5,6 +5,7 @@ import type Hls from 'hls.js';
 import type { ErrorData, HlsConfig } from 'hls.js';
 
 import { mediaRoom, tvEngine, type MediaRoom } from './engineFacts';
+import { askLadder, climbLadder, type LadderHls } from './ladder';
 import { truePieceTimes } from './pieceTimes';
 
 type HlsCtor = typeof Hls;
@@ -24,7 +25,7 @@ export interface AttachOptions {
   onLoadError?: (e: Error) => void;
 }
 
-/** Jellyfin serves one rendition: buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
+/** Buffers sized for what a browser / TV can hold (~60 s ahead, ≤ 120 MB) */
 const HLS_DEFAULTS: Partial<HlsConfig> = { maxBufferLength: 60, maxMaxBufferLength: 60, maxBufferSize: 120 * 1000 * 1000, backBufferLength: 20 };
 
 /** the most a sound track takes that is sent as it is (Dolby Digital Plus with Atmos); the playlist doesn't say what this one takes */
@@ -314,9 +315,11 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
       h = new Ctor({ startPosition: o.startSec || -1, ...HLS_DEFAULTS, ...(times ? { ...VOD_LOAD_POLICIES, fLoader: times.loader as unknown as HlsConfig['fLoader'] } : {}), ...o.config });
       const unspot = isLiveConfig(o.config) ? undefined : openAtSpot(h as unknown as SpotHls, Ctor.Events, v, o.startSec);
       const untime = times?.watch(h as unknown as Parameters<typeof times.watch>[0], Ctor.Events, v);
+      const unclimb = isLiveConfig(o.config) || o.config?.maxBufferLength !== undefined ? undefined : climbLadder(h as unknown as LadderHls, Ctor.Events, v, (from, to, line) => console.info(`[hls] quality ${from} -> ${to}, line ${line.toFixed(1)} Mbps, at`, v.currentTime.toFixed(1)));
       unwatch = () => {
         unspot?.();
         untime?.();
+        unclimb?.();
       };
       o.onHls?.(h, Ctor);
       h.on(Ctor.Events.ERROR, (_ev, data) => {
@@ -335,6 +338,7 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
         unwatch = () => {
           unspot?.();
           untime?.();
+          unclimb?.();
           seekLoads();
           idleLoads();
         };
@@ -344,7 +348,7 @@ export function attachStream(v: HTMLVideoElement, url: string, protocol: 'hls' |
         const hh = h;
         hh.on(Ctor.Events.MANIFEST_PARSED, (_e, d) => fitBuffer(hh.config, topBitrate(d.levels), mediaRoom()));
       }
-      h.loadSource(url);
+      h.loadSource(unclimb ? askLadder(url) : url);
       h.attachMedia(v);
     },
     (e: Error) => !destroyed && o.onLoadError?.(e),
