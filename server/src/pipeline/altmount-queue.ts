@@ -123,21 +123,26 @@ export class AltMountQueue {
     return i < 0 ? undefined : { ahead: i, total: slots.length, slot: slots[i]! };
   }
 
-  /** delete these downloads from AltMount's queue (only the ones it still lists); returns how many were removed */
+  /** delete these downloads from AltMount's queue; returns how many were removed */
   async remove(ids: (string | null | undefined)[]): Promise<number> {
+    return (await this.removeIds(ids)).length;
+  }
+
+  /** the same (only the ones it still lists), naming the ones that were removed */
+  async removeIds(ids: (string | null | undefined)[]): Promise<string[]> {
     const want = new Set(ids.map(normNzo).filter(Boolean));
-    if (!want.size) return 0;
+    if (!want.size) return [];
     const slots = await this.slots(true);
     const hit = slots.filter((s) => want.has(normNzo(s.nzoId)));
-    if (!hit.length) return 0;
+    if (!hit.length) return [];
     try {
       await this.call({ mode: 'queue', name: 'delete', value: hit.map((s) => s.nzoId).join(',') });
       this.counters.removed += hit.length;
       this.cache = undefined;
-      return hit.length;
+      return hit.map((s) => s.nzoId);
     } catch {
       this.counters.errors++;
-      return 0;
+      return [];
     }
   }
 }

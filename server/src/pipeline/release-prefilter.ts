@@ -289,6 +289,8 @@ export interface PrefilterRequest {
   stillWanted?: () => Promise<boolean>;
   /** when this search began (set by searchAndGrab): a grab the arr itself made since then means it is already downloading */
   startedAt?: number;
+  /** when a person (or a retry) asked: a cancel after this moment ends the search (cancel-book.ts); unset = when the search began */
+  askedAt?: number;
   /** failover (grab-follow.ts): only a grab after this moment counts as the arr's own new download (the failed one is older) */
   grabbedAfter?: number;
 }
@@ -317,6 +319,8 @@ const asIfNoFile = (r: ArrRelease): ArrRelease => {
 };
 
 export type PrefilterOutcome = {
+  /** the title was cancelled while this search ran: nothing was grabbed, and nothing else may search for it either */
+  cancelled?: boolean;
   /** true: a release was grabbed (or, in dry mode, would have been) and the caller must NOT start the automatic search */
   handled: boolean;
   action: 'grabbed' | 'dry' | 'skipped' | 'fallback' | 'not-found' | 'ladder-running';
@@ -365,6 +369,8 @@ export interface PrefilterDeps {
   indexersDown?: () => Promise<string[] | null>;
   /** some usenet indexers are out right now while others answer (hedged-search.ts indexersPaused): their names, else null */
   indexersPaused?: () => Promise<string[] | null>;
+  /** was this Preparing key cancelled at or after `at`, and not asked for again since? (cancel-book.ts) */
+  cancelledSince?: (noteKey: string, at: number) => boolean;
   /** a background ladder finished */
   onLadderDone?: (req: PrefilterRequest, out: PrefilterOutcome) => void;
   /** the arr's ranking for Prowlarr hits + more audio languages at equal quality (release-rank.ts); unset = the order as found */
@@ -383,6 +389,7 @@ export interface SearchLadderHook {
 const rejectionTexts = (r: { rejections?: unknown[] | null }): string[] => (r.rejections ?? []).map((x) => String(typeof x === 'string' ? x : (x as { reason?: string })?.reason ?? JSON.stringify(x)).slice(0, 160)).slice(0, 5);
 
 const LEDGER_MS = 15 * 60_000;
+const CANCELLED = 'cancelled while it searched';
 /** the rung a not-found record carries when every indexer was down during the search (status-notify.ts words it differently) */
 export const INDEXERS_DOWN_RUNG = 'indexers-down';
 /** the triage shelf's key for a request: `movie:<tmdb>` / `tv:<tmdb>:<s>:<e>` (the resolve-ahead key), undefined when the title has no TMDB id */
@@ -442,7 +449,7 @@ export class ReleasePrefilter {
   }
 
   /** the later-built parts (app.ts builds the NNTP client after the catalog): triage, hedged search, fallback ladder */
-  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'indexersPaused' | 'ranker' | 'gaps'>>): void {
+  attach(parts: Partial<Pick<PrefilterDeps, 'triage' | 'ladder' | 'search' | 'notFound' | 'onLadderDone' | 'resolved' | 'localNzb' | 'indexersDown' | 'indexersPaused' | 'ranker' | 'gaps' | 'cancelledSince'>>): void {
     Object.assign(this.d, parts);
   }
 
@@ -469,6 +476,19 @@ export class ReleasePrefilter {
       const z = /^z:(\d+)$/.exec(s);
       return !!z && (l.sigs.has(`z:${Number(z[1]) - 1}`) || l.sigs.has(`z:${Number(z[1]) + 1}`));
     });
+  }
+
+  private thrownAt = new Map<string, number>();
+  /** our own cancel threw this item's copy away: that copy may be taken again, and no grab before now counts as one on its way */
+  forgetGrabs(itemKey: string): void {
+    this.ledger.delete(itemKey);
+    this.thrownAt.set(itemKey, this.now());
+    if (this.thrownAt.size > 200) this.thrownAt.delete(this.thrownAt.keys().next().value as string);
+  }
+
+  /** cancelled while it searched ("Get another copy" is not a fetch a cancel is about) */
+  private cancelled(req: PrefilterRequest): boolean {
+    return !!req.noteKey && !req.swap && !!this.d.cancelledSince?.(req.noteKey, req.askedAt ?? req.startedAt ?? this.now());
   }
 
   noteGrab(itemKey: string, rel: { guid?: string; title?: string | null; size?: number }): void {
@@ -634,6 +654,7 @@ export class ReleasePrefilter {
 
   /** the arr's own automatic search for this one item (it grabs by its profile when anything turns up) */
   private async arrAutoSearch(req: PrefilterRequest): Promise<void> {
+    if (this.cancelled(req)) return;
     if (req.stillWanted && !(await req.stillWanted())) return;
     const body = req.kind === 'sonarr' ? { name: 'EpisodeSearch', episodeIds: [req.itemId] } : { name: 'MoviesSearch', movieIds: [req.itemId] };
     await arrCall<unknown>(this.fetchImpl, req.e, 'POST', '/api/v3/command', {}, body, 10_000);
@@ -649,7 +670,7 @@ export class ReleasePrefilter {
   async arrGrabbedSince(req: PrefilterRequest): Promise<boolean> {
     if (req.startedAt === undefined) return false;
     // a failover search: the copy that just failed was grabbed moments ago and must not count as "the arr is already downloading"
-    const since = req.grabbedAfter ?? req.startedAt - 30_000;
+    const since = Math.max(req.grabbedAfter ?? req.startedAt - 30_000, this.thrownAt.get(`${req.app}:${req.kind}:${req.itemId}`) ?? 0);
     try {
       const hist = req.kind === 'sonarr'
         ? await arrCall<{ records?: LedgerHistoryRow[] }>(this.fetchImpl, req.e, 'GET', '/api/v3/history', { page: 1, pageSize: 20, sortKey: 'date', sortDirection: 'descending', episodeId: req.itemId, eventType: 1 }, undefined, 5000).then((r) => r.records ?? [])
@@ -692,7 +713,7 @@ export class ReleasePrefilter {
     const req = this.reqs.get(noteKey);
     if (!req || this.retrying.has(noteKey)) return false;
     this.retrying.add(noteKey);
-    void this.searchAndGrab({ ...req, background: true, noRetryMark: true }).then((o) => { if (o.action !== 'ladder-running') this.d.onLadderDone?.(req, o); }).catch(() => undefined).finally(() => this.retrying.delete(noteKey));
+    void this.searchAndGrab({ ...req, background: true, noRetryMark: true, askedAt: this.now() }).then((o) => { if (o.action !== 'ladder-running') this.d.onLadderDone?.(req, o); }).catch(() => undefined).finally(() => this.retrying.delete(noteKey));
     return true;
   }
 
@@ -720,14 +741,17 @@ export class ReleasePrefilter {
     const req = this.reqs.get(noteKey);
     if (!req) return { grabbed: false, reason: 'request unknown (restarted?)' };
     const at = this.now();
-    const o = await this.searchAndGrab({ ...req, background: false, noRetryMark: true, startedAt: undefined, grabbedAfter: at });
+    const again = { ...req, askedAt: at };
+    const o = await this.searchAndGrab({ ...again, background: false, noRetryMark: true, startedAt: undefined, grabbedAfter: at });
+    if (o.cancelled) return { grabbed: false, reason: o.reason };
     if (o.action === 'grabbed' || (o.action === 'skipped' && o.handled)) return { grabbed: true, reason: o.reason };
     // after a takedown (every copy triage saw is gone) the arr's own search would only grab one of the dead copies again
     if ((o.action === 'fallback' || o.action === 'not-found') && this.cfg.mode === 'on' && !o.rungs?.includes(TAKEN_DOWN_RUNG) && !o.rungs?.includes(COPIES_BROKEN_RUNG)) {
       // the arr's own automatic search, once: it may hold a release our search did not get in time. Wait for its grab (at most ~60 s)
-      await this.arrAutoSearch(req).catch(() => undefined);
+      await this.arrAutoSearch(again).catch(() => undefined);
       for (let i = 0; i < 30; i++) {
         await this.wait(2_000);
+        if (this.cancelled(again)) return { grabbed: false, reason: CANCELLED };
         if (await this.arrGrabbedSince({ ...req, startedAt: at, grabbedAfter: at })) return { grabbed: true, reason: `the arr's own search found one (${o.reason})` };
       }
     }
@@ -823,6 +847,7 @@ export class ReleasePrefilter {
    * caller looks for one of ours first.
    */
   async chooseAndGrab(req: PrefilterRequest, itemKey: string, cands: TriageCandidate[], hold = false): Promise<{ grabbed?: { c: TriageCandidate; grabMs: number }; sel?: SelectResult; elsewhere?: TriageCandidate[]; /** pushed and refused by the arr, with its own reading of each */ refused?: ArrRelease[]; lastErr: string }> {
+    if (this.cancelled(req)) return { lastErr: CANCELLED };
     const tri = this.d.triage?.enabled ? this.d.triage : undefined;
     req = await this.withTitleFacts(req);
     let order = cands;
@@ -928,6 +953,8 @@ export class ReleasePrefilter {
         if (v?.verdict === 'dead') { lastErr = 'gone from the provider'; tries++; continue; }
         if (v?.refused) { lastErr = 'its indexer refuses NZB downloads right now'; tries++; continue; }
       }
+      // the last moment: the checks above take up to 40 s, and the person may have left since (1 Jan 2027, Dexter)
+      if (this.cancelled(req)) return { ...(sel ? { sel } : {}), lastErr: CANCELLED };
       if (req.swap && !(await req.swap.beforeGrab().catch(() => false))) return { ...(sel ? { sel } : {}), lastErr: 'the old file stays' };
       const g0 = this.now();
       const r = await this.grabCandidate(req, c, undefined, (row) => {
@@ -997,7 +1024,8 @@ export class ReleasePrefilter {
     const running = this.inflight.get(key);
     if (running) {
       this.counters.shared++;
-      return running;
+      // cancelled, then asked for again after that search had already stopped: it searches anew
+      return running.then((o) => (o.cancelled && !this.cancelled({ ...req, askedAt: req.askedAt ?? this.now() }) ? this.searchAndGrab(req) : o));
     }
     const p = this.searchAndGrabNow(req).finally(() => { if (this.inflight.get(key) === p) this.inflight.delete(key); });
     this.inflight.set(key, p);
@@ -1006,7 +1034,8 @@ export class ReleasePrefilter {
 
   private async searchAndGrabNow(req: PrefilterRequest): Promise<PrefilterOutcome> {
     this.counters.requests++;
-    req = { ...(this.enabled ? await this.withTitleFacts(req) : req), startedAt: req.startedAt ?? this.now() };
+    const askedAt = req.askedAt ?? req.startedAt ?? this.now();
+    req = { ...(this.enabled ? await this.withTitleFacts(req) : req), startedAt: req.startedAt ?? this.now(), askedAt };
     const market = marketOf(req);
     const away = (title: string | null | undefined): boolean => !!market && madeForElsewhere(title, market);
     if (req.noteKey) {
@@ -1019,6 +1048,8 @@ export class ReleasePrefilter {
       return { handled: false, action, reason, ...extra };
     };
     if (!this.enabled) return { handled: false, action: 'skipped', reason: 'RELEASE_PREFILTER=off' };
+    // handled: the caller must not start the arr's own search for it instead
+    const stopped = (): PrefilterOutcome => ({ ...skip('skipped', CANCELLED), handled: true, cancelled: true });
     try {
       const blocklisted = await this.refresh(req);
       const scope = this.scopeOf(req);
@@ -1030,7 +1061,7 @@ export class ReleasePrefilter {
       const known = ledger && lscope ? ledger.goodFor(req.app, lscope, item) : undefined;
       const itemKey0 = `${req.app}:${req.kind}:${req.itemId}`;
       // (a copy made for another country's viewers is not simply taken again: the search below looks for a better one first)
-      if (known && !req.swap && !away(known.title) && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
+      if (known && !req.swap && !away(known.title) && !blocklisted.has(known.title.toLowerCase()) && !this.d.memory.match(req.app, scope, known.title) && !this.grabbedBefore(itemKey0, { title: known.title, size: known.size }) && this.cfg.mode === 'on' && !this.cancelled(req) && (await this.knownUsable(req, known, ledger!, lscope!, item)) && !(await this.arrGrabbedSince(req))) {
         const pushed = await this.pushKnown(req, known.title);
         if (pushed && req.kind === 'radarr') void this.oneGrabAfterPush(req).catch(() => undefined);
         if (pushed) {
@@ -1096,6 +1127,7 @@ export class ReleasePrefilter {
           }
         }
       }
+      if (this.cancelled(req)) return stopped();
       let list: ArrRelease[];
       let lateArr: Promise<ArrRelease[]> | undefined;
       try {
@@ -1228,7 +1260,7 @@ export class ReleasePrefilter {
         if (r.elsewhere) keepBack(r.elsewhere, o.rung);
         if (r.refused) pushRefused.push(...r.refused);
         if (r.grabbed) st.won = r.grabbed;
-        if (r.lastErr === 'superseded') st.superseded = true;
+        if (r.lastErr === 'superseded' || r.lastErr === CANCELLED) st.superseded = true;
         return r.grabbed;
       };
       const waiting = (): boolean => held.some((h) => away(h.title));
@@ -1337,6 +1369,7 @@ export class ReleasePrefilter {
             const g = await attempt(all.map((c) => ({ ...c, anyQuality: true })), { last: true });
             if (g) { usedRung = heldRung.get(g.c.sig); return grabbedOutcome(); }
           }
+          if (this.cancelled(req)) return stopped();
           const down = list.length ? null : await this.d.indexersDown?.().catch(() => null);
           // a background request already told its caller "handled", so nobody else will search: hand it to the arr's own automatic search.
           // Its interactive answer may simply have been too slow for our 30 s (an anime search through the arr took 75 s+ on 9 Dec, and found
@@ -1354,6 +1387,7 @@ export class ReleasePrefilter {
         return runLadder();
       }
       const won = st.won;
+      if (!won && this.cancelled(req)) return stopped();
       // the arr is already downloading it: handled, so the caller does not start one more search (a second grab = a second copy)
       if (!won && st.superseded) return { ...skip('skipped', 'the arr started its own download meanwhile'), handled: true };
       if (!won) return skip('fallback', candidates.length ? (triInfo && triInfo.dead >= triInfo.triaged ? 'every release checked is gone from the provider' : 'grab refused') : list.length ? 'no usable release left after the filter' : 'interactive search found nothing', { considered: list.length, dropped: dropInfo, searchMs, ...(triInfo ? { triage: triInfo } : {}) });

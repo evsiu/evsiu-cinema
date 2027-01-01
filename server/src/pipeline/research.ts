@@ -20,6 +20,7 @@ import { sharedIndexerBudget, type SharedIndexerBudget } from './indexer-budget'
 import type { RadarrMovieDates, ReleaseGate, SonarrEpisodeDates } from '../../../shared/release-gate';
 import { sharedReleaseBook } from '../arr/release-book';
 import type { WantedList } from './wanted';
+import { ThrownGrabs } from './cancel-book';
 
 export interface ResearchConfig {
   radarr?: ArrEndpoint;
@@ -311,6 +312,9 @@ export class Researcher {
    * "Cancel" on the Preparing screen, for a film: un-monitor it, stop an unfinished search, drop its queue row (removed from the
    * downloader, not blocklisted) and — only when the caller says the library does not hold it — delete the imported file.
    */
+  /** copies our own cancel threw away (cancel-book.ts), and who is told */
+  onThrown?: (radarrId: number) => void;
+  readonly thrown = new ThrownGrabs((id) => this.onThrown?.(id));
   async cancelMovie(tmdbId: number, deleteFile: boolean): Promise<{ found: boolean; unmonitored: boolean; queueRemoved: number; commandsCancelled: number; fileDeleted: boolean; downloadIds: string[] }> {
     const out = { found: false, unmonitored: false, queueRemoved: 0, commandsCancelled: 0, fileDeleted: false, downloadIds: [] as string[] };
     const e = this.cfg.radarr;
@@ -329,12 +333,12 @@ export class Researcher {
     }
     const q = await this.call<{ records?: QueueRow[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200 }).catch(() => ({ records: [] as QueueRow[] }));
     for (const r of (q.records ?? []).filter((x) => x.movieId === m.id)) {
-      if (r.downloadId) out.downloadIds.push(r.downloadId);
-      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => out.queueRemoved++, () => undefined);
+      if (r.downloadId) { out.downloadIds.push(r.downloadId); this.thrown.saw(r.downloadId, m.id); }
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => { out.queueRemoved++; if (r.downloadId) this.thrown.throw([r.downloadId]); }, () => undefined);
     }
     // a grab the arr has not queued yet (its queue lags the client by seconds): the grabbed history names the download client's id too
     const hist = await this.call<{ eventType?: string; date?: string; downloadId?: string }[]>(e, 'GET', '/api/v3/history/movie', { movieId: m.id }).catch(() => []);
-    for (const h of Array.isArray(hist) ? hist : []) if (h.eventType === 'grabbed' && h.downloadId && this.now() - (Date.parse(h.date ?? '') || 0) < 30 * 60_000) out.downloadIds.push(h.downloadId);
+    for (const h of Array.isArray(hist) ? hist : []) if (h.eventType === 'grabbed' && h.downloadId && this.now() - (Date.parse(h.date ?? '') || 0) < 30 * 60_000) { out.downloadIds.push(h.downloadId); this.thrown.saw(h.downloadId, m.id); }
     out.downloadIds = [...new Set(out.downloadIds)];
     if (deleteFile && m.hasFile && m.movieFile?.id) await this.call(e, 'DELETE', `/api/v3/moviefile/${m.movieFile.id}`).then(() => (out.fileDeleted = true), () => undefined);
     return out;

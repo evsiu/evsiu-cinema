@@ -209,6 +209,7 @@ export class GrabFollower {
       } catch {
         continue; // the arr did not answer: look again next tick, nothing is decided on an error
       }
+      if (run.stopped) return; // cancelled while the arr answered
       let what = decide(rows, run.since, this.now(), settleMs, run.handledUpTo);
       let notLanded = false;
       const expectAt = run.target.expectGrabAt;
