@@ -270,13 +270,17 @@ function sweep() {
   for (const r of [...recs.values()]) if (!r.el.isConnected) detach(r);
 }
 
+/** finds the glass elements on the page (startGlass sets it) */
+let scan: () => void = () => {};
+
 function retier() {
   const t = detectTier();
   const rebuilt = t !== tier;
+  const wasFlat = tier === 'flat';
   tier = t;
   document.documentElement.dataset.glassTier = t;
   if (t === 'flat') {
-    for (const r of recs.values()) { if (r.timer) clearTimeout(r.timer); r.key = ''; clearEl(r); }
+    for (const r of [...recs.values()]) { clearEl(r); detach(r); }
     document.documentElement.dataset.glassLens = '0';
     return;
   }
@@ -284,6 +288,7 @@ function retier() {
     for (const r of recs.values()) { r.key = ''; r.mode = ''; r.el.removeAttribute('data-gl'); r.el.style.removeProperty('backdrop-filter'); if (r.id) host?.querySelector('#' + r.id)?.remove(); r.id = ''; }
   }
   for (const r of recs.values()) schedule(r, true);
+  if (wasFlat) scan();
 }
 
 /** Mount once (main.tsx imports ./boot). Returns the stop function. Re-reads the tier when glass-lite / layout-tv / theme change. */
@@ -327,13 +332,15 @@ export function startGlass(): () => void {
     }
     added.clear();
   };
+  scan = () => { added.add(document.body); flush(); };
   const mo = new MutationObserver((ms) => {
+    // flat glass (every TV, Fast mode) is plain CSS: nothing to find, measure or watch. Every picture and card that came in was searched, and every
+    // button and panel watched by two observers, for nothing (1 Jan 2027)
+    if (tier === 'flat') return;
     for (const m of ms) m.addedNodes.forEach((n) => { if (n instanceof HTMLElement) added.add(n); });
     if (!scanRaf) scanRaf = requestAnimationFrame(flush);
   });
   mo.observe(document.body, { childList: true, subtree: true });
-  added.add(document.body);
-  flush();
 
   // glass-lite, layout-tv, the forced mode and the theme live on <html>
   // the <html> class list also flips on every held D-pad key (nav-hold), sidebar toggles and page restores; the tier only depends on these three
@@ -353,6 +360,7 @@ export function startGlass(): () => void {
   const onMq = () => retier();
   mqs.forEach((m) => m.addEventListener?.('change', onMq));
   retier();
+  if (tier !== 'flat') scan();
 
   return () => {
     mo.disconnect(); reread.disconnect(); io?.disconnect(); ro?.disconnect();
@@ -362,5 +370,6 @@ export function startGlass(): () => void {
     if (allocRaf) cancelAnimationFrame(allocRaf);
     for (const r of [...recs.values()]) { clearEl(r); detach(r); }
     host?.parentElement?.remove(); host = null;
+    scan = () => {};
   };
 }

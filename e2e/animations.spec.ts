@@ -206,6 +206,7 @@ test('glass-lite (TVs): scale + shadow + sheen only — no tilt, no parallax, no
 
 test('page backdrop: crossfade 600 ms, debounced 250 ms (fast moves don’t thrash it)', async ({ page }) => {
   await signIn(page);
+  await page.evaluate(() => void (document.documentElement.dataset.theme = 'day')); // the night page is plain black: no picture is made for it there
   // down to the first rail of cards (settled presses: past the seasons and brand shelves and Up Next's Manage button)
   for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');
   await page.waitForTimeout(900);

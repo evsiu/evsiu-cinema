@@ -12,7 +12,8 @@ import { pageKeys } from '../data/pages';
 import { CollectionLanes, SeasonalAmbient } from '../components/SeasonalRows';
 import { useCollectionsDate } from '../components/SeasonalDecor';
 import { BrandShelf } from '../components/Brands';
-import { isLite, markPainted, report, setLite } from '../app/diag';
+import { isLite, markPainted, report } from '../app/diag';
+import { fastMode, setFast } from '../app/fast';
 import { resolveRowsAhead } from '../data/resolve';
 
 /** Hero + rows + data attribution: Home, Movies, TV Shows and the service pages share it. */
@@ -109,14 +110,14 @@ function Staged({ stage, h, id, children }: { stage: number; h: string; id?: str
 
 /** the "taking longer than usual" state: its two actions are D-pad targets (they were plain buttons, so on a Fire Stick, the device most likely to
  * get here, a remote could not press them) and the first takes focus when they appear */
-function SlowActions({ lite, reload }: { lite: boolean; reload: () => void }) {
+function SlowActions({ reload }: { reload: () => void }) {
   useInitialFocus('HOME-slow-retry', []);
   return (
     <div className="boot-slow" role="status" data-testid="home-slow">
       <p>Taking longer than usual…</p>
       <FocusSection focusKey="HOME-slow" row style={{ display: 'contents' }}>
         <Focusable className="btn btn-capsule" focusKey="HOME-slow-retry" onEnter={reload} testId="home-slow-retry">Try again</Focusable>
-        {!lite && <Focusable className="btn btn-capsule" focusKey="HOME-slow-lite" onEnter={() => { setLite(true); location.reload(); }} testId="home-slow-lite">Lighter animations (keeps every tile)</Focusable>}
+        {!fastMode() && <Focusable className="btn btn-capsule" focusKey="HOME-slow-fast" onEnter={() => { setFast(true); location.reload(); }} testId="home-slow-fast">Turn on Fast mode</Focusable>}
       </FocusSection>
     </div>
   );
@@ -145,7 +146,7 @@ export function HomePage() {
   // still a skeleton after 15 s: tell the server why (data in hand or not) and offer the lighter page
   useEffect(() => {
     if (data || error) { setSlow(false); return; }
-    const id = setTimeout(() => { setSlow(true); report('boot:home-slow', { lite }); }, 15_000);
+    const id = setTimeout(() => { setSlow(true); report('boot:home-slow', { lite, fast: fastMode() }); }, 15_000);
     return () => clearTimeout(id);
   }, [!!data, !!error]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorNote error={error} retry={reload} />;
@@ -153,7 +154,7 @@ export function HomePage() {
     return (
       <>
         <CatalogSkeleton />
-        {slow && <SlowActions lite={lite} reload={reload} />}
+        {slow && <SlowActions reload={reload} />}
       </>
     );
   }

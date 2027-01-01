@@ -3,7 +3,7 @@
 // panel lists the next few items of that kind; it never replaces the Timeline row. Phone: collapses to the live count only.
 // Scores never appear here (titles and channels only), so hide-scores needs no special case.
 import { useEffect, useMemo, useState } from 'react';
-import { useApp, useData } from '../app/context';
+import { useApp, useData, useVersion } from '../app/context';
 import { buildTimelineCached, liveSportCount, timelineNow, type TlItem } from '../../../shared/sports-timeline';
 import type { LiveChannel } from '../../../shared/types';
 import { Icon } from './Icon';
@@ -53,7 +53,8 @@ function WatchShortcut() {
 
 /** the dock's three lists, from the same guide + DVR reads as the Timeline row (shared cache keys: no extra requests) */
 export function useDockItems(): { items: Record<Seg, TlItem[]>; loaded: boolean } {
-  const { source, version } = useApp();
+  const { source } = useApp();
+  const version = useVersion();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);
   const rec = useData(() => source.getRecordings(), [version], 'live:recordings', NO_RECORDINGS);
   const [now, setNow] = useState(timelineNow);

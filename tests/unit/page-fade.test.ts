@@ -1,7 +1,7 @@
 // Page and tab switches cross-fade (web/src/nav/pageFade.ts): old out while new in, with the new screen captured only once the
 // route has committed and its pictures are in (art/reveal.ts). Where View Transitions don't exist, the change applies at once.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fadeCommitted, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MAX_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
+import { fadeCommitted, fadeHoldMs, fadeLocation, fadePending, fadesBetween, fadeSwap, fadeSupported, LATE_WAIT_MS, PREP_MS, setFadePrepare, SKELETON_WAIT_MS, SLIDE_MAX_MS, SLIDE_MS, subscribePending, WAIT_MS } from '../../web/src/nav/pageFade';
 import { HOLD_MS, holdReveal, navigated, revealDone, whenRevealed } from '../../web/src/art/reveal';
 
 type Cb = () => Promise<void> | void;
@@ -189,6 +189,27 @@ describe('a switch whose page is not ready yet (code / first answer still coming
     await vi.advanceTimersByTimeAsync(10);
     expect(done).toHaveLength(1);
     expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a page that used up its PREP_MS is not waited for a second time as long, and holds for its pictures no longer than that', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fakeDoc(true);
+    setFadePrepare(() => new Promise<void>(() => {}));
+    fadeLocation('/', '/service/netflix', vi.fn());
+    await vi.advanceTimersByTimeAsync(PREP_MS);
+    expect(fadeHoldMs()).toBeLessThan(LATE_WAIT_MS);
+    let finished = false;
+    void done[0]!.then(() => (finished = true));
+    await vi.advanceTimersByTimeAsync(LATE_WAIT_MS - 10);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(finished).toBe(true);
+    // one whose answer came in time keeps the whole wait for its pictures
+    fadeCommitted();
+    setFadePrepare(() => Promise.resolve());
+    fadeLocation('/service/netflix', '/genre/scifi', vi.fn());
+    await vi.advanceTimersByTimeAsync(5);
+    expect(fadeHoldMs()).toBe(HOLD_MS);
   });
 
   it('a newer press replaces one still getting ready: only the latest is applied', async () => {

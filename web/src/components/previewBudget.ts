@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { arbitrateSlots, previewPolicy, type PreviewEnv, type PreviewPolicy, type SlotRequest } from '../../../shared/live/previewDevice';
 import { useApp } from '../app/context';
+import { useFast } from '../app/fast';
 import { RETRY_AFTER_MS } from './livePreviewPlan';
 
 type Nav = Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -62,7 +63,7 @@ function grantsNow(): Record<string, string[]> {
 /** the current policy; re-read when the mini player docks / closes, a play is refused, or the setting changes */
 export function usePreviewPolicy(): PreviewPolicy {
   const { settings } = useApp();
-  const off = settings.autoplayPreviews === false;
+  const off = settings.autoplayPreviews === false || useFast();
   const [policy, setPolicy] = useState<PreviewPolicy>(() => previewPolicy(readPreviewEnv(off)));
   useEffect(() => {
     const read = () =>

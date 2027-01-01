@@ -10,6 +10,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { artRaw, sizedUrl } from '../components/art';
+import { fastMode } from '../app/fast';
 import { analysisFor, cachedAnalysis } from './artPalette';
 
 export { titleColourArt } from './loaderPalette';
@@ -34,7 +35,7 @@ const idle = (f: () => void) => {
 
 /** the title / channel hue of an image, read at idle (a weak TV paints the page first); null until known, and for grey art */
 export function useArtHue(image: ImageRef | undefined, enabled = true): number | null {
-  const url = enabled ? hueUrl(image) : undefined;
+  const url = enabled && !fastMode() ? hueUrl(image) : undefined;
   const [hue, setHue] = useState<number | null>(() => cachedHue(url));
   useEffect(() => {
     if (!url) return setHue(null);
@@ -59,6 +60,7 @@ export function useHueMap(items: { id: string; image: ImageRef | undefined }[]):
   const key = items.map((x) => x.id).join('|');
   useEffect(() => {
     let live = true;
+    if (fastMode()) return;
     const todo = items.map((x) => hueUrl(x.image)).filter((u): u is string => !!u && !cachedAnalysis(u));
     if (!todo.length) return;
     idle(() => void Promise.all(todo.map((u) => analysisFor(u))).then(() => live && bump((n) => n + 1)));

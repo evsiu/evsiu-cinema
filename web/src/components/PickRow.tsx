@@ -33,14 +33,14 @@ export function PickList<V>({ id, title, open, options, value, onPick, onClose }
   );
 }
 
-export function PickRow<V>({ id, label, hint, options, value, onPick, valueProps }: { id: string; label: string; hint?: ReactNode; options: PickOption<V>[]; value: V; onPick: (v: V) => void; /** data-* on the value (tests, diagnostics) */ valueProps?: Record<string, string | number> }) {
+export function PickRow<V>({ id, label, hint, options, value, onPick, valueProps, says }: { id: string; label: string; hint?: ReactNode; /** the hint always shows, not only on the row in focus (a name that doesn't say what it does) */ says?: boolean; options: PickOption<V>[]; value: V; onPick: (v: V) => void; /** data-* on the value (tests, diagnostics) */ valueProps?: Record<string, string | number> }) {
   const [open, setOpen] = useState(false);
   const i = Math.max(0, options.findIndex((o) => o.v === value));
   const cur = options[i]!;
   const back = () => setTimeout(() => setFocus(`SET-${id}`), 0);
   return (
     <>
-      <Focusable focusKey={`SET-${id}`} className="setting" onEnter={() => (options.length > 2 ? setOpen(true) : onPick(options[(i + 1) % options.length]!.v))} testId={`setting-${id}`} label={`${label}: ${cur.label}`}>
+      <Focusable focusKey={`SET-${id}`} className={`setting${says ? ' setting-says' : ''}`} onEnter={() => (options.length > 2 ? setOpen(true) : onPick(options[(i + 1) % options.length]!.v))} testId={`setting-${id}`} label={`${label}: ${cur.label}`}>
         <span className="setting-label">
           {label}
           {hint && <small>{hint}</small>}

@@ -7,7 +7,7 @@ import { ChannelLogo, logoMetaOf } from './ChannelLogo';
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { useApp, useData } from '../app/context';
+import { useApp, useData, useVersion } from '../app/context';
 import { proc } from '../art/procedural';
 import { Focusable, FocusSection } from '../nav/spatial';
 import { onlySport, buildTimelineCached, timelineNow, timelineScopeKey, liveSportCount, type TlItem, type TlScope } from '../../../shared/sports-timeline';
@@ -20,6 +20,7 @@ import { usePreviewFailures } from './previewBudget';
 import '../styles/sports-timeline.css';
 import '../styles/sports-b3.css';
 import { hasRemembered, visitRestores } from '../nav/restore';
+import { scrollHow } from '../app/fast';
 import { isTvLayout } from '../app/layout';
 import { fmtDate } from '../../../shared/date-format';
 import { NO_CHANNELS, NO_RECORDINGS } from '../data/none';
@@ -119,14 +120,14 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
     const r = getRail();
     const a = liveAnchor.current;
     if (!r || !a) return;
-    r.scrollTo({ left: Math.max(0, a.offsetLeft - padL(r)), behavior: smooth && !tv ? 'smooth' : 'auto' });
+    r.scrollTo({ left: Math.max(0, a.offsetLeft - padL(r)), behavior: smooth && !tv ? scrollHow() : 'auto' });
   }, [tv, getRail]);
   const goFuture = () => {
     // pressed before the rest of the rail was drawn: the short rail ends before "Coming up" can come to the front
     if (!full) flushSync(() => setFull(true));
-    if (futureAnchor.current) getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : 'smooth' });
+    if (futureAnchor.current) getRail()?.scrollTo({ left: Math.max(0, futureAnchor.current.offsetLeft - padL(getRail()!)), behavior: tv ? 'auto' : scrollHow() });
   };
-  const goPast = () => getRail()?.scrollTo({ left: 0, behavior: tv ? 'auto' : 'smooth' });
+  const goPast = () => getRail()?.scrollTo({ left: 0, behavior: tv ? 'auto' : scrollHow() });
   useLayoutEffect(() => {
     const k = `${scopeKey}|${sport}|${total > 0}`;
     if (anchored.current === k || total === 0) return;
@@ -333,7 +334,8 @@ export function SportsTimeline({ channels, rec, scope, liveGames = 0, title = 'L
 
 /** the rail with its own guide + DVR (36 h ahead), for pages that don't already load them: game, team, player, F1 */
 export function LiveRail(props: Omit<SportsTimelineProps, 'channels' | 'rec' | 'reload'>) {
-  const { source, version } = useApp();
+  const { source } = useApp();
+  const version = useVersion();
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);
   const rec = useData(() => source.getRecordings(), [version], 'live:recordings', NO_RECORDINGS);
   return <SportsTimeline {...props} channels={guide.data} rec={rec.data} reload={() => { guide.reload(); rec.reload(); }} />;
