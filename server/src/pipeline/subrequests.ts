@@ -54,8 +54,10 @@ interface Offer {
 }
 
 export class SubtitleRequests {
-  private state = new Map<string, SubReqState & { at: number }>();
+  private state = new Map<string, SubReqState & { at: number; path?: string }>();
+  private running = new Map<string, Promise<void>>();
   private found = new Map<string, { at: number; rows: Promise<Offer[]> }>();
+  private lanes = new Map<string, Promise<void>>();
   private ids = new Map<string, Promise<{ movie?: number; series?: number; episode?: number } | null>>();
   constructor(
     readonly cfg: SubReqConfig,
@@ -80,14 +82,38 @@ export class SubtitleRequests {
     if (cur && (cur.status === 'working' || cur.status === 'ready' || (!cur.down && now - cur.at < DAY))) return this.status(t.itemId, lang);
     if (!this.enabled) return { status: 'failed', why: 'no subtitle downloader' };
     this.state.set(key, { status: 'working', at: now });
-    void this.run(t, lang).then(
-      (ok) => this.state.set(key, ok ? { status: 'ready', at: (this.d.now ?? Date.now)() } : { status: 'failed', why: 'no subtitle site has it', at: (this.d.now ?? Date.now)() }),
+    const done = this.run(t, lang).then(
+      (path) => void this.state.set(key, path ? { status: 'ready', path, at: (this.d.now ?? Date.now)() } : { status: 'failed', why: 'no subtitle site has it', at: (this.d.now ?? Date.now)() }),
       (e: Error) => {
         this.d.log?.('subtitle request failed', { item: t.itemId, lang, why: e.message });
         this.state.set(key, { status: 'failed', why: e.message, down: true, at: (this.d.now ?? Date.now)() });
       },
     );
+    this.running.set(key, done);
+    void done.then(() => this.running.delete(key));
     return { status: 'working' };
+  }
+
+  /** the found subtitle file, once a request for it is ready */
+  pathOf(itemId: string, lang: string): string | undefined {
+    return this.state.get(`${itemId}|${lang}`)?.path;
+  }
+
+  /** searched today and nobody has it: not offered again until tomorrow */
+  gaveUp(itemId: string, lang: string): boolean {
+    const s = this.state.get(`${itemId}|${lang}`);
+    return s?.status === 'failed' && !s.down && (this.d.now ?? Date.now)() - s.at < DAY;
+  }
+
+  /** a search that is running: its end, or `ms`, whichever comes first (a player waits here for its first lines) */
+  async settled(itemId: string, lang: string, ms: number): Promise<SubReqState> {
+    const p = this.running.get(`${itemId}|${lang}`);
+    if (p) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([p, new Promise<void>((r) => (t = setTimeout(r, ms)))]);
+      clearTimeout(t);
+    }
+    return this.status(itemId, lang);
   }
 
   /** the subtitle languages Bazarr's providers hold for this file (2-letter codes), cached a day; [] when it can't tell */
@@ -106,7 +132,7 @@ export class SubtitleRequests {
       const id = await this.arrIds(t);
       if (!id) return [];
       const path = t.kind === 'movie' ? `/api/providers/movies?radarrid=${id.movie}` : `/api/providers/episodes?episodeid=${id.episode}`;
-      const r = (await this.bazarr('GET', path, 90_000)) as { data?: Record<string, unknown>[] } | null;
+      const r = await this.withEveryLanguage(t, id, async () => (await this.bazarr('GET', path, 90_000)) as { data?: Record<string, unknown>[] } | null);
       return (r?.data ?? [])
         .map((x) => ({
           lang: String(x.language ?? '').toLowerCase().split(/[:_-]/)[0]!,
@@ -133,25 +159,34 @@ export class SubtitleRequests {
    * by one (a manual download, as Bazarr's own "search" button does; live 14 Dec, Spider-Verse Bengali scored 56 against a minimum of 70
    * and the automatic pick skipped it) until the file has it.
    */
-  private async run(t: SubTarget, lang: string): Promise<boolean> {
+  private async run(t: SubTarget, lang: string): Promise<string | undefined> {
     const id = await this.arrIds(t);
     if (!id) throw new Error('not in Radarr / Sonarr');
     const sleep = this.d.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-    const has = async () => {
+    const has = async (): Promise<string | undefined | null> => {
       const after = t.kind === 'movie' ? `/api/movies?radarrid%5B%5D=${id.movie}` : `/api/episodes?episodeid%5B%5D=${id.episode}`;
-      const rows = ((await this.bazarr('GET', after, 30_000)) as { data?: { subtitles?: { code2?: string; path?: string | null }[] }[] } | null)?.data ?? [];
-      return rows.some((r) => (r.subtitles ?? []).some((x) => (x.code2 ?? '').toLowerCase() === lang && !!x.path));
+      const rows = ((await this.bazarr('GET', after, 30_000)) as { data?: { subtitles?: { code2?: string; path?: string | null; forced?: boolean }[] }[] } | null)?.data ?? [];
+      if (!rows.length) return null;
+      return rows.flatMap((r) => r.subtitles ?? []).find((x) => (x.code2 ?? '').toLowerCase() === lang && !!x.path && !x.forced)?.path ?? undefined;
     };
     const waitHas = async (ms: number) => {
       for (let w = 0; w <= ms; w += 3000) {
-        if (await has()) return true;
+        const p = await has();
+        if (p) return p;
         if (w < ms) await sleep(3000);
       }
-      return false;
+      return undefined;
     };
     const ids = t.kind === 'movie' ? `radarrid=${id.movie}` : `seriesid=${id.series}&episodeid=${id.episode}`;
     const kind = t.kind === 'movie' ? 'movies' : 'episodes';
-    let ok = await has();
+    // Bazarr hears of a new file a little after Radarr / Sonarr: asked before that, it answered "nothing" and the title was given up on for a day
+    let known = await has();
+    for (let w = 0; known === null && w < 60_000; w += 5000) {
+      await sleep(5000);
+      known = await has();
+    }
+    if (known === null) throw new Error('Bazarr does not list the file yet');
+    let ok = known;
     if (!ok) {
       await this.bazarr('PATCH', `/api/${kind}/subtitles?${ids}&${new URLSearchParams({ language: lang, forced: 'False', hi: 'False' })}`, 60_000).catch(() => undefined);
       ok = await waitHas(15_000);
@@ -165,8 +200,44 @@ export class SubtitleRequests {
       }
     }
     if (ok) await this.d.refresh?.(t.itemId).catch(() => undefined);
-    this.d.log?.('subtitle request', { item: t.itemId, lang, ok });
+    this.d.log?.('subtitle request', { item: t.itemId, lang, ok: !!ok });
     return ok;
+  }
+
+  /**
+   * Bazarr's manual search only lists the languages of the title's own profile, and new titles are on the short one (every language at once
+   * used up OpenSubtitles.com's 20 downloads a day on one film, in no fixed order, so English often got none: 30 Dec, Harry Potter). The
+   * title is put on the profile with the most languages for the search, then back.
+   */
+  private async withEveryLanguage<T>(t: SubTarget, id: { movie?: number; series?: number; episode?: number }, search: () => Promise<T>): Promise<T> {
+    const key = t.kind === 'movie' ? `m${id.movie}` : `s${id.series}`;
+    const before = this.lanes.get(key) ?? Promise.resolve();
+    const run = before.then(async () => {
+      const at = await this.profiles(t, id).catch(() => null);
+      if (!at) return search();
+      const set = (profile: number) => this.bazarr('POST', t.kind === 'movie' ? `/api/movies?radarrid=${id.movie}&profileid=${profile}` : `/api/series?seriesid=${id.series}&profileid=${profile}`, 30_000);
+      try {
+        await set(at.widest);
+        return await search();
+      } finally {
+        await set(at.own).catch((e: Error) => this.d.log?.('language profile not put back', { item: t.itemId, why: e.message }));
+      }
+    });
+    const lane = run.then(() => undefined, () => undefined);
+    this.lanes.set(key, lane);
+    void lane.then(() => this.lanes.get(key) === lane && this.lanes.delete(key));
+    return run;
+  }
+
+  /** the title's own language profile and the one with the most languages; null when it is on that one already (or has none) */
+  private async profiles(t: SubTarget, id: { movie?: number; series?: number }): Promise<{ own: number; widest: number } | null> {
+    const all = (await this.bazarr('GET', '/api/system/languages/profiles', 15_000)) as { profileId: number; items?: unknown[] }[] | null;
+    const row = (await this.bazarr('GET', t.kind === 'movie' ? `/api/movies?radarrid%5B%5D=${id.movie}` : `/api/series?seriesid%5B%5D=${id.series}`, 15_000)) as { data?: { profileId?: number | null }[] } | null;
+    const own = row?.data?.[0]?.profileId;
+    if (!Array.isArray(all) || typeof own !== 'number') return null;
+    const size = (p?: { items?: unknown[] }) => p?.items?.length ?? 0;
+    const widest = [...all].sort((a, b) => size(b) - size(a))[0];
+    return widest && widest.profileId !== own && size(widest) > size(all.find((p) => p.profileId === own)) ? { own, widest: widest.profileId } : null;
   }
 
   private arrIds(t: SubTarget): Promise<{ movie?: number; series?: number; episode?: number } | null> {

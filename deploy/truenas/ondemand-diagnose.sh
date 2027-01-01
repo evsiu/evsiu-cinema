@@ -2,7 +2,7 @@
 # evsiu on-demand — read-only health check of the "evsiu-ondemand" app and its wiring (run as root in System → Shell):
 #   bash /mnt/tank/backups/incoming/ondemand-diagnose-r1.sh
 # Changes nothing. It signs in where an API needs it and runs the apps' own "Test" calls (download clients, NNTP
-# provider, FlareSolverr proxy), which do not save anything. Never prints a key or password.
+# provider), which do not save anything. Never prints a key or password.
 set -uo pipefail
 echo "evsiu on-demand diagnose r1 (2026-10-17)"
 APPS=${OD_APPS_ROOT:-/mnt/apps}
@@ -44,7 +44,7 @@ if [ -d "$MEDIA/.altmount" ]; then
 fi
 
 say "Containers"
-for c in evsiu-altmount evsiu-rclone evsiu-flaresolverr evsiu-maintainerr evsiu-cleanuparr; do
+for c in evsiu-altmount evsiu-rclone evsiu-maintainerr evsiu-cleanuparr; do
   s=$(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}} restarts={{.RestartCount}}' "$c" 2>/dev/null)
   if [[ $s == running* ]] && [[ $s != *unhealthy* ]]; then ok "$c $s"; else bad "$c ${s:-not found}"; fi
 done
@@ -56,13 +56,13 @@ for svc in radarr sonarr jellyfin evsiu-cinema; do
 done
 
 say "APIs"
-export RADARR_KEY SONARR_KEY PROWLARR_KEY AM_KEY AM_USER AM_PASS QB_USER QB_PASS CL_USER CL_PASS AM_PORT MT_PORT CL_PORT FS_PORT
+export RADARR_KEY SONARR_KEY PROWLARR_KEY AM_KEY AM_USER AM_PASS QB_USER QB_PASS CL_USER CL_PASS AM_PORT MT_PORT CL_PORT
 x() { sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' "$APPDATA/$1/config.xml" 2>/dev/null | head -1; }
 RADARR_KEY=$(x radarr); SONARR_KEY=$(x sonarr); PROWLARR_KEY=$(x prowlarr)
 AM_KEY=$(getkey ALTMOUNT_API_KEY "$ENVF"); AM_USER=$(getkey ALTMOUNT_ADMIN_USER "$ENVF"); AM_PASS=$(getkey ALTMOUNT_ADMIN_PASSWORD "$ENVF")
 QB_USER=$(getkey QBIT_USER "$ENVF"); QB_PASS=$(getkey QBIT_PASSWORD "$ENVF"); CL_USER=$(getkey CLEANUPARR_USER "$ENVF"); CL_PASS=$(getkey CLEANUPARR_PASSWORD "$ENVF")
 hp() { docker inspect -f "{{range \$p, \$b := .HostConfig.PortBindings}}{{if eq \$p \"$2/tcp\"}}{{(index \$b 0).HostPort}}{{end}}{{end}}" "$1" 2>/dev/null; }
-AM_PORT=$(hp evsiu-altmount 8080); MT_PORT=$(hp evsiu-maintainerr 6246); CL_PORT=$(hp evsiu-cleanuparr 11011); FS_PORT=$(hp evsiu-flaresolverr 8191)
+AM_PORT=$(hp evsiu-altmount 8080); MT_PORT=$(hp evsiu-maintainerr 6246); CL_PORT=$(hp evsiu-cleanuparr 11011)
 python3 - <<'PY'
 # (OD_*_URL override the addresses: the sandbox test points them at its contract fakes)
 import json, os, urllib.request, urllib.error, urllib.parse
@@ -189,12 +189,8 @@ def cleanuparr():
         st, rs = c.get('/api/queue-rules/%s' % k)
         p(N, 'Cleanuparr %s rules: %s' % (k, ', '.join(x.get('name', '?') for x in rs) if isinstance(rs, list) else st))
 
-def flaresolverr():
-    st, v = C('http://127.0.0.1:%s' % (E('FS_PORT') or '8191')).get('/')
-    p(G if st == 200 else R, 'FlareSolverr: %s' % ((v or {}).get('msg') if isinstance(v, dict) else st))
-
 for name, fn in (('AltMount', altmount), ('Radarr', lambda: arr('radarr', 7878)), ('Sonarr', lambda: arr('sonarr', 8989)), ('Prowlarr', prowlarr),
-                 ('FlareSolverr', flaresolverr), ('qBittorrent', qbit), ('Maintainerr', maintainerr), ('Cleanuparr', cleanuparr)):
+                 ('qBittorrent', qbit), ('Maintainerr', maintainerr), ('Cleanuparr', cleanuparr)):
     print('\n  -- %s' % name); guard(name, fn)
 PY
 echo

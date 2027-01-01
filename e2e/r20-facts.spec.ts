@@ -23,6 +23,12 @@ test('a movie page: score, facts, keywords that search, a teaser that opens', as
   await expect(page.getByTestId('trailer-overlay')).toBeVisible();
   await page.getByTestId('trailer-close').click();
   await expect(page.getByTestId('trailer-overlay')).toHaveCount(0);
+  // deleted scenes have a shelf of their own
+  await expect(page.getByTestId('section-extras').getByRole('heading')).toHaveText('Deleted Scenes & Extras');
+  await page.getByTestId('video-eRsGyueVLvQ').click();
+  await expect(page.getByTestId('trailer-overlay')).toBeVisible();
+  await page.getByTestId('trailer-close').click();
+  await expect(page.getByTestId('trailer-overlay')).toHaveCount(0);
   const kw = page.getByTestId('title-keywords').locator('.chip').first();
   const word = (await kw.textContent())!.trim();
   await kw.click();

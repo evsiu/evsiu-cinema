@@ -23,6 +23,7 @@ import type { SearchState } from '../../shared/search-state';
 import type { BrowseFilters, LiveChannel, Rating, SearchQuery, TitleKind } from '../../shared/types';
 import { Companions, companionConfigFromEnv } from './pipeline/companions';
 import { Cuts, cutsOn } from './pipeline/cuts';
+import { Specials } from './pipeline/specials';
 import { SubtitleRequests, subReqConfigFromEnv } from './pipeline/subrequests';
 import { HttpError, LiveCatalog, type PlayOptions, type PlayToken, type Session } from './catalog/catalog';
 import { LoginGuard, Signer, TokenStore, loadSecret, signImageUrls, viaTunnel } from './security/security';
@@ -146,8 +147,10 @@ const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 0);
 const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
-import { SubWindows } from './playback/subwindow';
-import { TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
+import { SubWindows, vttOf, windowCues, type Cue } from './playback/subwindow';
+import { SPEECH_BIN, SPEECH_MODEL, SpeechSubs } from './playback/speechsubs';
+import { SOUND_INDEX } from '../../shared/subs/online';
+import { parseSubtitleText, TranslatedSubs, translatorFromEnv, type CueSource } from './playback/subtranslate';
 import { envNum } from './speed';
 import { traced } from './trace';
 import { AccessVerifier, accessConfigFromEnv, crossSiteWrite, hostAllowList, loggerOptions, securityHeaders, streamUpstreamUrl } from './security/hardening';
@@ -349,6 +352,16 @@ export async function buildApp(cfg: Config, deps: AppDeps = {}): Promise<{ app: 
         },
         log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`),
       });
+    }
+    // subtitles made from the sound for a title nobody has any for (playback/speechsubs.ts); the model is fetched once, a while after the start
+    if ((process.env.SUB_SPEECH ?? '').toLowerCase() !== 'off' && process.env.NODE_ENV !== 'test' && existsSync(SPEECH_BIN)) {
+      const speech = new SpeechSubs({ dir: join(cfg.cacheDir, 'speech'), bin: SPEECH_BIN, model: SPEECH_MODEL, needFree: 1.5e9, ...(process.env.SUB_SPEECH_THREADS ? { threads: envNum(process.env, 'SUB_SPEECH_THREADS', 4) } : {}), log: (msg, d) => app.log.info({ ...d }, `[subtitles] ${msg}`) });
+      cat.speech = speech;
+      const get = () => void speech.prepare().catch((e: Error) => app.log.warn(`[subtitles] speech model: ${e.message}`));
+      setTimeout(get, 120_000).unref();
+      const speechTick = setInterval(get, 3_600_000);
+      speechTick.unref();
+      app.addHook('onClose', async () => { clearInterval(speechTick); speech.close(); });
     }
     const compCfg = companionConfigFromEnv();
     if (compCfg.enabled && process.env.NODE_ENV !== 'test') {
@@ -850,6 +863,10 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   });
   // a film's versions, when its page came without them (pipeline/cuts.ts: one indexer search at most)
   app.get<{ Params: { id: string } }>('/api/title/movie/:id/cuts', async (req) => catalog.findCuts(session(req), req.params.id));
+  // a show's videos with its seasons' own, when its page came without them
+  app.get<{ Params: { id: string } }>('/api/title/show/:id/videos', async (req) => catalog.showVideos(session(req), req.params.id));
+  // its specials that can be played; `find` looks for copies (pipeline/specials.ts: one indexer search at most)
+  app.get<{ Params: { id: string }; Querystring: { find?: string } }>('/api/title/show/:id/specials', async (req) => catalog.showSpecials(session(req), req.params.id, req.query.find === '1'));
   // round 9: trailer for a focused card (Netflix / Apple TV-style previews), cached 7 days
   app.get<{ Params: { kind: string; id: string } }>('/api/trailer/:kind/:id', async (req) => catalog.trailer(session(req), req.params.kind, req.params.id));
   app.get<{ Params: { kind: TitleKind; id: string } }>('/api/title/:kind/:id/similar', async (req) => catalog.similar(session(req), req.params.kind, req.params.id));
@@ -1879,6 +1896,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       const resolver = new ResolveAhead(resolveConfigFromEnv(), { hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, triage: cat.prefilter.triage, audit: cat.state.audit, ranker, onHits: (tmdb, hits, best) => cat.cuts?.hear(tmdb, hits, best) });
       cat.cuts?.attach({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, ranker, triage: () => cat.prefilter.triage });
       cat.attachResolver(resolver);
+      cat.specials = new Specials({ hedge: (app as unknown as { hedge?: HedgedSearch }).hedge, store: { all: () => cat.state.kvAll('specials'), put: (k, v) => cat.state.kvPut('specials', k, v), remove: (k) => cat.state.kvDelete('specials', k) }, log: (msg, d) => app.log.info({ ...d }, `[specials] ${msg}`) });
     }
     // Settings > Can't get (catalog/gaps.ts, CANT_GET=off): titles nobody could supply, why, re-checked when an indexer / provider changes
     if ((process.env.CANT_GET ?? 'on').toLowerCase() !== 'off') {
@@ -2241,6 +2259,36 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   const subWindows = new SubWindows({ maxJobs: envNum(process.env, 'SUB_WINDOW_JOBS', 4) });
   const translator = translatorFromEnv(process.env, fetchImpl);
   const translated = translator ? new TranslatedSubs({ translator, maxJobs: envNum(process.env, 'SUB_TRANSLATE_JOBS', 3) }) : null;
+  /** a found subtitle file's cues, read once; null when it can't be read (or holds none) */
+  const onlineFiles = new Map<string, Promise<Cue[] | null>>();
+  const onlineCues = (path: string): Promise<Cue[] | null> => {
+    const had = onlineFiles.get(path);
+    if (had) return had;
+    const p = import('node:fs/promises').then((fs) => fs.readFile(path, 'utf8')).then((t) => parseSubtitleText(t), () => []).then((c) => (c.length ? c : null));
+    onlineFiles.set(path, p);
+    while (onlineFiles.size > 50) onlineFiles.delete(onlineFiles.keys().next().value as string);
+    void p.then((c) => c === null && onlineFiles.delete(path));
+    return p;
+  };
+  /** window `win` in the language being heard: from the subtitle sites when they have it (waited for once a play, a few seconds), else from the
+   *  sound, which is listened to meanwhile. The first lines made from the sound say so, on every device. null: not there yet */
+  const heardCues = async (pt: PlayToken, win: number, ms: number): Promise<{ cues: Cue[] } | null> => {
+    const { file, spec, code, lang } = pt.sound!;
+    const sr = catalog?.subRequests;
+    const listening = catalog?.speech?.window(file, spec, lang, win, ms) ?? Promise.resolve(null);
+    if (sr?.enabled) {
+      if (sr.status(pt.itemId, code).status !== 'ready') await catalog!.requestSubtitle(pt.itemId, code).catch((e: Error) => app.log.warn({ lang: code, why: e.message }, 'subtitle search not started'));
+      if (!pt.soundWaited) await sr.settled(pt.itemId, code, 8000);
+      pt.soundWaited = true;
+      const path = sr.pathOf(pt.itemId, code);
+      const found = path ? await onlineCues(path) : null;
+      if (found) return { cues: windowCues(found, win) };
+    }
+    const cues = await listening;
+    if (!cues?.length || pt.soundSaid) return cues && { cues };
+    pt.soundSaid = true;
+    return { cues: cues.map((c, i) => (i ? c : { ...c, text: `${c.text}\n(made from the sound, may be wrong)` })) };
+  };
   const audioSidecar = new AudioSidecar({ cacheDir: cfg.cacheDir, maxJobs: envNum(process.env, 'AUDIO_SIDECAR_JOBS', 4), readRate: envNum(process.env, 'AUDIO_SIDECAR_READRATE', 4) });
   app.addHook('onClose', async () => audioSidecar.close());
   // a Play's picked language starts at its position with the Play (audiohls.ts prestart); the player's own requests then join that job
@@ -2379,7 +2427,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
         : null;
       const fileSrc: CueSource | null = tr.path ? { kind: 'file', path: tr.path } : null;
       // windows: read at the playback position (an embedded track) or cut from the whole file; a whole track (native players): the file or Jellyfin's track
-      const src: CueSource | null = tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
+      const src: CueSource | null = tr.from === SOUND_INDEX ? (pt.sound ? { kind: 'window', read: async (w) => { const h = await heardCues(pt, w, 18_000); return h && vttOf(h.cues); } } : null) : tr.spec && subs ? { kind: 'window', read: (w) => subWindows.read(subs.file, tr.spec!, w) } : (fileSrc ?? urlSrc);
       const wholeSrc = fileSrc ?? urlSrc;
       if (!src) return reply.code(404).send({ error: 'No such subtitle track' });
       const win = tw[2] === undefined ? null : Number(tw[2]);
@@ -2394,6 +2442,28 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (win !== null && vtt !== null) translated.ahead(key, src, to, win, 2, tr.fromLang);
       if (vtt === null) return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
       return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vtt);
+    }
+    // subtitles looked for while the title plays (shared/subs/online.ts): the first lines wait for the search, then come from the found file
+    const fw = /^evsiu\/f\/([a-z]{2})\/(\d+)\.vtt$/.exec(rest);
+    if (fw) {
+      const lang = fw[1]!;
+      if (pt.sound?.code === lang) {
+        catalog.streamActive(s, pt.playSessionId);
+        const h = await heardCues(pt, Number(fw[2]), 18_000);
+        if (h) return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vttOf(h.cues));
+        if (!catalog.speech?.usable && catalog.subRequests?.status(pt.itemId, lang).status !== 'working') return reply.code(404).send({ error: 'No subtitle site has these', code: 'subs_none' });
+        return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
+      }
+      const sr = catalog.subRequests;
+      if (!sr?.enabled) return reply.code(404).send({ error: 'No such subtitle track' });
+      catalog.streamActive(s, pt.playSessionId);
+      if (sr.status(pt.itemId, lang).status !== 'ready') await catalog.requestSubtitle(pt.itemId, lang).catch((e: Error) => req.log.warn({ lang, why: e.message }, 'subtitle search not started'));
+      const st = await sr.settled(pt.itemId, lang, 20_000);
+      const path = sr.pathOf(pt.itemId, lang) ?? (await catalog.subtitleFileOf(pt.itemId, lang).catch(() => undefined));
+      const cues = path ? await onlineCues(path) : null;
+      if (cues) return reply.header('content-type', 'text/vtt; charset=utf-8').header('cache-control', 'private, max-age=600').send(vttOf(windowCues(cues, Number(fw[2]))));
+      if (st.status === 'failed' && !st.down) return reply.code(404).send({ error: 'No subtitle site has these', code: 'subs_none' });
+      return reply.code(504).send({ error: 'The subtitles aren’t ready', code: 'subs_timeout' });
     }
     // gapless audio languages (server/src/playback/audiohls.ts): the master playlist and the per-language audio renditions
     if (rest.startsWith('evsiu/')) return evsiuAudio(req, reply, pt, s, rest);

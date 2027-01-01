@@ -158,9 +158,13 @@ export function pickerLists(o: { have?: string[]; found?: string[]; original?: s
 }
 
 /** the line under the picker while a subtitle language is being looked for */
-export function subtitleRequestNote(lang: string, st: { status: string; why?: string; has?: boolean; down?: boolean } | undefined): string | undefined {
+export function subtitleRequestNote(lang: string, st: { status: string; why?: string; has?: boolean; down?: boolean } | undefined, /** the copy has other subtitles, so a translation shows meanwhile */ translates = true): string | undefined {
   if (!st) return undefined;
   const name = langLabel(lang);
+  if (!translates) {
+    if (st.status === 'working' || st.status === 'queued') return `Looking for ${name} subtitles on subtitle sites. Play shows them as soon as they are found.`;
+    if (st.status === 'failed') return st.down ? 'The subtitle sites aren’t answering right now. Try again in a moment.' : `No subtitle site has ${name} for this title yet, and this copy has none to translate.`;
+  }
   if (st.status === 'working' || st.status === 'queued') return `Looking for ${name} subtitles on subtitle sites. Until one is found, Play shows a translated track.`;
   if (st.status === 'ready') return `${name} subtitles are ready. Play uses them.`;
   if (st.status === 'failed' && st.down) return `The subtitle sites aren’t answering right now. Play shows a translated track; try again in a moment.`;

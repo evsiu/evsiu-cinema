@@ -1,0 +1,5 @@
+# Programs an earlier release had and this one doesn't: one per line, SERVICE IMAGE, then why it went.
+# An update already stops and removes the container (updater.sh, --remove-orphans). This list makes the updater delete the program's
+# downloaded image too, and tests/unit/server-parity.test.ts check that nothing still points at it. Its data folder stays.
+# deploy/PARITY.md, "Taking something away", has every step. Never drop a line: a server can skip any number of releases.
+flaresolverr ghcr.io/flaresolverr/flaresolverr no indexer used it; its counterpart on Edison's server (Byparr) went on 29 Dec 2026

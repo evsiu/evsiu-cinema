@@ -4,6 +4,7 @@
 import { DEFAULT_DOWNLOAD_POLICY, estimateBytes, type DownloadQuality } from '../../../shared/downloads';
 import { isUnreleased } from '../../../shared/release-gate';
 import type { Episode, Profile, TitleDetail } from '../../../shared/types';
+import { pickSeasons } from '../data/specials';
 import type { LocalDownload } from './store';
 
 export type DlScope = { kind: 'movie' } | { kind: 'episode'; episodeId: string } | { kind: 'season'; season: number } | { kind: 'all'; manage?: boolean };
@@ -48,7 +49,8 @@ export function planDownload(t: TitleDetail, scope: DlScope, quality: DownloadQu
     const fetch = !!t.availability && t.availability.state !== 'ready';
     return { targets: [{ label: t.title, durationSec, bytes, ...(fetch ? { fetch } : {}) }], bytes, notOnNas: fetch ? 1 : 0, notOut: 0 };
   }
-  const seasons = (t.seasons ?? []).filter((s) => scope.kind === 'all' || (scope.kind === 'season' && s.number === scope.season) || (scope.kind === 'episode' && s.episodes.some((e) => e.id === scope.episodeId)));
+  // ("all" is the seasons: a special is saved by itself)
+  const seasons = (scope.kind === 'all' ? t.seasons ?? [] : pickSeasons(t)).filter((s) => scope.kind === 'all' || (scope.kind === 'season' && s.number === scope.season) || (scope.kind === 'episode' && s.episodes.some((e) => e.id === scope.episodeId)));
   const targets: DlTarget[] = [];
   let notOnNas = 0;
   let notOut = 0;

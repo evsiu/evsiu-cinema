@@ -2,7 +2,11 @@
 """Bazarr: as many subtitle languages and free sources as possible, applied through Bazarr's own settings API.
   sudo python3 bazarr-languages.py            # run on the NAS (idempotent)
 What it does:
-  - enables 18 more languages (48 in all) and adds them to the "Everything" profile (id 2) that every title uses
+  - enables 18 more languages (48 in all) and adds them to the "Everything" profile (id 2), which the app puts a title on while
+    somebody looks for another language
+  - gives new titles profile 1 (English), and moves the titles that are here to it: Bazarr takes a title's languages in no fixed
+    order, so all 48 for one film used up OpenSubtitles.com's 20 downloads a day before English had its turn (30 Dec 2026).
+    The app itself asks for the other languages people here watch in. Needs an app version with shared/subs/online.ts
   - enables the free providers that need no account (list below); drops yifysubtitles (its TLS is broken), gives subf2m the
     user-agent it refuses to run without
   - turns adaptive searching off (a title only lives for days: no back-off), keeps the 6-hourly search of what's missing
@@ -57,8 +61,13 @@ def main():
     form += [("settings-general-enabled_providers", p) for p in providers]
     form += [("settings-general-adaptive_searching", "false"), ("settings-subf2m-user_agent", UA)]
     form += [("settings-general-use_postprocessing", "false"), ("settings-general-postprocessing_cmd", "")]
+    form += [(f"settings-general-{k}_default_profile", "1") for k in ("serie", "movie")]
     open("/tmp/bazarr-settings.body", "w").write(urllib.parse.urlencode(form))
     out = sh(["curl", "-s", "-m", "120", "-w", " HTTP %{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "--data-binary", "@/tmp/bazarr-settings.body", "http://localhost:6767/api/system/settings"])
+    for kind, idname, param in (("movies", "radarrId", "radarrid"), ("series", "sonarrSeriesId", "seriesid")):
+        for x in get(f"/{kind}?start=0&length=-1")["data"]:
+            if x.get("profileId") == 2:
+                sh(["curl", "-s", "-m", "30", "-X", "POST", "-H", "X-API-KEY: " + key, f"http://localhost:6767/api/{kind}?{param}={x[idname]}&profileid=1"])
     # start a search for what is missing now instead of waiting for the 6-hourly one
     for task in ("wanted_search_missing_subtitles_movies", "wanted_search_missing_subtitles_series"):
         r = sh(["curl", "-s", "-m", "30", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST", "-H", "X-API-KEY: " + key, "-d", "taskid=" + task, "http://localhost:6767/api/system/tasks"])

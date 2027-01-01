@@ -13,7 +13,7 @@ import { API, GUEST_HEADER, SESSION_HEADER, VIEWER_LANG_HEADER, type LoginRespon
 import {
   DEFAULT_SETTINGS, type AppNotification, type BrandArt, type BrowseFilters, type CinemaSource, type Genre, type HomeData, type LiveChannel,
   type PlaybackSession, type Person, type PersonCollaborator, type PrepareEvent, type Profile, type Rating, type Row, type SearchResults, type SearchPage, type SearchQuery, type ThemeList, type CatalogCoverage, type AppStats, type CantGet, type Settings, type SportsEvent,
-  type TitleDetail, type TitleKind, type TitleSummary,
+  type TitleDetail, type TitleKind, type TitleSpecials, type TitleSummary, type TitleVideo,
 } from '../../../../shared/types';
 import { load, remove, save } from '../store';
 
@@ -447,6 +447,12 @@ export class LiveSource implements CinemaSource {
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));
+  }
+  titleVideos(id: string): Promise<TitleVideo[]> {
+    return this.call(API.showVideos(id));
+  }
+  titleSpecials(id: string, find?: boolean): Promise<TitleSpecials> {
+    return this.call(API.specials(id, find));
   }
   findCuts(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>> {
     return this.call(API.cuts(id));
@@ -1033,7 +1039,7 @@ export class LiveSource implements CinemaSource {
     const audioLang = eff.audioLang;
     // `webEngine`: inside the TV app, a session the web player plays itself (trailers, previews, a fallback) is built for the web
     // view's own engine, not for the native player's abilities
-    const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || opts.extra === 'trailer'));
+    const webEngine = opts.webEngine || (hasNativePlayer() && (opts.preview || !!opts.extra));
     const capsP = webEngine ? webEngineCaps() : Promise.resolve(currentCaps());
     // a position the device still holds (app killed mid-play) reaches the server first, so the resume point below is the newest of the two
     const held = pending(localStorage, Date.now(), this.profileKey()).length ? Promise.race([this.flushPositions(), new Promise<void>((r) => setTimeout(r, 1500))]) : Promise.resolve();

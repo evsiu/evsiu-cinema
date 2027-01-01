@@ -1,4 +1,4 @@
-// The title page's Trailer button and its "Teasers, Clips & More" shelf for a YouTube (TMDB) video: a full-screen overlay.
+// The title page's Trailer button and its video shelves for a YouTube (TMDB) video: a full-screen overlay.
 // The BFF serves the whole video as one MP4 (/api/yt/:key, the preview muxer's sharpest rung this screen shows smoothly),
 // played by the app's own <video>: the YouTube embed shows no picture in the Fire TV web view and caps quality elsewhere.
 // When the server can't serve it (mock data, yt-dlp off, a failed resolve) a browser falls back to the privacy-enhanced
