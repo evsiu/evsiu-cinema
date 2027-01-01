@@ -56,6 +56,7 @@ unchanged in a Debian VM with `hostpci0` (iGPU) and a 24–32 GB **non-ballooned
 | **media LXC `memory.max`** | **56** | **38** | `ai-vm-hook.sh` lowers it *before* the AI VM pins its RAM, restores it after |
 | media LXC `memory.high` | 52 | 34 | above this the kernel reclaims the LXC's page cache and throttles; OOM only at max |
 | ↳ containers' anonymous use, typical | 6–10 | 6–10 | Jellyfin 1–2 (+2 transcode tmpfs), NzbDav 0.5–1, *arr ×5 ~1.5, rclone buffers ≤0.5, Seerr/Maintainerr/Bazarr/… ~1.5 |
+| ↳ subtitles made from the sound (in the app's container) | 0 … ~0.6 | 0 … ~0.6 | only while somebody reads them; the listener stops 3 minutes after the last ask and does not start with less than 1.5 GB free |
 | ↳ **elastic page cache** (heads, VFS cache, library reads) | up to **~42** | up to **~24** | grows into idle RAM, shrinks under pressure |
 | **Free floor** (never planned for) | **≥ 14** | **≥ 8** | 96 − 6 − 20 − 56 = 14; 96 − 6 − 20 − 24 − 38 = 8 |
 
