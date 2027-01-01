@@ -29,13 +29,13 @@ import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, typ
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
 import type { CinemaSource, AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
-import type { ImageRef } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose, type SubsWait } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader, Modal } from '../components/ui';
 import { artRaw, shownArt } from '../components/art';
+import type { ImageRef } from '../../../shared/types';
 import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
