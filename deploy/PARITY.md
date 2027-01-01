@@ -15,12 +15,27 @@ says which differences those are. The machine-readable list is [`parity.json`](p
   The list's `appDefaults` are settings Edison's server spells out though the app does the same without them. Friends don't need those, and the
   script names one as soon as its value on Edison's server is no longer the default.
 
+## Taking something away
+What goes from Edison's server goes from friends' servers too, with the next release (Edison, 29 Dec 2026). A program:
+1. Take it out of `deploy/home/compose.yml`. The update then stops and removes its container.
+2. Move it from `services` in `parity.json` to a line in `deploy/home/retired.txt`. The updater then deletes its downloaded image. A server can
+   skip releases, so a line stays for good.
+3. Make setup take back what it set up for it in the other programs (a download client, a proxy, a connection), as
+   `deploy/setup/src/services/prowlarr.ts` does for FlareSolverr. Only what setup made itself: an entry the owner made stays.
+4. Its data folder stays on the disk: nothing of the owner's is deleted.
+
+A setting: take it out of `deploy/setup/src/home.ts` or the app's part of `deploy/home/compose.yml`, and out of `parity.json`. If the program keeps
+the old value, setup has to put its default back. A feature of the app itself needs nothing extra: every server and device gets the same app.
+
+The tests fail while a program is only half gone. For something taken off Edison's server by hand, `settings-dump.py --check` names what friends still have.
+
 ## Different on purpose
 | What | Edison | A friend | Why |
 |---|---|---|---|
 | VPN, re-streamed channels, trailer proxy | on | not there | needs a paid VPN; those channels stay hidden without one |
 | Web address, Cloudflare sign-in, guest address | own domain | none | each owner's own |
-| Torrents, remote paths | on | not there | Usenet only: no VPN |
+| Torrents | switched off | not there | Usenet only |
+| Remote paths | on | not there | a friend's programs all see the same folder names |
 | Maintainerr | on | not there | the app's own clean-up does it |
 | Usenet accounts and connections, subtitle account | own | own | each owner's plan |
 | Cache and memory sizes, openings kept in memory | large | by disk and memory | Settings > Setup > Storage and speed |

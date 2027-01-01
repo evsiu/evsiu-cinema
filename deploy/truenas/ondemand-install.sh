@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evsiu on-demand layer for TrueNAS SCALE 25.10 — AltMount (Usenet → WebDAV, SABnzbd API), an rclone FUSE mount of it,
-# FlareSolverr, Maintainerr and Cleanuparr as the TrueNAS custom app "evsiu-ondemand", then Radarr / Sonarr / Prowlarr /
+# Maintainerr and Cleanuparr as the TrueNAS custom app "evsiu-ondemand", then Radarr / Sonarr / Prowlarr /
 # qBittorrent / Cleanuparr / Maintainerr configured through their APIs. Nothing new is stored permanently: a title in
 # the library is a symlink into the mount, played straight from Usenet through rclone's bounded (60 GB, 12 h) NVMe cache.
 #
@@ -42,7 +42,6 @@ ALTMOUNT_CANDIDATES="$(pin ALTMOUNT_IMAGE ghcr.io/javi11/altmount) ghcr.io/kipsi
 # evsiu's own rclone (deploy/rclone) when this NAS may pull it, else the stock one (which hangs on a cut-off file)
 RCLONE_IMAGE=$(pin EVSIU_RCLONE_IMAGE ghcr.io/evsiu/evsiu-cinema-rclone):$(pin EVSIU_RCLONE_TAG 1.76.1-evsiu.1)
 RCLONE_STOCK=rclone/rclone:$(pin RCLONE_TAG 1.76.1)
-FLARESOLVERR_IMAGE=ghcr.io/flaresolverr/flaresolverr:$(pin FLARESOLVERR_TAG v3.5.2)
 MAINTAINERR_IMAGE=ghcr.io/maintainerr/maintainerr:$(pin MAINTAINERR_TAG 3.34.0)
 CLEANUPARR_IMAGE=ghcr.io/cleanuparr/cleanuparr:$(pin CLEANUPARR_TAG 2.11.3)
 
@@ -576,48 +575,13 @@ def prowlarr():
 
 def step_prowlarr():
     c = prowlarr()
-    fs_url = 'http://%s:%s/' % (LAN, E('OD_FS_PORT', '8191'))
-    proxies = [p for p in c.get('/api/v1/indexerproxy') if p.get('implementation') == 'FlareSolverr']
-    if not proxies:
-        tpl = next((s for s in c.get('/api/v1/indexerproxy/schema') if s.get('implementation') == 'FlareSolverr'), None)
-        tags = c.get('/api/v1/tag')
-        tag = next((t for t in tags if t.get('label') == 'flaresolverr'), None) or c.post('/api/v1/tag', json_body={'label': 'flaresolverr'})
-        body = dict(tpl, name='FlareSolverr', tags=[tag['id']], fields=set_fields(tpl.get('fields', []), {'host': fs_url}))
-        body.pop('id', None)
-        body.pop('presets', None)
-        proxies = [c.post('/api/v1/indexerproxy', json_body=body)]
-        did('Prowlarr indexer proxy FlareSolverr -> %s (tag "flaresolverr": add it to 1337x/EZTV)' % fs_url)
-    fs_ok = False
-    for p in proxies:
-        if field_diff(p.get('fields'), {'host': fs_url}):
-            p = c.put('/api/v1/indexerproxy/%s' % p['id'], json_body=dict(p, fields=set_fields(p.get('fields', []), {'host': fs_url})))
-            did('Prowlarr proxy "%s" host -> %s' % (p.get('name'), fs_url))
-        try:
-            c.post('/api/v1/indexerproxy/test', json_body=p)
-            fs_ok = True
-            say('Prowlarr proxy "%s" test: OK' % p.get('name'))
-        except HttpErr as e:
-            warn('Prowlarr proxy "%s" test failed: %s' % (p.get('name'), short(e.body)))
-    proxy_tags = {t for p in proxies for t in p.get('tags') or []}
-    idx = c.get('/api/v1/indexer')
-    reenabled = []
-    for i in idx:
-        cf = any(n in (i.get('name') or '').lower() for n in ('1337x', 'eztv')) or (proxy_tags & set(i.get('tags') or []))
-        if fs_ok and cf and not i.get('enable'):
-            try:
-                c.post('/api/v1/indexer/test', json_body=dict(i, enable=True))
-                c.put('/api/v1/indexer/%s' % i['id'], json_body=dict(i, enable=True))
-                reenabled.append(i.get('name'))
-                did('Prowlarr indexer "%s" enabled again (test OK through FlareSolverr)' % i.get('name'))
-            except HttpErr as e:
-                warn('Prowlarr indexer "%s" still fails its test: %s' % (i.get('name'), short(e.body)))
     idx = c.get('/api/v1/indexer')
     usenet = [i.get('name') for i in idx if i.get('protocol') == 'usenet']
     torrent = [i.get('name') for i in idx if i.get('protocol') == 'torrent']
     say('Prowlarr indexers: %d torrent, %d Usenet%s' % (len(torrent), len(usenet), (' (' + ', '.join(usenet) + ')') if usenet else ''))
     for h in c.get('/api/v1/health'):
         say('Prowlarr health: %s' % h.get('message'))
-    save_state(prowlarr={'flaresolverr_ok': fs_ok, 'reenabled': reenabled, 'usenet': len(usenet), 'torrent': len(torrent)})
+    save_state(prowlarr={'usenet': len(usenet), 'torrent': len(torrent)})
     sys.exit(0 if usenet else 3)
 
 
@@ -944,9 +908,6 @@ def step_summary():
         if v.get('stuck'):
             line('%s stuck imports' % k, '%d (Cleanuparr strikes them: removed + blocklisted + searched again)' % len(v['stuck']))
     line('Prowlarr indexers', '%s torrent, %s Usenet' % (p.get('torrent', '?'), p.get('usenet', '?')))
-    line('Prowlarr FlareSolverr proxy', 'OK' if p.get('flaresolverr_ok') else 'FAILED / not tested')
-    if p.get('reenabled'):
-        line('Prowlarr re-enabled', ', '.join(p['reenabled']))
     m = s.get('maintainerr', {})
     for g, v in (m.get('groups') or {}).items():
         line('Maintainerr', '%s: %d match(es), %s' % (g, v['matches'], 'ARMED' if v['armed'] else 'preview only'))
@@ -1086,10 +1047,10 @@ if [ -z "$ALTMOUNT_IMAGE" ] || ! pull "$ALTMOUNT_IMAGE"; then
   setkey "$ENVF" ALTMOUNT_IMAGE "$ALTMOUNT_IMAGE"
 fi
 pull "$RCLONE_IMAGE" || { note "$RCLONE_IMAGE not available: using $RCLONE_STOCK"; RCLONE_IMAGE=$RCLONE_STOCK; }
-for img in "$RCLONE_IMAGE" "$FLARESOLVERR_IMAGE" "$MAINTAINERR_IMAGE" "$CLEANUPARR_IMAGE"; do
+for img in "$RCLONE_IMAGE" "$MAINTAINERR_IMAGE" "$CLEANUPARR_IMAGE"; do
   pull "$img" || die "cannot pull $img (Docker Hub / GHCR reachable?)"
 done
-note "AltMount $ALTMOUNT_IMAGE, rclone, FlareSolverr, Maintainerr, Cleanuparr pulled"
+note "AltMount $ALTMOUNT_IMAGE, rclone, Maintainerr, Cleanuparr pulled"
 
 # ------------------------------------------------------------------------------------------------------------------
 say "5/12 Install / update the TrueNAS app '$APP'"
@@ -1106,13 +1067,12 @@ printf 'RCLONE_CONFIG_USENET_PASS=%s\n' "$OBSCURED" > "$BASE/rclone.env"
 umask 022
 unset OBSCURED
 AM_PORT=$(pick_port evsiu-altmount 8080 3000 3001 3002 3010) || die "no free port for AltMount"
-FS_PORT=$(pick_port evsiu-flaresolverr 8191 8191 8192 8193 8291) || die "no free port for FlareSolverr"
 MT_PORT=$(pick_port evsiu-maintainerr 6246 6246 6247 6248) || die "no free port for Maintainerr"
 CL_PORT=$(pick_port evsiu-cleanuparr 11011 11011 11012 11013) || die "no free port for Cleanuparr"
 # (OD_*_URL may be preset: the sandbox test points them at fakes)
-export OD_ALTMOUNT_PORT=$AM_PORT OD_FS_PORT=$FS_PORT OD_ALTMOUNT_URL=${OD_ALTMOUNT_URL:-http://127.0.0.1:$AM_PORT} \
+export OD_ALTMOUNT_PORT=$AM_PORT OD_ALTMOUNT_URL=${OD_ALTMOUNT_URL:-http://127.0.0.1:$AM_PORT} \
   OD_MAINTAINERR_URL=${OD_MAINTAINERR_URL:-http://127.0.0.1:$MT_PORT} OD_CLEANUPARR_URL=${OD_CLEANUPARR_URL:-http://127.0.0.1:$CL_PORT}
-note "ports: AltMount $AM_PORT, FlareSolverr $FS_PORT, Maintainerr $MT_PORT, Cleanuparr $CL_PORT"
+note "ports: AltMount $AM_PORT, Maintainerr $MT_PORT, Cleanuparr $CL_PORT"
 COMPOSE=$BASE/compose.yml
 cat > "$COMPOSE.in" <<'COMPOSE_EOF'
 # evsiu on-demand (TrueNAS custom app "evsiu-ondemand", written by deploy/truenas/ondemand-install.sh).
@@ -1205,19 +1165,6 @@ services:
     mem_reservation: 128m
     logging: *logging
 
-  flaresolverr:
-    image: __FLARESOLVERR_IMAGE__
-    container_name: evsiu-flaresolverr
-    restart: unless-stopped
-    environment:
-      LOG_LEVEL: info
-      TZ: America/Phoenix
-    ports:
-      - "__FS_PORT__:8191"
-    mem_limit: 1g
-    mem_reservation: 128m
-    logging: *logging
-
   maintainerr:
     image: __MAINTAINERR_IMAGE__
     container_name: evsiu-maintainerr
@@ -1259,9 +1206,9 @@ COMPOSE_EOF
 python3 - "$COMPOSE.in" "$COMPOSE" <<PY
 import sys
 t = open(sys.argv[1]).read()
-for k, v in {'__ALTMOUNT_IMAGE__': '$ALTMOUNT_IMAGE', '__RCLONE_IMAGE__': '$RCLONE_IMAGE', '__FLARESOLVERR_IMAGE__': '$FLARESOLVERR_IMAGE',
+for k, v in {'__ALTMOUNT_IMAGE__': '$ALTMOUNT_IMAGE', '__RCLONE_IMAGE__': '$RCLONE_IMAGE',
              '__MAINTAINERR_IMAGE__': '$MAINTAINERR_IMAGE', '__CLEANUPARR_IMAGE__': '$CLEANUPARR_IMAGE', '__BASE__': '$BASE',
-             '__MEDIA__': '$MEDIA', '__MOUNT__': '$MOUNT', '__AM_PORT__': '$AM_PORT', '__FS_PORT__': '$FS_PORT',
+             '__MEDIA__': '$MEDIA', '__MOUNT__': '$MOUNT', '__AM_PORT__': '$AM_PORT',
              '__MT_PORT__': '$MT_PORT', '__CL_PORT__': '$CL_PORT', '__WEBDAV_USER__': '$ALTMOUNT_WEBDAV_USER'}.items():
     t = t.replace(k, v)
 open(sys.argv[2], 'w').write(t)
@@ -1367,7 +1314,7 @@ say "8/12 AltMount: provider, SABnzbd API, WebDAV, symlink imports"
 py altmount || warn "AltMount verification failed (see above)"
 
 # ------------------------------------------------------------------------------------------------------------------
-say "9/12 Prowlarr: FlareSolverr, indexers"
+say "9/12 Prowlarr: indexers"
 set +e; py prowlarr; rc=$?; set -e
 while [ "$rc" = 3 ]; do
   cat <<EOF
@@ -1448,7 +1395,6 @@ cat <<EOF
   AltMount UI      http://$LAN:$AM_PORT   (user $(getkey ALTMOUNT_ADMIN_USER "$ENVF"), password in $ENVF)
   Maintainerr      http://$LAN:$MT_PORT
   Cleanuparr       http://$LAN:$CL_PORT   (user $(getkey CLEANUPARR_USER "$ENVF"), password in $ENVF)
-  FlareSolverr     http://$LAN:$FS_PORT
   Mount            $MOUNT   (VFS cache $CACHE, max 60G / 12h)
 
   evsiu-cinema reads (install.sh r6 sets these; non-secret):

@@ -16,6 +16,7 @@ import { languageNotes } from '../../../shared/subs/language-notes';
 import { effectivePrefs, subtitleMode, withTitlePref, yourLanguage } from '../../../shared/title-prefs';
 import { startSubtitleTrack, subtitleLangFor } from '../../../shared/subtitle-pick';
 import { lang2, lang3 } from '../../../shared/quality/audio';
+import { langName } from '../../../shared/lang-names';
 import { audioWarmUrls } from '../../../shared/audio-warm';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
@@ -28,7 +29,8 @@ import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, typ
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
 import { positionTrusted } from '../../../shared/resume-guard';
-import type { CinemaSource, AdInfo, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
+import { everyEpisode, pickSeasons, withSpecials } from '../data/specials';
+import type { CinemaSource, AdInfo, Episode, LiveChannel, LiveProgram, MediaSegment, PlaybackSession, PrepareEvent, RemoteDevice, Settings, TitleDetail, TitleSummary, WarmInfo, WatchGroup } from '../../../shared/types';
 import { attachAss, attachCueWindows, attachPgs, attachPgsWindows, attachCueOverlay, attachVttOverlay, cueTrackFor, setCueLift, type Dispose, type SubsWait } from './subs';
 import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
@@ -534,13 +536,15 @@ export default function PlayerPage() {
       try {
         const kind = id!.startsWith('s-') || id!.includes('-tv-') ? 'show' : 'movie';
         const readyIn = (t: TitleDetail) => {
-          const ep = episodeId ? t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === episodeId) : t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
+          const ep = episodeId ? everyEpisode(t).find((e) => e.id === episodeId) : t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
           return { ep, ready: isPlayable(t.availability) && (!ep || ep.availability.state === 'ready') };
         };
         // the prefetched copy is good enough to start a Ready title instantly; anything else is re-read, because a
         // background pre-warm may have finished since the title page was opened
-        let t = await getTitleCached(source, kind, id!);
-        if (!readyIn(t).ready) t = await source.getTitle(kind, id!);
+        const wanted = (e: Episode) => e.id === episodeId;
+        const read = async (p: Promise<TitleDetail>) => (episodeId ? withSpecials(source, await p, wanted) : p);
+        let t = await read(getTitleCached(source, kind, id!));
+        if (!readyIn(t).ready) t = await read(source.getTitle(kind, id!));
         if (!alive) return;
         setTitle(t);
         const { ep, ready } = readyIn(t);
@@ -697,7 +701,7 @@ export default function PlayerPage() {
         <PrepareView
           title={title}
           episodeLabel={(() => {
-            const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
+            const ep = episodeId ? everyEpisode(title).find((e) => e.id === episodeId) : undefined;
             return ep ? `S${ep.season} · E${ep.number}${ep.title ? `  ${ep.title}` : ''}` : undefined;
           })()}
           events={events}
@@ -721,7 +725,7 @@ export default function PlayerPage() {
           onNotify={
             'notifyWhenReady' in source
               ? () => {
-                  const ep = episodeId ? title.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId) : undefined;
+                  const ep = episodeId ? everyEpisode(title).find((e) => e.id === episodeId) : undefined;
                   void (source as unknown as { notifyWhenReady: (t: TitleDetail, o: { season?: number; episodeId?: string }) => Promise<'push' | 'in-app'> })
                     .notifyWhenReady(title, { season: ep?.season, episodeId })
                     .then((how) => toast(how === 'push' ? `We’ll notify this device when ${title.title} is ready` : `We’ll let you know in the app when ${title.title} is ready`, 'ok'))
@@ -1164,7 +1168,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   }, [partySide, partyW]);
   const partyTitle = (): PartyTitle => {
     const epId = new URLSearchParams(playPath.split('?')[1] ?? '').get('episode');
-    const ep = epId ? title?.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
+    const ep = epId && title ? everyEpisode(title).find((e) => e.id === epId || e.jellyfinId === epId) : undefined;
     return {
       kind: title?.kind === 'show' || ep ? 'show' : 'movie',
       id: session.titleId,
@@ -1256,8 +1260,11 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (e?.type === 'ended') toast(`${e.by} ended the party`, 'info');
       if (e?.type === 'full') (toast(partyHub.notice ?? '', 'err'), (partyHub.notice = null));
       if (e?.type === 'navigate') {
-        const ep = title?.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
-        if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
+        const at = (x: Episode) => x.season === e.title.season && x.number === e.title.episode;
+        if (title) void withSpecials(source, title, at).then((t) => {
+          const ep = everyEpisode(t).find(at);
+          if (ep) nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
+        });
       }
     });
     return () => {
@@ -2026,12 +2033,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const t = session.subtitleTracks.find((x) => x.index === sub);
     // a text track the server reads window by window from the file: shown at once (no wait for a whole-film extraction)
     if (t?.cues && !useAvPlay && (t.format ?? 'vtt') === 'vtt') {
-      const dispose = attachCueWindows(v, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
+      const dispose = attachCueWindows(v, t.cues, { label: t.label, lang: t.language, online: t.online, onWaiting: setSubsWaiting });
       return () => dispose();
     }
     // Samsung's own player draws under the page: text and picture subtitles are drawn over it; styled ones come as plain text
     const host = useAvPlay ? avObject.current?.parentElement ?? undefined : undefined;
-    if (t?.cues && host && t.format !== 'pgs') return attachCueOverlay(v, host, t.cues, { label: t.label, lang: t.language, onWaiting: setSubsWaiting });
+    if (t?.cues && host && t.format !== 'pgs') return attachCueOverlay(v, host, t.cues, { label: t.label, lang: t.language, online: t.online, onWaiting: setSubsWaiting });
     if (t?.cues && t.format === 'pgs') return attachPgsWindows(v, t.cues, { host, onWaiting: setSubsWaiting });
     if (!t?.url || (!useAvPlay && t.format !== 'pgs' && t.format !== 'ass')) return;
     let dispose: Dispose | undefined;
@@ -2883,6 +2890,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     saidUntranslated.current = sub;
     toast(cantTranslate, 'err');
   }, [cantTranslate, sub]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** the picked subtitles are not in this copy: the server is looking for them on the subtitle sites, or nobody has them */
+  const askedSub = session.subtitleTracks.find((t) => t.index === sub && t.online);
+  const foundSub = askedSub ? (subsWaiting === 'none' ? `No ${langName(lang2(askedSub.language))} subtitles were found for this title` : `Looking for ${langName(lang2(askedSub.language))} subtitles`) : null;
   const pickSub = (index: number) => {
     closeSoon();
     if (index !== -1) lastSub.current = index;
@@ -3525,7 +3535,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             </span>
           )}
           {wdts && <span className="pill" data-testid="wdts-status">Subtitles on for 15 s</span>}
-          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">{cantTranslate ?? 'Subtitles loading'}</span>}
+          {subsWaiting && sub !== -1 && <span className="pill" data-testid="subs-loading">{cantTranslate ?? foundSub ?? 'Subtitles loading'}</span>}
         </div>
       </div>
 
@@ -3927,7 +3937,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           <div className="vp-panel-col vp-scroll">
             <h3>Episodes</h3>
             <div className="vp-episodes">
-              {(title?.seasons?.find((x) => x.episodes.some((e) => e.id === session.itemId))?.episodes ?? title?.seasons?.[0]?.episodes ?? []).map((e, i) => (
+              {((title && pickSeasons(title))?.find((x) => x.episodes.some((e) => e.id === session.itemId))?.episodes ?? title?.seasons?.[0]?.episodes ?? []).map((e, i) => (
                 <Focusable key={e.id} focusKey={i === 0 ? 'PANEL-first' : undefined} as="div" className={`vp-ep${e.id === session.itemId ? ' on' : ''}`} onEnter={() => (report('stop'), nav(`/play/${encodeURIComponent(session.titleId)}?episode=${encodeURIComponent(e.id)}`))}>
                   <Art image={e.still} className="vp-ep-art" w={240} />
                   <span className="vp-ep-num">Episode {e.number}</span>

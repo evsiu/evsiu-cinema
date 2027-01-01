@@ -37,7 +37,8 @@ wait_for() { # wait_for SECONDS DESCRIPTION CMD...
 cleanup() {
   (cd "$W/evsiu/deploy/home" 2>/dev/null && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
   docker rm -f evsiu-cinema evsiu-updater evsiu-updater-watch evsiu-updater-recreate >/dev/null 2>&1 || true
-  docker rmi evsiu-cinema:local evsiu-cinema:prev >/dev/null 2>&1 || true
+  docker rm -f evsiu-e2e-oldtool >/dev/null 2>&1 || true
+  docker rmi evsiu-e2e-oldtool:1 evsiu-cinema:local evsiu-cinema:prev >/dev/null 2>&1 || true
   [ -n "${API_PID:-}" ] && kill "$API_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -45,7 +46,7 @@ cleanup
 echo "Docker $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), updater image docker:$CLI"
 
 # ---- the stand-in releases: v1.0.0 (installed), v1.1.0 (good, and a changed updater.sh), v1.2.0 (never turns healthy)
-rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata" "$W/private"
+rm -rf "$W/work" "$W/origin.git" "$W/evsiu" "$W/status" "$W/api" "$W/appdata" "$W/private" "$W/oldtool"
 mkdir -p "$W/work/deploy/home" "$W/work/app" "$W/status" "$W/appdata" "$W/api/repos/$REPO/releases"
 cp "${FROM_UPDATER:-$SRC/deploy/home/updater.sh}" "$W/work/deploy/home/updater.sh"
 echo "JELLYFIN_TAG=1.0" > "$W/work/deploy/.env.example"
@@ -64,6 +65,13 @@ services:
     image: ${EVSIU_IMAGE}
     container_name: evsiu-cinema
     volumes: ["${E2E_DIR}/appdata:/data"]
+  # dropped by v1.1.0
+  oldtool:
+    image: evsiu-e2e-oldtool:1
+    container_name: evsiu-e2e-oldtool
+    command: ["sleep", "100000"]
+    init: true
+    volumes: ["${E2E_DIR}/oldtool:/config"]
   updater:
     image: docker:${DOCKER_CLI_TAG}
     container_name: evsiu-updater
@@ -105,7 +113,12 @@ g() { git -C "$W/work" -c user.name=e2e -c user.email=e2e@e2e -c core.hooksPath=
 g init -q
 rel() { echo "$1" > "$W/work/app/version"; : > "$W/work/app/bad"; [ "${2:-}" = bad ] && echo bad > "$W/work/app/bad"; g add -A; g commit -qm "$1"; g tag "$1"; }
 rel v1.0.0
-{ cat "$SRC/deploy/home/updater.sh"; echo "# v1.1.0 changed the updater"; } > "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"; rel v1.1.0
+{ cat "$SRC/deploy/home/updater.sh"; echo "# v1.1.0 changed the updater"; } > "$W/work/deploy/home/updater.sh"; echo "JELLYFIN_TAG=1.1" > "$W/work/deploy/.env.example"
+# v1.1.0 no longer has oldtool
+sed -i '/^  # dropped by v1.1.0$/,/^    volumes: .*oldtool/d' "$W/work/deploy/home/compose.yml"
+if grep -q oldtool "$W/work/deploy/home/compose.yml"; then fail "oldtool is still in v1.1.0's compose file"; fi
+echo "oldtool evsiu-e2e-oldtool nobody used it" > "$W/work/deploy/home/retired.txt"
+rel v1.1.0
 rel v1.2.0 bad
 rel v1.3.0
 rel v1.4.0
@@ -160,7 +173,10 @@ app_is() { [ "$(docker exec evsiu-cinema cat /version 2>/dev/null)" = "$1" ]; }
 [ -z "${FROM_UPDATER_KEY:-}" ] || echo "ghp_e2e_friend_key_the_image_is_not_shared_with_" > "$W/status/github-key"
 echo "1. Fresh install of v1.0.0 (built here, ${FROM_UPDATER_KEY:+with a friend GitHub key, }${FROM_UPDATER:+updater from $FROM_UPDATER, }no image access)"
 dc build -q app
+echo 'FROM busybox:1.37' | docker build -q -t evsiu-e2e-oldtool:1 - > /dev/null
+mkdir -p "$W/oldtool" && echo mine > "$W/oldtool/kept"
 dc up -d
+[ "$(docker inspect -f '{{.State.Running}}' evsiu-e2e-oldtool)" = true ] || fail "oldtool isn't running in v1.0.0"
 wait_for 60 "v1.0.0 healthy" healthy
 [ "$(app_version)" = v1.0.0 ] && ok "v1.0.0 running" || fail "wrong version $(app_version)"
 wait_for 60 "the updater's first look" is latest v1.1.0
@@ -209,6 +225,10 @@ wait_for 60 "updater runs the new script" reloaded
 if upd_new; then ok "updater running the v1.1.0 script (container brought up to date)"; else ok "updater running the v1.1.0 script (reloaded itself)"; fi
 if docker ps -a --format '{{.Names}}' | grep -q '_evsiu-updater$'; then fail "a half-made updater container was left behind"; fi
 ok "no half-made updater container left"
+if docker inspect evsiu-e2e-oldtool > /dev/null 2>&1; then fail "a program v1.1.0 dropped still has its container"; fi
+ok "the program v1.1.0 dropped is stopped and removed"
+wait_for 90 "the dropped program's image is deleted" sh -c "! docker image inspect evsiu-e2e-oldtool:1"
+[ "$(cat "$W/oldtool/kept")" = mine ] && ok "its image is deleted too, its data folder is still there" || fail "the dropped program's data folder was touched"
 
 step7() {
   echo "7. A friend's GitHub key the app image isn't shared with: still updates (built here), no false alarm"

@@ -197,7 +197,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, place?: TmdbPlace, opts: { noteKey?: string; audioLang?: string; yours?: string[]; out?: boolean; /** when the person asked: a cancel since then ends the search */ askedAt?: number } = {}): Promise<{ seriesId: number; episodeId: number; /** its numbers in Sonarr, and so in the file's name and in Jellyfin */ season: number; episode: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, place?: TmdbPlace, opts: { noteKey?: string; audioLang?: string; yours?: string[]; out?: boolean; /** when the person asked: a cancel since then ends the search */ askedAt?: number; /** the app's own numbers, when `season` / `episode` are already Sonarr's (a special) */ asked?: { season: number; episode: number } } = {}): Promise<{ seriesId: number; episodeId: number; /** its numbers in Sonarr, and so in the file's name and in Jellyfin */ season: number; episode: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
     if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
@@ -233,7 +233,7 @@ export class EpisodeGetter {
     // when every result is the release already grabbed, end in a false "not found". The queue row is the arr's own truth; any read error
     // falls through to the normal search.
     if (!added && (await this.inFlight(e, seriesId, ep.id).catch(() => false))) return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: false, wasMonitored: !!ep.monitored, inFlight: true };
-    const pre = await this.checkedSearch(e, s, ep, tvdbId, season, episode, opts);
+    const pre = await this.checkedSearch(e, s, ep, tvdbId, opts.asked?.season ?? season, opts.asked?.episode ?? episode, opts);
     return { seriesId, episodeId: ep.id, ...at, added, alreadyHad: false, wasMonitored: !!ep.monitored, ...(airsLaterToday(ep, Date.now()) ? { airsLater: true } : {}), ...(pre ? { prefilter: pre } : {}) };
   }
 

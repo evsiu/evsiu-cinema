@@ -13,11 +13,33 @@ ENV BUILD_SHA=$BUILD_SHA
 # /api/config — it retries ("Reconnecting to evsiu…") and the BFF's MODE decides (web/src/app/boot.ts)
 RUN VITE_SOURCE=live npm run build && npm prune --omit=dev
 
+# whisper.cpp's own small server: subtitles made from the sound (server/src/playback/speechsubs.ts). Built from its sources, version 1.8.5,
+# as PyPI's pywhispercpp 1.5.3 carries them (a file there never changes), checked against its hash. On x86 it brings one build of its
+# arithmetic per kind of processor and picks the best at the start, so an old computer runs it too.
+FROM node:22-alpine AS whisper
+ARG WHISPER_URL=https://files.pythonhosted.org/packages/da/12/d7a608a39bfce8838481288896e79cfc5510a9f3d6f8cb13959c2f149f75/pywhispercpp-1.5.3.tar.gz
+ARG WHISPER_SHA256=0f87758e81e9e4d5232d483d58cec13fc3a431e0d1734131db9f9c1b2269c35d
+ARG TARGETARCH
+RUN set -eu; \
+    apk add --no-cache build-base cmake linux-headers; \
+    mkdir -p /src /out; \
+    wget -qO /tmp/w.tgz "$WHISPER_URL"; \
+    echo "$WHISPER_SHA256  /tmp/w.tgz" | sha256sum -c -; \
+    tar xzf /tmp/w.tgz -C /src --strip-components 1; \
+    case "${TARGETARCH:-$(uname -m)}" in amd64|x86_64) kinds="-DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON" ;; *) kinds="" ;; esac; \
+    cmake -S /src/whisper.cpp -B /b -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF $kinds \
+      -DWHISPER_BUILD_TESTS=OFF -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON -DCMAKE_INSTALL_RPATH='$ORIGIN' -DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,stack-size=8388608 >/dev/null; \
+    cmake --build /b -j"$(nproc)" --target whisper-server >/dev/null; \
+    cp /b/bin/whisper-server /out/; \
+    find /b -name '*.so*' -exec cp -P {} /out/ \;; \
+    find /out -type f ! -name '*.txt' -exec strip {} \;; \
+    cp /src/whisper.cpp/LICENSE /out/
+
 FROM node:22-alpine
 # ffprobe: per-packet sizes of the cached head of a file (real VBR for smart start)
 # ffmpeg: round 11 trailer previews (copy-mux of YouTube's H.264 + AAC into a fragmented MP4, no transcode)
 # tini: the server isn't process 1, which Linux won't let anything inside the container end (server/src/hang-watch.ts)
-RUN apk add --no-cache ffmpeg ca-certificates tini
+RUN apk add --no-cache ffmpeg ca-certificates tini libstdc++
 # Round 11: yt-dlp resolves trailer URLs for the server-direct previews (server/src/playback/previews.ts). A PINNED release,
 # verified against that release's SHA2-256SUMS *and* the hash pinned here — the build fails on any mismatch. The server
 # self-updates it daily into /cache/bin (verified the same way; PREVIEW_YTDLP_AUTOUPDATE=0 disables).
@@ -48,6 +70,9 @@ ENV NODE_ENV=production \
     CACHE_DIR=/cache \
     YTDLP_BIN=/usr/local/bin/yt-dlp
 WORKDIR /app
+COPY --from=whisper /out /usr/local/lib/whisper
+# fail the build if it can't load (a library missing on Alpine)
+RUN /usr/local/lib/whisper/whisper-server --help >/dev/null 2>&1
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/server/dist ./server/dist

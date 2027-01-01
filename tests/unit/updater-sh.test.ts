@@ -37,7 +37,12 @@ echo "$*" >> "$F/calls"
 case "$1" in
   login) cat > "$F/login-secret"; exit 0 ;;
   pull) out=$(cat "$F/pull" 2>/dev/null || echo ok); [ "$out" = ok ] && exit 0; echo "$out" >&2; exit 1 ;;
-  image) echo "ghcr.io/${REPO}@sha256:feedface"; exit 0 ;;
+  image)
+    case "$2 $*" in
+      "ls "*) cat "$F/images" 2>/dev/null; exit 0 ;;
+      "rm "*) exit "$(cat "$F/image-in-use" 2>/dev/null || echo 0)" ;;
+    esac
+    echo "ghcr.io/${REPO}@sha256:feedface"; exit 0 ;;
   run) # cosign verify: like the real one, refuses anything but an image reference as its last argument
     for last in "$@"; do :; done
     case $last in ghcr.io/*@sha256:*) ;; *) echo "Error: not an image: $last" >&2; exit 1 ;; esac
@@ -45,7 +50,7 @@ case "$1" in
     exit "$(cat "$F/verify" 2>/dev/null || echo 0)" ;;
   tag) exit 0 ;;
   exec) cat "$F/healthz" 2>/dev/null; exit 0 ;; # the running app's own answer
-  ps) case "$*" in *status=created*) cat "$F/half" 2>/dev/null; exit 0 ;; esac; [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
+  ps) case "$*" in *compose.service=*) cat "$F/left-behind" 2>/dev/null; exit 0 ;; *status=created*) cat "$F/half" 2>/dev/null; exit 0 ;; esac; [ -f "$F/helper" ] && echo 5e1f; exit 0 ;;
   logs) cat "$F/logs" 2>/dev/null; exit 0 ;;
   inspect)
     img=$(grep -E '^EVSIU_IMAGE=' .env | tail -1 | cut -d= -f2-)
@@ -276,6 +281,57 @@ describe('updater.sh: after an update, the release\'s own updater connects the s
     for (let i = 0; i < 8; i++) await run('finish');
     expect(calls().match(/setup apply/g)).toHaveLength(6);
     expect(existsSync(join(box.status, 'setup-done'))).toBe(false);
+  });
+});
+
+describe('updater.sh: a program the release dropped (retired.txt)', () => {
+  const list = (v: string) => writeFileSync(join(box.home, 'retired.txt'), v);
+  const removals = () => calls().split('\n').filter((l) => /^(rm -f|image rm) /.test(l));
+  beforeEach(() => writeFileSync(join(box.status, 'setup-done'), 'v1.0.0\n'));
+
+  it('deletes its image and a container left behind, once, also when the updater before this one did the update', async () => {
+    list('# why this list exists\n\noldtool example.org/oldtool nobody used it\n');
+    fake('left-behind', 'abc123\n');
+    fake('images', 'example.org/oldtool:1.0\nexample.org/oldtool:1.1\nexample.org/oldtool:<none>\n');
+    expect(await run('finish')).toMatch(/oldtool is no longer part of evsiu Media: removed/);
+    expect(removals()).toEqual(['rm -f abc123', 'image rm example.org/oldtool:1.0 example.org/oldtool:1.1']);
+    expect(calls()).toMatch(/label=com\.docker\.compose\.project=evsiu --filter label=com\.docker\.compose\.service=oldtool/);
+    await run('finish');
+    expect(removals()).toHaveLength(2);
+    // the next release drops another one
+    list('oldtool example.org/oldtool nobody used it\nother example.org/other gone too\n');
+    await run('finish');
+    expect(removals().length).toBeGreaterThan(2);
+  });
+  it('never touches a program that is (back) in the stack', async () => {
+    list('app example.org/app came back\n');
+    fake('left-behind', 'abc123\n');
+    fake('images', 'example.org/app:1.0\n');
+    await run('finish');
+    expect(removals()).toEqual([]);
+  });
+  it("an image a container of the owner's own uses stays, without a fuss", async () => {
+    list('oldtool example.org/oldtool nobody used it\n');
+    fake('images', 'example.org/oldtool:1.0\n');
+    fake('image-in-use', '1');
+    expect(await run('finish')).not.toMatch(/removed/);
+    expect(removals()).toEqual(['image rm example.org/oldtool:1.0']); // plain rm: Docker refuses while something uses it
+    await run('finish');
+    expect(removals()).toHaveLength(1);
+  });
+  it('waits while an update is half way, and starts over after a rollback', async () => {
+    list('oldtool example.org/oldtool nobody used it\n');
+    fake('images', 'example.org/oldtool:1.0\n');
+    writeFileSync(join(box.status, 'installing'), 'phase=switch\n');
+    await run('finish');
+    expect(removals()).toEqual([]);
+    rmSync(join(box.status, 'installing'));
+    await run('finish');
+    expect(removals()).toHaveLength(1);
+    writeFileSync(join(box.status, 'previous'), `${git(box.bundle, 'rev-parse', 'HEAD')} evsiu-cinema:local v1.0.0\n`);
+    writeFileSync(join(box.status, 'previous-tags'), 'JELLYFIN_TAG=1.0\n');
+    await run('rollback');
+    expect(existsSync(join(box.status, 'retired-done'))).toBe(false);
   });
 });
 

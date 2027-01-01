@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { decodeInvite, type PartyInvite } from '../../../shared/party';
 import { linkCodeOf, partyTicketOf } from '../../../shared/partyLink';
 import { openShortLink, partyHub, partyRelay } from '../party/session';
+import type { Episode } from '../../../shared/types';
+import { everyEpisode, withSpecials } from '../data/specials';
 import { useApp } from '../app/context';
 import { isTvClient } from '../art/loader';
 import { Focusable, FocusSection, setFocus } from '../nav/spatial';
@@ -137,7 +139,8 @@ export default function PartyJoinPage() {
       }
       let path = `/play/${encodeURIComponent(t.id)}`;
       if (inv.t.kind === 'show' && inv.t.season !== undefined) {
-        const ep = t.seasons?.find((x) => x.number === inv.t.season)?.episodes.find((x) => x.number === inv.t.episode);
+        const at = (e: Episode) => e.season === inv.t.season && e.number === inv.t.episode;
+        const ep = everyEpisode(await withSpecials(source, t, at)).find(at);
         if (!ep) throw new Error(`That episode isn’t on your server yet.`);
         path += `?episode=${encodeURIComponent(ep.id)}`;
       }

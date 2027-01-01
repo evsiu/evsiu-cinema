@@ -235,3 +235,6 @@ jobs:
           netsh interface portproxy show all
           Get-Content "$env:ProgramData\evsiu\keep-running.log" -ErrorAction SilentlyContinue
           wsl -d evsiu -u root --exec sh -c 'ip -4 -o addr; docker ps -a'
+          # why it stopped: how it ended, what it said before, and the hang watch's own note (server/src/hang-watch.ts)
+          # (no double quotes in it: Windows PowerShell drops them)
+          wsl -d evsiu -u root --exec sh -c 'docker inspect evsiu-cinema | sed -n 1,30p; docker logs -t --tail 120 evsiu-cinema 2>&1 | cut -c1-600; cat /opt/evsiu/data/config/evsiu/hang*.json; docker logs -t --tail 40 evsiu-updater 2>&1; journalctl -u docker --no-pager -n 40'
