@@ -344,6 +344,11 @@ export class JellyfinAdapter {
     return this.cached(`itemc:${userId}:${key}`, ms, load);
   }
 
+  /** the extras beside an item's file (deleted scenes, featurettes ...) */
+  specialFeatures(token: string, userId: string, itemId: string): Promise<BaseItemDto[]> {
+    return this.userCached(userId, `features:${itemId}`, async () => (await getLibraryApi(this.api(token)).getSpecialFeatures({ itemId, userId })).data);
+  }
+
   invalidateUser(userId: string): void {
     this.invalidate(`itemc:${userId}:`);
   }

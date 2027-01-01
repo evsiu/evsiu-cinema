@@ -89,19 +89,55 @@ export function titleFacts(kind: 'movie' | 'show', d: DetailLike): TitleFacts {
 }
 
 const VIDEO_TYPES = new Set(['Trailer', 'Teaser', 'Clip', 'Featurette', 'Behind the Scenes', 'Bloopers', 'Opening Credits']);
+/** shelf order: trailers and clips first, then the extras, deleted scenes leading */
+const VIDEO_RANK: Record<TitleVideo['type'], number> = { Trailer: 0, Teaser: 1, Clip: 2, 'Opening Credits': 3, 'Deleted Scene': 4, Bloopers: 5, 'Behind the Scenes': 6, Featurette: 7 };
+const isExtra = (type: TitleVideo['type']) => VIDEO_RANK[type] >= 4;
+/** the most videos one shelf lists */
+const SHELF_MAX = 60;
 
-/** every YouTube video TMDB lists for the title (other trailers, teasers, clips, featurettes, behind the scenes…), except the one the
- *  Trailer button / preview already plays (`skipKey`) */
+// TMDB has no type for deleted scenes (they come as Clip or Featurette), and gag reels are often typed Featurette: the name says what it is
+const DELETED = /\b(deleted|unused|alternate|alternative|extended)\s+(?:(?:and|&|\+|\/|or|extended|alternate|deleted|opening|ending|bonus)\s+)*(scenes?|endings?|openings?|takes?)\b|\bdeleted\s+(clips?|footage|moments?|sequences?|songs?)\b|\bsc[eè]nes?\s+(coup[eé]e|supprim[eé]e|in[eé]dite)s?\b|\bescenas?\s+(eliminada|borrada)s?\b|\bcenas?\s+(deletada|exclu[ií]da)s?\b|\bgel[oö]schte\s+szenen?\b|\bscen[ae]\s+(eliminat|tagliat)[ae]\b/i;
+const BLOOPERS = /\bbloopers?\b|\bgag[\s-]?reel\b|\bouttakes?\b/i;
+
+/** what a video is: TMDB's own type, except a clip or featurette whose name says deleted scene or bloopers */
+export function videoType(type: string | undefined, name: string): TitleVideo['type'] | undefined {
+  if (!VIDEO_TYPES.has(type ?? '')) return undefined;
+  if (type !== 'Trailer' && type !== 'Teaser') {
+    if (DELETED.test(name)) return 'Deleted Scene';
+    if (BLOOPERS.test(name)) return 'Bloopers';
+  }
+  return type as TitleVideo['type'];
+}
+
+/** each video once, in shelf order; each shelf has its own limit, so a show with many trailers still lists its extras */
+function shelfOrder(list: TitleVideo[]): TitleVideo[] {
+  const seen = new Set<string>();
+  const once = list.filter((v) => !seen.has(v.key) && !!seen.add(v.key)).sort((a, b) => VIDEO_RANK[a.type] - VIDEO_RANK[b.type]);
+  return [...once.filter((v) => !isExtra(v.type)).slice(0, SHELF_MAX), ...once.filter((v) => isExtra(v.type)).slice(0, SHELF_MAX)];
+}
+
+/** every YouTube video TMDB lists for the title (other trailers, teasers, clips, deleted scenes, featurettes, behind the scenes…), except
+ *  the trailer the Trailer button / preview already plays (`skipKey`). An extra stays listed even when the button had nothing else to play. */
 export function extraVideos(d: DetailLike, skipKey?: string): TitleVideo[] {
-  const seen = new Set<string>(skipKey ? [skipKey] : []);
   const out: TitleVideo[] = [];
   for (const v of d.relatedVideos ?? []) {
-    if (v.site !== 'YouTube' || !v.key || !/^[A-Za-z0-9_-]{11}$/.test(v.key) || !v.name || !VIDEO_TYPES.has(v.type ?? '') || seen.has(v.key)) continue;
-    seen.add(v.key);
-    out.push({ key: v.key, name: v.name.slice(0, 120), type: v.type as TitleVideo['type'] });
+    if (v.site !== 'YouTube' || !v.key || !/^[A-Za-z0-9_-]{11}$/.test(v.key) || !v.name) continue;
+    const type = videoType(v.type, v.name);
+    if (!type || (v.key === skipKey && !isExtra(type))) continue;
+    out.push({ key: v.key, name: v.name.slice(0, 120), type });
   }
-  const rank: Record<string, number> = { Trailer: 0, Teaser: 1, Clip: 2, Featurette: 3, 'Behind the Scenes': 4, Bloopers: 5, 'Opening Credits': 6 };
-  return out.sort((a, b) => rank[a.type]! - rank[b.type]!).slice(0, 60);
+  return shelfOrder(out);
+}
+
+/** a show's videos with the ones TMDB files under its seasons (its own list leaves those out), each saying its season */
+export function withSeasonVideos(videos: TitleVideo[], seasons: { season: number; videos: NonNullable<DetailLike['relatedVideos']> }[], skipKey?: string): TitleVideo[] {
+  const more = [...seasons].sort((a, b) => a.season - b.season).flatMap((x) => extraVideos({ relatedVideos: x.videos }, skipKey).map((v) => ({ ...v, season: x.season })));
+  return shelfOrder([...videos, ...more]);
+}
+
+/** the title page's two shelves */
+export function videoShelves(videos: TitleVideo[] | undefined): { clips: TitleVideo[]; extras: TitleVideo[] } {
+  return { clips: (videos ?? []).filter((v) => !isExtra(v.type)), extras: (videos ?? []).filter((v) => isExtra(v.type)) };
 }
 
 /** "$160M", "$1.2B" */

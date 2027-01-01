@@ -1041,6 +1041,10 @@ html.kbd .btn-text.is-focused,
 .season-picker {
   position: relative;
 }
+.season-picker.may-grow {
+  min-height: 2.6rem;
+  align-items: center;
+}
 .season-single {
   font-size: 1.05rem;
   font-weight: 400;

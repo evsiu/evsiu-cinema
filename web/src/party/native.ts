@@ -5,7 +5,8 @@
 // It is loaded only when a party is on, so the first-load bundle doesn't carry it.
 import type { NavigateFunction } from 'react-router-dom';
 import type { PartyTitle } from '../../../shared/party';
-import type { CinemaSource, PlaybackSession } from '../../../shared/types';
+import type { CinemaSource, Episode, PlaybackSession } from '../../../shared/types';
+import { everyEpisode, withSpecials } from '../data/specials';
 import type { PartyPlayer } from './engine';
 import { PARTY_FULL, partyHub, type PartyView } from './session';
 
@@ -31,11 +32,13 @@ export function statusText(v: PartyView): string {
 }
 
 /** the party's title for this session: the episode comes from the play route (`?episode=`) */
-export async function sessionTitle(s: PlaybackSession, source: Pick<CinemaSource, 'getTitle'>, episodeId: string | null): Promise<PartyTitle> {
+export async function sessionTitle(s: PlaybackSession, source: Pick<CinemaSource, 'getTitle' | 'titleSpecials'>, episodeId: string | null): Promise<PartyTitle> {
   const base: PartyTitle = { kind: episodeId ? 'show' : 'movie', id: s.titleId, name: s.title, ...(s.durationSec ? { durationSec: Math.round(s.durationSec) } : {}) };
   try {
-    const t = await source.getTitle(episodeId ? 'show' : 'movie', s.titleId);
-    const ep = episodeId ? t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === episodeId || e.jellyfinId === episodeId) : undefined;
+    const mine = (e: Episode) => e.id === episodeId || e.jellyfinId === episodeId;
+    const got = await source.getTitle(episodeId ? 'show' : 'movie', s.titleId);
+    const t = episodeId ? await withSpecials(source, got, mine) : got;
+    const ep = episodeId ? everyEpisode(t).find(mine) : undefined;
     return { ...base, kind: t.kind === 'show' || ep ? 'show' : 'movie', name: t.title ?? base.name, ...(ep ? { season: ep.season, episode: ep.number } : {}) };
   } catch {
     return base;
@@ -57,7 +60,7 @@ export interface NativeParty {
  */
 export function attachNative(o: {
   session: PlaybackSession;
-  source: Pick<CinemaSource, 'getTitle'>;
+  source: Pick<CinemaSource, 'getTitle' | 'titleSpecials'>;
   episodeId: string | null;
   send: (json: string) => void;
   closePlayer: () => void;
@@ -157,8 +160,9 @@ export function attachNative(o: {
     if (e?.type === 'applied') send({ cmd: 'line', name: '', text: `${e.by} ${e.what === 'pause' ? 'paused' : e.what === 'seek' ? 'skipped' : 'pressed play'}`, sys: true, mine: false });
     if (e?.type === 'navigate') {
       // another home went on to the next (or previous) episode: this TV follows
-      void o.source.getTitle('show', o.session.titleId).then((t) => {
-        const ep = t.seasons?.find((x) => x.number === e.title.season)?.episodes.find((x) => x.number === e.title.episode);
+      const at = (x: Episode) => x.season === e.title.season && x.number === e.title.episode;
+      void o.source.getTitle('show', o.session.titleId).then((t) => withSpecials(o.source, t, at)).then((t) => {
+        const ep = everyEpisode(t).find(at);
         if (!ep || closed) return;
         o.closePlayer();
         o.nav(`/play/${encodeURIComponent(o.session.titleId)}?episode=${encodeURIComponent(ep.id)}&flow=1`, { replace: true });
