@@ -146,6 +146,7 @@ const jumpStuckMs = (): number => Number(process.env.JUMP_STUCK_MS ?? 0);
 /** pieces further than this from the last one asked for are a jump (Jellyfin restarts its ffmpeg for them: 24 s of pieces) */
 const JUMP_PIECES = 8;
 import { keepCopyVariants } from './playback/copyvariant';
+import { sessionOf, withLadder } from './playback/ladder';
 import { AudioSidecar, CODEC_STRING, SEG_SEC, audioPlaylist, segmentOf, withAudioRenditions } from './playback/audiohls';
 import { SubWindows, vttOf, windowCues, type Cue } from './playback/subwindow';
 import { SPEECH_BIN, SPEECH_MODEL, SpeechSubs } from './playback/speechsubs';
@@ -2298,6 +2299,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     audioSidecar.prestart(key, rend.file ?? m.file, rend.map, segmentOf(startSec));
   };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
+  // the player says that it can change quality by itself (web/src/player/ladder.ts); one that doesn't keeps the single one it had
+  const wantsLadder = (req: FastifyRequest, pt: { ladder?: boolean }) => !!pt.ladder && (req.query as Record<string, string> | undefined)?.ladder === '1';
   // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
   // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 4 s). MPEG-TS video
   // (Safari's H.264 path) has no edit lists: 0 at once.
@@ -2327,7 +2330,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       }
       if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
       const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
-      const text = withAudioRenditions(await up.text(), m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, CODEC_STRING[m.codec ?? 'aac'], m.channels ?? 2);
+      const list = await up.text();
+      const text = withAudioRenditions(wantsLadder(req, pt) ? withLadder(keepCopyVariants(list)) : list, m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, CODEC_STRING[m.codec ?? 'aac'], m.channels ?? 2);
       if (!text) return reply.code(502).send({ error: 'Unexpected stream playlist' });
       return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
@@ -2370,7 +2374,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     if (!pt || !s) return reply.code(401).send({ error: 'Stream link expired' });
     if (tunnel(req) && cfg.tunnelStreaming === 'block') return reply.code(403).send({ error: 'No video through the Cloudflare tunnel' });
     const rest = req.params['*'];
-    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+    // (the player's word to us, playback/ladder.ts: nothing Jellyfin should copy into its lists)
+    const qs = (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '').replace(/([?&])ladder=1(&|$)/, (_m, a: string, b: string) => (b ? a : ''));
     // the bar rests on a spot, the skip hasn't happened yet: the film is read there ahead of it (shared/seek-aim.ts); answered at once
     if (rest === 'evsiu/aim') {
       const sec = Number((req.query as Record<string, string> | undefined)?.sec);
@@ -2571,6 +2576,11 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       av.lastPiece = pieceNo;
       if (jumpStuckMs() > 0 && last !== undefined && (pieceNo < last || pieceNo - last > JUMP_PIECES)) jumpStuck = new AbortController();
     }
+    // a converted film in several qualities, each a conversion of its own (playback/ladder.ts)
+    if (pt.ladder && req.method === 'GET') {
+      if (Number.isFinite(pieceNo)) await catalog.ladder.piece(pt.playSessionId, sessionOf(qs), s.token);
+      else if (/\/hls1\/main\/-1\.mp4$/.test(rest)) await catalog.ladder.opening(pt.playSessionId, sessionOf(qs));
+    }
     const started0 = Date.now();
     // The player left (a jump aborts the piece it was loading, a stop ends the file): stop asking Jellyfin at once. Before,
     // a piece the player dropped while Jellyfin was still making it stayed open until the 45 s timeout (its 'close'
@@ -2688,7 +2698,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     }
     // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
     if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
-      const text = keepCopyVariants(await upstream.text());
+      const one = keepCopyVariants(await upstream.text());
+      const text = wantsLadder(req, pt) ? withLadder(one) : one;
       return reply.code(200).header('content-type', upstream.headers.get('content-type') ?? HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;

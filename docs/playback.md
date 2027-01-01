@@ -63,6 +63,13 @@ The app never switches to a transcode on its own. Property tests cover VBR trace
 (no underrun, bounded over-buffering) and two regressions: a WEB-DL on 22 Mbps evening ingest and a 65 Mbps remux on a
 94 Mbps TV link (TESTING.md). MockSource simulates the warm job, the ingest rate and the probe so the UI runs end to end.
 
+### A converted film changes quality by itself
+Jellyfin makes one quality per play. When the picture is converted (a 4K film on a phone, a line away from home) the server lists up to four
+lower ones beside it (`server/src/playback/ladder.ts`) for a player that asks with `ladder=1`. Each is a Jellyfin session of its own, because
+Jellyfin names its files after the session and not after the bitrate; only the one being loaded is converted. The player
+(`web/src/player/ladder.ts`) goes down when the line gives less than the film takes and little is loaded, and back up once there is room. Not
+offered: files played as they are, Original when picked, previews, downloads, Safari's own HLS player (iPad, Mac). `QUALITY_LADDER=off` turns it off.
+
 ### Subtitles
 
 Off unless you pick one (`SubtitleStreamIndex = -1`, so Jellyfin never burns in a default track). Text
