@@ -269,6 +269,9 @@ describe('demo snapshot behind every collection', () => {
     expect(unknownReferences()).toEqual([]);
     for (const c of COLLECTIONS) expect(COLLECTION_LISTS[c.id]?.length ?? 0, c.id).toBeGreaterThanOrEqual(4);
   });
+  it('every seasonal collection has a day to look at it in any year, the World Cup\'s four years apart included', () => {
+    for (let y = 2026; y < 2036; y++) for (const c of COLLECTIONS) if (c.window) expect(sampleDayInWindow(c, y), `${c.id} in ${y}`).toMatch(/^20\d\d-\d\d-\d\d$/);
+  });
   it('every collection builds from the snapshot in season (≥ 4 titles), and kids only see certified titles within PG', async () => {
     const snap = new SnapshotBackend('all');
     for (const c of COLLECTIONS) {
