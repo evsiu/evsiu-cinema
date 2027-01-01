@@ -10,8 +10,9 @@
 //
 // Cost: one class on the page element (no styles on html/body, no per-image animations added); a page whose art is warm is never held.
 
+import { fastMode } from '../app/fast';
 import { loadApart } from './apart';
-import { fadeWaiting, setRevealWaiter } from '../nav/pageFade';
+import { fadeHoldMs, fadeWaiting, setRevealWaiter } from '../nav/pageFade';
 
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
 export const HOLD_MS = 380;
@@ -20,7 +21,9 @@ export const HOLD_MS = 380;
 export const HOLD_TV_MS = 650;
 /** wider than this, a title's picture takes a slow line 0.5-2.5 s: no page holds for it there (components/art.tsx) */
 export const HEAVY_W = 1280;
-const holdMs = (): number => (typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
+/** Fast mode: only as long as a picture that is already here takes to decode, so it comes with its page. Nothing waits for the network */
+export const HOLD_FAST_MS = 80;
+const holdMs = (): number => (fastMode() ? HOLD_FAST_MS : typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
 
 type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -215,7 +218,7 @@ function flush(): void {
       }
       // a page coming in by the cross-fade (nav/pageFade.ts) keeps the old screen up meanwhile: the fade's own budget, not the
       // longer Fire TV hold (that one is for a page that would otherwise show as a blank screen)
-      const left = deadline ? deadline - now() : fadeWaiting() ? HOLD_MS : holdMs();
+      const left = deadline ? deadline - now() : fadeWaiting() ? fadeHoldMs() : holdMs();
       if (!deadline) deadline = now() + left;
       if (left < 40) {
         shownSinceNav = true;
@@ -292,7 +295,7 @@ export function isHeld(el: Element | null): boolean {
 /** measured logo widths, so a logo can be warmed at exactly the size its page will ask for */
 /** the width a title page on this screen asked its big picture at (an upright phone's is cropped, so it can't be worked out beforehand) */
 const TBW = 'evsiu.cinema.tbw';
-const screenKey = () => `${window.innerWidth}x${window.innerHeight}`;
+const screenKey = () => `${window.innerWidth}x${window.innerHeight}${fastMode() ? 'f' : ''}`;
 let titleArt: { key: string; w: number; /** the logo's */ l?: number } | undefined;
 export function noteTitleArtWidth(w: number): void {
   noteTitleWidths({ w });

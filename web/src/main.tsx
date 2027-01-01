@@ -27,6 +27,7 @@ import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { registerCssProps } from './app/cssProps';
+import { applyFast } from './app/fast';
 import { applyFx, loadFxPref } from './app/fx';
 import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
@@ -77,6 +78,7 @@ initSpatialNav();
 initHold();
 applyLayout();
 maybeStartFlexGapFallback(); // Chromium < 84 (Zidoo WebView 83): flex gap as margins
+applyFast();
 applyFx(loadFxPref());
 startMotionRest();
 

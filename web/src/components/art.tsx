@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
+import { fastMode } from '../app/fast';
 import { currentCaps } from '../quality/detect';
 import { displayScale, measureWidth, requestWidth, tvWidth } from '../art/sizes';
 import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
@@ -101,7 +102,7 @@ export { measureWidth };
  * really needs is known: returns the better-sized URL (proxy size class, a TV never above its screen) when the current copy is too small and the source has more, else undefined.
  */
 export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefined {
-  if (!raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
+  if (fastMode() || !raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
   const m = /[?&]w=(\d+)/.exec(im.currentSrc || im.src);
   if (!m) return undefined;
   const asked = Number(m[1]);
@@ -335,7 +336,8 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       setFailed(false);
       return;
     }
-    if (image?.kind === 'url' && image.blurhash && !ph && fb !== 'text') void blurhashUrl(image.blurhash).then(setPh);
+    // (Fast mode: the picture's one average colour, no drawing)
+    if (image?.kind === 'url' && image.blurhash && !ph && fb !== 'text' && !fastMode()) void blurhashUrl(image.blurhash).then(setPh);
     if (eager) return () => clearTimeout(timer.current);
     attempt.current = 0;
     setFailed(false);

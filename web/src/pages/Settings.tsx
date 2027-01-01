@@ -16,7 +16,8 @@ import { describeAge } from '../../../shared/resume-guard';
 import { lastReport, pending } from '../data/progress-queue';
 import { useApp } from '../app/context';
 import { isTvLayout } from '../app/layout';
-import { applyGlassMode } from '../app/glass';
+import { applyGlassMode, refreshGlass } from '../app/glass';
+import { fastMode, setFast, useFast } from '../app/fast';
 import { FX_LABEL, FX_PREFS, currentFx, loadFxPref, setFxPref, type FxPref } from '../app/fx';
 import { HOLD_SPEEDS } from '../nav/hold';
 import { setHoldMs } from '../nav/holdKeys';
@@ -370,22 +371,46 @@ function weatherDiag(): string {
   return d.length ? d.map((x) => `${x.renderer} ${x.tier} ${x.size} ${Math.round(x.fps)} fps${x.degraded ? ' (degraded)' : ''}`).join('; ') : 'none open';
 }
 
+/** Fast mode (this device; app/fast.ts): the lightest the app can be. The rows it decides say so meanwhile and keep what they were set to */
+function FastSetting() {
+  const fast = useFast();
+  return (
+    <PickRow
+      id="fast"
+      label="Fast mode"
+      says
+      hint="No motion, glass or previews here"
+      options={[{ v: false, label: 'Off' }, { v: true, label: 'On' }]}
+      value={fast}
+      onPick={(next) => {
+        setFast(next);
+        refreshGlass(); // (the motion follows the glass, app/fx.ts)
+      }}
+      valueProps={{ 'data-fast': String(fast) }}
+    />
+  );
+}
+/** rows Fast mode decides while it is on */
+const FAST_OWNS = new Set<string>(['glass', 'seasonalDecor', 'autoplayPreviews']);
+const FAST_HINT = 'Off while Fast mode is on';
+
 /** Effects: how much motion the app uses (this device; app/fx.ts). Shows what Automatic resolved to. */
 function EffectsSetting() {
+  const fast = useFast();
   const [pref, setPref] = useState<FxPref>(loadFxPref);
-  const [tier, setTier] = useState(currentFx);
   return (
     <PickRow
       id="fx"
       label="Motion"
-      hint="This device only"
+      says={fast}
+      hint={fast ? FAST_HINT : 'This device only'}
       options={FX_PREFS.map((v) => ({ v, label: FX_LABEL[v] }))}
       value={pref}
       onPick={(next) => {
+        setFxPref(next);
         setPref(next);
-        setTier(setFxPref(next));
       }}
-      valueProps={{ 'data-fx-pref': pref, 'data-fx-tier': tier }}
+      valueProps={{ 'data-fx-pref': pref, 'data-fx-tier': currentFx() }}
     />
   );
 }
@@ -475,6 +500,7 @@ const optHint = (key: string, v: unknown): string | undefined => (key === 'quali
 /** one titled group of setting rows (heading off when the group is the whole page under its own title) */
 function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof SETTING_OPTS }; heading?: boolean }) {
   const { settings, setSettings } = useApp();
+  const fast = useFast();
   return (
     <section className="settings-section" id={groupId(g.title)}>
       {heading && <h2 className="row-title">{g.title}</h2>}
@@ -485,13 +511,15 @@ function SettingGroup({ g, heading = true }: { g: { title: string; items: typeof
           const cur = s.opts.find((o) => o.v === stored) ?? s.opts[0]!;
           // Automatic glass that chose lite because the browser draws without a graphics card says so (and how to get the clear look back)
           const softGlass = s.key === 'glass' && cur.v === 'auto' && document.documentElement.dataset.glassWhy === 'software';
-          const hint = softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : optHint(s.key, cur.v) ?? (TV_OWN.has(s.key) && isTvLayout() ? 'On this TV only' : HINTS[s.key]);
+          const hint = fast && FAST_OWNS.has(s.key) ? FAST_HINT : softGlass ? 'Lite: turn on hardware acceleration in this browser for clear glass' : optHint(s.key, cur.v) ?? (TV_OWN.has(s.key) && isTvLayout() ? 'On this TV only' : HINTS[s.key]);
           return (
             <Fragment key={s.key}>
+              {s.key === 'theme' && <FastSetting />}
               <PickRow
                 id={s.key}
                 label={s.label}
                 hint={hint}
+                says={fast && FAST_OWNS.has(s.key)}
                 options={s.opts.map((o) => ({ ...o, hint: optHint(s.key, o.v) }))}
                 value={cur.v}
                 onPick={(v) => {
@@ -725,7 +753,7 @@ export default function SettingsPage() {
             <p>
               Device: {caps.cls} · {caps.hdr.dv ? 'Dolby Vision' : caps.hdr.hdr10 ? 'HDR10' : 'SDR'}
               {caps.hdr.hdr10plus ? ' · HDR10+' : ''} · audio {caps.passthrough ? 'passthrough' : 'decoded'}
-              {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}
+              {caps.networkCapMbps ? ` · Ethernet cap ${caps.networkCapMbps} Mbps` : ''} · glass {document.documentElement.dataset.glass ?? 'full'} · effects {document.documentElement.dataset.fx ?? 'full'}{fastMode() ? ' · Fast mode' : ''}
             </p>
             <p data-testid="nav-diag">Navigation: {perfLine()} <Focusable className="chip" onEnter={perfReset} testId="nav-diag-reset" label="Reset the navigation measurement">reset</Focusable></p>
             <ResumeDiag source={source} />

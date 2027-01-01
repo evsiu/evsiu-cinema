@@ -48,7 +48,7 @@ function env() {
   const html = document.documentElement;
   const fx = html.dataset.fx ?? 'full';
   const tv = html.classList.contains('layout-tv') || html.classList.contains('native-tv');
-  return { fx, tv };
+  return { fx, tv, fast: html.classList.contains('fast') };
 }
 
 /** median of frame gaps over a window; > 1.7x the target means this device cannot afford what is on screen */
@@ -184,10 +184,18 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, palet
 
     // first frame now, in this task, so the canvas is never seen empty
     frame(performance.now());
+    // Fast mode: the swarm holds still and the compositor turns its picture (styles/fast.css), so it is only looked at ten times a second, and drawn
+    // again when the work has moved on. No oftener: while something loads, the page has better uses for the processor
+    let pause = 0;
+    const next = () => {
+      if (env().fast) pause = window.setTimeout(() => (raf = requestAnimationFrame(tick)), 90);
+      else raf = requestAnimationFrame(tick);
+    };
     const tick = (now: number) => {
       if (stop) return;
-      raf = requestAnimationFrame(tick);
+      next();
       const e = env();
+      if (e.fast) return void (vis.on() && frame(now));
       const paced = e.tv || e.fx === 'lite';
       const fps = lowQ ? 30 : paced ? pace.fps() : 60;
       const gapMs = 1000 / fps;
@@ -214,9 +222,10 @@ export function SwarmLoader({ size = 64, label = 'Loading', progress, art, palet
       if (last) gov.sample(now - last, gapMs, e.tv);
       frame(now);
     };
-    raf = requestAnimationFrame(tick);
+    next();
     return () => {
       stop = true;
+      clearTimeout(pause);
       cancelAnimationFrame(raf);
       vis.stop();
       parked = { snap: engine.snapshot(), at: performance.now() };

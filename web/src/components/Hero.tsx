@@ -13,6 +13,7 @@ import { comingBadge } from '../../../shared/release-gate';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { fastMode } from '../app/fast';
 import { constrainedNetwork } from '../app/netinfo';
 import { noteTitle, registerTopArt } from '../data/pages';
 import { pressPrefetch } from '../data/prefetch';
@@ -257,9 +258,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const justRotated = () => performance.now() - rotatedAt.current < 900;
 
   // the next slide's picture and logo are fetched and decoded while this one shows, so a rotation brings both in the same frame
-  // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
+  // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts.
+  // Fast mode's banner stays put: only for a person who has started to go through it
   useEffect(() => {
-    if (n < 2) return;
+    if (n < 2 || (i === 0 && fastMode())) return;
     let on = true;
     const tm = setTimeout(() => afterLead(() => {
       if (!on) return;
@@ -304,6 +306,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // rAF and no style write on the main thread (the JS path below lagged the page by a frame and restyled the hero on every scrolled frame)
     // a 4K TV box (glass-baked): no parallax. A picture that slides against its own page makes the engine redraw the whole 4K banner on every
     // scrolled frame, twice to five times the cost of the scroll itself (22 Dec 2026: the lag moving around Home on the Zidoo)
+    if (fastMode()) return () => io?.disconnect();
     if (bakedGlass() || scrollDrivenParallax()) return () => io?.disconnect();
     // round 6: once the hero is out of view (and its backdrop parked at the last position) scrolling the rows no longer
     // costs a rAF callback + style write per frame (≈ 1.4 per D-pad press in the key-latency trace)

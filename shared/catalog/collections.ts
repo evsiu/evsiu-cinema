@@ -666,7 +666,10 @@ export function inWindow(w: Window, at: Date): boolean {
 export function sampleDayInWindow(c: CollectionDef, year: number): string {
   const w = c.window!;
   if (isEventWindow(w)) {
-    const span = eventSpans(w.event, year)[0] ?? eventSpans(w.event, year + 1)[0]!;
+    // (the World Cup comes every four years: on 1 Jan 2027 neither this year nor the next had one, and the whole audit stopped)
+    let y = year;
+    while (!eventSpans(w.event, y).length && y < year + 4) y++;
+    const span = eventSpans(w.event, y)[0]!;
     const d = fromDayNum(span[0]);
     return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
   }

@@ -1,3 +1,4 @@
+import { fastMode } from '../app/fast';
 import { isTvLayout } from '../app/layout';
 // Round 9: which width to ask the image proxy for (pure; tests/unit/image-sizes.test.ts).
 //
@@ -16,6 +17,12 @@ const MAX_DPR = 3;
 export const TILE_DPR_LOW_END = 2;
 /** the DPR a picture is requested at: the hero / backdrops get the full DPR, tiles on low-end devices are capped at 2 */
 export const dprFor = (dpr: number, tile: boolean, lowEnd: boolean): number => Math.min(tile && lowEnd ? TILE_DPR_LOW_END : MAX_DPR, Math.max(1, dpr || 1));
+
+/** Fast mode: the banner and a title's big picture come at 1280 on a TV (under half the pixels to fetch, decode and hand to the graphics chip) and never above
+ *  1920 elsewhere; everything at twice its size at most, with no allowance for the lift */
+export const FAST_TV_W = 1280;
+export const FAST_W = 1920;
+export const FAST_DPR = 2;
 
 export function requestWidth(cssPx: number, dpr = 1, scale = 1, maxDpr = MAX_DPR): number {
   const need = Math.ceil(Math.max(1, cssPx) * Math.min(maxDpr, Math.max(1, dpr || 1)) * Math.max(1, scale));
@@ -74,7 +81,9 @@ export function measureWidth(img: HTMLElement | null, hint?: number): number {
   // TV layouts (Fire TV WebView reports a DPR of 2 on a 4K stick): decode at 1x, no lift allowance, never above 1920 —
   // a 3840 px backdrop per hero is what stalls a Fire Stick's decoder and GPU upload
   const tv = isTvLayout();
-  if (tv) return tvWidth(css);
+  const fast = fastMode();
+  if (tv) return fast ? Math.min(FAST_TV_W, tvWidth(css)) : tvWidth(css);
+  if (fast) return Math.min(FAST_W, requestWidth(css, window.devicePixelRatio, 1, FAST_DPR));
   const nav = (typeof navigator !== 'undefined' ? navigator : {}) as { deviceMemory?: number; hardwareConcurrency?: number };
   const lowEnd = (nav.deviceMemory ?? 8) <= 2 || (nav.hardwareConcurrency ?? 8) <= 4;
   const tile = !!img && !!img.closest?.('.card');

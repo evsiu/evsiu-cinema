@@ -16,7 +16,7 @@ export const report = post;
 export function isLite(): boolean {
   try {
     const v = localStorage.getItem(KEY_LITE);
-    if (v === '1') return true; // chosen by the user ("Use the lighter page"): stays until they turn it off
+    if (v === '1') return true; // chosen on an older version ("Lighter animations"; Fast mode took its place, app/fast.ts): until the next build
     // set automatically after a launch that never painted: only for two hours. A launch that was simply closed early (or went
     // straight to Live) used to leave the app on the bare page, with no season or brand shelf, until someone found the setting.
     const m = v ? /^auto:(\d+)$/.exec(v) : null;
@@ -38,9 +38,6 @@ export function recoverLite(build: string): boolean {
     localStorage.removeItem(KEY_LITE);
     return had;
   } catch { return false; }
-}
-export function setLite(on: boolean): void {
-  try { if (on) localStorage.setItem(KEY_LITE, '1'); else localStorage.removeItem(KEY_LITE); } catch { /* ignore */ }
 }
 
 /**

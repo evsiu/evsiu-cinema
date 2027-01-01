@@ -2,6 +2,7 @@
 // as soon as it has decoded (before it fades in), and --hero-shade is set on the host (one style write per picture; the CSS fades the shade to it). Used by the Home /
 // Movies / Shows hero (per slide) and the show / movie page backdrop.
 import { useEffect, useRef, type RefObject } from 'react';
+import { fastMode } from '../app/fast';
 import { knownShade, measureShade, smallCopy, smallCopyOf } from '../art/heroShade';
 
 /** the longest a picture on screen waits for its small copy (3 KB) before it is read itself */
@@ -12,7 +13,7 @@ export function useArtShade(host: RefObject<HTMLElement | null>, imgSel: string,
   useEffect(() => {
     const el = host.current;
     const img = el?.querySelector<HTMLImageElement>(imgSel);
-    if (!el || !img) return;
+    if (!el || !img || fastMode()) return; // (Fast mode: the usual shade for every picture)
     let off = false;
     let late: (() => void) | undefined;
     const shade = (from: HTMLImageElement, atOnce: boolean) => {
