@@ -8,3 +8,7 @@
 /* the moving picture takes over under it: the still and its veil lift together */
 .vp-freeze.out { opacity: 0; }
 @keyframes vp-veil-in { from { opacity: 0; } }
+/* the film ran dry in the middle: the bubbles come over its last picture, with the same dim */
+.vp-loading.dry { animation: vp-veil-in 240ms var(--ease, ease-out) both; }
+.vp-loading.dry::before { content: ''; position: absolute; inset: 0; background: rgba(0, 0, 0, 0.28); }
+.vp-loading.dry > * { position: relative; }
