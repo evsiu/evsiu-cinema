@@ -7,21 +7,23 @@
 ARG UPSTREAM=90b51bb9bccc1df9ab0edb9524b30345315ab00b
 ARG VERSION=1.76.1-evsiu.1
 
-FROM golang:1.27-bookworm AS source
-ARG UPSTREAM
+# the same Go image as deploy/altmount, so a home install that builds both downloads it once
+FROM golang:1.27-bookworm AS go
+COPY source.sh evsiu.patch /tmp/evsiu/
 WORKDIR /src
-RUN git init -q . && git remote add origin https://github.com/rclone/rclone.git \
- && git fetch -q --depth 1 origin "$UPSTREAM" && git -c advice.detachedHead=false checkout -q FETCH_HEAD
-COPY evsiu.patch /tmp/evsiu.patch
-RUN git apply --whitespace=nowarn /tmp/evsiu.patch && go mod download
 
 # only CI builds this one (`target: test`): the patch's own test plus upstream's for the reader and the cache on top of it
-FROM source AS test
-RUN go test -count=1 ./fs/chunkedreader/ ./vfs/vfscache/...
+FROM go AS test
+ARG UPSTREAM
+RUN sh /tmp/evsiu/source.sh "$UPSTREAM" && go test -count=1 ./fs/chunkedreader/ ./vfs/vfscache/...
 
-FROM source AS build
+# one step that leaves only the program: rclone's source, modules and build cache are 2.7 GB, and would stay on a friend's disk
+FROM go AS build
+ARG UPSTREAM
 ARG VERSION
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -X github.com/rclone/rclone/fs.Version=v${VERSION}" -o /rclone .
+RUN sh /tmp/evsiu/source.sh "$UPSTREAM" \
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -X github.com/rclone/rclone/fs.Version=v${VERSION}" -o /rclone . \
+ && go clean -cache -modcache && rm -rf /src/* /src/.git
 
 FROM rclone/rclone:1.76.1
 COPY --from=build /rclone /usr/local/bin/rclone
