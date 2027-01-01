@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AliasOptions, Plugin } from 'vite';
-import { build as esbuild } from 'esbuild';
+import { build as esbuild, transform as esbuildTransform } from 'esbuild';
+import { createHash } from 'node:crypto';
 import compat from './postcss-compat.mjs';
 import { buildInfo } from '../scripts/buildinfo.mjs';
 
@@ -111,11 +112,19 @@ export function slimCollections(): Plugin {
 export function preloadHints(): Plugin {
   const FONTS = [/jost-latin-300-normal-[\w-]+\.woff2$/, /jost-latin-500-normal-[\w-]+\.woff2$/, /ibm-plex-sans-latin-400-normal-[\w-]+\.woff2$/];
   let base = '/';
+  // the launch hints under a name of their own (31 Dec 2026): under their plain name they were asked for anew at every start, and what they ask for
+  // waited for that answer (90 ms on a phone away from home)
+  let hints = 'boot-hints.js';
   return {
     name: 'evsiu-preload-hints',
     apply: 'build',
     configResolved(c) {
       base = c.base;
+    },
+    async buildStart() {
+      const { code } = await esbuildTransform(readFileSync(join(root, 'public/boot-hints.js'), 'utf8'), { minify: true, target: 'es2015' });
+      hints = `assets/boot-hints-${createHash('sha256').update(code).digest('base64url').slice(0, 8)}.js`;
+      this.emitFile({ type: 'asset', fileName: hints, source: code });
     },
     transformIndexHtml: {
       order: 'post',
@@ -126,10 +135,13 @@ export function preloadHints(): Plugin {
           const f = files.find((x) => re.test(x));
           if (f) tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', href: base + f, crossorigin: '' }, injectTo: 'head' as const });
         }
-        // the Home hero picture of the last visit, asked for before the bundle parses (public/boot-hints.js)
-        tags.push({ tag: 'script', attrs: { src: base + 'boot-hints.js', async: true }, injectTo: 'head' as const });
-        // the start-screen watchdog (public/boot-watch.js): reloads a start that never draws; base-absolute so deep links (/brand/x) find it
-        tags.push({ tag: 'script', attrs: { src: base + 'boot-watch.js' }, injectTo: 'body' as const });
+        // the Home hero picture of the last visit, asked for before the bundle parses (public/boot-hints.js). First in the page and high: an async
+        // script is otherwise the last thing a browser asks for
+        tags.push({ tag: 'script', attrs: { src: base + hints, async: true, fetchpriority: 'high' }, injectTo: 'head-prepend' as const });
+        // the start-screen watchdog (public/boot-watch.js): reloads a start that never draws; base-absolute so deep links (/brand/x) find it.
+        // Async (31 Dec 2026): the app's own code runs once the page is parsed, and a plain script at its end made it wait for one more answer
+        // from the server, at every start. Asked for before the app's code, so it is there to see that fail
+        tags.push({ tag: 'script', attrs: { src: base + 'boot-watch.js', async: true, fetchpriority: 'high' }, injectTo: 'head-prepend' as const });
         return tags;
       },
     },

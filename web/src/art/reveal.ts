@@ -58,7 +58,11 @@ export function noteDecoded(url: string | undefined): void {
   decoded.add(url);
   if (decoded.size > 300) decoded.delete(decoded.values().next().value as string);
 }
-export const isDecoded = (url: string | undefined): boolean => !!url && decoded.has(url);
+/** the banner's picture and logo as public/boot-hints.js asked for them, before the app's code was here: `ok` once decoded. main.tsx lets go of them
+ *  when the start is over */
+type LaunchArt = { url: string; im: HTMLImageElement; ok?: boolean };
+export const atLaunch = (url: string | undefined): LaunchArt | undefined => (globalThis as { __evsiuArt?: LaunchArt[] }).__evsiuArt?.find((a) => a.url === url);
+export const isDecoded = (url: string | undefined): boolean => !!url && (decoded.has(url) || !!atLaunch(url)?.ok);
 
 /** keep a few warmed pictures referenced so their decoded bitmaps stay in the memory cache until the page that needs them mounts */
 const kept: { url: string; ready: Promise<void> }[] = [];

@@ -96,7 +96,7 @@ export function clearPersistedPages(): void {
     const ls = globalThis.localStorage;
     if (!ls) return;
     const drop: string[] = [];
-    for (let i = 0; i < ls.length; i++) if (/^evsiu\.cinema\.(pg\.|hero\.)/.test(ls.key(i) ?? '')) drop.push(ls.key(i)!);
+    for (let i = 0; i < ls.length; i++) if (/^evsiu\.cinema\.(pg\.|hero(logo)?\.)/.test(ls.key(i) ?? '')) drop.push(ls.key(i)!);
     drop.forEach((k) => ls.removeItem(k));
   } catch {
     /* ignore */

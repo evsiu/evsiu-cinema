@@ -28,6 +28,7 @@ import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
 import { fetchPicture, logoWidth, warmPicture } from '../art/reveal';
+import { afterLead, leading } from '../art/lead';
 import { useArtShade } from './useArtShade';
 import { unattended } from '../app/motionRest';
 import { bakedGlass } from '../app/glass';
@@ -258,15 +259,17 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
   useEffect(() => {
     if (n < 2) return;
-    const tm = setTimeout(() => {
+    let on = true;
+    const tm = setTimeout(() => afterLead(() => {
+      if (!on) return;
       const nx = items[(i + 1) % n];
       const cur = art.current?.querySelector<HTMLImageElement>('.hero-img.in');
       const bd = artRaw(heroArt(nx, pp));
       if (bd && cur && bd.includes('/api/img?')) warmPicture(sizedUrl(bd, measureWidth(cur)));
       const lg = artRaw(nx?.logo);
       if (lg && lg.includes('/api/img?')) warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560)));
-    }, 3000);
-    return () => clearTimeout(tm);
+    }), 3000);
+    return () => ((on = false), clearTimeout(tm));
   }, [i, n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // visibility + parallax: the backdrop moves at half the scroll speed (one transform write per frame)
@@ -340,8 +343,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (document.hidden || unattended()) return void waitForAttention(() => schedule(HERO_RETURN_MS, byPointer));
     // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs; off screen: only once it is back
     if (onScreen.current) prefetchPreview(source, tRef.current, true);
-    previewTimer.current = setTimeout(() => {
+    const run = () => {
       previewTimer.current = undefined;
+      // the picture under it is still coming in: a trailer now would take half the line from it (a phone away from home, 31 Dec 2026)
+      if (leading()) return void (previewTimer.current = setTimeout(run, 300));
       // the remote is moving right now: a trailer's first frames (player, decoder, a full-screen layer) would land in the middle of the move
       const quiet = performance.now() - movedAt;
       if (quiet < KEYS_QUIET_MS) return void schedule(KEYS_QUIET_MS - quiet + 50, byPointer);
@@ -358,7 +363,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       setUnder(at === 'under' && document.documentElement.classList.contains('kbd'));
       setPvFor(cur.id);
       setPreview(true);
-    }, ms);
+    };
+    previewTimer.current = setTimeout(run, ms);
   };
   // focus on the top bar / search capsule is still "looking at the hero": the preview keeps playing there; only the rows hold it back
   const onBar = (el: Element | null) => !!el?.closest?.('[data-testid="tabbar"], .hero-top');

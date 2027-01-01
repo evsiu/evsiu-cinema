@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { App, prefetchChunks } from './App';
 import { warmTypeahead } from './data/typeahead';
 import { linkSampler } from './data/link';
+import { afterLead } from './art/lead';
 import { AppProvider, createSource } from './app/context';
 import { Reconnecting } from './app/Reconnecting';
 import type { BootWaiting } from './app/boot';
@@ -123,10 +124,12 @@ function start(source: CinemaSource) {
   linkSampler.start();
   // after the home page settles: prefetch the code-split chunks and build the typeahead index
   const idle = (fn: () => void) => ((window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 0)))(fn, { timeout: 4000 });
-  setTimeout(() => idle(() => {
+  setTimeout(() => afterLead(() => idle(() => {
     prefetchChunks();
     idle(() => void warmTypeahead(source));
-  }), 2500);
+  })), 2500);
+  // the banner's pictures from public/boot-hints.js: the page has its own by now
+  setTimeout(() => delete (window as { __evsiuArt?: unknown }).__evsiuArt, 15_000);
 }
 
 // while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to evsiu…" instead of demo data
