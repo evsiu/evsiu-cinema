@@ -18,7 +18,7 @@ test('index.html: fonts preloaded, launch hint script async, Player not modulepr
   const res = await request.get('/');
   const html = await res.text();
   expect(html).toMatch(/rel="preload" as="font"[^>]*jost-latin-300/);
-  expect(html).toMatch(/<script src="\/boot-hints\.js" async><\/script>/);
+  expect(html).toMatch(/<script src="\/assets\/boot-hints-[\w-]+\.js" async fetchpriority="high"><\/script>/);
   expect(html).not.toMatch(/modulepreload[^>]*Player-/);
   const entry = html.match(/<script type="module" crossorigin src="([^"]+)"/)![1]!;
   const js = await raw(baseURL!, entry, 'br');

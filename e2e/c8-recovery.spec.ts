@@ -114,3 +114,40 @@ test('resume far into a film: a slow first frame is not "no picture" (no restart
   // a picture that really never comes is still caught, 6 s of this session's clock after the jump
   await expect.poll(async () => (await log(page)).filter((x) => x.startsWith('resession')), { timeout: 15_000 }).toEqual(['resession:unsupported']);
 });
+
+/** every stream runs for two seconds and then stands still, saying it waits for data (Harry Potter on an LG, 29 Dec 2026) */
+async function standsStill(page: Page) {
+  await page.addInitScript(() => {
+    (window as unknown as W).__mostLoaders = 0;
+    setInterval(() => {
+      const n = document.querySelectorAll('.player-page .meta-loader').length;
+      (window as unknown as W).__mostLoaders = Math.max((window as unknown as W).__mostLoaders as number, n);
+    }, 100);
+    const done = new WeakSet<EventTarget>();
+    document.addEventListener('playing', (e) => {
+      const v = e.target as HTMLVideoElement;
+      if (v.dataset.testid !== 'video' || done.has(v)) return;
+      done.add(v);
+      setTimeout(() => {
+        v.playbackRate = 0;
+        v.dispatchEvent(new Event('waiting'));
+      }, 2000);
+    }, true);
+  });
+}
+
+for (const layout of ['', '&layout=tv']) {
+  test(`a film that stands still in every session: one loader, and it ends${layout ? ' (TV)' : ''}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await standsStill(page);
+    await signIn(page, { stallMs: 10_000, healthyMs: 8000, maxResessions: 2 });
+    await page.goto(`/play/m-glasshouse?restart=1${layout}`);
+    await expect(page.getByTestId('reconnecting')).toBeVisible({ timeout: 40_000 });
+    if (layout) await page.screenshot({ path: 'test-results/one-loader-tv.png' });
+    // the ten-odd seconds of each try never count as good playback, so the tries run out
+    await expect.poll(async () => (await log(page)).filter((x) => x.startsWith('give-up')).length, { timeout: 80_000 }).toBe(1);
+    expect((await log(page)).filter((x) => x.startsWith('new-session'))).toHaveLength(2);
+    await expect(page.getByTestId('player')).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as W).__mostLoaders)).toBe(1);
+  });
+}

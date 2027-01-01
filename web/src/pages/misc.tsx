@@ -4,7 +4,7 @@ import '../styles/sports-studio-events.css';
 import '../styles/look-glass-sports.css';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useApp, useData } from '../app/context';
+import { useApp, useData, useVersion } from '../app/context';
 import { PhoneListSeg } from '../components/PhoneListSeg';
 import { RowView, TitleGrid } from '../components/cards';
 import { Icon } from '../components/Icon';
@@ -97,7 +97,8 @@ export function SportsPage() {
 }
 
 function SportsPageV1() {
-  const { source, version, settings, setSettings } = useApp();
+  const { source, settings, setSettings } = useApp();
+  const version = useVersion();
   const nav = useNavigate();
   const { data, error, reload } = useData(() => source.getSports(), [], pageKeys.sports());
   const guide = useData(() => source.getLiveGuide({ hours: 36, sports: true }), [version], 'live:guide:sports', NO_CHANNELS);

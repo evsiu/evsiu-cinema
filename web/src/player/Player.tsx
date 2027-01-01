@@ -21,10 +21,11 @@ import { audioWarmUrls } from '../../../shared/audio-warm';
 import { enableNativeAudio, hlsJsAudioOrdinal, nativeAudioOrdinal, nativeHlsAudioOrdinal, type NativeAudioTrack } from './nativeAudio';
 import { readVolume } from './watchControls';
 import type Hls from 'hls.js';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { canFloat, usePlayRoute } from './PlayDock';
 import { isPlayable } from '../../../shared/availability';
+import { isUnreleased } from '../../../shared/release-gate';
 import { audioEffectsAvailable, QUALITY_STEPS, qualityLabel, stepsForScreen, type StreamingQuality } from '../../../shared/quality/caps';
 
 import { activeSegment, formatClock, progressReportDue, trickplayTile } from '../../../shared/resume';
@@ -36,6 +37,8 @@ import { guardTextTracks } from './trackGuard';
 import { useApp } from '../app/context';
 import { Icon } from '../components/Icon';
 import { Art, GlassLoader, Modal } from '../components/ui';
+import { artRaw, shownArt } from '../components/art';
+import type { ImageRef } from '../../../shared/types';
 import '../styles/player-stage.css';
 import { getTitleCached, invalidateTitles } from '../data/prefetch';
 import { classifyKey, decideKey } from './playerKeys';
@@ -65,7 +68,7 @@ import { diagnoseStream } from './diagnose';
 import { liveAdsActive, liveNativeBlock } from '../native/liveGate';
 import { hasNativeAds, hasNativeLive, hasNativePlayer, hasNativeVodAds, leaveLinkedVisit } from '../native/bridge';
 import { dropNativePlay, handOffToNative, leavePlay, vodAdsActive, type NativeHandoffOpts } from '../native/handoff';
-import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
+import { backoffMs, clockRan, DEFAULT_RECOVERY, faultFromMediaError, faultFromStatus, healthyFrom, loadedAhead, RecoveryPolicy, shouldSeekAgain, shouldUnstick, type RecoveryAction, type RecoveryOptions } from '../../../shared/player-recovery';
 import { AvPlayElement, avplayAvailable, preferAvPlay, setPreferAvPlay } from './avplay';
 import { castAvailable, castSession } from './cast';
 import { initTizenVoice, setVoicePlayer } from '../native/voice';
@@ -546,8 +549,11 @@ export default function PlayerPage() {
         let t = await read(getTitleCached(source, kind, id!));
         if (!readyIn(t).ready) t = await read(source.getTitle(kind, id!));
         if (!alive) return;
-        setTitle(t);
         const { ep, ready } = readyIn(t);
+        // Play on the show itself (evsiu Home, a link, a banner loaded earlier) and its next episode is not out yet: the show page says the
+        // day and has every episode that is out. Never a waiting screen, never an old episode
+        if (!episodeId && isUnreleased(ep)) return void rnav(`/title/show/${encodeURIComponent(t.id)}`, { replace: true });
+        setTitle(t);
         if (ready) return begin();
         // not on the NAS yet: Play goes straight to the Preparing screen (load / offload — nothing is asked, nothing is "downloaded")
         setPhase('preparing');
@@ -667,7 +673,6 @@ export default function PlayerPage() {
   // cluster, decoder init) behind the scenes; the same element then just starts playing (not under the native shell:
   // its own player opens the stream)
   const loaderPal = usePlayerLoaderPalette(title, null);
-  const reconnectPal = usePlayerLoaderPalette(title, carryStill.current?.behind ?? null);
   /** a party that will show its panel: the page's own loaders sit where the picture will be, so Loading and Starting stay one bubble in one place */
   const partyAhead = !dock && !isTvClient() && (qs.get('wp') === '1' || (partyHub.current.status !== 'off' && !partyHub.current.remote));
   const prebufferEarly = fastLoad() && !hasNativePlayer() && session?.protocol === 'direct';
@@ -691,7 +696,7 @@ export default function PlayerPage() {
 
   return (
     <div className="player-page" data-testid="player" data-phase={phase} data-party-ahead={partyAhead ? '' : undefined} style={partyAhead ? ({ '--party-w': `${savedPanelW()}px` } as CSSProperties) : undefined}>
-      {phase === 'loading' && title?.backdrop && <Art image={title.backdrop} className="player-loading-bg" w={1280} />}
+      {phase === 'loading' && title?.backdrop && <LoadingBackdrop image={title.backdrop} />}
       {phase === 'loading' && (
         <div className="player-center">
           <LoaderStage label="Loading" palette={loaderPal} />
@@ -810,6 +815,7 @@ export default function PlayerPage() {
             onFault={(pos, reason, giveUp, played, repack) => void resession(pos, reason, giveUp, played, false, repack)}
             onReconnecting={(reason) => (recoveryLog({ step: 'reconnecting', reason, pos: -1 }), setReconnecting(reason))}
             onRecovered={() => setReconnecting(null)}
+            reconnecting={phase === 'playing' || phase === 'resume' ? reconnecting : null}
             resumePrompt={
               phase === 'resume'
                 ? {
@@ -824,9 +830,6 @@ export default function PlayerPage() {
             }
           />
         </div>
-      )}
-      {reconnecting && (phase === 'playing' || phase === 'resume') && (
-        <div className="vp-loading" data-testid="reconnecting" title={reconnecting}><LoaderStage label="Loading" palette={reconnectPal} /></div>
       )}
     </div>
   );
@@ -851,6 +854,19 @@ interface Still {
   url: string;
   behind: Behind;
 }
+/** how long a film that has played may stand still before the loader shows over its picture */
+const DRY_LOADER_MS = 700;
+
+/** The dimmed picture behind the loader. The copy the title page already showed is used as it is: measured anew, a phone on its side asked for
+ *  one ten times as large (650 KB) while the film itself waited for the line, and again at every stop (30 Dec 2026). */
+function LoadingBackdrop({ image }: { image: ImageRef }): ReactNode {
+  const [have] = useState(() => {
+    const url = shownArt.get(artRaw(image) ?? '');
+    return Number(/[?&]w=(\d+)/.exec(url ?? '')?.[1]) >= 960 ? url : undefined;
+  });
+  return have ? <img className="art player-loading-bg" src={have} alt="" decoding="async" draggable={false} /> : <Art image={image} className="player-loading-bg" w={1280} />;
+}
+
 /** the paused frame's dim (.vp-freeze::after veil) times the loader's own soft shadow (.meta-loader::before) where it is lightest
  *  under the bubbles (0.3 black at its middle ring; 0.55 at the centre): the contrast check takes the weaker of the two */
 const FREEZE_DIM = (1 - 0.28) * (1 - 0.3);
@@ -977,6 +993,8 @@ interface VPProps {
   onFault: (pos: number, reason: string, giveUp?: boolean, played?: boolean, /** the file itself would not play here: repackage it */ repack?: boolean) => void;
   onReconnecting: (reason: string) => void;
   onRecovered: () => void;
+  /** a recovery is under way (why): the player's one loader is up, whatever its picture does */
+  reconnecting: string | null;
   /** the last picture of the session this one replaces (a recovery restart): shown dimmed under the loader until this one plays */
   initialStill?: Still | null;
   /** this play's page (/play/<title>?episode=…): what a watch-party link opens */
@@ -987,7 +1005,7 @@ interface VPProps {
   hostParty?: boolean;
 }
 
-function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, initialStill, playPath, partyId, hostParty, startPaused }: VPProps) {
+function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSession, resumePrompt, policy, onFault, onReconnecting, onRecovered, reconnecting, initialStill, playPath, partyId, hostParty, startPaused }: VPProps) {
   const { source, settings, setSettings, toast, profile } = useApp();
   const profileName = () => profile?.name ?? 'Guest';
   const dockCtx = usePlayRoute();
@@ -1067,6 +1085,8 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   };
   // the loading orbs stay up until a picture is actually moving (not just until the session exists), and return on a stall
   const [shown, setShown] = useState(false);
+  /** the film ran dry after it had played: its last picture is still on the element, so the loader goes over that, not over the backdrop */
+  const [dry, setDry] = useState(false);
   const [controls, setControls] = useState(true);
   // Back put the bar away while paused: the paused picture stays clean until a key, a tap or play brings the bar back
   const [pauseQuiet, setPauseQuiet] = useState(false);
@@ -1404,8 +1424,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     // tell the server (best effort): it tells file faults from slow / network ones; only the former can demote a source
     const lf = policy.lastFault;
     if (lf && a.step !== 'ignore') void source.reportFault?.(session, { kind: lf.kind, status: lf.status, detail: a.reason.slice(0, 160) }, pos)?.catch(() => undefined);
-    // a TV's own player opens the film's file: it refused it, or never got it going (a line that stalls later is not the file's fault)
-    const fileRefused = !!caps.tvEngine && session.protocol === 'direct' && a.step === 'resession' && (lf?.kind === 'unsupported' || lf?.kind === 'decode' || (lf?.kind === 'stall' && !ran.current));
+    // a TV's own player opens the film's file: it refused it, or never got it going (a line that stalls once later on is not the file's fault; one that
+    // stalls again before it has played well is asked for repackaged)
+    const fileRefused = !!caps.tvEngine && session.protocol === 'direct' && a.step === 'resession' && (lf?.kind === 'unsupported' || lf?.kind === 'decode' || (lf?.kind === 'stall' && (!ran.current || policy.stallsAgain)));
     if (fileRefused && !ran.current) noteFileDirect(false);
     switch (a.step) {
       case 'ignore':
@@ -1548,29 +1569,62 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     const v = video.current;
     if (!v || useAvPlay) return;
     let t0 = -1;
-    const frame = () => setShown(true);
+    let played = false;
+    /** where the clock stood when the loader came over a film that ran dry: it goes once the clock has left that spot (-1 = not dry) */
+    let dryAt = -1;
+    const stillDry = () => dryAt >= 0 && !v.paused && Math.abs(v.currentTime - dryAt) < 0.05;
+    let dryTimer: ReturnType<typeof setTimeout> | undefined;
+    const frame = () => {
+      if (stillDry()) return;
+      played = true;
+      dryAt = -1;
+      setShown(true);
+      setDry(false);
+    };
     const onPlaying = () => {
+      clearTimeout(dryTimer);
+      dryTimer = undefined;
+      dryAt = -1;
       const rv = v as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
       if (rv.requestVideoFrameCallback) rv.requestVideoFrameCallback(frame);
-      else setShown(true);
+      else frame();
     };
     const onTime = () => {
       if (t0 < 0) t0 = v.currentTime;
-      if (!v.paused && v.currentTime > t0 + 0.05 && (v.readyState >= 3 || v.currentTime > t0 + 0.4)) setShown(true); // the clock moving IS the picture moving: a readyState stuck at 2 must not keep the wheel up
+      if (!v.paused && v.currentTime > t0 + 0.05 && (v.readyState >= 3 || v.currentTime > t0 + 0.4)) frame(); // the clock moving IS the picture moving: a readyState stuck at 2 must not keep the wheel up
     };
-    const onWait = () => { if (!v.paused && !v.seeking) setShown(false); };
+    // a film that has played keeps its last picture while it waits, and the loader comes only when the wait lasts: a gap of a moment (a slow
+    // line, the phone being turned) used to put the backdrop and the bubbles up each time (30 Dec 2026, an iPhone away from home)
+    const onWait = () => {
+      if (v.paused || v.seeking) return;
+      if (!played) return setShown(false);
+      if (dryTimer) return;
+      const at = v.currentTime;
+      dryTimer = setTimeout(() => {
+        dryTimer = undefined;
+        // (the clock may still run out the last sound after the picture has stopped)
+        if (v.paused || v.seeking || Math.abs(v.currentTime - at) > DRY_LOADER_MS / 2000 || v.readyState >= 3) return;
+        dryAt = v.currentTime;
+        setDry(v.readyState >= 2);
+        setShown(false);
+      }, DRY_LOADER_MS);
+    };
+    const onEmptied = () => setDry(false); // (a rebuilt buffer: the element holds no picture any more)
     v.addEventListener('playing', onPlaying);
     v.addEventListener('timeupdate', onTime);
     v.addEventListener('waiting', onWait);
+    v.addEventListener('emptied', onEmptied);
     // the wheel never outlives the picture: a pause during a stall, a seek that landed while paused, or an autoplay that was
     // refused leaves no 'playing' event to clear it — whenever the element holds a frame it can show, the wheel goes
     const clear = setInterval(() => {
       if (v.seeking) return;
       if (v.readyState < 2 && !(!v.paused && t0 >= 0 && v.currentTime > t0 + 0.4)) return;
-      if (v.paused ? true : (v.readyState >= 3 && v.currentTime > t0) || v.currentTime > t0 + 0.4) setShown(true);
+      if (v.paused ? true : (v.readyState >= 3 && v.currentTime > t0) || v.currentTime > t0 + 0.4) frame();
     }, 500);
     return () => {
       clearInterval(clear);
+      clearTimeout(dryTimer);
+      v.removeEventListener('emptied', onEmptied);
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('waiting', onWait);
@@ -1651,6 +1705,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
   const silentSamples = useRef(0);
   const silentSampleT = useRef(0);
   const healthySince = useRef<number | null>(null);
+  const stillSince = useRef(Date.now());
+  /** where the clock stood at the last 'playing' that gave the watchdog its full wait again */
+  const playingAt = useRef(-1);
   /** where this session's clock stood when it first had data: the no-picture check counts its 6 s from here */
   const picClockFrom = useRef<number | null>(null);
   const picClockLast = useRef<number | null>(null);
@@ -1747,7 +1804,12 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
           onFault(v.currentTime, 'silent audio', false, true);
         }
       }
-      if (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs) {
+      // good playback is a clock that runs. Counted from 'playing' alone, a film that stood still after ten seconds was "healthy" before the
+      // stall check looked: every count began again and the loader stayed up for ever (LG, 29 Dec 2026)
+      if (step) stillSince.current = now;
+      healthySince.current = healthyFrom(healthySince.current, step, now - stillSince.current, now);
+      const ranWell = policy.ran(step);
+      if (ranWell || (healthySince.current !== null && now - healthySince.current > policy.opts.healthyMs)) {
         healthySince.current = null;
         policy.healthy();
         if (caps.tvEngine && session.protocol === 'direct') noteFileDirect(true);
@@ -2165,6 +2227,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
     };
   }, [report, session]);
 
+  /** Back out of the player. The place is saved; the stop goes out when this player closes (above), not here: on a phone the film goes on in
+   *  the corner, and a stop ended its converter, so it paused and loaded again a moment after leaving (30 Dec 2026) */
+  const leave = () => {
+    if (started.current) report('progress');
+    onExit();
+  };
+
   const menuOpen = useRef(false);
   menuOpen.current = !!panel || more || strip;
   const showControls = useCallback(() => {
@@ -2317,8 +2386,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       if (!playing) setPauseQuiet(true);
       return;
     }
-    report('stop');
-    onExit();
+    leave();
   }, !mini);
 
   const segment: MediaSegment | undefined = activeSegment(session.segments, t);
@@ -3403,8 +3471,9 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
       setPlaying(true); // the icon follows the element, whatever started it (autoplay, a session swap, the OS)
       if (adHold.current) { pauseNow(); return; } // a pre-roll / break is up: the picture waits for it
       begin();
-      progressAt.current = Date.now();
-      healthySince.current ??= Date.now();
+      // (an engine may say 'playing' over and over while its clock stands: only the first one at a spot counts)
+      if (video.current?.currentTime !== playingAt.current) progressAt.current = Date.now();
+      playingAt.current = video.current?.currentTime ?? -1;
       reconnectFrom.current = null;
       onRecovered();
     },
@@ -3491,12 +3560,13 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
         </div>
       )}
       {/* the same dimmed backdrop as the Loading phase, under the bar (like the paused frame), so Loading -> Starting is one screen */}
-      {!freeze && !shown && !useAvPlay && !adBreak && title?.backdrop && (
-        <div className="vp-stage-bg" aria-hidden="true"><Art image={title.backdrop} className="player-loading-bg" w={1280} /></div>
+      {!freeze && !shown && !dry && !useAvPlay && !adBreak && title?.backdrop && (
+        <div className="vp-stage-bg" aria-hidden="true"><LoadingBackdrop image={title.backdrop} /></div>
       )}
-      {((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak && (
-        <div className={`vp-loading${freeze ? ' over-frame' : ''}`} aria-hidden="true" data-testid="vp-loading">
-          <LoaderStage label="Starting" palette={loaderPalette} />
+      {/* one loader for starting, stalling and recovering: a second one for the recovery stood under this one on a TV (29 Dec 2026) */}
+      {(reconnecting || (((freeze && !freezeOut) || !shown) && !useAvPlay && !resumePrompt && !holdPaused && !adBreak)) && (
+        <div className={`vp-loading${freeze || dry ? ' over-frame' : ''}${dry && !freeze ? ' dry' : ''}`} aria-hidden="true" data-testid={reconnecting ? 'reconnecting' : 'vp-loading'} title={reconnecting ?? undefined}>
+          <LoaderStage label={reconnecting ? 'Loading' : 'Starting'} palette={loaderPalette} />
         </div>
       )}
       <div className="vp-top">
@@ -3505,7 +3575,7 @@ function VideoPlayer({ adMem, session, title, paused: holdPaused, onExit, onSess
             Sound on
           </button>
         )}
-        <button className="vp-back glass glass-dark" onClick={() => (report('stop'), onExit())} aria-label="Back">
+        <button className="vp-back glass glass-dark" onClick={leave} aria-label="Back">
           <Icon name="back" size={22} />
         </button>
         <div className="vp-titles">

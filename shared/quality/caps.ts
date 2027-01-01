@@ -156,14 +156,17 @@ export const isWebOsUa = (ua: string | undefined): boolean => /\b(Web0S|webOS)\b
  *   would otherwise turn every Dolby track into AAC on a TV that plays Dolby natively;
  * - 4K follows the decoder: LG's MediaCapabilities often answers `smooth: false` for 4K (its web engine reports a 1920-px screen),
  *   so a supported 4K HEVC/AV1/VP9 decode is enough (a Full HD LG set says unsupported and stays at 1080p);
+ * - an LG that decodes HEVC decodes Main 10 too (every model in the AV format spec). An OLED C6 said yes to 4K HEVC Main and no to Main 10, and was
+ *   taken for a 1080p SDR set: the server converted every 4K HDR film for it (Harry Potter, 29 Dec 2026);
  * - HDR10 / HLG on any UHD model that decodes HEVC Main 10 (the TV switches into HDR itself from the stream's metadata);
  * - a film's file (MKV) plays as it is in the TV's own player (LG AV format spec; Jellyfin's own LG app relies on it). Repackaged, a 4K film has to fit the web engine's 50 MB, about ten seconds of it;
  * - Dolby Vision is not available to web apps: DV 8.x plays its HDR10 base layer, DV 5 (no base layer) must be converted.
  * DTS / TrueHD are never passed by webOS web apps.
  */
-export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: boolean; eac3?: boolean; ac3?: boolean }): MediaCaps {
-  const uhd = p.supported4k;
-  const hdrOk = uhd && p.hevcMain10;
+export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: boolean; hevc4k?: boolean; eac3?: boolean; ac3?: boolean }): MediaCaps {
+  const uhd = p.supported4k || !!p.hevc4k;
+  const hevcMain10 = p.hevcMain10 || c.video.hevc;
+  const hdrOk = uhd && hevcMain10;
   // the engine saying yes to ec-3 / ac-3 is enough here (the TV, not a desktop GPU, decodes it); a TV that says no keeps AAC
   const ac3 = c.audio.ac3 || !!p.ac3;
   const eac3 = c.audio.eac3 || !!p.eac3;
@@ -172,7 +175,7 @@ export function webOsCaps(c: MediaCaps, p: { supported4k: boolean; hevcMain10: b
     tvEngine: true,
     // every webOS TV decodes H.264 up to level 5.1 (LG AV format spec); a Full HD set that says no to 5.1 re-encoded 1080p files that
     // only carry a high level flag, which many do
-    video: { ...c.video, maxWidth: Math.max(c.video.maxWidth, uhd ? WIDTH_4K : 1920), h264Level: Math.max(c.video.h264Level, 51) },
+    video: { ...c.video, maxWidth: Math.max(c.video.maxWidth, uhd ? WIDTH_4K : 1920), h264Level: Math.max(c.video.h264Level, 51), hevcMain10, hevcLevel: Math.max(c.video.hevcLevel, 153) },
     hdr: { ...c.hdr, hdr10: c.hdr.hdr10 || hdrOk, hlg: c.hdr.hlg || hdrOk, dv: false, hdr10plus: false, dvRequiresFallback: true },
     audio: { ...c.audio, ac3, eac3, eac3Atmos: eac3, maxChannels: 6, truehd: false, dts: false, dtsHd: false },
     // Dolby goes to the soundbar untouched: no Web Audio effects on it (audioEffectsAvailable)

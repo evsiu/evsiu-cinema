@@ -10,15 +10,20 @@
 //
 // Cost: one class on the page element (no styles on html/body, no per-image animations added); a page whose art is warm is never held.
 
+import { fastMode } from '../app/fast';
 import { loadApart } from './apart';
-import { fadeWaiting, setRevealWaiter } from '../nav/pageFade';
+import { fadeHoldMs, fadeWaiting, setRevealWaiter } from '../nav/pageFade';
 
 /** the longest a page waits for its pictures before it shows anyway (first paint is never pushed past this) */
 export const HOLD_MS = 380;
 /** the Fire TV app (html.native-tv): pictures take longer to arrive and decode on a stick, and a page with no entry fade shows every late
  *  piece as a pop, so it waits a little longer for them (12 Dec 2026: the Home logo landed ~200-400 ms after the 380 ms budget) */
 export const HOLD_TV_MS = 650;
-const holdMs = (): number => (typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
+/** wider than this, a title's picture takes a slow line 0.5-2.5 s: no page holds for it there (components/art.tsx) */
+export const HEAVY_W = 1280;
+/** Fast mode: only as long as a picture that is already here takes to decode, so it comes with its page. Nothing waits for the network */
+export const HOLD_FAST_MS = 80;
+const holdMs = (): number => (fastMode() ? HOLD_FAST_MS : typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
 
 type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -58,7 +63,11 @@ export function noteDecoded(url: string | undefined): void {
   decoded.add(url);
   if (decoded.size > 300) decoded.delete(decoded.values().next().value as string);
 }
-export const isDecoded = (url: string | undefined): boolean => !!url && decoded.has(url);
+/** the banner's picture and logo as public/boot-hints.js asked for them, before the app's code was here: `ok` once decoded. main.tsx lets go of them
+ *  when the start is over */
+type LaunchArt = { url: string; im: HTMLImageElement; ok?: boolean };
+export const atLaunch = (url: string | undefined): LaunchArt | undefined => (globalThis as { __evsiuArt?: LaunchArt[] }).__evsiuArt?.find((a) => a.url === url);
+export const isDecoded = (url: string | undefined): boolean => !!url && (decoded.has(url) || !!atLaunch(url)?.ok);
 
 /** keep a few warmed pictures referenced so their decoded bitmaps stay in the memory cache until the page that needs them mounts */
 const kept: { url: string; ready: Promise<void> }[] = [];
@@ -209,7 +218,7 @@ function flush(): void {
       }
       // a page coming in by the cross-fade (nav/pageFade.ts) keeps the old screen up meanwhile: the fade's own budget, not the
       // longer Fire TV hold (that one is for a page that would otherwise show as a blank screen)
-      const left = deadline ? deadline - now() : fadeWaiting() ? HOLD_MS : holdMs();
+      const left = deadline ? deadline - now() : fadeWaiting() ? fadeHoldMs() : holdMs();
       if (!deadline) deadline = now() + left;
       if (left < 40) {
         shownSinceNav = true;
@@ -286,25 +295,36 @@ export function isHeld(el: Element | null): boolean {
 /** measured logo widths, so a logo can be warmed at exactly the size its page will ask for */
 /** the width a title page on this screen asked its big picture at (an upright phone's is cropped, so it can't be worked out beforehand) */
 const TBW = 'evsiu.cinema.tbw';
-const screenKey = () => `${window.innerWidth}x${window.innerHeight}`;
-let titleArt: { key: string; w: number } | undefined;
+const screenKey = () => `${window.innerWidth}x${window.innerHeight}${fastMode() ? 'f' : ''}`;
+let titleArt: { key: string; w: number; /** the logo's */ l?: number } | undefined;
 export function noteTitleArtWidth(w: number): void {
-  const key = screenKey();
-  if (titleArt?.key === key && titleArt.w === w) return;
-  titleArt = { key, w };
+  noteTitleWidths({ w });
+}
+/** the same for its logo: the first title opened after a launch fetched it twice, once at a guessed 1600 px (31 Dec 2026) */
+export function noteTitleLogoWidth(l: number): void {
+  logoWidth.title = l;
+  noteTitleWidths({ l });
+}
+function noteTitleWidths(now: { w?: number; l?: number }): void {
+  const was = titleWidths();
+  const next = { w: 0, ...was, ...now, key: screenKey() };
+  if (was && was.w === next.w && was.l === next.l) return;
+  titleArt = next;
   try {
     localStorage.setItem(TBW, JSON.stringify(titleArt));
   } catch {
     /* storage unavailable */
   }
 }
-export function titleArtWidth(): number | undefined {
+function titleWidths(): typeof titleArt {
   try {
     titleArt ??= JSON.parse(localStorage.getItem(TBW) ?? 'null') ?? undefined;
   } catch {
     /* storage unavailable */
   }
-  return titleArt?.key === screenKey() ? titleArt.w : undefined;
+  return titleArt?.key === screenKey() ? titleArt : undefined;
 }
+export const titleArtWidth = (): number | undefined => titleWidths()?.w || undefined;
+export const titleLogoWidth = (): number | undefined => logoWidth.title || titleWidths()?.l;
 
 export const logoWidth: { title: number; hero: number } = { title: 0, hero: 0 };

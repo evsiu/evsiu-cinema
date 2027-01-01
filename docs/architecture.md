@@ -147,12 +147,14 @@ Measured by `npm run bench` (see [BENCHMARKS.md](../BENCHMARKS.md) for before �
   61.2 ms, and desktop at 4× CPU is 50.2 ms: both over budget, so `npm run bench` currently exits non-zero. This
   sandbox's run-to-run noise is 47–65 ms; a real TV needs measuring before deciding whether full effects ship on TVs.
 - **Code splitting:** player (+ hls.js), search, settings and the extras pages are separate chunks, prefetched at idle.
-- **Title pages** are prefetched after 300 ms of focus on a card.
+- **Title pages** are got ready before the press (`web/src/nav/intent.ts`): a title's details and logo once a mouse is about to reach its card, once the ring
+  has stopped on it (sooner than 300 ms; its picture and the film's head at 300 ms), or once a phone's page has been still for 0.6 s (the two or three
+  titles in its middle). Never with Save-Data, in a hidden tab, in a fling or while pictures on screen wait; each kind has an allowance per minute.
 - **Search:** an in-memory prefix index (library + people + recent results, 1-typo tolerance) answers each keystroke in
   the same frame; the full search follows after 150 ms and is cached.
 - **Glass lite:** live `backdrop-filter` blur is replaced by a denser translucent fill on Tizen, low-end devices, or when
   the measured frame time is over 20 ms (Settings → Glass effects).
-- **Player:** direct play first. Jellyfin's HLS is a single rendition, so there is no ABR ladder to tune: hls.js just keeps
+- **Player:** direct play first. Jellyfin's HLS is a single rendition; a converted film gets lower ones beside it (playback.md). hls.js keeps
   a 60 s / 120 MB forward buffer (the long buffering happens on the NAS, above); the BFF asks Jellyfin for 3 s segments.
 - **Typeahead at scale:** `LocalIndex.add` is O(1) per entry; the bench measures a 5,000-title library too.
 

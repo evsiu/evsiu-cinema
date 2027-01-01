@@ -9,12 +9,14 @@ import { followIndex, highlightPlace, type HighlightPlace, PAGE_TOP_PX, HERO_FOC
 import { toggleMyList, useListed } from '../data/myList';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { comingBadge } from '../../../shared/release-gate';
+import { comingBadge, comingEpisode } from '../../../shared/release-gate';
 import { isPlayable } from '../../../shared/availability';
 import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
+import { fastMode } from '../app/fast';
 import { constrainedNetwork } from '../app/netinfo';
 import { noteTitle, registerTopArt } from '../data/pages';
+import { pressPrefetch } from '../data/prefetch';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
 import { playPath, titlePath } from './cards';
@@ -28,6 +30,7 @@ import { VolumeControl } from './Volume';
 import { focalOf } from '../art/fit';
 import { artRaw, measureWidth, sizedUrl } from './art';
 import { fetchPicture, logoWidth, warmPicture } from '../art/reveal';
+import { afterLead, leading } from '../art/lead';
 import { useArtShade } from './useArtShade';
 import { unattended } from '../app/motionRest';
 import { bakedGlass } from '../app/glass';
@@ -162,7 +165,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const [peek, setPeek] = useState<number | null>(null);
   const [slide, setSlide] = useState<'l' | 'r' | null>(null);
   const drag = useRef<{ x: number; y: number; t: number; locked: boolean; dir: number } | null>(null);
-  const draggedAt = useRef(0);
+  const draggedAt = useRef(-1e9); // not 0: that is the page's own start, and a click in its first 350 ms was taken for the end of a swipe
   const setDrag = (px: number) => root.current?.style.setProperty('--hero-drag', `${px}px`);
   const swipeHandlers = {
     onPointerDown: (e: React.PointerEvent) => {
@@ -255,18 +258,21 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const justRotated = () => performance.now() - rotatedAt.current < 900;
 
   // the next slide's picture and logo are fetched and decoded while this one shows, so a rotation brings both in the same frame
-  // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts
+  // (the logo used to pop in after the backdrop). Only once this slide has settled; one backdrop and one logo, kept by art/reveal.ts.
+  // Fast mode's banner stays put: only for a person who has started to go through it
   useEffect(() => {
-    if (n < 2) return;
-    const tm = setTimeout(() => {
+    if (n < 2 || (i === 0 && fastMode())) return;
+    let on = true;
+    const tm = setTimeout(() => afterLead(() => {
+      if (!on) return;
       const nx = items[(i + 1) % n];
       const cur = art.current?.querySelector<HTMLImageElement>('.hero-img.in');
       const bd = artRaw(heroArt(nx, pp));
       if (bd && cur && bd.includes('/api/img?')) warmPicture(sizedUrl(bd, measureWidth(cur)));
       const lg = artRaw(nx?.logo);
       if (lg && lg.includes('/api/img?')) warmPicture(sizedUrl(lg, logoWidth.hero || measureWidth(null, 560)));
-    }, 3000);
-    return () => clearTimeout(tm);
+    }), 3000);
+    return () => ((on = false), clearTimeout(tm));
   }, [i, n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // visibility + parallax: the backdrop moves at half the scroll speed (one transform write per frame)
@@ -300,6 +306,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     // rAF and no style write on the main thread (the JS path below lagged the page by a frame and restyled the hero on every scrolled frame)
     // a 4K TV box (glass-baked): no parallax. A picture that slides against its own page makes the engine redraw the whole 4K banner on every
     // scrolled frame, twice to five times the cost of the scroll itself (22 Dec 2026: the lag moving around Home on the Zidoo)
+    if (fastMode()) return () => io?.disconnect();
     if (bakedGlass() || scrollDrivenParallax()) return () => io?.disconnect();
     // round 6: once the hero is out of view (and its backdrop parked at the last position) scrolling the rows no longer
     // costs a rAF callback + style write per frame (≈ 1.4 per D-pad press in the key-latency trace)
@@ -340,8 +347,10 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
     if (document.hidden || unattended()) return void waitForAttention(() => schedule(HERO_RETURN_MS, byPointer));
     // the decision (server clip ready? NAS trailer?) and the server's pre-buffer while the delay runs; off screen: only once it is back
     if (onScreen.current) prefetchPreview(source, tRef.current, true);
-    previewTimer.current = setTimeout(() => {
+    const run = () => {
       previewTimer.current = undefined;
+      // the picture under it is still coming in: a trailer now would take half the line from it (a phone away from home, 31 Dec 2026)
+      if (leading()) return void (previewTimer.current = setTimeout(run, 300));
       // the remote is moving right now: a trailer's first frames (player, decoder, a full-screen layer) would land in the middle of the move
       const quiet = performance.now() - movedAt;
       if (quiet < KEYS_QUIET_MS) return void schedule(KEYS_QUIET_MS - quiet + 50, byPointer);
@@ -358,7 +367,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
       setUnder(at === 'under' && document.documentElement.classList.contains('kbd'));
       setPvFor(cur.id);
       setPreview(true);
-    }, ms);
+    };
+    previewTimer.current = setTimeout(run, ms);
   };
   // focus on the top bar / search capsule is still "looking at the hero": the preview keeps playing there; only the rows hold it back
   const onBar = (el: Element | null) => !!el?.closest?.('[data-testid="tabbar"], .hero-top');
@@ -453,6 +463,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
   const cta = playCta({ progress: t.user?.progress, played: t.user?.played, runtimeSec: (t.runtimeMin ?? 0) * 60 });
   const gateLabelNow = gateLabel(t);
   const gate = { label: gateLabelNow, props: gateProps(gateLabelNow, toast) };
+  // caught up on this show: the button says when the next episode comes, and opens the show page (Edison, 30 Dec 2026)
+  const waits = gate.label ? '' : comingEpisode(t.nextOut);
   const playLabel = isPlayable(t.availability) ? cta.label : t.availability.state === 'ondemand' ? 'Play' : 'Play when ready';
   const meta = [t.year || null, t.genres.slice(0, 2).join(' · ') || null, t.cert ?? null].filter(Boolean).join(' · ');
   // Up from the hero: with the top bar present the central router picks the nearest row above (rects are measured live
@@ -509,8 +521,8 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
         </div>
         {t.overview && <p className="hero-overview">{t.overview}</p>}
         <div className="hero-actions">
-          <MetalPill><Focusable className="btn btn-capsule" focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && nav(playPath(t))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
-            {gate.label ? comingBadge(t) : (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
+          <MetalPill><Focusable className={`btn btn-capsule${waits ? ' btn-waits' : ''}`} focusKey={`${focusKey}-play`} onEnter={() => !justRotated() && (waits ? (noteTitle(t), nav(titlePath(t))) : nav(playPath(t)))} {...gate.props} onFocused={startPreviewTimer} onArrow={upToTabs} testId="hero-play">
+            {gate.label ? comingBadge(t) : waits || (<><PlayWheel cta={cta} size={26} /> {playLabel}</>)}
           </Focusable></MetalPill>
           <Focusable
             className="btn btn-circle"
@@ -531,7 +543,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           >
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => !justRotated() && (noteTitle(t), nav(titlePath(t)))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
+          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => !justRotated() && (noteTitle(t), nav(titlePath(t)))} onPress={() => pressPrefetch(source, t.kind, t.id, t)} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
             <Icon name="info" size={22} />
           </Focusable>
           {playing && (

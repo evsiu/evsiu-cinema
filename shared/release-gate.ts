@@ -244,6 +244,12 @@ export function comingBadge(x: { unreleased?: UnreleasedInfo } | undefined | nul
   return soonLabel(x!.unreleased!.until, new Date(now)) ?? 'Coming soon';
 }
 
+/** the words of a Play button that waits for an episode: "S2 E3 · Coming Jan 2" ('' once it is out) */
+export function comingEpisode(e: { season: number; number: number; unreleased?: UnreleasedInfo } | undefined | null, now: number = Date.now()): string {
+  const soon = comingBadge(e, now);
+  return soon ? `S${e!.season} E${e!.number} · ${soon}` : '';
+}
+
 /**
  * The gate for something offered to play / get that is not on the NAS: a movie's TMDB date (future = not out), an episode's air
  * date. `onNas` (ready / partial) items are never gated. Radarr's own verdict (arrtruth movieGates) overrides this where known.

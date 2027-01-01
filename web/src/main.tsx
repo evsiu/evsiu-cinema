@@ -14,8 +14,10 @@ import { createRoot } from 'react-dom/client';
 import { App, prefetchChunks } from './App';
 import { warmTypeahead } from './data/typeahead';
 import { linkSampler } from './data/link';
+import { afterLead } from './art/lead';
 import { AppProvider, createSource } from './app/context';
 import { Reconnecting } from './app/Reconnecting';
+import { wakeDrawing } from './app/wake';
 import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
@@ -26,6 +28,7 @@ import { startDiagnostics } from './app/diag';
 import { detectCaps } from './quality/detect';
 import { applyGlassMode } from './app/glass';
 import { registerCssProps } from './app/cssProps';
+import { applyFast } from './app/fast';
 import { applyFx, loadFxPref } from './app/fx';
 import { startMotionRest } from './app/motionRest';
 import { applyLayout, glassOverride } from './app/layout';
@@ -76,6 +79,7 @@ initSpatialNav();
 initHold();
 applyLayout();
 maybeStartFlexGapFallback(); // Chromium < 84 (Zidoo WebView 83): flex gap as margins
+applyFast();
 applyFx(loadFxPref());
 startMotionRest();
 
@@ -102,6 +106,7 @@ function start(source: CinemaSource) {
       </AppProvider>
     </StrictMode>,
   );
+  wakeDrawing();
   // positions the device held (offline, app killed) go to the server now, when the network returns and when the app comes to the front
   const flush = () => { void (source as unknown as { flushPositions?: () => Promise<void> }).flushPositions?.().catch(() => undefined); };
   setTimeout(flush, 2500);
@@ -123,10 +128,12 @@ function start(source: CinemaSource) {
   linkSampler.start();
   // after the home page settles: prefetch the code-split chunks and build the typeahead index
   const idle = (fn: () => void) => ((window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 0)))(fn, { timeout: 4000 });
-  setTimeout(() => idle(() => {
+  setTimeout(() => afterLead(() => idle(() => {
     prefetchChunks();
     idle(() => void warmTypeahead(source));
-  }), 2500);
+  })), 2500);
+  // the banner's pictures from public/boot-hints.js: the page has its own by now
+  setTimeout(() => delete (window as { __evsiuArt?: unknown }).__evsiuArt, 15_000);
 }
 
 // while the BFF doesn't answer (slow start, restart, 5xx): "Reconnecting to evsiu…" instead of demo data
@@ -137,6 +144,7 @@ const onWaiting = (w: BootWaiting) => {
   const root = waitRoot;
   if (offlineShown) return; // the offline screen stays put (it may be playing); it is replaced when the server answers
   root.render(<Reconnecting w={w} />);
+  wakeDrawing();
   // a device with downloads shows them (and plays them) while the server is away
   if (localStorage.getItem('evsiu.sw') === '1')
     void import('./downloads/OfflineApp').then(async (m) => {

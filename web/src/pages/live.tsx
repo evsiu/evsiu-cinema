@@ -13,7 +13,7 @@ import { guideWindow, moveFocus, programBox, programIndexAt, programsBetween, SL
 import { multiviewMax } from '../../../shared/quality/caps';
 import { orderByNumber } from '../../../shared/live/channelOrder';
 import type { LiveChannel, LiveProgram, RecordingsData } from '../../../shared/types';
-import { useApp, useData } from '../app/context';
+import { useApp, useData, useVersion } from '../app/context';
 import { mvPath, mvPicks } from '../app/multiview';
 import { intents, removeIntent, setTeamRecording } from '../app/pendingRec';
 import type { AutoRecStatus, AutoRecTeam } from '../../../shared/sports-autorec';
@@ -85,7 +85,8 @@ export function LiveTabRedirect() {
 }
 
 export function LivePage() {
-  const { source, version, bump } = useApp();
+  const { source, bump } = useApp();
+  const version = useVersion();
   const nav = useNavigate();
   const loc = useLocation();
   // Guide / Channels / Recordings are views of the one Live page (one address, /live): page state, remembered on Back and on a return

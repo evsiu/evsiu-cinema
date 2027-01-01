@@ -15,6 +15,7 @@
 //    always replaced in place, never a history entry.
 //  - Opening something (a title, a person, a game, a collection, Settings, the player) pushes: Back returns to the page it was opened from.
 import type { NavigateFunction } from 'react-router-dom';
+import { scrollHow } from '../app/fast';
 import { captureNow, freshTabVisit } from './restore';
 import { tabMove } from './posStore';
 import { fadePendingLocation } from './pageFade';
@@ -41,7 +42,7 @@ export function goTab(nav: NavigateFunction, loc: { pathname: string; state: unk
   const st = (at.state ?? null) as TabHopState | null;
   const m = tabMove(at.pathname, st?.tabBase, to);
   if (m.kind === 'same') {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: scrollHow() });
     return;
   }
   if (!back) freshTabVisit(to);

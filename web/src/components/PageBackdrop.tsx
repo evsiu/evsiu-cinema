@@ -10,6 +10,7 @@
 import { useEffect, useState } from 'react';
 import { imgUrl } from './imgUrl';
 import type { ImageRef } from '../../../shared/types';
+import { useFast } from '../app/fast';
 import { imageUrl } from '../art/procedural';
 import { Art, sizedUrl } from './art';
 import { AMBIENT_DEFAULT, paletteOf } from './ambient';
@@ -128,7 +129,20 @@ function publishSoft(s: string | null): void {
 
 type Layer = { img?: ImageRef; soft?: string | null };
 
+/** what of this picture can be seen at all. The night theme's page is plain black (zl-black-glass.css): its picture and glow are hidden, and only the
+ *  sheets of the lite glass show the soft copy. Each focused title was still fetched, blurred on two canvases and read for three colours (1 Jan 2027) */
+const wanted = (): { soft: boolean; glow: boolean } => {
+  const h = document.documentElement;
+  const day = h.dataset.theme === 'day';
+  return { soft: day || h.classList.contains('glass-lite'), glow: day };
+};
+
+/** Fast mode has none of it */
 export function PageBackdrop() {
+  return useFast() ? null : <Backdrop />;
+}
+
+function Backdrop() {
   const [layers, setLayers] = useState<{ a: Layer; b: Layer; top: 'a' | 'b' }>({ a: {}, b: {}, top: 'a' });
   const [glow, setGlow] = useState<[string, string, string]>(AMBIENT_DEFAULT);
   useEffect(() => {
@@ -142,9 +156,10 @@ export function PageBackdrop() {
         setGlow(AMBIENT_DEFAULT);
         return show({});
       }
-      void paletteOf(img.kind === 'url' ? sizedUrl(url, 240) : url).then((p) => n === seq && setGlow(p ?? AMBIENT_DEFAULT));
+      const want = wanted();
+      if (want.glow) void paletteOf(img.kind === 'url' ? sizedUrl(url, 240) : url).then((p) => n === seq && setGlow(p ?? AMBIENT_DEFAULT));
       // the proxied BFF image at a small width is plenty for a 48 px wide source
-      void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => {
+      if (want.soft) void softBackdrop(img.kind === 'url' ? sizedUrl(url, 240) : url).then((s) => {
         if (n !== seq) return;
         // glass-lite overlays (glass.css) paint this same tiny pre-blurred image behind their panel (--pb-soft): a static, pre-baked "backdrop blur" with no live filter
         publishSoft(s);

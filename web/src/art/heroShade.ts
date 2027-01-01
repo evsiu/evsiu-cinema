@@ -1,7 +1,10 @@
 // How strong the hero's text shade has to be for THIS picture (zl-black-glass.css, .hero .scrim-left, --hero-shade).
 // The hero used to darken every picture by the same heavy amount so that white copy survived the brightest one. Now the part of the picture
-// under the title, meta line and buttons is sampled once per slide (a 32x20 read of the already decoded image, off the busy path) and the shade
-// follows its brightness: a night scene keeps nearly all of its picture, a white sky gets the full shade behind the copy.
+// under the title, meta line and buttons is sampled once per slide (a 32x20 read) and the shade follows its brightness: a night scene keeps nearly all
+// of its picture, a white sky gets the full shade behind the copy.
+// It is read from the 96 px copy of the picture, which the page asks for anyway for its hue (fx/titleHue.ts). A canvas can't use the picture the browser has
+// decoded for the screen: reading from the big one decoded all of it a second time, on the main thread, just as the page came in (31 Dec 2026: 40-110 ms of
+// a Fire TV's time per title, the longest stop in opening one).
 
 /** shade strength (the scrim's opacity) for a picture whose bright parts under the copy reach `p` (0 black .. 1 white, encoded luma) */
 export function shadeForLuma(p: number): number {
@@ -50,10 +53,32 @@ const pct = (v: string, size: number, nat: number): number => {
 const cache = new Map<string, number>();
 let canvas: HTMLCanvasElement | undefined;
 
-/** the shade for this hero picture under this copy block, or undefined when it can't be read (then the CSS default stays) */
-export function measureShade(img: HTMLImageElement, copy: Element): number | undefined {
+/** the address of the 96 px copy of a sized picture (the one fx/titleHue.ts hueUrl asks for); undefined for a picture that has no sizes */
+export function smallCopyOf(src: string): string | undefined {
+  return src.includes('/api/img?') && /[?&]w=\d+/.test(src) ? src.replace(/([?&]w=)\d+/, (_, w: string) => `${w}96`).replace(/&r=\d+$/, '') : undefined;
+}
+const small = new Map<string, HTMLImageElement>();
+/** the small copy, asked for once */
+export function smallCopy(url: string): HTMLImageElement {
+  let im = small.get(url);
+  if (!im) {
+    im = new Image();
+    im.crossOrigin = 'anonymous'; // (as fx/artPalette.ts asks for it: one download for both)
+    im.src = url;
+    if (small.size > 12) small.delete(small.keys().next().value as string);
+    small.set(url, im);
+  }
+  return im;
+}
+
+/** this picture's shade is known already */
+export const knownShade = (img: HTMLImageElement): boolean => cache.has(img.currentSrc || img.src);
+
+/** the shade for this hero picture under this copy block, or undefined when it can't be read (then the CSS default stays).
+ *  `from`: the loaded smaller copy of the same picture to read it from */
+export function measureShade(img: HTMLImageElement, copy: Element, from: HTMLImageElement = img): number | undefined {
   const src = img.currentSrc || img.src;
-  if (!src || !img.naturalWidth) return undefined;
+  if (!src || !img.naturalWidth || !from.naturalWidth) return undefined;
   const hit = cache.get(src);
   if (hit !== undefined) return hit;
   try {
@@ -62,7 +87,7 @@ export function measureShade(img: HTMLImageElement, copy: Element): number | und
     if (ir.width < 2 || ir.height < 2) return undefined;
     const cs = getComputedStyle(img);
     const [px = '50%', py = '50%'] = cs.objectPosition.split(' ');
-    const nat = { w: img.naturalWidth, h: img.naturalHeight };
+    const nat = { w: from.naturalWidth, h: from.naturalHeight };
     // the Ken Burns zoom changes the box a little; the share of the picture behind the copy is what counts
     const box = { w: img.offsetWidth || ir.width, h: img.offsetHeight || ir.height };
     const k = box.w / ir.width;
@@ -75,7 +100,7 @@ export function measureShade(img: HTMLImageElement, copy: Element): number | und
     const ctx = canvas.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings) as CanvasRenderingContext2D | null;
     if (!ctx) return undefined;
     ctx.clearRect(0, 0, 32, 20);
-    ctx.drawImage(img, r.x, r.y, r.w, r.h, 0, 0, 32, 20);
+    ctx.drawImage(from, r.x, r.y, r.w, r.h, 0, 0, 32, 20);
     const v = shadeForLuma(quantile(lumas(ctx.getImageData(0, 0, 32, 20).data), 0.85));
     if (cache.size > 40) cache.clear();
     cache.set(src, v);

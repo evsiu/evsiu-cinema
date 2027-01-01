@@ -131,6 +131,7 @@ test('focus engine: the focused poster lifts, tilts toward the move and relaxes;
   await signIn(page);
   await page.evaluate(() => {
     document.documentElement.classList.remove('glass-lite');
+    document.documentElement.dataset.theme = 'day'; // the night page is plain black: no picture is made for it there (components/PageBackdrop.tsx)
   });
   // down (settled presses: the D-pad takes one move per painted frame) to the first poster rail, past the brand shelf and its Manage stops
   for (let i = 0; i < 8 && !(await page.locator('.row-track .fx.is-focused').count()); i++) await press(page, 'ArrowDown');

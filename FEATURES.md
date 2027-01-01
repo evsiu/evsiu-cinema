@@ -123,6 +123,7 @@ Coverage is counted at the bottom.
 | 6.12 | Phone as remote + handoff, Watch Together (SyncPlay), mark watched | e2e round2 › "phone as remote + handoff, Watch Together…"; c round2 › remote / SyncPlay | ✔ |
 | 6.13 | Top Shelf, true face-in-frame InSight | — (tvOS-only / needs a GPU job) | ✖ |
 | 6.14 | Focus is never taken back from the user: Back restores the card it was opened from; a page's initial focus yields to a restore and to arrow presses made while it loads; Up from the hero reaches the tab bar mid-scroll | e2e cinema › "D-pad: … Backspace goes back" (restored to Top 10, then Up to the tab bar); e2e animations › FLIP back + reduced motion | ✔ |
+| 6.15 | Fast mode (Settings › Appearance, this device only): no motion, live glass, previews or page transitions, smaller banner pictures; every tile, shelf and place stays; the other settings come back when it is turned off | u fast-mode; e2e fast-mode | ✔ |
 
 ## 7. Profiles, progress, sharing (round 5)
 

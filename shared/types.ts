@@ -117,6 +117,8 @@ export interface TitleSummary {
   unreleased?: Unreleased;
   /** the listed day (YYYY-MM-DD) of something whose date can't be trusted: it plays as usual and the page mentions the day */
   listed?: string;
+  /** a show this profile is caught up on: the episode it waits for, not out yet (the banner's button says its day and opens the show page) */
+  nextOut?: { season: number; number: number; unreleased: Unreleased };
   /** ISO date the title comes out, set only while it is still in the future (cards read "Coming Nov 7") */
   releaseDate?: string;
   /** ISO date it came out (or comes out), when known: lets 'available' tell "just released" from "nobody has it" */
@@ -1451,7 +1453,8 @@ export interface CinemaSource {
   browse(filters: BrowseFilters): Promise<BrowseResult>;
   getGenres(): Promise<Genre[]>;
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
-  getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
+  /** `guess`: read ahead for a title nobody has pressed yet; everything else goes first */
+  getTitle(kind: TitleKind, id: string, guess?: boolean): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
   /** a film page that came with `cutsPending`: its versions (one search at most) */
   findCuts?(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>>;

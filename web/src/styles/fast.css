@@ -1,0 +1,15 @@
+/* Fast mode (app/fast.ts, html.fast; loaded only on a device that uses it). glass-lite and Motion: Off already hold while it is on; this takes away what those two still draw. Nothing here
+   hides a tile, a word or a control, and the thing you are on stays as clear as before: lifted and lit, only without the way there. */
+
+/* no live blur anywhere, and no layer kept standing for a movement that never comes */
+html.fast *, html.fast *::before, html.fast *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; will-change: auto !important; }
+
+/* light and grain that only decorate */
+html.fast .amb, html.fast .fx-shadow, html.fast .fx-sheen, html.fast .fx-wash, html.fast .seasonal-backdrop { display: none !important; }
+html.fast .kenburns, html.fast .hero-pan, html.fast .hero-img, html.fast .title-backdrop .art { animation: none !important; }
+
+/* the loader: the swarm holds still and its picture is turned by the compositor (the one thing that moves: a still loader looks stuck) */
+@keyframes fast-turn { to { transform: rotate(360deg); } }
+@media not all and (prefers-reduced-motion: reduce) {
+  html.fast .swarm-loader.ml-run canvas { animation: fast-turn 2.4s linear infinite !important; }
+}

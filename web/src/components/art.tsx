@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { ImageRef } from '../../../shared/types';
 import { hash, imageUrl } from '../art/procedural';
+import { fastMode } from '../app/fast';
 import { currentCaps } from '../quality/detect';
 import { displayScale, measureWidth, requestWidth, tvWidth } from '../art/sizes';
 import { decodedLru, imageQueue, scrollGate, startRowPrefetch, startScrollWatch, syncQueueToLayout } from '../art/loader';
@@ -13,7 +14,8 @@ import { focalPos, stampFit } from '../art/fit';
 import { linkSampler } from '../data/link';
 import { noteLeft, noteLeftApart } from '../art/quiet';
 import { loadApart } from '../art/apart';
-import { holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
+import { endLead, takeLead } from '../art/lead';
+import { atLaunch, HEAVY_W, holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, noteTitleLogoWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -100,7 +102,7 @@ export { measureWidth };
  * really needs is known: returns the better-sized URL (proxy size class, a TV never above its screen) when the current copy is too small and the source has more, else undefined.
  */
 export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefined {
-  if (!raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
+  if (fastMode() || !raw.includes('/api/img?') || !im.naturalWidth || !im.naturalHeight) return undefined;
   const m = /[?&]w=(\d+)/.exec(im.currentSrc || im.src);
   if (!m) return undefined;
   const asked = Number(m[1]);
@@ -115,12 +117,20 @@ export function fitUpgrade(im: HTMLImageElement, raw: string): string | undefine
   return w > asked ? sizedUrl(raw, w) : undefined;
 }
 
+/** the usual case, told without asking the browser: the slot's size is known from when the picture was asked for, and the picture's shape fits it.
+ *  Asking again as each picture came in laid the page out once more for every one of them (31 Dec 2026: 20-45 ms of a Fire TV's time per page) */
+export const fitsSlot = (slot: { w: number; h: number } | undefined, nw: number, nh: number): boolean =>
+  !!slot && slot.w > 1 && slot.h > 1 && nw > 0 && nh > 0 && Math.max(slot.w, (slot.h * nw) / nh) <= slot.w * 1.06;
+
 /** batch 9: the first Home hero picture's exact URL is kept for the next launch (public/boot-hints.js preloads it before the bundle has parsed). Only within 6 s of the launch: that is the first slide, before the hero rotates */
 function rememberHero(img: HTMLImageElement | null, url: string): void {
   try {
-    if (!img || performance.now() > 6000 || location.pathname !== '/' || !img.classList.contains('in') || !img.closest('.hero-art') || !url.startsWith('/api/img?')) return;
+    if (!img || performance.now() > 6000 || location.pathname !== '/' || !url.startsWith('/api/img?')) return;
+    // (its logo too, 31 Dec 2026: the page shows once both are decoded)
+    const key = img.closest('.hero-logo') ? 'herologo.' : img.classList.contains('in') && img.closest('.hero-art') ? 'hero.' : '';
+    if (!key) return;
     const p = JSON.parse(localStorage.getItem('evsiu.cinema.live.profile') || 'null') as { id?: string } | null;
-    if (p?.id) localStorage.setItem('evsiu.cinema.hero.' + p.id, url);
+    if (p?.id) localStorage.setItem('evsiu.cinema.' + key + p.id, url);
   } catch {
     /* storage unavailable */
   }
@@ -192,6 +202,13 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
   };
 
   const upgraded = useRef(false);
+  /** the slot's size when the picture was asked for (read right after its width was: nothing has moved, so it costs nothing) */
+  const slot = useRef<{ w: number; h: number }>();
+  const slotWidth = (): number => {
+    const mw = measureWidth(el.current, w);
+    if (el.current) slot.current = { w: el.current.offsetWidth, h: el.current.offsetHeight };
+    return mw;
+  };
   const firstAt = useRef(0);
   const plainUrl = useRef<string>();
   /** the picture is loading in a frame of its own (Safari, art/apart.ts): the call that says it is not needed any more */
@@ -206,7 +223,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     upgraded.current = false;
     clearTimeout(timer.current);
     dropApart();
-    if (!isDecoded(url)) {
+    if (!isDecoded(url) && !atLaunch(url)) {
       apart.current = loadApart(url, { backdrop: !!el.current?.closest('.title-backdrop'), first: eager }, () => { apart.current = undefined; setSrc(url); }, () => { apart.current = undefined; fail(); });
     }
     setSrc(apart.current ? undefined : url);
@@ -243,6 +260,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     askedAt.delete(raw);
     if (attempt.current === 0) {
       letGo();
+      endLead(holdTok.current);
       attempt.current = 1;
       // once more, past any cached failure (proxy / CDN / browser), inside what is left of the budget
       const u = sizedUrl(raw, measureWidth(el.current, w));
@@ -275,24 +293,30 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     if (!raw || !remote || !eager) return;
     attempt.current = 0;
     setFailed(false);
-    const mw = measureWidth(el.current, w);
+    const mw = slotWidth();
     const first = sizedUrl(raw, fb === 'text' ? mw : sizeInHand(raw, mw));
     if (asked) asked.current = first;
     if (fb === 'text' && el.current) {
-      if (el.current.closest('.title-logo')) logoWidth.title = mw;
+      if (el.current.closest('.title-logo')) noteTitleLogoWidth(mw);
       else if (el.current.closest('.hero-logo')) logoWidth.hero = mw;
     }
     else if (el.current?.closest('.title-backdrop')) noteTitleArtWidth(mw);
     rememberHero(el.current, first);
     warm.current = isDecoded(first);
     setLoaded(warm.current);
-    if (!warm.current && !holding.current) {
+    // (a title's big picture on a slow line is 0.5-2.5 s away: its page would wait its whole hold for nothing. The picture eases in on its own, as it
+    // always did when the details came after the press; with them in hand before it, the page came 0.35 s later than without, 31 Dec 2026)
+    const hopeless = mw > HEAVY_W && linkSampler.slow && !!el.current?.closest('.title-page:not(.title-peek) .title-backdrop');
+    if (!warm.current && !holding.current && !hopeless) {
       holding.current = true;
       holdReveal(holdTok.current, el.current);
     }
+    // the banner's picture has the line before the posters (art/lead.ts)
+    if (!warm.current && el.current?.matches('.hero-img.in')) takeLead(holdTok.current);
     start(first);
     return () => {
       letGo();
+      endLead(holdTok.current);
       dropApart(true);
     };
   }, [raw, epoch]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -312,7 +336,8 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       setFailed(false);
       return;
     }
-    if (image?.kind === 'url' && image.blurhash && !ph && fb !== 'text') void blurhashUrl(image.blurhash).then(setPh);
+    // (Fast mode: the picture's one average colour, no drawing)
+    if (image?.kind === 'url' && image.blurhash && !ph && fb !== 'text' && !fastMode()) void blurhashUrl(image.blurhash).then(setPh);
     if (eager) return () => clearTimeout(timer.current);
     attempt.current = 0;
     setFailed(false);
@@ -335,7 +360,7 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
       release.current = imageQueue.request(() => {
         started = true;
         startedAt.current = performance.now();
-        start(sizedUrl(raw, measureWidth(el.current, w)));
+        start(sizedUrl(raw, slotWidth()));
       }, p, order, () => {
         // where the card is now (the page may have been flung past it since it asked)
         const im = el.current;
@@ -399,11 +424,12 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     clearTimeout(timer.current);
     release.current?.(); // the download is over: its slot is free while the picture decodes
     release.current = undefined;
+    if (eager) endLead(holdTok.current);
     const reveal = () => {
       if (im && !im.getAttribute('src')) return; // flung past while it decoded: nothing to show
       if (im) {
         stampFit(im);
-        const up = !upgraded.current ? fitUpgrade(im, raw ?? '') : undefined;
+        const up = !upgraded.current && !fitsSlot(slot.current, im.naturalWidth, im.naturalHeight) ? fitUpgrade(im, raw ?? '') : undefined;
         if (up) {
           upgraded.current = true;
           const probe = new Image();

@@ -405,6 +405,8 @@ export function shelfKeyOf(req: Pick<PrefilterRequest, 'kind' | 'resolveKey' | '
 export const TAKEN_DOWN_RUNG = 'taken-down';
 /** some indexers were out (daily limit, disabled) during the search: what the others listed may be gone, but that is not "taken down" */
 export const INDEXERS_PAUSED_RUNG = 'indexers-paused';
+/** copies were found, but their indexer refuses to hand them out (its daily download limit): neither "not found" nor "taken down" */
+export const DOWNLOADS_REFUSED_RUNG = 'downloads-refused';
 /** noted by the ladder when the search also found copies from known low-quality groups (skipped on purpose, never fetched) */
 export const LQ_SKIPPED_RUNG = 'lq-skipped';
 /** a copy was found and grabbed but failed to download / unpack, and nothing else usable is left (13 Dec 2026, The Terror: its one copy is
@@ -1245,6 +1247,8 @@ export class ReleasePrefilter {
       let held: TriageCandidate[] = [];
       const heldRung = new Map<string, string>();
       const pushRefused: ArrRelease[] = [];
+      /** the indexers that listed copies here and refused to hand them out */
+      const refusing = new Set<string>();
       const keepBack = (cs: TriageCandidate[], rung?: string): void => {
         const have = new Set(held.map((c) => c.sig));
         const add = cs.filter((c) => !have.has(c.sig));
@@ -1257,6 +1261,7 @@ export class ReleasePrefilter {
         // "dead" without missing articles (junk first volume, executable, a declared gap): the copy is damaged, not taken down
         if (r.sel) { const brokenNow = [...r.sel.results.values()].filter((x) => x.verdict === 'dead' && !/are missing/.test(x.reason)).length; broken += brokenNow; triInfo = { ms: (triInfo?.ms ?? 0) + r.sel.ms, triaged: (triInfo?.triaged ?? 0) + r.sel.triaged, dead: (triInfo?.dead ?? 0) + r.sel.deadCount, unknown: (triInfo?.unknown ?? 0) + r.sel.unknownCount, ...(r.sel.pick ? { pickedRank: r.sel.pick.rank } : {}) }; }
         for (const c of cands) tried.add(c.sig);
+        if (r.sel) for (const c of cands) if (r.sel.results.get(c.sig)?.refused || (!r.sel.results.has(c.sig) && this.d.triage?.refuses(c))) refusing.add(c.indexer ?? String(c.indexerId));
         if (r.elsewhere) keepBack(r.elsewhere, o.rung);
         if (r.refused) pushRefused.push(...r.refused);
         if (r.grabbed) st.won = r.grabbed;
@@ -1300,7 +1305,10 @@ export class ReleasePrefilter {
         const allBroken = takenDown && broken >= (triInfo?.dead ?? 0);
         const base = down?.length ? [...lr.rungs, INDEXERS_DOWN_RUNG] : allBroken ? [...lr.rungs, COPIES_BROKEN_RUNG] : takenDown ? [...lr.rungs, TAKEN_DOWN_RUNG] : lr.rungs;
         // an indexer was out: the status says so (not "taken down") and the watch searches again as soon as it is back
-        const rungsNoted = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
+        const withPaused = !down?.length && paused?.length ? [...base, INDEXERS_PAUSED_RUNG] : base;
+        // copies are listed but could not be fetched: the status says that, and the watch asks again once the limit can have lifted
+        // (30 Dec 2026: an account with a few free downloads a day said "Not found on your indexers" for a show with 18 listed copies)
+        const rungsNoted = !down?.length && refusing.size ? [...withPaused, DOWNLOADS_REFUSED_RUNG] : withPaused;
         // (a title that has a file and only looked for a better one is not missing)
         if (!req.swap) this.d.notFound?.note(nfKey, rungsNoted);
         if (!down?.length && !req.swap) {
@@ -1313,7 +1321,7 @@ export class ReleasePrefilter {
             : !list.length && !triInfo ? { cause: 'indexer', detail: 'No indexer lists a copy' } : lq && !triInfo ? { cause: 'lq-only', detail: 'Only low-quality copies are listed' } : {};
           try { this.d.gaps?.notFound(req, why); } catch { /* best effort */ }
         }
-        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}), ...(paused?.length ? { indexersPaused: paused } : {}) });
+        this.audit('release.prefilter.not-found', req.label, false, { app: req.app, considered: list.length, rungs: rungsNoted, ladderMs: lr.ms, searchMs, afterMs: this.now() - t0, ...(down?.length ? { indexersDown: down } : {}), ...(paused?.length ? { indexersPaused: paused } : {}), ...(refusing.size ? { downloadsRefused: [...refusing] } : {}) });
         return { handled: true, action: 'not-found', reason: down?.length ? `every indexer is unreachable right now (${down.join(', ')})` : `nothing usable after ${lr.rungs.length} search step(s) in ${Math.round((this.now() - t0) / 100) / 10} s`, considered: list.length, dropped: dropInfo, searchMs, rungs: rungsNoted, ...(triInfo ? { triage: triInfo } : {}) };
       };
       const grabbedOutcome = (): PrefilterOutcome => {

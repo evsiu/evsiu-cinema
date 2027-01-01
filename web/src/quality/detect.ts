@@ -169,7 +169,7 @@ async function probeBrowser(): Promise<MediaCaps> {
   };
   detected = capsFromProbe(cls, probe);
   // LG webOS: the TV decodes / passes Dolby itself and reports a 1920-px screen (shared/quality/caps.ts webOsCaps)
-  if (isWebOsUa(navigator.userAgent)) detected = webOsCaps(detected, { supported4k: u.some((x) => x.supported), hevcMain10: hevc10, ac3, eac3 });
+  if (isWebOsUa(navigator.userAgent)) detected = webOsCaps(detected, { supported4k: u.some((x) => x.supported), hevcMain10: hevc10, hevc4k: hevcOk, ac3, eac3 }); // (hevcOk was asked at 3840x2160)
   // iPhone / iPad (iPadOS reports a Mac with a touch screen)
   if (cls === 'apple' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))) detected = { ...detected, handheld: true };
   // iPhone: HEVC (a remux or a transcode) ended in MEDIA_ERR_SRC_NOT_SUPPORTED; the NAS transcodes to H.264 (QSV) instead, 1080p at most
