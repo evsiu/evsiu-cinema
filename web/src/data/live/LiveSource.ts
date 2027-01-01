@@ -441,8 +441,9 @@ export class LiveSource implements CinemaSource {
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }> {
     return this.call(API.genre(id));
   }
-  getTitle(kind: TitleKind, id: string): Promise<TitleDetail> {
-    return this.call<TitleDetail>(API.title(kind, id)).then((t) => (rememberOriginal(t.id, t.facts?.originalLang ?? t.facts?.originalLanguage), t));
+  getTitle(kind: TitleKind, id: string, guess = false): Promise<TitleDetail> {
+    // (`guess` tells the server that nobody is waiting: its trailer is looked up behind everyone else's)
+    return this.call<TitleDetail>(API.title(kind, id), guess ? { priority: 'low', query: { guess: 1 } } : {}).then((t) => (rememberOriginal(t.id, t.facts?.originalLang ?? t.facts?.originalLanguage), t));
   }
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]> {
     return this.call(API.similar(kind, id));

@@ -15,6 +15,7 @@ import type { TitleSummary } from '../../../shared/types';
 import { useApp } from '../app/context';
 import { constrainedNetwork } from '../app/netinfo';
 import { noteTitle, registerTopArt } from '../data/pages';
+import { pressPrefetch } from '../data/prefetch';
 import { Focusable, FocusSection, getCurrentFocusKey, setFocus } from '../nav/spatial';
 import { MetalPill } from '../fx/Libs';
 import { playPath, titlePath } from './cards';
@@ -531,7 +532,7 @@ export function Hero({ items, kicker, focusKey = 'HERO' }: { items: TitleSummary
           >
             <Icon name={listed ? 'check' : 'plus'} size={24} />
           </Focusable>
-          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => !justRotated() && (noteTitle(t), nav(titlePath(t)))} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
+          <Focusable className="btn btn-circle" focusKey={`${focusKey}-info`} label="More info" onEnter={() => !justRotated() && (noteTitle(t), nav(titlePath(t)))} onPress={() => pressPrefetch(source, t.kind, t.id, t)} onFocused={startPreviewTimer} onArrow={(d) => upToTabs(d) && (playing || nextOnRight(d))} testId="hero-info">
             <Icon name="info" size={22} />
           </Focusable>
           {playing && (
