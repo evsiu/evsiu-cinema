@@ -18,6 +18,8 @@ export const HOLD_MS = 380;
 /** the Fire TV app (html.native-tv): pictures take longer to arrive and decode on a stick, and a page with no entry fade shows every late
  *  piece as a pop, so it waits a little longer for them (12 Dec 2026: the Home logo landed ~200-400 ms after the 380 ms budget) */
 export const HOLD_TV_MS = 650;
+/** wider than this, a title's picture takes a slow line 0.5-2.5 s: no page holds for it there (components/art.tsx) */
+export const HEAVY_W = 1280;
 const holdMs = (): number => (typeof document !== 'undefined' && document.documentElement?.classList?.contains('native-tv') ? HOLD_TV_MS : HOLD_MS);
 
 type Group = { page: HTMLElement; pending: Set<object>; timer: ReturnType<typeof setTimeout>; open: boolean; at: number };
@@ -291,24 +293,35 @@ export function isHeld(el: Element | null): boolean {
 /** the width a title page on this screen asked its big picture at (an upright phone's is cropped, so it can't be worked out beforehand) */
 const TBW = 'evsiu.cinema.tbw';
 const screenKey = () => `${window.innerWidth}x${window.innerHeight}`;
-let titleArt: { key: string; w: number } | undefined;
+let titleArt: { key: string; w: number; /** the logo's */ l?: number } | undefined;
 export function noteTitleArtWidth(w: number): void {
-  const key = screenKey();
-  if (titleArt?.key === key && titleArt.w === w) return;
-  titleArt = { key, w };
+  noteTitleWidths({ w });
+}
+/** the same for its logo: the first title opened after a launch fetched it twice, once at a guessed 1600 px (31 Dec 2026) */
+export function noteTitleLogoWidth(l: number): void {
+  logoWidth.title = l;
+  noteTitleWidths({ l });
+}
+function noteTitleWidths(now: { w?: number; l?: number }): void {
+  const was = titleWidths();
+  const next = { w: 0, ...was, ...now, key: screenKey() };
+  if (was && was.w === next.w && was.l === next.l) return;
+  titleArt = next;
   try {
     localStorage.setItem(TBW, JSON.stringify(titleArt));
   } catch {
     /* storage unavailable */
   }
 }
-export function titleArtWidth(): number | undefined {
+function titleWidths(): typeof titleArt {
   try {
     titleArt ??= JSON.parse(localStorage.getItem(TBW) ?? 'null') ?? undefined;
   } catch {
     /* storage unavailable */
   }
-  return titleArt?.key === screenKey() ? titleArt.w : undefined;
+  return titleArt?.key === screenKey() ? titleArt : undefined;
 }
+export const titleArtWidth = (): number | undefined => titleWidths()?.w || undefined;
+export const titleLogoWidth = (): number | undefined => logoWidth.title || titleWidths()?.l;
 
 export const logoWidth: { title: number; hero: number } = { title: 0, hero: 0 };

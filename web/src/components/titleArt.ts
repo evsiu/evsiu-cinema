@@ -5,9 +5,10 @@
 // while the page is being flung past, never on a portrait phone (its backdrop is cropped and sized by height) or a metered link.
 import type { TitleSummary } from '../../../shared/types';
 import { constrainedNetwork } from '../app/netinfo';
+import { linkSampler } from '../data/link';
 import { imageQueue, scrollGate } from '../art/loader';
 import { artRaw, measureWidth, sizedUrl } from './art';
-import { logoWidth, titleArtWidth, warmPicture } from '../art/reveal';
+import { HEAVY_W, titleArtWidth, titleLogoWidth, warmPicture } from '../art/reveal';
 
 const seen = new Set<string>();
 let queued: (() => void) | undefined;
@@ -39,12 +40,12 @@ export function prefetchTitleArt(t: TitleSummary | undefined): string | undefine
   return url;
 }
 
-/** a title's card went down: its page's big picture starts now, decoded, so the page opens with it */
-export function pressTitleArt(t: TitleSummary | undefined): void {
+/** a title's card went down: its page's big picture starts now, decoded, so the page opens with it (`light`: only one that is no burden) */
+export function pressTitleArt(t: TitleSummary | undefined, light = false): void {
   const raw = t && typeof document !== 'undefined' ? artRaw(t.backdrop) : undefined;
   if (!raw || !raw.includes('/api/img?')) return;
   const w = titleArtWidth() ?? (window.innerHeight > window.innerWidth ? undefined : measureWidth(Object.assign(document.createElement('div'), { className: 'title-backdrop' })));
-  if (w) void warmPicture(sizedUrl(raw, w));
+  if (w && !(light && w > HEAVY_W)) void warmPicture(sizedUrl(raw, w));
 }
 
 /** a title's logo, fetched and decoded at the width the title page measured for logos (art/reveal.ts): the page then shows its backdrop and
@@ -52,5 +53,8 @@ export function pressTitleArt(t: TitleSummary | undefined): void {
 export function prefetchTitleLogo(t: { logo?: TitleSummary['logo'] } | undefined): void {
   if (!t || typeof document === 'undefined' || scrollGate.fast || constrainedNetwork()) return;
   const logo = artRaw(t.logo);
-  if (logo && logo.includes('/api/img?')) warmPicture(sizedUrl(logo, logoWidth.title || measureWidth(null, 600)));
+  if (!logo || !logo.includes('/api/img?')) return;
+  // (a device that has not opened a title yet doesn't know the width: on a slow line the page asks itself, at the right one, instead of a guess twice as big going first)
+  const w = titleLogoWidth() ?? (linkSampler.slow ? 0 : measureWidth(null, 600));
+  if (w) warmPicture(sizedUrl(logo, w));
 }

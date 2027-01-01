@@ -14,7 +14,7 @@ import { linkSampler } from '../data/link';
 import { noteLeft, noteLeftApart } from '../art/quiet';
 import { loadApart } from '../art/apart';
 import { endLead, takeLead } from '../art/lead';
-import { atLaunch, holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, revealDone } from '../art/reveal';
+import { atLaunch, HEAVY_W, holdReveal, isDecoded, isHeld, logoWidth, noteDecoded, noteTitleArtWidth, noteTitleLogoWidth, revealDone } from '../art/reveal';
 
 startScrollWatch();
 // the row below / above a D-pad focus move is warmed in the cache (priority 3): sized as its own cards will ask, from the placeholder cards' final size
@@ -296,14 +296,17 @@ export function Art({ image, alt = '', className = '', eager, w, fb = 'still', u
     const first = sizedUrl(raw, fb === 'text' ? mw : sizeInHand(raw, mw));
     if (asked) asked.current = first;
     if (fb === 'text' && el.current) {
-      if (el.current.closest('.title-logo')) logoWidth.title = mw;
+      if (el.current.closest('.title-logo')) noteTitleLogoWidth(mw);
       else if (el.current.closest('.hero-logo')) logoWidth.hero = mw;
     }
     else if (el.current?.closest('.title-backdrop')) noteTitleArtWidth(mw);
     rememberHero(el.current, first);
     warm.current = isDecoded(first);
     setLoaded(warm.current);
-    if (!warm.current && !holding.current) {
+    // (a title's big picture on a slow line is 0.5-2.5 s away: its page would wait its whole hold for nothing. The picture eases in on its own, as it
+    // always did when the details came after the press; with them in hand before it, the page came 0.35 s later than without, 31 Dec 2026)
+    const hopeless = mw > HEAVY_W && linkSampler.slow && !!el.current?.closest('.title-page:not(.title-peek) .title-backdrop');
+    if (!warm.current && !holding.current && !hopeless) {
       holding.current = true;
       holdReveal(holdTok.current, el.current);
     }
