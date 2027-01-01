@@ -16,11 +16,13 @@ async function openHome(page: Page, vol: { v: number; muted: boolean } | null, e
   await expect(page.getByTestId('home')).toBeVisible({ timeout: 60_000 });
 }
 const heroVolume = (page: Page) => page.evaluate(() => { const v = document.querySelector<HTMLVideoElement>('[data-testid="hero-preview"] video'); return v ? { vol: v.volume, muted: v.muted, playing: !v.paused } : null; });
+/** the level heard: a preview's video starts muted with its volume still at 1, then turns its sound on and ramps up, so a muted one counts as silent */
+const heard = async (page: Page) => { const h = await heroVolume(page); return h ? (h.muted ? 0 : h.vol) : -1; };
 
 test('the hero preview plays at the volume the player is set to (same persisted value)', async ({ page }) => {
   test.setTimeout(150_000);
   await openHome(page, { v: 35, muted: false });
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000, message: 'the preview ramps to the playback level' }).toBeCloseTo(gain(35), 2);
+  await expect.poll(() => heard(page), { timeout: 60_000, message: 'the preview ramps to the playback level' }).toBeCloseTo(gain(35), 2);
   const h = (await heroVolume(page))!;
   expect(h.muted).toBe(false);
   expect(h.vol).toBeLessThanOrEqual(gain(35) + 0.005); // never above the playback level
@@ -29,8 +31,7 @@ test('the hero preview plays at the volume the player is set to (same persisted 
 test('a TV has no in-app level: previews play at full whatever level was saved (the remote is the volume)', async ({ page }) => {
   test.setTimeout(150_000);
   await openHome(page, { v: 35, muted: true }, {}, 'tv');
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(1, 2);
-  expect((await heroVolume(page))!.muted).toBe(false);
+  await expect.poll(() => heard(page), { timeout: 60_000 }).toBeCloseTo(1, 2);
 });
 
 test('a muted player keeps previews silent', async ({ page }) => {
@@ -64,7 +65,7 @@ test('the player writes the value the previews read: change it in the player, th
   await page.goto('/?mockSpeed=6&layout=web');
   await expect(page.getByTestId('home')).toBeVisible({ timeout: 60_000 });
   await page.mouse.click(5, 5); // a user activation, as a person at a desktop has
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(30), 2);
+  await expect.poll(() => heard(page), { timeout: 60_000 }).toBeCloseTo(gain(30), 2);
 });
 
 // Edison, 23 Dec: "the trailer banner preview audio seems super quiet": 26 % dragged on a computer had followed the profile to the TV
@@ -75,20 +76,20 @@ test('a preview level set on a computer holds there and never turns a TV down', 
   await openHome(page, null, PROFILE, 'tv');
   // the profile really holds the computer's level (else this proves nothing)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('evsiu.cinema.state.u-edison')!).settings.previewVolume)).toBe(26);
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000, message: 'the TV plays at full' }).toBeCloseTo(1, 2);
+  await expect.poll(() => heard(page), { timeout: 60_000, message: 'the TV plays at full' }).toBeCloseTo(1, 2);
 });
 
 test('the computer keeps the level it was set to', async ({ page }) => {
   test.setTimeout(150_000);
   await openHome(page, null, PROFILE);
   await page.mouse.click(5, 5);
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(26), 2);
+  await expect.poll(() => heard(page), { timeout: 60_000 }).toBeCloseTo(gain(26), 2);
 });
 
 test('a level chosen on the TV holds on the TV', async ({ page }) => {
   test.setTimeout(150_000);
   await openHome(page, null, { ...PROFILE, 'evsiu.cinema.preview.volume.u-edison': JSON.stringify({ mode: 'custom', v: 40 }) }, 'tv');
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(gain(40), 2);
+  await expect.poll(() => heard(page), { timeout: 60_000 }).toBeCloseTo(gain(40), 2);
 });
 
 test('Settings: choosing a level on the TV stays on that TV', async ({ page }) => {
@@ -107,8 +108,7 @@ const OFF = { 'evsiu.cinema.state.u-edison': JSON.stringify({ settings: { autopl
 test('previews switched off on a computer still play, with sound, on a TV', async ({ page }) => {
   test.setTimeout(150_000);
   await openHome(page, null, OFF, 'tv');
-  await expect.poll(async () => (await heroVolume(page))?.vol ?? -1, { timeout: 60_000 }).toBeCloseTo(1, 2);
-  expect((await heroVolume(page))!.muted).toBe(false);
+  await expect.poll(() => heard(page), { timeout: 60_000 }).toBeCloseTo(1, 2);
 });
 
 test('Settings: preview sound switched off on a TV stays off there and leaves the profile alone', async ({ page }) => {

@@ -23,14 +23,15 @@ import { originalOf } from '../../../shared/title-prefs';
 import { isOut, outLabel } from '../../../shared/release';
 import { comingBadge, isUnreleased } from '../../../shared/release-gate';
 import { gateProps, useGate } from '../components/UnreleasedNote';
-import { comingLine, money } from '../../../shared/facts';
+import { comingLine, money, videoShelves } from '../../../shared/facts';
 import { groupTitleCredits } from '../../../shared/people';
 import '../styles/people.css';
 import { useNavigate, useParams } from 'react-router-dom';
 import { isPlayable } from '../../../shared/availability';
 import { formatRuntime, playCta } from '../../../shared/resume';
 import { ctaLabel, PlayWheel, useCta } from '../components/PlayCta';
-import type { Credit, Episode, Rating, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
+import type { Credit, Episode, Rating, Season, TitleDetail, TitleExtra, TitleKind, TitleSpecials, TitleSummary, TitleVideo } from '../../../shared/types';
+import { everyEpisode, pickSeasons } from '../data/specials';
 import { useApp, useData } from '../app/context';
 import { usePageTitle } from '../app/pageTitle';
 import { whenPicturesIn } from '../app/picturesIn';
@@ -45,7 +46,7 @@ import { SlideRow } from '../components/SlideRow';
 const withParty = (p: string) => `${p}${p.includes('?') ? '&' : '?'}wp=1`;
 /** a TV hosts from its lobby (pages/PartyTv.tsx): the QR for phones shows there, before the picture takes the screen */
 const partyLobby = (t: TitleDetail, epId?: string) => {
-  const ep = epId ? t.seasons?.flatMap((x) => x.episodes).find((e) => e.id === epId) : undefined;
+  const ep = epId ? everyEpisode(t).find((e) => e.id === epId) : undefined;
   const q = new URLSearchParams({ play: playPath(t, epId), k: t.kind, id: t.id, n: t.title });
   if (ep) (q.set('s', String(ep.season)), q.set('e', String(ep.number)));
   return `/together/host?${q}`;
@@ -90,7 +91,15 @@ type Marks = Record<string, boolean>;
 /** the details with those episodes' marks changed */
 function marked(t: TitleDetail, marks: Marks): TitleDetail {
   if (!t.seasons || !Object.keys(marks).length) return t;
-  return { ...t, seasons: t.seasons.map((s) => ({ ...s, episodes: s.episodes.map((e) => (e.id in marks ? { ...e, user: { ...e.user, played: marks[e.id], progress: undefined, positionSec: undefined } } : e)) })) };
+  return { ...t, seasons: t.seasons.map((s) => markedSeason(s, marks)) };
+}
+const markedSeason = (s: Season, marks: Marks): Season => ({ ...s, episodes: s.episodes.map((e) => (e.id in marks ? { ...e, user: { ...e.user, played: marks[e.id], progress: undefined, positionSec: undefined } } : e)) });
+/** the specials last shown, by show */
+const shownSpecials = new Map<string, Season>();
+function keepSpecials(id: string, s?: Season): void {
+  shownSpecials.delete(id);
+  if (s) shownSpecials.set(id, s);
+  if (shownSpecials.size > 20) shownSpecials.delete(shownSpecials.keys().next().value as string);
 }
 const aired = (e: Episode) => !isUnreleased(e) && (!!e.unreleased || !!e.listed || isOut(e.airDate));
 
@@ -104,7 +113,11 @@ export function TitlePage() {
   const [marks, setMarks] = useState<Marks>({});
   useEffect(() => setMarks({}), [data]);
   const markLocal = useCallback((m: Marks | null) => {
-    if (m) return setMarks((cur) => ({ ...cur, ...m }));
+    if (m) {
+      const s = shownSpecials.get(id!);
+      if (s) shownSpecials.set(id!, markedSeason(s, m));
+      return setMarks((cur) => ({ ...cur, ...m }));
+    }
     invalidateTitle(kind, id!);
     reload();
   }, [kind, id, reload]);
@@ -125,6 +138,27 @@ export function TitlePage() {
     source.findCuts(id!).then((r) => on && r.cuts && (invalidateTitle(kind, id!), reload()), () => undefined);
     return () => void (on = false);
   }, [data?.cutsPending, kind, id, source, reload]);
+  // a show whose seasons' own videos the server has not read yet: the shelves fill in when they are known
+  const [videos, setVideos] = useState<{ id: string; list: TitleVideo[] } | null>(null);
+  useEffect(() => {
+    if (!data?.videosPending || !source.titleVideos) return;
+    let on = true;
+    source.titleVideos(id!).then((list) => on && setVideos({ id: id!, list }), () => undefined);
+    return () => void (on = false);
+  }, [data?.videosPending, id, source]);
+  // a show's specials: the ones here already, then the ones a search finds. Kept for the way Back, so the row that was open is there at once
+  const [, drawSpecials] = useState(0);
+  useEffect(() => {
+    if (!data?.specialsPending || !source.titleSpecials) return;
+    let on = true;
+    const take = (r: TitleSpecials) => {
+      if (on) (keepSpecials(id!, r.season), drawSpecials((n) => n + 1));
+      return r;
+    };
+    source.titleSpecials(id!).then(take).then((r) => on && r.pending ? source.titleSpecials!(id!, true).then(take) : r).catch(() => undefined);
+    return () => void (on = false);
+  }, [data, id, source]);
+  const specials = data?.specialsPending ? data.specials ?? shownSpecials.get(id!) : undefined;
   // while the title is actually being fetched (requested / preparing — never just On demand), keep the availability
   // mark live: this title only (the rest of the title cache stays), backing off 3 s → 30 s, paused while the page is
   // hidden, stopped on unmount
@@ -161,7 +195,7 @@ export function TitlePage() {
   if (!data) return peek.current.t ? <TitlePeek t={peek.current.t} /> : <Spinner />;
   // a peek nobody saw (TV: held for the full page) is not something to replace quietly: the full page comes in as a new page
   if (peek.current.t && peek.current.unseen === undefined) peek.current.unseen = typeof document !== 'undefined' && isHeld(document.querySelector('.page.title-peek'));
-  return <TitleView t={marked(data, marks)} onMark={markLocal} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
+  return <TitleView t={marked({ ...data, ...(videos?.id === id && data.videosPending ? { videos: videos!.list } : {}), ...(specials ? { specials } : {}) }, marks)} onMark={markLocal} key={data.id} enter={!peek.current.t || !!peek.current.unseen} />;
 }
 
 /** the backdrop the peek showed for a title (its raw art URL): the full page keeps that picture underneath until its own has loaded — no blank flash between the two */
@@ -265,8 +299,9 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   // the menu's languages: the file's real tracks, or (not on the NAS yet) only the original and yours
   const langs = menuLangs(t, originalOf(t.id), { audio: settings.defaultAudioLang, subtitle: settings.defaultSubtitleLang });
   // the selected season is remembered with the page (Back from an episode returns to the season that was open)
-  const [season, setSeason] = usePageState('season', 0, true);
-  const seasonShown = t.seasons?.some((s) => s.number === season) ? season : (t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId)?.season ?? 1);
+  const [season, setSeason] = usePageState('season', -1, true);
+  const seasons = pickSeasons(t);
+  const seasonShown = seasons.some((s) => s.number === season) ? season : (t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId)?.season ?? 1);
   const more = useData(() => source.getMoreLikeThis(t.kind, t.id), [t.id], `more:${t.kind}:${t.id}`);
 
   const nextEp = t.seasons?.flatMap((s) => s.episodes).find((e) => e.id === t.nextEpisodeId);
@@ -429,7 +464,12 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   // (a full-screen youtube-nocookie overlay); nothing to 404 on
   const trailer = titleTrailer(t);
   const [ytOpen, setYtOpen] = useState(false);
-  // a teaser / clip / featurette from the videos shelf (YouTube key)
+  // two shelves: trailers and clips, then deleted scenes and the other extras; the library's own first in each
+  const shelves = videoShelves(t.videos);
+  const isClip = (x: TitleExtra) => x.kind === 'Trailer' || x.kind === 'Clip';
+  const ownClips = t.extras.filter(isClip);
+  const ownExtras = t.extras.filter((x) => !isClip(x));
+  // a video from one of the shelves (YouTube key)
   const [video, setVideo] = useState<{ key: string; name: string } | null>(null);
   // the secondary actions (restart, rating, watched, share, offline) live in one "⋯" menu: the row keeps Play / Get, My List and Trailer
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -467,7 +507,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   const coming = next && comingOn && next.endsWith(comingOn.replace('Coming ', '')) ? undefined : next;
   const listedDay = t.listed && !isOut(t.listed) ? outLabel(t.listed) : undefined;
   const popularOn = (t.providers ?? []).map((id) => ({ id, label: serviceById(id)?.label ?? id, rank: t.official?.[id] }));
-  const seasonNow = t.seasons?.find((x) => x.number === seasonShown);
+  const seasonNow = seasons.find((x) => x.number === seasonShown);
   const seasonEps = seasonNow?.episodes.filter(aired) ?? [];
   const seasonWatched = seasonEps.length > 0 && seasonEps.every((e) => e.user?.played);
   const markLabel = `Mark ${t.kind === 'show' ? 'the whole show ' : ''}as ${watched ? 'unwatched' : 'watched'}`;
@@ -617,7 +657,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
                 <Icon name="bell" size={20} />
               </Focusable>
             )}
-            {seasonNow && t.seasons!.length > 1 && (
+            {seasonNow && seasons.length > 1 && (
               <Focusable className={`tmenu-row${seasonWatched ? ' on' : ''}`} label={`Mark ${seasonNow.name} as ${seasonWatched ? 'unwatched' : 'watched'}`} selected={seasonWatched} testId="title-watched-season" onEnter={() => (setActionsOpen(false), void markEpisodes(seasonNow.episodes, !seasonWatched, seasonNow.name))}>
                 <span>{`Mark ${seasonNow.name} as ${seasonWatched ? 'unwatched' : 'watched'}`}</span>
                 <Icon name="eye" size={20} />
@@ -692,7 +732,7 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
       </section>
 
       <div className="title-sections">
-        {t.kind === 'show' && t.seasons && t.seasons.length > 0 && (
+        {t.kind === 'show' && seasons.length > 0 && (
           <TitleSection title="Episodes" id="episodes">
             <Episodes t={t} season={seasonShown} setSeason={setSeason} mark={markEpisodes} />
           </TitleSection>
@@ -704,45 +744,8 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
             </button>
           </p>
         )}
-        {t.extras.length > 0 && (
-          <TitleSection title="Trailers & Extras" id="extras">
-            <SlideRow className="of-land">
-            <FocusSection focusKey="EXTRAS" className="row-track flat" row>
-              {t.extras.map((x, i) => (
-                <Focusable key={x.id} as="div" focusKey={`EXTRAS-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.kind.toLowerCase())}`)} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
-                  <FxArt image={proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
-                    <div className="land-scrim" />
-                  </FxArt>
-                  <div className="card-meta">
-                    <span className="card-title">{x.title}</span>
-                    <span className="card-caption">{[x.title.toLowerCase().includes(x.kind.toLowerCase()) ? '' : x.kind, x.runtimeMin ? formatRuntime(x.runtimeMin) : ''].filter(Boolean).join(' · ')}</span>
-                  </div>
-                </Focusable>
-              ))}
-            </FocusSection>
-            </SlideRow>
-          </TitleSection>
-        )}
-        {t.videos && t.videos.length > 0 && (
-          <TitleSection title="Teasers, Clips & More" id="videos">
-            <SlideRow className="of-land">
-            <FocusSection focusKey="VIDEOS" className="row-track flat" row testId="videos">
-              {t.videos.map((v, i) => (
-                <Focusable key={v.key} as="div" focusKey={`VIDEOS-${i}`} className="card land-card fx video-card" onEnter={() => setVideo({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
-                  <FxArt image={{ kind: 'url', url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg` }} title={v.name} variant="land" w={400}>
-                    <div className="land-scrim" />
-                    <span className="video-play" aria-hidden="true"><Icon name="play" size={22} /></span>
-                  </FxArt>
-                  <div className="card-meta">
-                    <span className="card-title">{v.name}</span>
-                    {!v.name.toLowerCase().includes(v.type.toLowerCase()) && <span className="card-caption">{v.type}</span>}
-                  </div>
-                </Focusable>
-              ))}
-            </FocusSection>
-            </SlideRow>
-          </TitleSection>
-        )}
+        <VideoShelf title="Trailers & Clips" id="videos" own={ownClips} videos={shelves.clips} t={t} open={setVideo} />
+        <VideoShelf title={[...ownExtras.map((x) => x.kind), ...shelves.extras.map((v) => v.type)].some((k) => /^deleted scene$/i.test(k)) ? 'Deleted Scenes & Extras' : 'Extras'} id="extras" own={ownExtras} videos={shelves.extras} t={t} open={setVideo} />
         {t.cast.length + t.crew.length > 0 && (
           <TitleSection title="Cast & Crew" id="cast">
             <CastRow cast={t.cast} crew={t.crew} kind={t.kind} />
@@ -789,6 +792,48 @@ function TitleView({ t, enter = true, onMark }: { t: TitleDetail; enter?: boolea
   );
 }
 
+/** one shelf of videos: the ones beside the library's copy (the app's player), then TMDB's (YouTube, the full-screen overlay) */
+function VideoShelf({ title, id, own, videos, t, open }: { title: string; id: 'videos' | 'extras'; own: TitleExtra[]; videos: TitleVideo[]; t: TitleDetail; open: (v: { key: string; name: string }) => void }) {
+  const nav = useNavigate();
+  if (!own.length && !videos.length) return null;
+  const fk = id === 'videos' ? 'VIDEOS' : 'EXTRAS';
+  const says = (name: string, what: string) => name.toLowerCase().includes(what.toLowerCase());
+  return (
+    <TitleSection title={title} id={id}>
+      <SlideRow className="of-land">
+        <FocusSection focusKey={fk} className="row-track flat" row testId={id}>
+          {own.map((x, i) => (
+            <Focusable key={x.id} as="div" focusKey={`${fk}-${i}`} className="card land-card fx" onEnter={() => nav(`/play/${encodeURIComponent(t.id)}?extra=${encodeURIComponent(x.play ?? x.kind.toLowerCase())}`)} label={says(x.title, x.kind) ? x.title : `${x.kind}: ${x.title}`} testId={`extra-${x.id}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+              <FxArt image={x.still ?? proc(x.id, x.title, 'still')} title={x.title} variant="land" w={400}>
+                <div className="land-scrim" />
+              </FxArt>
+              <div className="card-meta">
+                <span className="card-title">{x.title}</span>
+                <span className="card-caption">{[says(x.title, x.kind) ? '' : x.kind, x.runtimeMin ? formatRuntime(x.runtimeMin) : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+            </Focusable>
+          ))}
+          {videos.map((v, i) => {
+            const caption = [says(v.name, v.type) ? '' : v.type, v.season === undefined || says(v.name, `season ${v.season}`) ? '' : v.season ? `Season ${v.season}` : 'Specials'].filter(Boolean).join(' · ');
+            return (
+              <Focusable key={v.key} as="div" focusKey={`${fk}-${own.length + i}`} className="card land-card fx video-card" onEnter={() => open({ key: v.key, name: v.name })} label={`${v.type}: ${v.name}`} testId={`video-${v.key}`} onPointerMove={pointerTilt} onPointerLeave={pointerLeave}>
+                <FxArt image={{ kind: 'url', url: `https://i.ytimg.com/vi/${v.key}/hqdefault.jpg` }} title={v.name} variant="land" w={400}>
+                  <div className="land-scrim" />
+                  <span className="video-play" aria-hidden="true"><Icon name="play" size={22} /></span>
+                </FxArt>
+                <div className="card-meta">
+                  <span className="card-title">{v.name}</span>
+                  {caption && <span className="card-caption">{caption}</span>}
+                </div>
+              </Focusable>
+            );
+          })}
+        </FocusSection>
+      </SlideRow>
+    </TitleSection>
+  );
+}
+
 function TitleSection({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   return (
     <section className="title-section" data-testid={`section-${id}`} aria-label={title}>
@@ -807,8 +852,9 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
   const hue = useArtHue(titleColourArt(t)); // episode progress in the show's own hue (cached: the page above already read it)
   const nav = useNavigate();
   const { toast, profile } = useApp();
-  const s = t.seasons!.find((x) => x.number === season) ?? t.seasons![0];
-  const seasonCount = t.seasons!.length;
+  const seasons = pickSeasons(t);
+  const s = seasons.find((x) => x.number === season) ?? seasons[0];
+  const seasonCount = seasons.length;
   const seasonSeen = useRef(season);
   useEffect(() => {
     // keep the row scrolled to the start when switching seasons (not on the first render: Back restores the rail's offset)
@@ -818,7 +864,7 @@ function Episodes({ t, season, setSeason, mark }: { t: TitleDetail; season: numb
   }, [season]);
   return (
     <div className="episodes">
-      <SeasonSelect seasons={t.seasons!} season={season} setSeason={setSeason} />
+      <SeasonSelect seasons={seasons} season={season} setSeason={setSeason} more={!!t.specialsPending} />
       <SlideRow className="of-land">
       <FocusSection focusKey={`EPISODES-${season}`} className="row-track episodes-track" row>
         {s.episodes.map((e, i) => {
@@ -1035,7 +1081,7 @@ function Facts({ t }: { t: TitleDetail }) {
 }
 
 /** "Season 2 ▾": one glass button that opens a menu of seasons (a row of chips ran off the screen for long shows) */
-function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<TitleDetail['seasons']>; season: number; setSeason: (n: number) => void }) {
+function SeasonSelect({ seasons, season, setSeason, more }: { seasons: NonNullable<TitleDetail['seasons']>; season: number; setSeason: (n: number) => void; /** specials may join: the button's room is kept */ more?: boolean }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const cur = seasons.find((x) => x.number === season) ?? seasons[0]!;
@@ -1053,7 +1099,7 @@ function SeasonSelect({ seasons, season, setSeason }: { seasons: NonNullable<Tit
     });
     setTimeout(() => setFocus('SEASONS-btn'), 0);
   };
-  if (seasons.length < 2) return <div className="season-picker"><span className="season-single" data-testid="season-single">{cur.name}</span><DlShowMenu /></div>;
+  if (seasons.length < 2) return <div className={`season-picker${more ? ' may-grow' : ''}`}><span className="season-single" data-testid="season-single">{cur.name}</span><DlShowMenu /></div>;
   return (
     <div className="season-picker" ref={wrap}>
       <FocusSection focusKey="SEASONS" className="season-select" row>

@@ -30,9 +30,11 @@ const putBack = (page: Page, had: Stored): Promise<boolean> =>
 
 function guardPage(page: Page, engine: 'firefox' | 'webkit'): void {
   const goto = page.goto.bind(page);
+  // the site's storage as last seen: a test that leaves for about:blank first has none to read when the fault comes
+  let had: Stored | null = null;
   page.goto = async (url, options) => {
     if (engine === 'webkit') {
-      const had = await stored(page);
+      had = (await stored(page)) ?? had;
       return goto(url, options).catch(async (e: Error) => {
         if (!/WebKit encountered an internal error/.test(e.message)) throw e;
         console.log(`[engine] WebKit's own internal error on ${url}: asked again`);

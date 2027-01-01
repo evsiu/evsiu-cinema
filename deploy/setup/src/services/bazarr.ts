@@ -6,7 +6,9 @@ import { subsetDiff } from '../diff.js';
 import { get, setAndPersist } from '../env.js';
 import { settle } from '../choices.js';
 
-/** the profile with every language, used for every title (Edison's server has the same one) */
+/** the profile with every language. The app puts a title on it while somebody looks for another language (server/src/pipeline/subrequests.ts);
+ *  new titles get profile 1, English: Bazarr takes a title's languages in no fixed order, and all 48 of one film used up OpenSubtitles.com's
+ *  20 downloads a day before English had its turn (30 Dec 2026). The app asks for the languages people here watch in */
 const EVERYTHING = 'Everything';
 /** subf2m answers only a browser */
 const BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
@@ -50,7 +52,7 @@ export const bazarrService: Service = {
     const needEvery = b.everyLanguage && !every && !ctx.choices?.get('bazarr/languages', EVERYTHING);
     if (every && ctx.mode === 'apply') ctx.choices?.remember('bazarr/languages', { [EVERYTHING]: true });
     const everyId = every?.profileId ?? (needEvery ? Math.max(1, ...profiles.map((p) => p.profileId)) + 1 : undefined);
-    const titleProfile = everyId ?? 1;
+    const titleProfile = 1;
     // Bazarr itself rewrites "/" as "" once it has talked to Radarr/Sonarr: both mean "no path".
     const root = (section: string) => (s[section]?.base_url === '' ? '' : '/');
     const { want: general } = settle(ctx, 'bazarr', 'general', s.general ?? {}, {
@@ -67,8 +69,7 @@ export const bazarrService: Service = {
       configured: !needProfile,
       unorderedArrays: true,
       was: {
-        serie_default_profile: [1],
-        movie_default_profile: [1],
+        ...(everyId ? { serie_default_profile: [everyId], movie_default_profile: [everyId] } : {}),
         enabled_providers: [['podnapisi'], ['gestdown', 'yifysubtitles']].flatMap((free) => [free, ['opensubtitlescom', ...free]]),
         adaptive_searching: [true],
       },

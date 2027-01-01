@@ -13,7 +13,8 @@
 #   updater.sh now         check and install right away
 #   updater.sh check       one automatic check (install only in the install window, nobody watching, updates on)
 #   updater.sh rollback    back to the version before the last update
-#   updater.sh finish      connect the services for the installed version (the loop does it once per version by itself)
+#   updater.sh finish      connect the services for the installed version and delete what it dropped (the loop does it once per
+#                          version by itself)
 #   updater.sh verify REF  exit 0 if REF (repo@sha256:…) is signed by the release workflow
 # Off: Settings > Software update > Automatic updates (writes $STATUS_DIR/auto), or AUTO_UPDATE=off in .env.
 # Every update someone asked for ends with a result the page can show ($STATUS_DIR/result.json), and what was done is in
@@ -627,6 +628,27 @@ post_update() {
   fi
 }
 
+# What a release drops goes here too (retired.txt). Its container went with the update (up_stack's --remove-orphans); this takes one that
+# was left behind all the same, and the image nobody needs now. Docker keeps an image that a container of the owner's own uses,
+# and nothing in the data folder is touched. Once per version of the list; a rollback makes it start over.
+drop_retired() {
+  [ -f retired.txt ] && [ ! -f "$STATUS_DIR/installing" ] || return 0
+  r_sum=$(md5sum < retired.txt)
+  if [ "$(cat "$STATUS_DIR/retired-done" 2>/dev/null)" = "$r_sum" ]; then return 0; fi
+  r_now=$(docker compose config --services 2>/dev/null < /dev/null) && [ -n "$r_now" ] || return 0
+  grep -vE '^[[:space:]]*(#|$)' retired.txt | while read -r r_svc r_img _; do
+    # back in the stack after all: not ours to remove
+    if printf '%s\n' "$r_now" | grep -qx "$r_svc"; then continue; fi
+    r_ids=$(docker ps -aq --filter label=com.docker.compose.project=evsiu --filter "label=com.docker.compose.service=$r_svc" < /dev/null)
+    # shellcheck disable=SC2086
+    [ -z "$r_ids" ] || docker rm -f $r_ids > /dev/null 2>&1 < /dev/null || true
+    r_refs=$(docker image ls --format '{{.Repository}}:{{.Tag}}' "$r_img" < /dev/null | grep -v '<none>' || true)
+    # shellcheck disable=SC2086
+    if [ -n "$r_refs" ] && docker image rm $r_refs > /dev/null 2>&1 < /dev/null; then log "$r_svc is no longer part of evsiu Media: removed"; fi
+  done
+  echo "$r_sum" > "$STATUS_DIR/retired-done"
+}
+
 # bring the updater itself in line with the release's compose file. It can't do that itself: compose stops the old
 # container first, which kills this script (and the compose call) before the new one is started, leaving no updater.
 # A one-off helper container does it a few seconds later; when nothing changed compose leaves us running, and the
@@ -647,6 +669,7 @@ rollback() {
   files_back "$prev_ref" || true
   envset EVSIU_IMAGE "$prev_img"; envset EVSIU_VERSION "${prev_ver:-}"
   sync_tags "$STATUS_DIR/previous-tags"
+  rm -f "$STATUS_DIR/retired-done"
   up_stack
   healthy && log "back on ${prev_ver:-the previous version}" || log "previous version is not healthy either: check 'docker compose logs app'"
 }
@@ -734,7 +757,7 @@ case ${1:-loop} in
   now) command -v git > /dev/null || apk add -q --no-cache git; rc=0; check force || rc=$?; progress_done update; exit "$rc" ;;
   check) command -v git > /dev/null || apk add -q --no-cache git; check ;;
   provider) apply_provider ;;
-  finish) post_update ;;
+  finish) post_update; drop_retired ;;
   storage) apply_storage ;;
   loop)
     command -v git > /dev/null || apk add -q --no-cache git > /dev/null
@@ -752,6 +775,7 @@ case ${1:-loop} in
       # first an update that was cut off, whatever the hour: the app may be stopped
       if [ -f "$STATUS_DIR/installing" ]; then resume || true; progress_done update; fi
       helper_pending || post_update || true
+      helper_pending || drop_retired || true
       now=$(date +%s)
       # look every EVERY_H hours, and every half hour in the install window (a found release waits there for no one watching)
       if [ $((now - last)) -ge $((EVERY_H * 3600)) ] || in_window; then

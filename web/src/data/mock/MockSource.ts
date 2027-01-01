@@ -2142,6 +2142,6 @@ function mockFacts(t: TitleSummary, seasons: Season[] | undefined): Pick<TitleDe
       votes: t.score ? 1800 : undefined,
       nextEpisode: future && future.airDate ? { season: future.season, number: future.number, airDate: future.airDate.slice(0, 10), title: future.title } : undefined,
     },
-    videos: t.kind === 'movie' ? [{ key: 'aqz-KE-bpKQ', name: 'Official teaser', type: 'Teaser' }] : undefined,
+    videos: t.kind === 'movie' ? [{ key: 'aqz-KE-bpKQ', name: 'Official teaser', type: 'Teaser' }, { key: 'eRsGyueVLvQ', name: 'The harbour at night', type: 'Deleted Scene' }] : undefined,
   };
 }

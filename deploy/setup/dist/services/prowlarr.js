@@ -5,6 +5,57 @@ import { subsetDiff, fieldsDiff, applyFields } from '../diff.js';
 import { get } from '../env.js';
 import { HttpError } from '../http.js';
 import { resolveSportarrKey } from './sportarr.js';
+/** the proxy for Cloudflare-protected indexers, and the tag that sends an indexer through it */
+async function solverChanges(c, url) {
+    const changes = [];
+    const tags = (await c.get('/api/v1/tag')).body;
+    let fsTag = tags.find((t) => t.label === 'flaresolverr')?.id;
+    if (fsTag === undefined) {
+        changes.push(change('prowlarr', 'tag flaresolverr', 'create', ['label: flaresolverr'], async () => {
+            fsTag = (await c.post('/api/v1/tag', { json: { label: 'flaresolverr' } })).body.id;
+        }));
+    }
+    const proxies = (await c.get('/api/v1/indexerproxy')).body;
+    const fsFields = { host: url, requestTimeout: 60 };
+    const fs = proxies.find((p) => p.implementation === 'FlareSolverr');
+    if (!fs) {
+        changes.push(change('prowlarr', 'indexer proxy FlareSolverr', 'create', [`host: ${url}`, 'tags: [flaresolverr]'], async () => {
+            const tpl = (await c.get('/api/v1/indexerproxy/schema')).body.find((s) => s.implementation === 'FlareSolverr');
+            if (!tpl)
+                throw new Error('prowlarr: FlareSolverr proxy type missing');
+            const body = { ...tpl, name: 'FlareSolverr', tags: fsTag !== undefined ? [fsTag] : [], fields: applyFields(tpl.fields ?? [], fsFields) };
+            delete body.id;
+            delete body.presets;
+            await c.post('/api/v1/indexerproxy', { json: body });
+        }));
+    }
+    else {
+        const diffs = fieldsDiff(fs.fields, fsFields);
+        if (fsTag !== undefined && !(fs.tags ?? []).includes(fsTag))
+            diffs.push({ path: 'tags', from: fs.tags, to: [...(fs.tags ?? []), fsTag], secret: false });
+        if (diffs.length)
+            changes.push(change('prowlarr', 'indexer proxy FlareSolverr', 'update', diffs, async () => {
+                await c.put(`/api/v1/indexerproxy/${fs.id}`, { json: { ...fs, tags: [...new Set([...(fs.tags ?? []), fsTag])], fields: applyFields(fs.fields ?? [], fsFields) } });
+            }));
+    }
+    return changes;
+}
+/** the address setup gave it while FlareSolverr was part of the stack */
+const OUR_SOLVER = /^https?:\/\/flaresolverr:8191\/?$/;
+/** The stack has no FlareSolverr (any more): take away the entry setup made for it, or Prowlarr keeps warning about it and an indexer
+ *  with its tag stops working. One at another address is the owner's own and stays. */
+async function solverLeftovers(ctx, c) {
+    const proxies = (await c.get('/api/v1/indexerproxy')).body;
+    const ours = proxies.filter((p) => p.implementation === 'FlareSolverr' && OUR_SOLVER.test(String(p.fields?.find((f) => f.name === 'host')?.value ?? '')));
+    if (!ours.length)
+        return [];
+    const used = (await c.get('/api/v1/indexer')).body.filter((i) => i.enable && i.tags?.some((t) => ours.some((p) => p.tags?.includes(t))));
+    if (used.length)
+        note(ctx, 'prowlarr', 'info', `FlareSolverr is no longer part of the stack: ${used.map((i) => i.name).join(', ')} connects directly now`);
+    return ours.map((p) => change('prowlarr', 'indexer proxy FlareSolverr', 'delete', ['no longer part of the stack'], async () => {
+        await c.delete(`/api/v1/indexerproxy/${p.id}`);
+    }));
+}
 export const prowlarrService = {
     name: 'prowlarr',
     async plan(ctx) {
@@ -12,36 +63,7 @@ export const prowlarrService = {
         const c = ctx.clientFactory('prowlarr', d.url, { 'X-Api-Key': envOrThrow(ctx, 'PROWLARR_API_KEY') });
         const changes = [];
         await c.get('/api/v1/system/status');
-        const tags = (await c.get('/api/v1/tag')).body;
-        let fsTag = tags.find((t) => t.label === 'flaresolverr')?.id;
-        if (fsTag === undefined) {
-            changes.push(change('prowlarr', 'tag flaresolverr', 'create', ['label: flaresolverr'], async () => {
-                fsTag = (await c.post('/api/v1/tag', { json: { label: 'flaresolverr' } })).body.id;
-            }));
-        }
-        const proxies = (await c.get('/api/v1/indexerproxy')).body;
-        const fsFields = { host: d.flaresolverrUrl, requestTimeout: 60 };
-        const fs = proxies.find((p) => p.implementation === 'FlareSolverr');
-        if (!fs) {
-            changes.push(change('prowlarr', 'indexer proxy FlareSolverr', 'create', [`host: ${d.flaresolverrUrl}`, 'tags: [flaresolverr]'], async () => {
-                const tpl = (await c.get('/api/v1/indexerproxy/schema')).body.find((s) => s.implementation === 'FlareSolverr');
-                if (!tpl)
-                    throw new Error('prowlarr: FlareSolverr proxy type missing');
-                const body = { ...tpl, name: 'FlareSolverr', tags: fsTag !== undefined ? [fsTag] : [], fields: applyFields(tpl.fields ?? [], fsFields) };
-                delete body.id;
-                delete body.presets;
-                await c.post('/api/v1/indexerproxy', { json: body });
-            }));
-        }
-        else {
-            const diffs = fieldsDiff(fs.fields, fsFields);
-            if (fsTag !== undefined && !(fs.tags ?? []).includes(fsTag))
-                diffs.push({ path: 'tags', from: fs.tags, to: [...(fs.tags ?? []), fsTag], secret: false });
-            if (diffs.length)
-                changes.push(change('prowlarr', 'indexer proxy FlareSolverr', 'update', diffs, async () => {
-                    await c.put(`/api/v1/indexerproxy/${fs.id}`, { json: { ...fs, tags: [...new Set([...(fs.tags ?? []), fsTag])], fields: applyFields(fs.fields ?? [], fsFields) } });
-                }));
-        }
+        changes.push(...(d.flaresolverrUrl ? await solverChanges(c, d.flaresolverrUrl) : await solverLeftovers(ctx, c)));
         const apps = (await c.get('/api/v1/applications')).body;
         let schema = null;
         const loadSchema = async () => (schema ??= (await c.get('/api/v1/applications/schema')).body);
@@ -136,7 +158,7 @@ export const prowlarrService = {
             }
         }
         if (!indexers.length && !wanted.length) {
-            note(ctx, 'prowlarr', 'manual', 'no indexers yet: add your Usenet indexer(s) (and optional trackers) in Prowlarr → Indexers; give Cloudflare-protected ones the "flaresolverr" tag. Prowlarr then syncs them to all five apps.');
+            note(ctx, 'prowlarr', 'manual', `no indexers yet: add your Usenet indexer(s)${d.flaresolverrUrl ? ' (and optional trackers)' : ''} in Prowlarr → Indexers${d.flaresolverrUrl ? '; give Cloudflare-protected ones the "flaresolverr" tag' : ''}. Prowlarr then syncs them to all five apps.`);
         }
         return changes;
     },

@@ -140,6 +140,10 @@ export interface FakeOptions {
   imageFailRate?: number;
   /** Jellyfin items that report a local trailer (LocalTrailerCount 1) */
   localTrailers?: string[];
+  /** TMDB's /tv/{id}/season/{n}/videos, keyed "id:n" */
+  seasonVideos?: Record<string, { key: string; name: string; type: string; site: string }[]>;
+  /** extras beside an item's file (SpecialFeatureCount, /Items/:id/SpecialFeatures) */
+  specialFeatures?: Record<string, import('@jellyfin/sdk/lib/generated-client/models/index.js').BaseItemDto[]>;
   /** test hook: Jellyfin's fMP4 HLS picture pieces (/Videos/{id}/hls1/main/{n}.mp4) wait on this before answering 404 (stuck-jump tests) */
   pieceGate?: (n: number) => Promise<unknown> | void;
   /** test hook: a picture piece request's connection closed; answered = Jellyfin had sent its reply */
@@ -360,7 +364,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
   jf.get<{ Querystring: Record<string, string> }>('/Items', async (req) => {
     const q = new URL(req.url, 'http://x').searchParams;
     if (q.get('isFavorite') === 'true') return J.favorites;
-    const ids = q.getAll('ids').flatMap((x) => x.split(','));
+    const ids = [...q.getAll('ids'), ...q.getAll('Ids')].flatMap((x) => x.split(','));
     if (ids.length) {
       const hit = all().filter((i) => ids.includes(i.Id!)).map((i) => withUd(i, q.get('userId')));
       return { Items: hit, TotalRecordCount: hit.length, StartIndex: 0 };
@@ -402,15 +406,18 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     const it = all().find((i) => i.Id === req.params.id);
     return it && opts.localTrailers?.includes(it.Id!) ? [{ ...it, Name: `${it.Name} (Trailer)` }] : [];
   });
+  jf.get<{ Params: { id: string } }>('/Items/:id/SpecialFeatures', async (req) => opts.specialFeatures?.[req.params.id] ?? []);
   jf.get<{ Params: { id: string }; Querystring: { userId?: string } }>('/Items/:id', async (req, reply) => {
-    const it = all().find((i) => i.Id === req.params.id);
+    const it = all().find((i) => i.Id === req.params.id) ?? Object.values(opts.specialFeatures ?? {}).flat().find((i) => i.Id === req.params.id);
+    if (it && opts.specialFeatures?.[it.Id!]) return { ...withUd(it, req.query.userId), SpecialFeatureCount: opts.specialFeatures[it.Id!]!.length };
     if (it && opts.localTrailers?.includes(it.Id!)) return { ...withUd(it, req.query.userId), LocalTrailerCount: 1 };
     return it ? withUd(it, req.query.userId) : reply.code(404).send();
   });
   jf.get('/Shows/:id/Seasons', async () => J.seasons);
-  jf.get('/Shows/:id/Episodes', async (req) => {
+  jf.get<{ Params: { id: string } }>('/Shows/:id/Episodes', async (req) => {
     const start = new URL(req.url, 'http://x').searchParams.get('startItemId');
-    const eps = start ? J.episodes.slice(J.episodes.findIndex((e) => e.Id === start)) : J.episodes;
+    const list = [...J.episodes, ...(opts.extraJellyfinItems ?? []).filter((i) => i.Type === 'Episode' && i.SeriesId === req.params.id && i.ParentIndexNumber === 0)];
+    const eps = start ? list.slice(list.findIndex((e) => e.Id === start)) : list;
     return { Items: eps, TotalRecordCount: eps.length, StartIndex: 0 };
   });
   jf.post<{ Params: { id: string } }>('/Items/:id/PlaybackInfo', async (req) => {
@@ -713,6 +720,7 @@ export async function startFakes(opts: FakeOptions = {}): Promise<{ jellyfin: Fa
     original_language: r.originalLanguage, overview: r.overview ?? '', adult: false, origin_country: r.originCountry, profile_path: r.profilePath ?? null, known_for_department: r.knownForDepartment,
   });
   const tmdbPage = (p: { page?: number; totalPages?: number; totalResults?: number; results?: unknown[] }) => ({ page: p.page ?? 1, total_pages: p.totalPages ?? 1, total_results: p.totalResults ?? (p.results?.length ?? 0), results: (p.results ?? []).map((r) => snake(r as Record<string, unknown>)) });
+  if (opts.seasonVideos) se.get<{ Params: { id: string; n: string } }>('/3/tv/:id/season/:n/videos', async (req) => ({ id: 1, results: opts.seasonVideos![`${req.params.id}:${req.params.n}`] ?? [] }));
   se.get<{ Querystring: Record<string, string> }>('/3/trending/all/day', async (req, reply) => {
     if (!tmdbAuth(req)) return reply.code(401).send({ success: false });
     if (Number(req.query.page ?? 1) > 1) return { page: Number(req.query.page), total_pages: 1, total_results: 0, results: [] };
