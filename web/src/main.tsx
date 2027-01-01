@@ -17,6 +17,7 @@ import { linkSampler } from './data/link';
 import { afterLead } from './art/lead';
 import { AppProvider, createSource } from './app/context';
 import { Reconnecting } from './app/Reconnecting';
+import { wakeDrawing } from './app/wake';
 import type { BootWaiting } from './app/boot';
 import { LiveSource } from './data/live/LiveSource';
 import type { CinemaSource } from '../../shared/types';
@@ -105,6 +106,7 @@ function start(source: CinemaSource) {
       </AppProvider>
     </StrictMode>,
   );
+  wakeDrawing();
   // positions the device held (offline, app killed) go to the server now, when the network returns and when the app comes to the front
   const flush = () => { void (source as unknown as { flushPositions?: () => Promise<void> }).flushPositions?.().catch(() => undefined); };
   setTimeout(flush, 2500);
@@ -142,6 +144,7 @@ const onWaiting = (w: BootWaiting) => {
   const root = waitRoot;
   if (offlineShown) return; // the offline screen stays put (it may be playing); it is replaced when the server answers
   root.render(<Reconnecting w={w} />);
+  wakeDrawing();
   // a device with downloads shows them (and plays them) while the server is away
   if (localStorage.getItem('evsiu.sw') === '1')
     void import('./downloads/OfflineApp').then(async (m) => {

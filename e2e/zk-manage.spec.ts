@@ -10,6 +10,9 @@ async function signIn(page: Page, id = 'edison') {
   await page.goto('/profiles?mockSpeed=6');
   await page.getByTestId(`profile-${id}`).click();
   await expect(page.getByTestId('home')).toBeVisible();
+  // Home puts the holidays and brands in above Continue Watching a moment after drawing it: on a slow machine Manage moved away
+  // between the press and the release, and nothing was pressed (Safari on CI, 31 Dec 2026)
+  await expect(page.getByRole('region', { name: 'Brands' })).toBeVisible();
 }
 const shot = async (page: Page, name: string) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
