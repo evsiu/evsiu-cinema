@@ -156,7 +156,7 @@ export function TitleMenu({ open, onClose, titleId, itemId, canAddAudio, lookup,
   const reqNote = (kind: 'audio' | 'sub') => {
     if (!req || req.kind !== kind) return undefined;
     if (req.pref) return kind === 'audio' ? `${pickName(req.lang)} is this title’s audio now. The copy fetched for it carries ${pickName(req.lang)} when one exists.` : `${pickName(req.lang)} subtitles are this title’s choice now. Play adds a translated track when the file has none.`;
-    return kind === 'audio' ? audioRequestNote(req.lang, req.st ?? { status: 'queued' }) : subtitleRequestNote(req.lang, req.st ?? { status: 'working' });
+    return kind === 'audio' ? audioRequestNote(req.lang, req.st ?? { status: 'queued' }) : subtitleRequestNote(req.lang, req.st ?? { status: 'working' }, !!subtitleCodes?.length);
   };
   const why =
     eff.source === 'title'

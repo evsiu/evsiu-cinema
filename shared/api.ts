@@ -14,6 +14,8 @@ export const API = {
   genre: (id: string) => `/api/genre/${encodeURIComponent(id)}`,
   title: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}`,
   similar: (kind: string, id: string) => `/api/title/${kind}/${encodeURIComponent(id)}/similar`,
+  showVideos: (id: string) => `/api/title/show/${encodeURIComponent(id)}/videos`,
+  specials: (id: string, find?: boolean) => `/api/title/show/${encodeURIComponent(id)}/specials${find ? '?find=1' : ''}`,
   cuts: (id: string) => `/api/title/movie/${encodeURIComponent(id)}/cuts`,
   person: (id: string) => `/api/person/${encodeURIComponent(id)}`,
   personCollaborators: (id: string) => `/api/person/${encodeURIComponent(id)}/collaborators`,

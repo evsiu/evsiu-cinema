@@ -29,8 +29,9 @@ describe.skipIf(!built)('first-load budget (dist/web)', () => {
   });
   it('first-paint fonts are preloaded and the launch hint script is async', () => {
     expect(html).toMatch(/rel="preload" as="font" type="font\/woff2" href="[^"]*jost-latin-300-normal-/);
-    expect(html).toMatch(/<script src="\/boot-hints\.js" async><\/script>/);
-    expect(existsSync(join(dist, 'boot-hints.js'))).toBe(true);
+    const hints = html.match(/<script src="\/(assets\/boot-hints-[\w-]+\.js)" async fetchpriority="high"><\/script>/)?.[1];
+    expect(hints).toBeTruthy();
+    expect(existsSync(join(dist, hints!))).toBe(true);
   });
   it('every text asset over 1 KB has a smaller .br and .gz twin (served pre-compressed)', () => {
     const missing: string[] = [];

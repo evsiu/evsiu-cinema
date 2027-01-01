@@ -50,6 +50,14 @@ export class LoadQueue {
     this.opts.max = Math.max(1, n);
     this.pump();
   }
+  private ceiling = 9;
+  /** only pictures up to this priority may start for now (art/lead.ts: the big picture has the line first); 9 = everything */
+  upTo(prio: number): void {
+    if (this.ceiling === prio) return;
+    const more = prio > this.ceiling;
+    this.ceiling = prio;
+    if (more) this.pump();
+  }
   /** hold back everything but eager art (a fast scroll), or let it go again */
   hold(on: boolean): void {
     if (this.held === on) return;
@@ -111,6 +119,7 @@ export class LoadQueue {
       let best = -1;
       for (let i = 0; i < this.waiting.length; i++) {
         const w = this.waiting[i]!;
+        if (w.prio > this.ceiling) continue;
         if (this.held && w.prio > 0 && (!heldRoom || w.prio > 2 || this.offNow.has(w))) continue;
         if (best < 0) best = i;
         else {

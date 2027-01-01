@@ -58,7 +58,7 @@ function expectHome(stack: Stack): void {
   expect(j.encoding.TranscodingTempPath).toBe('/cache/transcodes');
   expect(j.folders.find((f) => f.Name === 'Movies')!.LibraryOptions).toMatchObject({ EnableRealtimeMonitor: true, EnableLUFSScan: false });
   const b = stack.others.bazarr.state;
-  expect(b.settings.general).toMatchObject({ movie_default_profile: 2, serie_default_profile: 2, adaptive_searching: false, enabled_providers: HOME_SUBTITLE_PROVIDERS });
+  expect(b.settings.general).toMatchObject({ movie_default_profile: 1, serie_default_profile: 1, adaptive_searching: false, enabled_providers: HOME_SUBTITLE_PROVIDERS });
   expect(b.profiles.map((p: any) => [p.profileId, p.name])).toEqual([[1, 'EN'], [2, 'Everything']]);
   expect(b.profiles[1].items.map((i: any) => i.language)).toEqual(HOME_LANGUAGES);
   expect(b.settings.subf2m!.user_agent).toMatch(/^Mozilla/);
@@ -191,6 +191,27 @@ describe('a friend\'s server', () => {
     // it being down for a moment later changes nothing back
     stack.app.state.running = false;
     expect((await cli(stack, 'plan')).changes).toEqual([]);
+  });
+
+  it('a program a release drops: its entry in Prowlarr goes at the next update, one the owner made for a program of their own stays', async () => {
+    // releases up to v0.18.10 brought FlareSolverr and set it up in Prowlarr
+    expect((await cli(stack, 'apply', false)).code).toBe(0);
+    finished(stack);
+    const st = stack.others.prowlarr.state;
+    expect(st.indexerproxies.map((p) => fields(p).host)).toEqual(['http://flaresolverr:8191/']);
+    const mine = structuredClone(st.indexerproxies[0]!);
+    Object.assign(mine, { id: 9001, name: 'My solver' });
+    mine.fields!.find((f) => f.name === 'host')!.value = 'http://solver.home:8191/';
+    st.indexerproxies.push(mine);
+    st.indexers.push({ id: 9002, name: 'Tagged site', enable: true, tags: [...(st.indexerproxies[0]!.tags as number[])], fields: [] });
+
+    const r = await cli(stack, 'apply');
+    expect(r.code, r.out).toBe(0);
+    expect(st.indexerproxies.map((p) => p.name)).toEqual(['My solver']);
+    expect(r.out).toContain('Tagged site connects directly now');
+    expect(st.indexers.some((i) => i.name === 'Tagged site')).toBe(true);
+    expect((await cli(stack, 'plan')).changes).toEqual([]);
+    expectSpecClean(stack);
   });
 
   it('an owner who lets Seerr search again (MOVIE_SEARCH_OWNER=seerr) gets that in Seerr too', async () => {

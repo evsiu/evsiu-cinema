@@ -256,6 +256,12 @@ export interface Season {
   availability: Availability;
 }
 
+/** a show's specials (deleted scenes, webisodes ...): only those that can be played. `pending`: nobody has looked for the rest yet */
+export interface TitleSpecials {
+  season?: Season;
+  pending?: boolean;
+}
+
 /** TMDB facts for the title page (shared/facts.ts) */
 export interface TitleFacts {
   status?: string;
@@ -289,7 +295,9 @@ export interface TitleFacts {
 export interface TitleVideo {
   key: string;
   name: string;
-  type: 'Trailer' | 'Teaser' | 'Clip' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
+  type: 'Trailer' | 'Teaser' | 'Clip' | 'Deleted Scene' | 'Featurette' | 'Behind the Scenes' | 'Bloopers' | 'Opening Credits';
+  /** the season it belongs to (0 = specials), when TMDB files it there */
+  season?: number;
 }
 
 /** one version of a film: the theatrical cut, an extended cut, a director's cut */
@@ -306,6 +314,15 @@ export interface TitleCut {
   user?: Pick<UserState, 'progress' | 'positionSec' | 'played'>;
 }
 
+export interface TitleExtra {
+  id: string;
+  title: string;
+  kind: 'Trailer' | 'Clip' | 'Deleted scene' | 'Featurette' | 'Behind the scenes' | 'Interview' | 'Version';
+  runtimeMin: number;
+  play?: string;
+  still?: ImageRef;
+}
+
 export interface TitleDetail extends TitleSummary {
   /** the film's versions, only when there is more than one to choose from */
   cuts?: TitleCut[];
@@ -313,8 +330,14 @@ export interface TitleDetail extends TitleSummary {
   cutsPending?: boolean;
   /** TMDB facts (status, studios, keywords, release dates, next episode …) — absent for library-only items */
   facts?: TitleFacts;
-  /** teasers, clips, featurettes, behind-the-scenes (YouTube keys) */
+  /** teasers, clips, deleted scenes, featurettes, behind-the-scenes (YouTube keys) */
   videos?: TitleVideo[];
+  /** a show whose seasons' own videos are not read yet: GET /api/title/show/:id/videos has the whole list */
+  videosPending?: boolean;
+  /** the show has specials: they are asked for after the page is drawn (titleSpecials) */
+  specialsPending?: boolean;
+  /** season 0, kept apart from `seasons`: never the next episode, never part of "the whole show" */
+  specials?: Season;
   tagline?: string;
   cast: Credit[];
   crew: Credit[];
@@ -327,7 +350,8 @@ export interface TitleDetail extends TitleSummary {
   canAddAudio?: boolean;
   subtitleLangCodes?: string[];
   source?: { container: string; video: string; audio: string; sizeGb?: number; bitrateMbps?: number; path?: string };
-  extras: { id: string; title: string; kind: 'Trailer' | 'Featurette' | 'Behind the scenes' | 'Version'; runtimeMin: number }[];
+  /** videos that came with the library's copy; `play` = what /play/:id?extra= takes */
+  extras: TitleExtra[];
   /** the episode Play/Resume would start for a show */
   nextEpisodeId?: string;
   /** ephemeral library: when this title's files leave the NAS (ISO) and why — "Leaves the NAS in 3 days" */
@@ -1100,6 +1124,10 @@ export interface Track {
   /** subtitles only: made by translating real track `from` into this language (server/src/playback/subtranslate.ts). Labelled
    *  "Translated"; chosen automatically only when no real track in the language exists */
   translated?: { from: number };
+  /** subtitles only: not in the copy; looked for on the subtitle sites while the title plays (shared/subs/online.ts) */
+  online?: boolean;
+  /** made from the film's sound when no subtitle site has any (shared/subs/speech.ts) */
+  sound?: boolean;
   /** subtitles only: another track of the same language and kind (plain / Forced / SDH / Commentary) is the one to offer.
    *  Kept in the list so native players can still map indexes to the file's embedded tracks; menus leave it out. */
   dup?: boolean;
@@ -1425,10 +1453,15 @@ export interface CinemaSource {
   browse(filters: BrowseFilters): Promise<BrowseResult>;
   getGenres(): Promise<Genre[]>;
   getGenre(id: string): Promise<{ genre: Genre; rows: Row[] }>;
-  getTitle(kind: TitleKind, id: string): Promise<TitleDetail>;
+  /** `guess`: read ahead for a title nobody has pressed yet; everything else goes first */
+  getTitle(kind: TitleKind, id: string, guess?: boolean): Promise<TitleDetail>;
   getMoreLikeThis(kind: TitleKind, id: string): Promise<TitleSummary[]>;
   /** a film page that came with `cutsPending`: its versions (one search at most) */
   findCuts?(id: string): Promise<Pick<TitleDetail, 'cuts' | 'cut'>>;
+  /** a show's page that came with `videosPending`: its videos with every season's */
+  titleVideos?(id: string): Promise<TitleVideo[]>;
+  /** a show's specials that can be played; `find`: look for copies of the rest first */
+  titleSpecials?(id: string, find?: boolean): Promise<TitleSpecials>;
   /** "..." menu > a language the copy doesn't have: get its audio from another copy, lined up with ours (POST /api/audio-request/:id) */
   requestAudio?(itemId: string, lang: string): Promise<AudioRequestState>;
   /** where that request stands (GET /api/audio-request/:id?lang=) */

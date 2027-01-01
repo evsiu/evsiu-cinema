@@ -6,6 +6,7 @@ import React, { createElement, useEffect, useLayoutEffect, useRef, type CSSPrope
 import { scrollTo as animateScroll } from './scrollAnim';
 import { focusKick } from './focusfx';
 import { aheadOf } from '../data/pages';
+import { installIntent, noteOpens } from './intent';
 import { OPPOSITE, pickFirst, pickNext, type Box, type Cand, type Dir } from './dpad';
 import { dirOfKey, isBackKey, isSelectKey } from './keys';
 import { installStrayGuard, noteOk, noteOkUp, pressGuard } from './okPress';
@@ -74,6 +75,7 @@ export function initSpatialNav(): void {
   }, true);
   installStrayGuard();
   installOkAudit();
+  installIntent();
   // OK held down: Android repeats the key (~every 50 ms after ~0.5 s) and the engine presses the focused control on every keydown, so a held OK
   // toggled a setting back and forth, added a title to My List and removed it, pushed the player route twice. Only the first keydown of a press
   // counts. (The player owns its own keys and may use a held OK; it keeps every repeat. Text fields keep theirs too.)
@@ -733,6 +735,8 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
       if (realKey) notePressed(realKey, 'enter');
       pressPop(ref.current as HTMLElement | null);
       noteControl(ref.current as HTMLElement | null);
+      // OK has no way down and up again: what it opens starts loading here, before its page is built (0.15 s on a Fire Stick)
+      if (!unavailable) onPress?.();
       // OK can open or close rows right here (Settings: turning ads on shows its options under it), so "back the way you came" no longer
       // holds: without this, Down after Off, Down, Up, On went back to the row it came from, straight past the options that had opened
       lastMove = null;
@@ -757,16 +761,20 @@ function FocusableInner({ as = 'button', className = '', style, children, onEnte
     },
     accessibilityLabel: label,
   });
+  // what it opens, for a press that is only expected so far (nav/intent.ts)
+  const opens = useRef<{ to?: string; onPress?: () => void }>({});
+  opens.current = unavailable || disabled ? {} : { to, onPress };
   // the arrow router (onArrowKey) asks the focused control's own handler first; the latest closure is always the one called
   const arrowRef = useRef(onArrow);
   arrowRef.current = onArrow;
   useEffect(() => {
     const fn = Object.assign((dir: Dir) => arrowRef.current?.(dir, { pressedKeys: {} } as never, {} as never), { own: () => !!arrowRef.current });
     arrowFns.set(realKey, fn);
+    if (opens.current.to || opens.current.onPress) noteOpens(ref.current as Element | null, opens);
     return () => {
       if (arrowFns.get(realKey) === fn) arrowFns.delete(realKey);
     };
-  }, [realKey]);
+  }, [realKey]); // eslint-disable-line react-hooks/exhaustive-deps
   return createElement(
     as,
     {

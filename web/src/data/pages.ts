@@ -96,7 +96,7 @@ export function clearPersistedPages(): void {
     const ls = globalThis.localStorage;
     if (!ls) return;
     const drop: string[] = [];
-    for (let i = 0; i < ls.length; i++) if (/^evsiu\.cinema\.(pg\.|hero\.)/.test(ls.key(i) ?? '')) drop.push(ls.key(i)!);
+    for (let i = 0; i < ls.length; i++) if (/^evsiu\.cinema\.(pg\.|hero(logo)?\.)/.test(ls.key(i) ?? '')) drop.push(ls.key(i)!);
     drop.forEach((k) => ls.removeItem(k));
   } catch {
     /* ignore */
@@ -111,6 +111,13 @@ export function setPageScope(profileId: string | undefined, v: number): void {
 }
 
 const full = (key: string) => `${scope}|${key}`;
+
+/** room for one more: the oldest title goes first. Titles read before anyone opened them must not push Home or Movies out (31 Dec 2026) */
+function trim(): void {
+  if (cache.size <= MAX) return;
+  const keys = [...cache.keys()];
+  cache.delete(keys.find((k) => k.includes('|title:')) ?? keys[0]!);
+}
 
 export function peekPage<T>(key: string): { data: T; fresh: boolean } | undefined {
   const e = cache.get(full(key));
@@ -139,7 +146,7 @@ export function loadPage<T>(key: string, fn: () => Promise<T>): Promise<T> {
   if (!e) {
     e = { at: 0, v: version };
     cache.set(k, e);
-    if (cache.size > MAX) cache.delete(cache.keys().next().value as string);
+    trim();
   }
   const entry = e;
   const v = version;
@@ -344,5 +351,5 @@ export function rememberPage(key: string, data: unknown): void {
   e.at = Date.now();
   e.v = version;
   cache.set(k, e);
-  if (cache.size > MAX) cache.delete(cache.keys().next().value as string);
+  trim();
 }

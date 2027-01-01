@@ -138,6 +138,10 @@
    "live": [],
    "edison": false
   },
+  "prowlarr.flaresolverrUrl": {
+   "live": [],
+   "edison": ""
+  },
   "bazarr.languages": {
    "live": [],
    "edison": "see deploy/truenas/bazarr-languages.py"
@@ -150,6 +154,59 @@
    "live": [],
    "edison": "the same, plus embeddedsubtitles",
    "why": "embeddedsubtitles reads a whole film through Usenet to find its subtitles: too much for a friend's line; the app reads those tracks itself"
+  }
+ },
+ "services": {
+  "altmount": {
+   "edison": "altmount"
+  },
+  "rclone": {
+   "edison": "rclone"
+  },
+  "jellyfin": {
+   "edison": "jellyfin"
+  },
+  "seerr": {
+   "edison": "seerr"
+  },
+  "radarr": {
+   "edison": "radarr"
+  },
+  "radarr-4k": {
+   "why": "friends have a second pair for 4K; the app uses the main pair"
+  },
+  "sonarr": {
+   "edison": "sonarr"
+  },
+  "sonarr-4k": {
+   "why": "friends have a second pair for 4K; the app uses the main pair"
+  },
+  "sportarr": {
+   "edison": "sportarr"
+  },
+  "bazarr": {
+   "edison": "bazarr"
+  },
+  "prowlarr": {
+   "edison": "prowlarr"
+  },
+  "recyclarr": {
+   "edison": "recyclarr"
+  },
+  "app": {
+   "edison": "evsiu-cinema"
+  },
+  "apk-fetch": {
+   "edison": "apk-fetch"
+  },
+  "updater": {
+   "why": "Edison's server is updated by its own scripts (deploy/truenas)"
+  },
+  "updater-watch": {
+   "why": "Edison's server is updated by its own scripts (deploy/truenas)"
+  },
+  "setup": {
+   "why": "runs once per update and stops"
   }
  },
  "profiles": {

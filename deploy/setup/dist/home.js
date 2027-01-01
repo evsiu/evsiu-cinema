@@ -31,6 +31,8 @@ export const HOME = {
         region: '',
         syncEnabled: false,
     },
+    // no solver for Cloudflare-protected torrent sites: a friend's stack is Usenet only (deploy/home/retired.txt)
+    prowlarr: { flaresolverrUrl: '' },
     bazarr: { languages: HOME_LANGUAGES, providers: HOME_SUBTITLE_PROVIDERS, everyLanguage: true },
 };
 export const homeDesired = (d) => deepMerge(d, HOME);

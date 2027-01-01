@@ -187,8 +187,15 @@ def check(out, parity, compose):
         if env[k] != "" and not OWN.match(k) and k not in friend and k not in parity["onlyEdison"] and k not in parity["appDefaults"]:
             found.append(f"{k}: set here, and friends don't have it")
     for k, e in parity["appEnv"].items():
-        if "edison" in e and k in env and env[k] != e["edison"]:
+        if env and "edison" in e and k not in env:
+            found.append(f"{k}: no longer set here, and friends still have it")
+        elif "edison" in e and k in env and env[k] != e["edison"]:
             found.append(f"{k}: no longer {e['edison']} here")
+    # a program that was taken off this server and that friends still run (deploy/PARITY.md, "Taking something away")
+    names = list(out.get("containers") or {})
+    for service, e in parity["services"].items():
+        if "edison" in e and not any(re.search(rf"(^|-){re.escape(e['edison'])}($|-)", n) for n in names):
+            found.append(f"{service}: not running here any more, and friends still have it")
     # set here to what the app does anyway: friends have the same without it, until somebody changes it here
     for k, default in parity["appDefaults"].items():
         if k in env and env[k] not in ("", default):

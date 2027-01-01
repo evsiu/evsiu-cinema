@@ -23,7 +23,7 @@ import { SEED_BASIS, weightsFromTimings } from '../../../shared/prepare-progress
 import type { AppNotification, HomeData, Rating, Row, SportsEvent, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { ArrReadError, ArrStatus, arrStatusConfigFromEnv } from '../arr/arrstatus';
 import { hookTokenOk, parseHook } from '../arr/arr-events';
-import { COPIES_BROKEN_RUNG, INDEXERS_DOWN_RUNG, INDEXERS_PAUSED_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
+import { COPIES_BROKEN_RUNG, DOWNLOADS_REFUSED_RUNG, INDEXERS_DOWN_RUNG, INDEXERS_PAUSED_RUNG, LQ_SKIPPED_RUNG, TAKEN_DOWN_RUNG } from '../pipeline/release-prefilter';
 import { parseTmdbEpisode } from '../pipeline/episodeget';
 import type { LiveCatalog, Session } from '../catalog/catalog';
 import type { Config } from '../config';
@@ -63,6 +63,25 @@ CREATE TABLE IF NOT EXISTS c8_push (endpoint TEXT PRIMARY KEY, profile TEXT NOT 
 `;
 
 type Rec = Record<string, string | number | bigint | null | Uint8Array>;
+
+/** what a person is told when a search ended without a copy, from what the search noted */
+export function notFoundMessage(rungs: string[] = []): string {
+  // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
+  return rungs.includes(INDEXERS_DOWN_RUNG)
+    ? SEARCH_DOWN
+    // 14 Dec 2026, Clayface: "taken down" while live copies sat on an indexer out for its daily limit
+    : rungs.includes(INDEXERS_PAUSED_RUNG)
+    ? 'One of your indexers is paused right now and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
+    : rungs.includes(DOWNLOADS_REFUSED_RUNG)
+    ? 'Copies of this were found, but your indexer is refusing downloads right now, most likely because its daily limit is used up. It is tried again automatically; tap Notify me to hear when it is ready.'
+    : rungs.includes(TAKEN_DOWN_RUNG) && rungs.includes(LQ_SKIPPED_RUNG)
+    ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
+    : rungs.includes(TAKEN_DOWN_RUNG)
+    ? 'Every copy of this was taken down by the provider. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
+    : rungs.includes(COPIES_BROKEN_RUNG)
+    ? 'The only copies of this on your indexers are damaged and can’t be played. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
+    : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
+}
 
 export interface Watch {
   profile: string;
@@ -383,20 +402,8 @@ export function registerRound8(app: FastifyInstance, cfg: Config, catalog: LiveC
     if (nf && arrHasRelease(r.event)) { catalog.notFound.forget(key); return r; }
     if (!nf) return r;
     if (catalog.notFound.retryDue(key)) catalog.prefilter.retry(key);
-    // every indexer was unreachable / over its limit during the search: nothing was really looked for, so do not say "not found"
     const searchDown = !!nf.rungs?.includes(INDEXERS_DOWN_RUNG);
-    const message = searchDown
-      ? SEARCH_DOWN
-      // 14 Dec 2026, Clayface: "taken down" while live copies sat on an indexer out for its daily limit
-      : nf.rungs?.includes(INDEXERS_PAUSED_RUNG)
-      ? 'One of your indexers is paused right now and no working copy was found on the others. It is searched again automatically as soon as that indexer is back; tap Notify me to hear when it is ready.'
-      : nf.rungs?.includes(TAKEN_DOWN_RUNG) && nf.rungs?.includes(LQ_SKIPPED_RUNG)
-      ? 'Every good copy of this was taken down by the provider. The only others come from release groups known for poor quality, so they were skipped. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
-      : nf.rungs?.includes(TAKEN_DOWN_RUNG)
-      ? 'Every copy of this was taken down by the provider. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
-      : nf.rungs?.includes(COPIES_BROKEN_RUNG)
-      ? 'The only copies of this on your indexers are damaged and can’t be played. New uploads are watched for automatically; tap Notify me to hear when it is ready.'
-      : 'Not found on your indexers right now. It stays on the list and is searched again; tap Notify me to hear when it is ready.';
+    const message = notFoundMessage(nf.rungs);
     return { ...r, availability: { state: 'unavailable', note: message }, event: { step: 'failed', progress: 0, message, ...(searchDown ? { stage: 'indexers-down' as const } : {}) }, notFound: { since: nf.since, tried: nf.tries, message, ...(searchDown ? { searchDown } : {}) } };
   };
   const status = async (s: Session, titleId: string, heal = false): Promise<StatusResponse> => {
