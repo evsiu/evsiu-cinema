@@ -2,7 +2,7 @@
 import type { CinemaSource, TitleDetail, TitleKind, TitleSummary } from '../../../shared/types';
 import { pageKeys, peekTitle, rememberPage, warmChunk } from './pages';
 import { prefetchTitleArt, prefetchTitleLogo, pressTitleArt } from '../components/titleArt';
-import { expected, keyIsUp, mayAsk, stopWait, type Sign } from '../nav/intent';
+import { busyNow, expected, keyIsUp, mayAsk, mayRead, stopWait, type Sign } from '../nav/intent';
 import { linkSampler } from './link';
 
 const TTL = 60_000;
@@ -75,13 +75,13 @@ export function pressPrefetch(source: CinemaSource, kind: TitleKind, id: string,
   void getTitleCached(source, kind, id).then((x) => prefetchTitleLogo(x), () => {});
 }
 
-/** not pressed yet, only likely to be: its details; its logo too when a mouse is on its way there, and its picture where the mouse stands, on a line with room for it */
+/** not pressed yet, only likely to be: its details and its logo, and its picture where a mouse stands, on a line with room for it */
 function expectTitle(source: CinemaSource, kind: TitleKind, id: string, sign: Sign): void {
   if (!held(kind, id) && !mayAsk(sign === 'rest' ? 'aim' : sign)) return;
   warmChunk('/title/');
   void getTitleCached(source, kind, id, sign === 'guess').then((d) => {
-    if (sign === 'guess') return;
-    prefetchTitleLogo(d);
+    // (with the details in hand the page waits for its logo only: away from home that was 0.2 s of looking at the old page, 1 Jan 2027)
+    if (sign !== 'guess' || mayRead('guess', busyNow())) prefetchTitleLogo(d);
     if (sign === 'rest' && !linkSampler.slow && mayAsk('rest')) prefetchTitleArt(d);
   }, () => {});
 }

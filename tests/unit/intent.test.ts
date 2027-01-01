@@ -184,6 +184,30 @@ describe('the remote, a title at a time', () => {
     expect(reads.length).toBeLessThanOrEqual(12);
   });
 
+  it('its logo comes along, since the page waits for it; its big picture does not, and neither does anything once the page is busy again', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('Image', class { set src(u: string) { asked.push(u); } });
+    const { pressPrefetch } = await setUp();
+    const { noteOpens, ready } = await import('../../web/src/nav/intent');
+    const { logoWidth } = await import('../../web/src/art/reveal');
+    const { imageQueue } = await import('../../web/src/art/loader');
+    logoWidth.title = 400; // (a title page was open before)
+    const img = (id: string, kind: string) => ({ kind: 'url', url: `/api/img?src=${kind}-${id}&w=640` });
+    source.getTitle = ((kind: TitleKind, id: string) => Promise.resolve({ kind, id, logo: img(id, 'logo'), backdrop: img(id, 'big') })) as unknown as CinemaSource['getTitle'];
+    const guess = async (id: string, meanwhile?: () => void) => {
+      const card = {} as Element;
+      noteOpens(card, { current: { onPress: () => pressPrefetch(source, 'movie', id) } });
+      ready(card, 'guess');
+      meanwhile?.();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    await guess('a');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/logo-a.*w=400/);
+    await guess('b', () => imageQueue.hold(true)); // flung on while its details were under way
+    expect(asked).toHaveLength(1);
+  });
+
   it('a ring moved by anything but a press (a pointer, a page placing its focus) waits the 0.3 s it always did', async () => {
     const { dwellPrefetch } = await setUp();
     vi.advanceTimersByTime(5000);

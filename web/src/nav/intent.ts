@@ -6,7 +6,7 @@
 //  - a mouse slows down before it stops: the end of its path is worked out 0.1 s ahead, and the control lying there is got ready;
 //  - on a remote OK follows the stop: a ring that has not moved on at the person's own rhythm has stopped (data/prefetch.ts dwellPrefetch);
 //  - a finger shows nothing beforehand: once a page has been still for a moment, the two or three titles in the middle of it are read.
-// Only a title's details are read this way (one small answer), except where a mouse has come to rest. Every one of them is a real read on a NAS at
+// Only a title's details and its logo are read this way (two small answers), except where a mouse has come to rest. Every one is a real read on a NAS at
 // home, so each kind has an allowance per minute, and nothing is read while the page is busy with something the person is looking at.
 // Here: the rules, the controls and the remote. The mouse and the finger are watched by nav/pointerIntent.ts, which loads after the page.
 import { savingData } from '../app/netinfo';
