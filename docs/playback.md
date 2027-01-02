@@ -67,8 +67,9 @@ The app never switches to a transcode on its own. Property tests cover VBR trace
 Jellyfin makes one quality per play. When the picture is converted (a 4K film on a phone, a line away from home) the server lists up to four
 lower ones beside it (`server/src/playback/ladder.ts`) for a player that asks with `ladder=1`. Each is a Jellyfin session of its own, because
 Jellyfin names its files after the session and not after the bitrate; only the one being loaded is converted. The player
-(`web/src/player/ladder.ts`) goes down when the line gives less than the film takes and little is loaded, and back up once there is room. Not
-offered: files played as they are, Original when picked, previews, downloads, Safari's own HLS player (iPad, Mac). `QUALITY_LADDER=off` turns it off.
+(`web/src/player/ladder.ts`) goes down when the line gives less than the film takes and little is loaded, and back up once there is room. What the
+film takes is learned from its own pieces, and the lower ones are counted from what is really sent, not from the far higher limit in Jellyfin's
+address. Not offered: files played as they are, Original when picked, previews, downloads, Safari's own HLS player (iPad, Mac). `QUALITY_LADDER=off` turns it off.
 
 ### Subtitles
 
