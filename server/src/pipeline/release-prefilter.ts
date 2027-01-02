@@ -15,6 +15,7 @@
 import { IMPORT_REPAIR_SINCE } from '../usenet/rar-set';
 import { goodInstead, homeFirst, madeForElsewhere, resStep, type Market } from './release-market';
 import { withOpenProfile } from './open-profile';
+import { withoutPieces } from './specials';
 import { bestAvailable, bothAudioFirst, dvOnlyRescue, isJapaneseAnime, langCode, hardcodedSubs, releaseRes, theatreCopy, theatricalFirst } from './release-rank';
 import { arrCall } from '../arr/arrhttp';
 import { envNumber, envOff } from '../envparse';
@@ -1142,9 +1143,10 @@ export class ReleasePrefilter {
       }
       const searchMs = this.now() - searchT0;
       // cinema recordings leave here, where the arr's own name for the source (CAM, TELESYNC) is still known: a title alone may not say it
-      const noTheatre = (rows: ArrRelease[]): ArrRelease[] => (req.kind === 'radarr' ? rows.filter((r) => !theatreCopy(r)) : rows);
-      list = noTheatre(list);
-      lateArr = lateArr?.then(noTheatre);
+      // and for a special, the pieces of it that were posted under its number (specials.ts)
+      const usable = (rows: ArrRelease[]): ArrRelease[] => (req.kind === 'radarr' ? rows.filter((r) => !theatreCopy(r)) : req.season === 0 ? withoutPieces(rows) : rows);
+      list = usable(list);
+      lateArr = lateArr?.then(usable);
       // hits found through Prowlarr never saw the quality profile: put them in the arr's own order (release-rank.ts) before anything is chosen
       const ranker = this.d.ranker?.enabled ? this.d.ranker : undefined;
       let langPromoted: string | undefined;
