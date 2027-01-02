@@ -124,6 +124,8 @@ html.kbd .subtile-item.is-focused.danger { color: var(--err); background: #fff; 
   padding: 0.8rem 0.9rem calc(1rem + env(safe-area-inset-bottom, 0px));
   transform-origin: center bottom;
 }
+/* the sheet is as wide as the screen: a row that grows would run off both edges (a TV with one season tile, 2 Jan 2027) */
+html .subtile-layer.is-sheet .subtile-item.is-focused { transform: none; }
 .subtile-layer.is-sheet.placed .subtile-panel { animation: st-sheet 260ms var(--ease-out, ease-out) both; }
 .subtile-x {
   position: absolute;
