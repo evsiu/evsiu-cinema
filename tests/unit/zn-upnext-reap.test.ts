@@ -26,7 +26,7 @@ function make(o: { claims?: string[]; started?: boolean; othersKeep?: Any[]; fla
     tvdbFor: async () => 70, placeFor: async () => undefined, order: new EpisodeOrder(), tmdbIndex: async () => new Map([['tv:7', 'jfseries'], ['movie:9', 'jfmovie']]),
     episodes: { enabled: true, cancelEpisode }, researcher: { cancelMovie },
     jf: { episodeBySE: async () => ({ Id: 'jfep1' }), deleteItem, invalidateUser: () => undefined },
-    cache: { invalidate: () => undefined }, purgeClient: async (x: Any) => x, sweepCancel: () => undefined,
+    cache: { invalidate: () => undefined }, purgeClient: async (x: Any) => x, sweepCancel: async (_key: string, run: () => Promise<unknown>) => run(),
   });
   return { c, ledger, cancelEpisode, cancelMovie, deleteItem, audit };
 }

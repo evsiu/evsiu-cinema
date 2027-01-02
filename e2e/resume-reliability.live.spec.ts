@@ -60,6 +60,8 @@ test('Back from the player saves the exact playhead, stamped with this device cl
   stamped(last(bodies, 'progress')!, t);
   // the film goes on in the corner: a stop now would end its converter on the server (30 Dec 2026)
   expect(bodies.filter((b) => b.event === 'stop')).toEqual([]);
+  // the address changes a moment before the corner player is drawn (1 Jan 2027: a slow runner clicked too early)
+  await expect(page.getByTestId('mini-close')).toBeAttached();
   const closedAt = await T(page);
   await click(page, 'mini-close');
   await expect.poll(() => last(bodies, 'stop')?.positionSec ?? 0, { timeout: 5000 }).toBeGreaterThan(closedAt - 1);

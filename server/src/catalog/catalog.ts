@@ -101,6 +101,7 @@ import { COPIES_BROKEN_RUNG, DeadReleaseMemory, ReleasePrefilter, TAKEN_DOWN_RUN
 import { GrabFollower, followConfigFromEnv } from '../pipeline/grab-follow';
 import { NotFoundBook, ladderConfigFromEnv } from '../pipeline/search-ladder';
 import { AltMountQueue } from '../pipeline/altmount-queue';
+import { CancelBook, cancelKeysOf, episodeCancelKeys } from '../pipeline/cancel-book';
 import { ResumePinner, resumePinConfigFromEnv } from '../playback/resume-pin';
 import { AltMountWatcher, StageMachine, prewarmHead, prewarmPlan, StatusWaiters, altMountWatchConfigFromEnv, arrEventsConfigFromEnv, restartGuard, type HookEvent } from '../arr/arr-events';
 import { envNumber } from '../envparse';
@@ -593,7 +594,7 @@ export class LiveCatalog {
       });
       this.episodes.prefilter = this.prefilter;
       this.notFound = new NotFoundBook(ladderConfigFromEnv(), { load: () => (st.kvPrune('not-found', Date.now() - 86_400_000), st.kvAll('not-found')), save: (k, v, at) => st.kvPut('not-found', k, v, at), remove: (k) => void st.db.prepare('DELETE FROM kv_cache WHERE ns = ? AND key = ?').run('not-found', k) });
-      this.prefilter.attach({ notFound: this.notFound });
+      this.prefilter.attach({ notFound: this.notFound, cancelledSince: (key, at) => this.cancels.cancelledSince(key, at) });
       // a copy that fails while someone waits: the next live copy is grabbed at once (grab-follow.ts), not after the 10 min re-search
       this.follower = new GrabFollower(followConfigFromEnv(), { fetchImpl, audit: st.audit, retry: (t) => this.prefilter.failover(t.key), onWaiting: () => this.warmer.hush(5_000),
         // the follow ran out with nothing on its way: say so instead of "Searching" for good, and let the not-found schedule (2 min, 10 min, 1 h,
@@ -629,6 +630,7 @@ export class LiveCatalog {
     );
     this.wanted = new WantedList({ load: () => (this.state.kvPrune('wanted', Date.now() - 200 * 86_400_000), this.state.kvAll('wanted')), save: (k, v, at) => this.state.kvPut('wanted', k, v, at) });
     this.researcher = new Researcher(researchConfigFromEnv(process.env, cfg.keepTag.radarr, cfg.keepTag.sonarr), fetchImpl, Date.now, { load: () => (this.state.kvPrune('research', Date.now() - 2 * 86_400_000), this.state.kvAll('research')), save: (k, v, at) => this.state.kvPut('research', k, v, at) }, undefined, this.wanted);
+    this.researcher.onThrown = (id) => this.prefilter.forgetGrabs(`radarr:radarr:${id}`);
     // a re-search of a film goes through the app's checked pick + failover, not Radarr's unchecked MoviesSearch (when the app owns film search)
     if (appOwnsMovieSearch()) this.researcher.movieSearch = (tmdbId) => this.prefilterMovie(tmdbId, `tmdb-movie-${tmdbId}|now|`, false);
     // episodes the same way, one at a time: the checked pick for each (Sonarr's own search only where it did not handle it), then the
@@ -3176,8 +3178,7 @@ export class LiveCatalog {
     const audit = (action: string, ok: boolean, detail: Record<string, unknown>): void => this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action, target: tid, ok, detail });
     if (kind === 'movie') {
       if (startedBy([movieKey(tmdbId)]) || keepEntriesHold(othersKeep, { kind: 'movie', tmdbId })) { out.kept++; return out; }
-      const r = await this.researcher.cancelMovie(tmdbId, true).then((x) => this.purgeClient(x));
-      this.sweepCancel(`movie:${tmdbId}`, () => this.researcher.cancelMovie(tmdbId, true).then((x) => this.purgeClient(x)));
+      const r = await this.sweepCancel(`movie:${tmdbId}`, () => this.researcher.cancelMovie(tmdbId, true).then((x) => this.purgeClient(x)));
       for (const k of claims) ledger.drop(k);
       const jfId = (await this.tmdbIndex(true)).get(`movie:${tmdbId}`);
       if (jfId && (r.fileDeleted || r.queueRemoved)) await this.jf.deleteItem(jfId).catch(() => undefined);
@@ -3198,8 +3199,7 @@ export class LiveCatalog {
       const place = await this.placeFor(s, tmdbId, ep.season, ep.episode);
       const own = this.sonarrPair(tmdbId, ep);
       const run = () => this.episodes.cancelEpisode(tvdb, own.season, own.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
-      const r = await run();
-      this.sweepCancel(`ep:${tmdbId}:${ep.season}:${ep.episode}`, run);
+      const r = await this.sweepCancel(`ep:${tmdbId}:${ep.season}:${ep.episode}`, run);
       ledger.drop(k);
       if (jfId) {
         const it = await this.jf.episodeBySE(s.token, s.userId, jfId, at.season, at.episode).catch(() => undefined);
@@ -3331,7 +3331,7 @@ export class LiveCatalog {
     // round 9: one episode → Sonarr, that episode only
     if (episodeId) {
       const pe = parseTmdbEpisode(episodeId);
-      if (pe) { this.endCancelSweep(`ep:${pe.tmdb}:${pe.season}:${pe.episode}`); this.endCancelSweep(`series:${pe.tmdb}`); }
+      if (pe) await this.endCancelSweep(...episodeCancelKeys(pe.tmdb, pe.season, pe.episode));
       return this.getEpisode(s, titleId, episodeId, 'get', audioLang);
     }
     // Edison (8 Dec): a show is never fetched whole, nor a season. A show (or season) request without an episode becomes a Get of the ONE
@@ -3340,14 +3340,14 @@ export class LiveCatalog {
     if (pid.kind === 'tv') {
       if (!this.episodes.enabled) throw this.notSetUp('shows', 'Sonarr', 'SONARR_URL and SONARR_API_KEY');
       const start = await this.showStartEpisode(s, pid.tmdbId, seasons);
-      this.endCancelSweep(`ep:${pid.tmdbId}:${parseTmdbEpisode(start)?.season}:${parseTmdbEpisode(start)?.episode}`);
-      this.endCancelSweep(`series:${pid.tmdbId}`);
+      const se = parseTmdbEpisode(start);
+      await this.endCancelSweep(...(se ? episodeCancelKeys(pid.tmdbId, se.season, se.episode) : [`series:${pid.tmdbId}`]));
       this.showStarts.set(`${s.userId}|${titleId}`, { episodeId: start, at: Date.now() });
       if (this.showStarts.size > 500) this.showStarts.delete(this.showStarts.keys().next().value as string);
       this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'request.show-as-episode', target: start, ok: true, detail: { seasons: seasons ?? 'all' } });
       return this.getEpisode(s, titleId, start, 'get', audioLang);
     }
-    this.endCancelSweep(`movie:${pid.tmdbId}`);
+    await this.endCancelSweep(`movie:${pid.tmdbId}`);
     this.warmer.hush(20_000); // until the follower takes over (GrabFollower.onWaiting)
     if (!this.seerr) throw this.notSetUp('titles', 'Seerr', 'SEERR_URL and SEERR_API_KEY');
     await this.assertKidsRequestable(s, pid.kind, pid.tmdbId);
@@ -3621,7 +3621,8 @@ export class LiveCatalog {
     // A film that played here before (its release stored, release-ledger + local-nzb) looks sooner and more often: the known-good release must
     // reach Radarr before Radarr's own search-on-add grabs some other one (each look is one cheap GET /movie)
     // a cancel (or a newer request, which runs its own pre-filter) after this one started ends it: never monitor a cancelled film again
-    const gen = this.cancelGen.get(`movie:${tmdbId}`);
+    const askedAt = Date.now();
+    const gen = this.cancels.gen(`movie:${tmdbId}`);
     const known = await this.prefilter.knownLocal('radarr', `tmdb:${tmdbId}`).catch(() => null);
     // every request looks quickly now: Seerr adds the film to Radarr in ~1-2 s and the search can only start once it is there (10 Dec: the
     // 1.2 s gap cost Wonka ~2.5 s before its search began); a look is one cheap local GET
@@ -3630,7 +3631,7 @@ export class LiveCatalog {
       await new Promise((r) => setTimeout(r, i === 0 ? first : gap));
       const m = (await arrCall<{ id: number; tmdbId?: number; imdbId?: string; year?: number; title?: string; alternateTitles?: { title?: string }[]; monitored?: boolean; hasFile?: boolean; originalLanguage?: { name?: string }; genres?: string[] }[]>(this.fetchImpl, e, 'GET', '/api/v3/movie', { tmdbId })).find((x) => x.tmdbId === tmdbId);
       if (!m) continue;
-      if (m.hasFile || this.cancelGen.get(`movie:${tmdbId}`) !== gen) return;
+      if (m.hasFile || this.cancels.gen(`movie:${tmdbId}`) !== gen) return;
       if (repeat && m.monitored !== false) return;
       if (m.monitored === false) {
         // asked for now, so wanted: an un-monitored film (an earlier cancel, Seerr's own add racing) is refused by Radarr's decision engine
@@ -3641,7 +3642,7 @@ export class LiveCatalog {
       }
       const searchFrom = Date.now();
       const req: PrefilterRequest = {
-        kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
+        kind: 'radarr', app: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ledgerScope: `tmdb:${tmdbId}`, noteKey, askedAt, background: true, resolveKey: `movie:${tmdbId}`, ids: { tmdbId, imdbId: m.imdbId, title: m.title, year: m.year, alt: (m.alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean) },
         bothAudio: isJapaneseAnime(m),
         lang: { ...(audioLang ? { want: audioLang } : {}), original: m.originalLanguage?.name, yours: this.viewerLangs(userId) },
         stillWanted: async () => !(await arrCall<{ records?: unknown[] }>(this.fetchImpl, e, 'GET', '/api/v3/queue', { page: 1, pageSize: 10, movieIds: m.id })).records?.length,
@@ -3651,7 +3652,7 @@ export class LiveCatalog {
       if (q.records?.some((r) => !queueRowFailed(r))) {
         // a copy is already on its way (an earlier press, a re-search): nothing new is searched, but if that copy fails the next live one is
         // grabbed at once instead of the title sitting in "Searching" until someone opens it again (11 Dec 2026, Clayface)
-        if (this.cancelGen.get(`movie:${tmdbId}`) === gen) {
+        if (this.cancels.gen(`movie:${tmdbId}`) === gen) {
           this.prefilter.remember(req);
           void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}` }, searchFrom - 15_000);
         }
@@ -3660,11 +3661,11 @@ export class LiveCatalog {
       const out = this.prefilter.enabled ? await this.prefilter.searchAndGrab(req) : { handled: false, action: 'skipped' as const, reason: 'RELEASE_PREFILTER=off' };
       // Seerr no longer makes Radarr search on add (MOVIE_SEARCH_OWNER=app): when our pick did not grab or hand off, Radarr's own search runs now,
       // so a film is never left unsearched (10 Dec 2026: Radarr's search-on-add kept beating the language-aware, checked pick: Frankenweenie in Spanish)
-      if (owns && !out.handled && this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.prefilter.autoSearch(req).catch(() => undefined);
+      if (owns && !out.handled && this.cancels.gen(`movie:${tmdbId}`) === gen) void this.prefilter.autoSearch(req).catch(() => undefined);
       if (out.action !== 'skipped') this.onPrepareNote?.(noteKey, { action: out.action, reason: out.reason, picked: out.picked, droppedGroups: out.dropped?.groups, droppedCount: out.dropped?.count, considered: out.considered, searchMs: out.searchMs, grabMs: out.grabMs });
       // whoever grabbed (we, or Radarr's own search racing us), a copy that fails is replaced by the next live one at once; our own grab is
       // also checked to have reached Radarr at all (expectGrabAt: an NZB the indexer refused leaves no failed-download event)
-      if (this.cancelGen.get(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ...(out.action === 'grabbed' ? { expectGrabAt: Date.now() } : {}) }, searchFrom - 15_000);
+      if (this.cancels.gen(`movie:${tmdbId}`) === gen) void this.follower.follow({ key: noteKey, kind: 'radarr', e, itemId: m.id, label: m.title ?? `movie ${tmdbId}`, ...(out.action === 'grabbed' ? { expectGrabAt: Date.now() } : {}) }, searchFrom - 15_000);
       return;
     }
   }
@@ -4195,15 +4196,15 @@ export class LiveCatalog {
       const place = await this.placeFor(s, pid.tmdbId, ep.season, ep.episode);
       const own = this.sonarrPair(pid.tmdbId, ep);
       const run = () => this.episodes.cancelEpisode(tvdb, own.season, own.episode, { place, deleteFile: true }).then((x) => this.purgeClient(x));
-      const r = await run();
-      this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
+      // a Play pressed right after this starts its own request instead of sharing the one that is being cancelled
+      this.episodeGetOnce.forget(`ep|${s.userId}|${titleId}|${episodeId}`);
+      const r = await this.sweepCancel(`ep:${pid.tmdbId}:${ep.season}:${ep.episode}`, run);
       this.cache.invalidate(`sonarr:eps:${tvdb}`);
       return { ok: true, queueRemoved: r.queueRemoved, fileDeleted: r.fileDeleted, unmonitored: r.unmonitored, searchesStopped: r.commandsCancelled, ...(r.clientRemoved ? { clientRemoved: r.clientRemoved } : {}) };
     }
     if (jfId) return { ...none, kept: true };
     const run = () => this.researcher.cancelMovie(pid.tmdbId, true).then((x) => this.purgeClient(x));
-    const r = await run();
-    this.sweepCancel(`movie:${pid.tmdbId}`, run);
+    const r = await this.sweepCancel(`movie:${pid.tmdbId}`, run);
     this.recentAsks.delete(`movie:${pid.tmdbId}`);
     this.searchedAsks.delete(`movie:${pid.tmdbId}`);
     const requestsWithdrawn = await this.withdrawRequests(s, 'movie', pid.tmdbId);
@@ -4217,8 +4218,10 @@ export class LiveCatalog {
    * just-grabbed history of THIS item only) are deleted from AltMount's own queue. Best effort; no AltMount configured = nothing.
    */
   private async purgeClient<T extends { downloadIds?: string[] }>(r: T): Promise<T & { clientRemoved: number }> {
-    const clientRemoved = this.altQueue && r.downloadIds?.length ? await this.altQueue.remove(r.downloadIds).catch(() => 0) : 0;
-    return { ...r, clientRemoved };
+    const gone = this.altQueue && r.downloadIds?.length ? await this.altQueue.removeIds(r.downloadIds).catch(() => []) : [];
+    this.episodes.thrown.throw(gone);
+    this.researcher.thrown.throw(gone);
+    return { ...r, clientRemoved: gone.length };
   }
 
   /** the episodes the library has of a show, or null when it can't say (asked twice) */
@@ -4237,12 +4240,8 @@ export class LiveCatalog {
     for (const e of had) if (e.IndexNumber !== undefined && e.IndexNumber !== null) have.add(`${e.ParentIndexNumber ?? 1}:${e.IndexNumber}`);
     const keep = (sn: number, ep: number): boolean => have.has(`${sn}:${ep}`);
     const tvdb = await this.tvdbFor(s, tmdbId);
-    const r = tvdb && this.episodes.enabled ? await this.episodes.cancelSeries(tvdb, { season, keep, deleteFiles: true }).then((x) => this.purgeClient(x)) : undefined;
-    if (r && tvdb) {
-      const run = () => this.episodes.cancelSeries(tvdb, { season, keep, deleteFiles: true }).then((x) => this.purgeClient(x));
-      this.sweepCancel(`series:${tmdbId}`, run);
-      this.cache.invalidate(`sonarr:eps:${tvdb}`);
-    }
+    const r = tvdb && this.episodes.enabled ? await this.sweepCancel(season === undefined ? `series:${tmdbId}` : `season:${tmdbId}:${season}`, () => this.episodes.cancelSeries(tvdb, { season, keep, deleteFiles: true }).then((x) => this.purgeClient(x))) : undefined;
+    if (r && tvdb) this.cache.invalidate(`sonarr:eps:${tvdb}`);
     this.recentAsks.delete(`tv:${tmdbId}`);
     this.searchedAsks.delete(`tv:${tmdbId}`);
     // nothing of the show is in the library: the open Seerr request goes too (else Seerr keeps handing it to Sonarr)
@@ -4285,32 +4284,17 @@ export class LiveCatalog {
     return n;
   }
 
-  /** key -> generation: a newer request (or cancel) for the same item stops an older cancel sweep */
-  private cancelGen = new Map<string, number>();
-  /**
-   * Sonarr/Radarr re-search a failed grab by themselves (a few seconds later, even for an item just un-monitored), so one
-   * cancel is not enough: repeat it every 4 s for about 48 s, until the item is requested again.
-   */
-  private sweepCancel(key: string, run: () => Promise<unknown>): void {
-    // a cancelled item is not failed over to another copy (movie:603 / ep:1396:1:2 / series:1396)
-    const [kind, tmdb] = key.split(':');
-    if (tmdb) this.follower.stopMatching((k) => k.startsWith(kind === 'movie' ? `tmdb-movie-${tmdb}|` : `tmdb-tv-${tmdb}|`));
-    const gen = (this.cancelGen.get(key) ?? 0) + 1;
-    this.cancelGen.set(key, gen);
-    let n = 0;
-    const tick = (): void => {
-      if (this.cancelGen.get(key) !== gen) return;
-      void run().catch(() => undefined).finally(() => {
-        if (this.cancelGen.get(key) !== gen) return;
-        if (++n < 12) setTimeout(tick, 4_000).unref();
-        else this.cancelGen.delete(key);
-      });
-    };
-    setTimeout(tick, 4_000).unref();
+  /** what was cancelled, its repeats, and when it was asked for again (cancel-book.ts) */
+  private readonly cancels = new CancelBook();
+  /** cancel `key` (movie:603 / ep:1396:1:2 / season:1396:2 / series:1396) now and repeat it for ~48 s; running searches and failovers for it stop */
+  private sweepCancel<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const r = this.cancels.cancel(key, run);
+    this.follower.stopMatching((k) => cancelKeysOf(k).includes(key));
+    return r;
   }
-  /** a fresh request for an item ends any cancel sweep still running for it */
-  private endCancelSweep(key: string): void {
-    if (this.cancelGen.has(key)) this.cancelGen.set(key, (this.cancelGen.get(key) ?? 0) + 1);
+  /** a fresh request for an item ends any cancel still running for it */
+  private endCancelSweep(...keys: string[]): Promise<void> {
+    return this.cancels.asked(keys);
   }
 
   private lastSeriesScan = new Map<string, number>();
@@ -5965,6 +5949,7 @@ export class LiveCatalog {
   }
 
   private async getEpisodeNow(s: Session, titleId: string, episodeId: string, reason = 'get', audioLang?: string): Promise<StatusResponse> {
+    const askedAt = Date.now();
     this.findable.hold();
     // a person asking again ("try again" after a not-found) starts a fresh search; the schedule's own retries do not come through here
     if (reason === 'get') {
@@ -6009,7 +5994,7 @@ export class LiveCatalog {
     const out = !!air && (Date.parse(air) <= Date.now() || (await this.episodeDoubtful(s, ep.tmdb, ep.season, ep.episode)));
     let r;
     try {
-      r = await this.episodes.getEpisode(tvdb, own.season, own.episode, await this.placeFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, asked: { season: ep.season, episode: ep.episode }, audioLang, yours: this.viewerLangs(s.userId), out });
+      r = await this.episodes.getEpisode(tvdb, own.season, own.episode, await this.placeFor(s, pid.tmdbId, ep.season, ep.episode), { noteKey: `${titleId}|now|${episodeId}`, asked: { season: ep.season, episode: ep.episode }, audioLang, yours: this.viewerLangs(s.userId), out, askedAt });
     } catch (e) {
       giveBack();
       const st = (e as { status?: number }).status;
@@ -6032,7 +6017,7 @@ export class LiveCatalog {
     if (r.alreadyHad) { if (this.alreadyHad.size > 500) this.alreadyHad.delete(this.alreadyHad.keys().next().value as string); this.alreadyHad.set(`${ep.tmdb}:${ep.season}:${ep.episode}`, Date.now()); }
     if (!r.alreadyHad && !r.unreleased) this.researcher.noteSearched('episodes', { seriesId: r.seriesId, episodeIds: [r.episodeId] });
     // a copy that fails while this person waits: the next live one is grabbed at once (grab-follow.ts)
-    if (!r.alreadyHad && !r.unreleased && this.cfg.keepTag.sonarr) void this.follower.follow({ key: `${titleId}|now|${episodeId}`, kind: 'sonarr', e: this.cfg.keepTag.sonarr, itemId: r.episodeId, label: `${titleId} ${episodeId}` }, Date.now() - 60_000);
+    if (!r.alreadyHad && !r.unreleased && this.cfg.keepTag.sonarr && !this.cancels.cancelledSince(`${titleId}|now|${episodeId}`, askedAt)) void this.follower.follow({ key: `${titleId}|now|${episodeId}`, kind: 'sonarr', e: this.cfg.keepTag.sonarr, itemId: r.episodeId, label: `${titleId} ${episodeId}` }, Date.now() - 60_000);
     if (r.prefilter && r.prefilter.action !== 'skipped') this.onPrepareNote?.(`${titleId}|now|${episodeId}`, { action: r.prefilter.action, reason: r.prefilter.reason, picked: r.prefilter.picked, droppedGroups: r.prefilter.dropped?.groups, droppedCount: r.prefilter.dropped?.count, considered: r.prefilter.considered, searchMs: r.prefilter.searchMs, grabMs: r.prefilter.grabMs });
     this.state.audit.add({ actor: s.userId, actorName: s.profile.name, action: 'get.episode', target: episodeId, ok: true, detail: { reason, tvdb, seriesId: r.seriesId, episodeId: r.episodeId, addedSeries: r.added, ...(r.prefilter ? { prefilter: r.prefilter.action } : {}), ...(r.inFlight ? { inFlight: true } : {}) } });
     this.touchHome(s.userId);

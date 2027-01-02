@@ -57,6 +57,24 @@ describe("home install: evsiu's AltMount build", () => {
   });
 });
 
+// 1 Jan 2027: a damaged copy hung stock rclone for ever, and Sonarr's file check with it
+describe("home install: evsiu's rclone build", () => {
+  const read = (f: string) => readFileSync(resolve(__dirname, '../../deploy', f), 'utf8');
+  const tag = /^EVSIU_RCLONE_TAG=(\S+)$/m.exec(read('.env.example'))![1]!;
+  it('every install that streams runs the fixed build, never the stock one', () => {
+    expect(compose).toContain('image: ${EVSIU_RCLONE_IMAGE:-ghcr.io/evsiu/evsiu-cinema-rclone}:${EVSIU_RCLONE_TAG:?run ./install.sh}');
+    expect(compose).toContain('build: { context: ../rclone, args: { VERSION: "${EVSIU_RCLONE_TAG}" } }');
+    expect(compose).not.toMatch(/image: rclone\/rclone/);
+    expect(read('truenas/ondemand-install.sh')).toContain(`$(pin EVSIU_RCLONE_TAG ${tag})`);
+  });
+  it('the Dockerfile version is the tag installs ask for, on the same upstream version', () => {
+    const docker = read('rclone/Dockerfile');
+    expect(docker).toContain(`ARG VERSION=${tag}\n`);
+    expect(docker).toContain(`FROM rclone/rclone:${tag.split('-')[0]}\n`);
+    expect(read('rclone/evsiu.patch')).toContain('func TestShortRead(');
+  });
+});
+
 // 14 Dec: the features Edison's server switched on by hand that day reach friends by default
 describe('home install: add audio and subtitle languages from the "..." menu', () => {
   const env = readFileSync(resolve(__dirname, '../../deploy/.env.example'), 'utf8');

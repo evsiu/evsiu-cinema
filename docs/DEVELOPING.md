@@ -144,6 +144,7 @@ GitHub Actions runs on pushes to the default branch, `integration`, and on versi
 | [Tizen + webOS packages](../.github/workflows/tizen-webos.yml) | Builds the Samsung `.wgt` and LG `.ipk` with checksums |
 | [Apple TV app](../.github/workflows/apple-tv.yml) | Compiles the SwiftUI client on macOS |
 | [AltMount image](../.github/workflows/altmount.yml) | Builds the patched AltMount image the home install uses |
+| [rclone image](../.github/workflows/rclone.yml) | Builds the patched rclone image the home install uses, and reads a damaged file through a real mount |
 | [Weekly release](../.github/workflows/release-weekly.yml) | Cuts the next patch release by itself once a week when `integration` changed and CI is green; run it by hand to release now |
 | [Release](../.github/workflows/release.yml) | Turns a `vX.Y.Z` tag into a GitHub Release with the changes since the last tag |
 | [Updates](../.github/workflows/updates.yml) | Runs the real updater in Docker (install, update, roll back) on each release |

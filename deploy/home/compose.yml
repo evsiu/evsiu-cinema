@@ -79,7 +79,9 @@ services:
   # mounts AltMount's WebDAV at remote/altmount for everyone else
   rclone:
     <<: *base
-    image: rclone/rclone:${RCLONE_TAG:?run ./install.sh}
+    # like AltMount: pulled with the GitHub key when it can be, else built here from deploy/rclone
+    image: ${EVSIU_RCLONE_IMAGE:-ghcr.io/evsiu/evsiu-cinema-rclone}:${EVSIU_RCLONE_TAG:?run ./install.sh}
+    build: { context: ../rclone, args: { VERSION: "${EVSIU_RCLONE_TAG}" } }
     container_name: rclone
     depends_on:
       altmount: { condition: service_healthy, restart: true }

@@ -60,7 +60,7 @@ jobs:
       - if: steps.plan.outputs.tag != ''
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', TAG: '${{ steps.plan.outputs.tag }}' }
         run: |
-          for wf in release.yml docker.yml altmount.yml android.yml tizen-webos.yml updates.yml; do
+          for wf in release.yml docker.yml altmount.yml rclone.yml android.yml tizen-webos.yml updates.yml; do
             gh workflow run "$wf" --ref "$TAG" && echo "started $wf at $TAG"
           done
           echo "Released **$TAG** (${{ steps.plan.outputs.count }} changes since ${{ steps.plan.outputs.prev }})" >> "$GITHUB_STEP_SUMMARY"

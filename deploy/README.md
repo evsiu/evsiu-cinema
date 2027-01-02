@@ -66,7 +66,8 @@ and a breaking API change shows up as a failing contract test on the Renovate PR
 | `lscr.io/linuxserver/qbittorrent` | `QBITTORRENT_TAG` |
 | `nzbdav/nzbdav` (`NZBDAV_IMAGE`) | `NZBDAV_TAG` (also on `ghcr.io/nzbdav-dev/nzbdav`) |
 | `ghcr.io/javi11/altmount` (`ALTMOUNT_IMAGE`) | `ALTMOUNT_TAG` (newer releases: `ghcr.io/kipsilabs/altmount`) |
-| `rclone/rclone` | `RCLONE_TAG` |
+| `rclone/rclone` | `RCLONE_TAG` (only `deploy/compose.yml`) |
+| `ghcr.io/evsiu/evsiu-cinema-rclone` (`EVSIU_RCLONE_IMAGE`) | `EVSIU_RCLONE_TAG` (our build of rclone, `deploy/rclone`) |
 | `jellyfin/jellyfin` | `JELLYFIN_TAG` (Docker Hub tags are `12.4`, never `12.4.0`) |
 | `ghcr.io/seerr-team/seerr` | `SEERR_TAG` |
 | `lscr.io/linuxserver/radarr` / `sonarr` / `prowlarr` / `bazarr` | `RADARR_TAG` / `SONARR_TAG` / `PROWLARR_TAG` / `BAZARR_TAG` |

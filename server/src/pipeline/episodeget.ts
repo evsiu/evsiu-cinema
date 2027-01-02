@@ -19,6 +19,7 @@ import { sharedReleaseBook } from '../arr/release-book';
 import type { PrefilterOutcome, ReleasePrefilter } from './release-prefilter';
 import type { TmdbPlace } from './episode-order';
 import { isJapaneseAnime } from './release-rank';
+import { ThrownGrabs } from './cancel-book';
 
 export interface SonarrEpisode {
   id: number;
@@ -97,6 +98,8 @@ export type EpisodeState = 'get' | 'searching' | 'importing';
 export class EpisodeGetter {
   /** the dead-release-group pre-filter (release-prefilter.ts); set by the catalog. Unset = the arr's automatic search, as always */
   prefilter?: ReleasePrefilter;
+  /** copies our own cancel threw away: not on their way any more, and free to be taken again */
+  readonly thrown = new ThrownGrabs((id) => this.prefilter?.forgetGrabs(`sonarr:sonarr:${id}`));
   constructor(private cfg: EpisodeGetConfig, private fetchImpl: typeof fetch = fetch, private sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))) {}
 
   get enabled(): boolean {
@@ -147,9 +150,9 @@ export class EpisodeGetter {
     const q = await this.call<{ records?: { episodeId?: number; seriesId?: number; status?: string; trackedDownloadState?: string }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200, seriesIds: seriesId });
     // a failed / failed-pending row is the arr about to move on: that one is searched again
     if ((q.records ?? []).some((r) => r.episodeId === episodeId && !/fail/i.test(`${r.status ?? ''} ${r.trackedDownloadState ?? ''}`))) return true;
-    type H = { episodeId?: number; eventType?: string; date?: string };
+    type H = { episodeId?: number; eventType?: string; date?: string; downloadId?: string };
     const h = await this.call<H[] | { records?: H[] }>(e, 'GET', '/api/v3/history/series', { seriesId });
-    const rows = (Array.isArray(h) ? h : h.records ?? []).filter((r) => r.episodeId === episodeId && Number.isFinite(Date.parse(r.date ?? '')));
+    const rows = (Array.isArray(h) ? h : h.records ?? []).filter((r) => r.episodeId === episodeId && !this.thrown.has(r.downloadId) && Number.isFinite(Date.parse(r.date ?? '')));
     const lastGrab = Math.max(-Infinity, ...rows.filter((r) => /^grabbed$/i.test(r.eventType ?? '')).map((r) => Date.parse(r.date!)));
     if (lastGrab < Date.now() - 120_000) return false;
     // grabbed, then failed (or imported) since: not in flight any more
@@ -194,7 +197,7 @@ export class EpisodeGetter {
    * Monitor and search exactly one episode. Returns what happened; throws when Sonarr isn't reachable or doesn't know
    * the show / episode.
    */
-  async getEpisode(tvdbId: number, season: number, episode: number, place?: TmdbPlace, opts: { noteKey?: string; audioLang?: string; yours?: string[]; out?: boolean; /** the app's own numbers, when `season` / `episode` are already Sonarr's (a special) */ asked?: { season: number; episode: number } } = {}): Promise<{ seriesId: number; episodeId: number; /** its numbers in Sonarr, and so in the file's name and in Jellyfin */ season: number; episode: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
+  async getEpisode(tvdbId: number, season: number, episode: number, place?: TmdbPlace, opts: { noteKey?: string; audioLang?: string; yours?: string[]; out?: boolean; /** when the person asked: a cancel since then ends the search */ askedAt?: number; /** the app's own numbers, when `season` / `episode` are already Sonarr's (a special) */ asked?: { season: number; episode: number } } = {}): Promise<{ seriesId: number; episodeId: number; /** its numbers in Sonarr, and so in the file's name and in Jellyfin */ season: number; episode: number; added: boolean; alreadyHad: boolean; wasMonitored: boolean; unreleased?: { date?: string }; airsLater?: boolean; prefilter?: PrefilterOutcome; inFlight?: boolean }> {
     const e = this.ep();
     if (!e) throw Object.assign(new Error('This server can’t get shows yet. Ask the person who runs it.'), { status: 503 });
     let s = await this.series(tvdbId);
@@ -238,14 +241,14 @@ export class EpisodeGetter {
    * The checked pick for one episode: our search, the health check of each copy, a grab of the best live one (release-prefilter.ts);
    * Sonarr's own EpisodeSearch only when that did not handle it (off, nothing usable in its window, any hiccup)
    */
-  private async checkedSearch(e: ArrEndpoint, s: SonarrSeries, ep: SonarrEpisode, tvdbId: number, season: number, episode: number, opts: { noteKey?: string; audioLang?: string; yours?: string[] }): Promise<PrefilterOutcome | undefined> {
+  private async checkedSearch(e: ArrEndpoint, s: SonarrSeries, ep: SonarrEpisode, tvdbId: number, season: number, episode: number, opts: { noteKey?: string; audioLang?: string; yours?: string[]; askedAt?: number }): Promise<PrefilterOutcome | undefined> {
     // `season` / `episode` are the app's numbers (the key a copy checked ahead is kept under); releases are named and judged by Sonarr's
     const [sn, en] = [ep.seasonNumber, ep.episodeNumber];
     const seriesId = s.id!;
     let pre: PrefilterOutcome | undefined;
     if (this.prefilter?.enabled) {
       const tag = `S${String(sn).padStart(2, '0')}E${String(en).padStart(2, '0')}`;
-      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season: sn, episode: en, noteKey: opts.noteKey, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, bothAudio: isJapaneseAnime(s), lang: { ...(opts.audioLang ? { want: opts.audioLang } : {}), original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name, ...(opts.yours ? { yours: opts.yours } : {}) } });
+      pre = await this.prefilter.searchAndGrab({ kind: 'sonarr', app: 'sonarr', e, seriesId, itemId: ep.id, label: `${s.title ?? `series ${seriesId}`} ${tag}`, ledgerScope: s.tmdbId ? `tmdb:${s.tmdbId}` : `tvdb:${tvdbId}`, season: sn, episode: en, noteKey: opts.noteKey, askedAt: opts.askedAt, background: !!opts.noteKey, resolveKey: s.tmdbId ? `tv:${s.tmdbId}:${season}:${episode}` : undefined, ids: { tvdbId, tmdbId: s.tmdbId, imdbId: (s as { imdbId?: string }).imdbId, title: s.title ?? undefined, year: (s as { year?: number }).year, alt: ((s as { alternateTitles?: { title?: string }[] }).alternateTitles ?? []).map((a) => a.title ?? '').filter(Boolean), anime: s.seriesType === 'anime', absolute: ep.absoluteEpisodeNumber ?? undefined }, bothAudio: isJapaneseAnime(s), lang: { ...(opts.audioLang ? { want: opts.audioLang } : {}), original: (s as { originalLanguage?: { name?: string } }).originalLanguage?.name, ...(opts.yours ? { yours: opts.yours } : {}) } });
     }
     if (!pre?.handled) await this.call<unknown>(e, 'POST', '/api/v3/command', {}, { name: 'EpisodeSearch', episodeIds: [ep.id] });
     return pre;
@@ -302,8 +305,8 @@ export class EpisodeGetter {
     const q = await this.call<{ records?: { id: number; episodeId?: number; downloadId?: string }[] }>(e, 'GET', '/api/v3/queue', { page: 1, pageSize: 200 }).catch(() => ({ records: [] }));
     for (const r of q.records ?? []) {
       if (r.episodeId !== ep.id) continue;
-      if (r.downloadId) out.downloadIds.push(r.downloadId);
-      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => out.queueRemoved++, () => undefined);
+      if (r.downloadId) { out.downloadIds.push(r.downloadId); this.thrown.saw(r.downloadId, ep.id); }
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => { out.queueRemoved++; if (r.downloadId) this.thrown.throw([r.downloadId]); }, () => undefined);
     }
     out.downloadIds.push(...(await this.recentGrabs(e, s.id, [ep.id], ep.seasonNumber)));
     out.downloadIds = [...new Set(out.downloadIds)];
@@ -325,7 +328,9 @@ export class EpisodeGetter {
     const rows = await this.call<{ eventType?: string; date?: string; downloadId?: string; episodeId?: number }[]>(e, 'GET', '/api/v3/history/series', { seriesId, seasonNumber: season }).catch(() => []);
     const want = new Set(episodeIds);
     const cut = Date.now() - 30 * 60_000;
-    return (Array.isArray(rows) ? rows : []).filter((h) => h.eventType === 'grabbed' && !!h.downloadId && want.has(h.episodeId ?? -1) && (Date.parse(h.date ?? '') || 0) >= cut).map((h) => h.downloadId!);
+    const mine = (Array.isArray(rows) ? rows : []).filter((h) => h.eventType === 'grabbed' && !!h.downloadId && want.has(h.episodeId ?? -1) && (Date.parse(h.date ?? '') || 0) >= cut);
+    for (const h of mine) this.thrown.saw(h.downloadId!, h.episodeId!);
+    return mine.map((h) => h.downloadId!);
   }
 
   async cancelSeries(tvdbId: number, opts: { season?: number; keep: (season: number, episode: number) => boolean; deleteFiles: boolean; importedWithinMs?: number; now?: number }): Promise<SeriesCancelResult> {
@@ -368,8 +373,8 @@ export class EpisodeGetter {
       if (r.seriesId !== s.id) continue;
       const ours = r.episodeId === undefined ? opts.season === undefined || r.seasonNumber === opts.season || r.seasonNumber === undefined : mineIds.has(r.episodeId);
       if (!ours) continue;
-      if (r.downloadId) out.downloadIds.push(r.downloadId);
-      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => { out.queueRemoved++; if (r.episodeId) touched.add(r.episodeId); }, () => undefined);
+      if (r.downloadId) { out.downloadIds.push(r.downloadId); if (r.episodeId) this.thrown.saw(r.downloadId, r.episodeId); }
+      await this.call(e, 'DELETE', `/api/v3/queue/${r.id}`, { removeFromClient: true, blocklist: false, skipRedownload: true }).then(() => { out.queueRemoved++; if (r.episodeId) touched.add(r.episodeId); if (r.downloadId) this.thrown.throw([r.downloadId]); }, () => undefined);
     }
     // 3b. grabs the arr has not queued yet (its queue lags the client by seconds): the grabbed history names the client's ids too
     out.downloadIds.push(...(await this.recentGrabs(e, s.id, [...mineIds], opts.season)));

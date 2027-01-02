@@ -6,6 +6,7 @@ merge to integration ──► CI tests ──► the creator's own server (as t
   Weekly release ──► tag vX.Y.Z ──► GitHub Release (notes)
                                ├──► app image ghcr.io/evsiu/evsiu-cinema:X.Y.Z, signed (Sigstore)
                                ├──► AltMount image ghcr.io/evsiu/evsiu-cinema-altmount
+                               ├──► rclone image ghcr.io/evsiu/evsiu-cinema-rclone
                                └──► TV apps (Fire TV / Android TV APK, Samsung, LG) on the release
                                           │
               every home install (deploy/home) ◄── updater: check, verify, install, health check, roll back, finish setup
@@ -37,6 +38,7 @@ The release commit (the version in `package.json`) hangs off `integration`'s hea
 | `release.yml` | the GitHub Release with the changes since the last tag (becomes "latest") |
 | `docker.yml` | the app image `:X.Y.Z`, signed keyless with Sigstore by this workflow at that tag |
 | `altmount.yml` | the patched AltMount image the home install runs |
+| `rclone.yml` | the patched rclone image the home install runs |
 | `android.yml` | the release-signed APKs (Fire TV / Google TV, the Zidoo's, evsiu Home) + `SHA256SUMS-android`, attached to the release |
 | `tizen-webos.yml` | the Samsung `.wgt` and LG `.ipk` |
 | `updates.yml` | the real updater in Docker: install, update now, wait while watching, roll back |

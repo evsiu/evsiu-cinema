@@ -58,7 +58,8 @@ KEYS = {
     'DIUN_TAG': 'crazymax/diun',
 }
 DEFAULT_HOLD = 'GLUETUN_TAG'
-MOUNT_USERS = ('rclone/rclone', 'kipsilabs/altmount', 'javi11/altmount')
+RCLONE = ('rclone/rclone', 'evsiu/evsiu-cinema-rclone')  # stock, and evsiu's own build (deploy/rclone)
+MOUNT_USERS = (*RCLONE, 'kipsilabs/altmount', 'javi11/altmount')
 
 
 def log(msg):
@@ -264,13 +265,13 @@ def mount_dependents():
         except (ValueError, IndexError):
             continue
         infos[n] = info
-        if split_image(info['Config']['Image'])[0] == 'rclone/rclone':
+        if split_image(info['Config']['Image'])[0] in RCLONE:
             sources += [m['Source'] for m in info.get('Mounts', []) if m.get('Propagation') == 'rshared']
     deps = []
     for n, info in infos.items():
         for m in info.get('Mounts', []):
             if any(m['Source'] == s or m['Source'].startswith(s.rstrip('/') + '/') for s in sources) and \
-                    split_image(info['Config']['Image'])[0] != 'rclone/rclone':
+                    split_image(info['Config']['Image'])[0] not in RCLONE:
                 deps.append((n, m['Destination']))
                 break
     return deps
