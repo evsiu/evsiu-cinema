@@ -183,7 +183,11 @@ export class SpeechSubs {
     for (let w = from; w < from + (this.o.ahead ?? 6); w++) {
       if (this.cache.has(`${t.key}|${w}`)) continue;
       if ([this.now, ...this.queue].some((j) => j && j.key === t.key && w >= j.win && w < j.win + j.n && !j.stop.signal.aborted)) continue;
-      this.add({ ...t, win: w, n: SPEECH_BLOCK, early: true });
+      // a start or a jump: the next half minute is needed soon, and four windows in one pass took 36 s on Edison's server (2 Jan 2027, the
+      // viewer had 20 s without lines): one window, then two, then four at a time
+      let run = 0;
+      while (run < 3 && this.cache.has(`${t.key}|${w - 1 - run}`)) run++;
+      this.add({ ...t, win: w, n: run < 2 ? 1 : run < 3 ? 2 : SPEECH_BLOCK, early: true });
       return;
     }
   }
