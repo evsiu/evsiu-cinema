@@ -254,6 +254,23 @@ test.describe('Hold-Select layer (TV layout, D-pad)', () => {
     expect(opened).toEqual(['brand', 'season', 'genre', 'group', 'collection']);
   });
 
+  test('a lone season tile in the middle of the screen: the list opens along the bottom and the lit row stays on the screen', async ({ page }) => {
+    // 2 to 9 January has one season tile (Winter), with no room for the list on either side
+    await page.clock.setSystemTime(new Date('2027-01-02T18:00:00Z'));
+    await signIn(page);
+    const seasons = page.locator('.brand-tile-season[data-testid^="brand-tile-"]');
+    await expect(seasons.first()).toBeAttached({ timeout: 15_000 });
+    await expect(seasons).toHaveCount(1);
+    await focusTile(page, (await seasons.first().getAttribute('data-fk'))!);
+    await page.keyboard.press('ContextMenu');
+    await expect(layer(page)).toHaveAttribute('data-variant', 'sheet');
+    await page.waitForTimeout(400);
+    await geometry(page);
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(300);
+    await geometry(page);
+  });
+
   test('menu pressed while the tile is still gliding into place: the hole and the list follow it and never cover it', async ({ page }) => {
     await signIn(page);
     await page.goto('/movies?mockSpeed=6&layout=tv');
