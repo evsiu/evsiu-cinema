@@ -64,7 +64,7 @@ import { translationOn } from '../playback/subtranslate';
 import { baseTitleId, CUT_IDS, cutLabel, cutOfRelease, parseCutId, THEATRICAL, type CutId } from '../../../shared/cuts';
 import type { HedgeQuery } from '../pipeline/hedged-search';
 import type { CutFilm, Cuts } from '../pipeline/cuts';
-import { matchSpecials, specialName, type LibrarySpecial, type Specials } from '../pipeline/specials';
+import { matchSpecials, specialName, type LibrarySpecial, type Specials, type SpecialSet } from '../pipeline/specials';
 import { isOut } from '../../../shared/release';
 import { COMPANION_BASE, companionLabel, wantedLanguages, type CompanionTarget, type Companions } from '../pipeline/companions';
 import { lacksLanguage } from '../../../shared/other-copy';
@@ -2224,7 +2224,8 @@ export class LiveCatalog {
     const found = this.specials?.found(tmdb) ?? [];
     const rows = [...new Set([...(states ?? [])].flatMap(([k, v]) => (v.ep && k.startsWith('0:') ? [v.ep] : [])))];
     const library: LibrarySpecial[] = [...rows.map((e) => ({ number: e.episodeNumber, name: e.title, airDate: e.airDate })), ...mine.map((e) => ({ number: e.number, name: e.title, airDate: e.airDate })), ...found];
-    const pairs = matchSpecials(listed.map((e) => ({ number: e.episodeNumber, name: e.name, airDate: e.airDate })), library);
+    const sets = new Map<number, SpecialSet>();
+    const pairs = matchSpecials(listed.map((e) => ({ number: e.episodeNumber, name: e.name, airDate: e.airDate })), library, names, sets);
     this.order.learn(tmdb, [...pairs].map(([a, b]) => ({ tmdb: { season: 0, episode: a }, library: { season: 0, episode: b } })));
 
     const back = new Map([...pairs].map(([a, b]) => [b, a]));
@@ -2238,7 +2239,7 @@ export class LiveCatalog {
       const n = pairs.get(e.episodeNumber);
       if (n === undefined || !canGet(n)) continue;
       more.push({
-        id: `tmdbep-${tmdb}-0-${e.episodeNumber}`, showId: t.id, season: 0, number: n, title: e.name, overview: e.overview ?? '', runtimeMin: 0,
+        id: `tmdbep-${tmdb}-0-${e.episodeNumber}`, showId: t.id, season: 0, number: n, title: sets.get(e.episodeNumber)?.name ?? e.name, overview: sets.has(e.episodeNumber) ? '' : e.overview ?? '', runtimeMin: 0,
         still: tmdbImg('w500', e.stillPath) ?? { kind: 'proc', seed: `${t.id}-${e.id}`, label: e.name, variant: 'still' }, availability: episodeAvailability(states?.get(`0:${n}`)?.state, { state: 'ondemand' }), airDate: e.airDate ?? undefined,
       });
     }
