@@ -2301,7 +2301,8 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
   };
   const HLS_TYPE = 'application/vnd.apple.mpegurl';
   // the player says that it can change quality by itself (web/src/player/ladder.ts); one that doesn't keeps the single one it had
-  const wantsLadder = (req: FastifyRequest, pt: { ladder?: boolean }) => !!pt.ladder && (req.query as Record<string, string> | undefined)?.ladder === '1';
+  const ladderMbps = (pt: PlayToken) => (typeof pt.ladder === 'number' ? pt.ladder : undefined);
+  const wantsLadder = (req: FastifyRequest, pt: PlayToken) => !!pt.ladder && (req.query as Record<string, string> | undefined)?.ladder === '1';
   // the picture's presentation delay (its init's edit list), which the sidecar's sound is placed on. Players load the video's
   // init first; if an audio segment is asked for before it, it is fetched here (or waited for, up to 4 s). MPEG-TS video
   // (Safari's H.264 path) has no edit lists: 0 at once.
@@ -2332,7 +2333,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
       if (!up.ok) return reply.code(up.status).send({ error: 'Jellyfin refused the stream' });
       const dir = m.jfPath.slice(0, m.jfPath.lastIndexOf('/') + 1);
       const list = await up.text();
-      const text = withAudioRenditions(wantsLadder(req, pt) ? withLadder(keepCopyVariants(list)) : list, m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, CODEC_STRING[m.codec ?? 'aac'], m.channels ?? 2);
+      const text = withAudioRenditions(wantsLadder(req, pt) ? withLadder(keepCopyVariants(list), ladderMbps(pt)) : list, m.renditions, m.selected, (rel) => `${base}${dir}${rel}`, (i) => `${base}/evsiu/a/${i}.m3u8`, CODEC_STRING[m.codec ?? 'aac'], m.channels ?? 2);
       if (!text) return reply.code(502).send({ error: 'Unexpected stream playlist' });
       return reply.header('content-type', HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
@@ -2700,7 +2701,7 @@ function registerLive(app: FastifyInstance, cfg: Config, catalog: LiveCatalog, i
     // Jellyfin's own master (a single-audio title): never offer a re-encode next to the copied picture (playback/copyvariant.ts)
     if (upstream.ok && req.method === 'GET' && /(^|\/)master\.m3u8$/i.test(rest)) {
       const one = keepCopyVariants(await upstream.text());
-      const text = wantsLadder(req, pt) ? withLadder(one) : one;
+      const text = wantsLadder(req, pt) ? withLadder(one, ladderMbps(pt)) : one;
       return reply.code(200).header('content-type', upstream.headers.get('content-type') ?? HLS_TYPE).header('cache-control', 'no-store').send(text);
     }
     const total = split && upstream.status === 206 ? Number((upstream.headers.get('content-range') ?? '').split('/')[1]) : NaN;

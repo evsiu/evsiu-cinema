@@ -24,6 +24,14 @@ describe('the list of qualities', () => {
       expect(v[i]!.uri).toContain(`MaxWidth=${w}&MaxHeight=${h}`);
     }
   });
+  it('counts from what is really sent when the address allows far more (no limit from the player: 199.6 Mbps for a 26 Mbps play, 2 Jan 2027)', () => {
+    const v = variants(withLadder(master(199_616_000), 26));
+    expect(v[0]!.uri).toBe(variants(master(199_616_000))[0]!.uri);
+    expect(v[0]!.inf).toContain(':BANDWIDTH=26192000,AVERAGE-BANDWIDTH=26192000,');
+    const rate = v.slice(1).map((x) => Number(/VideoBitrate=(\d+)/.exec(x.uri)![1]) / 1e6);
+    expect(rate).toEqual([16.9, 10.4, 5.2, 2.6]);
+    expect(withLadder(master(), 26)).toBe(withLadder(master()));
+  });
   it('leaves a list alone that has several already, names no bitrate, or is too low to go lower', () => {
     for (const m of [master(7_808_000, `#EXT-X-STREAM-INF:BANDWIDTH=1\n${uri(1)}\n`), master().replace(/VideoBitrate=\d+&/, ''), master(900_000), '#EXTM3U\n']) expect(withLadder(m)).toBe(m);
   });
@@ -100,14 +108,21 @@ describe('the player’s choice', () => {
     expect(c.level).toBe(2);
     let up = 0;
     for (let t = 3; t < 60 && !up; t += 3) if (at(c, 30, 40, t) === 4) up = t;
-    expect(up).toBeGreaterThanOrEqual(15);
+    expect(up).toBeGreaterThanOrEqual(8);
     for (const k of [1, 2, 3]) at(c, 1, 5, up + k);
     expect(c.level).toBeLessThan(4);
     const down = up + 3;
     const low = c.level;
     let again = 0;
     for (let t = down + 3; t < down + 200 && !again; t += 3) if (at(c, 30, 40, t) > low) again = t;
-    expect(again - down).toBeGreaterThanOrEqual(30);
+    expect(again - down).toBeGreaterThanOrEqual(16);
+  });
+  it('goes by what the film really takes, not by the limit of its quality: a quiet film is not made softer for nothing', () => {
+    const c = new LadderChooser(RATES);
+    // 3 Mbps pieces in the 8 Mbps quality, on a line of 5
+    for (let t = 0; t < 30; t += 3) expect(c.loaded((3e6 * 3) / 8, (3 * 3) / 5, 6, t, 3)).toBe(4);
+    // then a busy scene at the full 8
+    expect(c.loaded((8e6 * 3) / 8, (3 * 8) / 5, 6, 30, 3)).toBeLessThan(4);
   });
   it('drops a piece only when a lower one would really be there sooner', () => {
     const slow = { sec: 3, forSec: 2, loaded: 200_000, total: 3_000_000 }; // 0.8 Mbps: 28 s to go

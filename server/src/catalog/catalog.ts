@@ -184,8 +184,8 @@ export interface PlayToken {
   liveSound?: { ac3: boolean; eac3: boolean };
   /** gapless audio: every language as its own rendition next to Jellyfin's video (server/src/playback/audiohls.ts); memory only */
   multi?: MultiAudio;
-  /** a converted picture whose player may be offered lower qualities beside it (server/src/playback/ladder.ts) */
-  ladder?: boolean;
+  /** a converted picture whose player may be offered lower qualities beside it (server/src/playback/ladder.ts): what it sends, in Mbps (true: kept by an older version) */
+  ladder?: number | true;
   /** A/V sync: the edit lists of Jellyfin's fMP4 init for this play (fmp4.ts trackEdits), baked into every piece; memory only */
   av?: { edits?: TrackEdit[]; initUrl?: string; kind?: 'fmp4' | 'ts'; /** a piece's layout changed half-way while streaming: send this play's pieces buffered */ noStream?: boolean; /** pieces waiting for the player's init to teach the layout */ onLearn?: (() => void)[]; /** the last picture piece asked for (a jump: see app.ts jumpStuckMs) */ lastPiece?: number };
   /** fast text subtitles (playback/subwindow.ts): the file as the BFF reads it, and each Jellyfin subtitle index's stream inside it ('s:N') */
@@ -222,12 +222,12 @@ type LivePart = Pick<PlayToken, 'liveUrl' | 'liveName' | 'livePreview' | 'liveCa
 
 /** the parts of a play token a restart must keep: the live channel it plays (from issue), and what was learned after issue
  *  (audioIds / A/V edits are re-learned from the init segment) */
-export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'ladder' | 'trans' | 'sound'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; ladder?: boolean; trans?: PlayToken['trans']; sound?: PlayToken['sound']; live?: LivePart } {
+export function playExtraOf(t: Pick<PlayToken, 'multi' | 'subs' | 'ladder' | 'trans' | 'sound'> & LivePart): { multi?: Omit<MultiAudio, 'audioIds'>; subs?: PlayToken['subs']; ladder?: PlayToken['ladder']; trans?: PlayToken['trans']; sound?: PlayToken['sound']; live?: LivePart } {
   const multi = t.multi ? (({ audioIds: _ids, ...rest }) => rest)(t.multi) : undefined;
   const live: LivePart | undefined = t.liveUrl
     ? { liveUrl: t.liveUrl, ...(t.liveName ? { liveName: t.liveName } : {}), ...(t.livePreview ? { livePreview: true } : {}), ...(t.liveCap ? { liveCap: t.liveCap } : {}), ...(t.liveRewind ? { liveRewind: true } : {}), ...(t.liveHevcOk ? { liveHevcOk: true } : {}), ...(t.liveSound ? { liveSound: t.liveSound } : {}) }
     : undefined;
-  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.ladder ? { ladder: true } : {}), ...(t.trans ? { trans: t.trans } : {}), ...(t.sound ? { sound: t.sound } : {}), ...(live ? { live } : {}) };
+  return { ...(multi ? { multi } : {}), ...(t.subs ? { subs: t.subs } : {}), ...(t.ladder ? { ladder: t.ladder } : {}), ...(t.trans ? { trans: t.trans } : {}), ...(t.sound ? { sound: t.sound } : {}), ...(live ? { live } : {}) };
 }
 
 /** a play request's Streaming quality step as the live relay's rendition cap; anything malformed is no cap (full quality) */
@@ -254,7 +254,7 @@ export function playExtraFrom(extra: string | undefined): Pick<PlayToken, 'multi
           ...(l.liveSound && typeof l.liveSound === 'object' ? { liveSound: { ac3: l.liveSound.ac3 === true, eac3: l.liveSound.eac3 === true } } : {}),
         }
       : {};
-    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.ladder === true ? { ladder: true } : {}), ...(x.trans && typeof x.trans.lang === 'object' ? { trans: x.trans } : {}), ...(x.sound && typeof x.sound.file === 'string' && /^a:\d+$/.test(x.sound.spec) ? { sound: x.sound } : {}), ...live };
+    return { ...(x.multi && Array.isArray(x.multi.renditions) ? { multi: x.multi } : {}), ...(x.subs && typeof x.subs.file === 'string' ? { subs: x.subs } : {}), ...(x.ladder === true || Number(x.ladder) > 0 ? { ladder: x.ladder } : {}), ...(x.trans && typeof x.trans.lang === 'object' ? { trans: x.trans } : {}), ...(x.sound && typeof x.sound.file === 'string' && /^a:\d+$/.test(x.sound.spec) ? { sound: x.sound } : {}), ...live };
   } catch {
     return {};
   }
@@ -4924,7 +4924,7 @@ export class LiveCatalog {
     if (sentMbps && protocol === 'hls' && !o.original && !preview && !o.download && process.env.QUALITY_LADDER !== 'off') {
       const ptok = this.playTokens.get(token);
       if (ptok) {
-        ptok.ladder = true;
+        ptok.ladder = sentMbps;
         this.playTokens.persist(token, playExtraOf(ptok));
       }
     }

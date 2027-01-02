@@ -9,11 +9,13 @@ const LOOK_SEC = 1;
 /** with less than this loaded ahead, a line slower than the film makes it go down (s) */
 const LOW_SEC = 20;
 /** it goes up only with this much loaded ahead (s) and this much more line than the better quality takes */
-const HIGH_SEC = 25;
+const HIGH_SEC = 12;
 const ROOM_UP = 1.5;
 const ROOM_DOWN = 1.15;
+/** the next pieces may be this much bigger than the last ones */
+const NEED_ROOM = 1.2;
 /** the first wait before going up again (s), doubled each time going up turned out too much */
-const REST_SEC = 15;
+const REST_SEC = 8;
 const REST_MAX = 240;
 
 /** what the piece on its way looks like */
@@ -34,6 +36,8 @@ export class LadderChooser {
   private movedAt = -Infinity;
   private wentUpAt = -Infinity;
   private rest = REST_SEC;
+  /** what the film itself takes in the best quality (bits/s), learned from its pieces: a quiet film stays far under the quality's limit */
+  private need = 0;
   /** `rates`: bits/s of each quality, lowest first */
   constructor(private rates: number[], level = rates.length - 1) {
     this.level = level;
@@ -44,8 +48,13 @@ export class LadderChooser {
     return Math.min(this.fast, this.slow);
   }
 
+  /** what a quality takes of the line (bits/s) */
+  private takes(i: number): number {
+    return this.need ? Math.min(this.rates[i]!, this.need) : this.rates[i]!;
+  }
+
   private fitting(line: number): number {
-    for (let i = this.rates.length - 1; i > 0; i--) if (this.rates[i]! * ROOM_DOWN <= line) return i;
+    for (let i = this.rates.length - 1; i > 0; i--) if (this.takes(i) * ROOM_DOWN <= line) return i;
     return 0;
   }
 
@@ -56,8 +65,13 @@ export class LadderChooser {
     return (this.level = level);
   }
 
-  /** a piece is in: the quality for the next one. `ahead`: seconds of film loaded ahead */
-  loaded(bytes: number, sec: number, ahead: number, now: number): number {
+  /** a piece is in: the quality for the next one. `ahead`: seconds of film loaded ahead; `filmSec`: how much film the piece holds */
+  loaded(bytes: number, sec: number, ahead: number, now: number, filmSec = 0): number {
+    // (only the best quality tells: a lower one is a smaller picture. A busier scene counts at once, a quieter one slowly)
+    if (filmSec > 0 && bytes > 0 && this.level === this.rates.length - 1) {
+      const took = ((bytes * 8) / filmSec) * NEED_ROOM;
+      this.need = Math.max(took, this.need ? this.need + (took - this.need) * 0.2 : took);
+    }
     if (bytes > 50_000 && sec > 0) {
       const bps = (bytes * 8) / Math.max(sec, 0.02);
       const mix = (old: number, share: number) => (old ? old + (bps - old) * share : bps);
@@ -65,14 +79,14 @@ export class LadderChooser {
       this.slow = mix(this.slow, 0.2);
     }
     if (!this.line) return this.level;
-    if (ahead < LOW_SEC && this.rates[this.level]! > this.fast) {
+    if (ahead < LOW_SEC && this.takes(this.level) > this.fast) {
       const to = Math.min(this.level, this.fitting(this.fast));
       return to < this.level ? this.go(to, now) : this.level;
     }
     const up = this.level + 1;
-    if (up < this.rates.length && ahead >= HIGH_SEC && now - this.movedAt >= this.rest && this.rates[up]! * ROOM_UP <= this.line) {
+    if (up < this.rates.length && ahead >= HIGH_SEC && now - this.movedAt >= this.rest && this.takes(up) * ROOM_UP <= this.line) {
       let to = up;
-      while (to + 1 < this.rates.length && this.rates[to + 1]! * ROOM_UP <= this.line) to++;
+      while (to + 1 < this.rates.length && this.takes(to + 1) * ROOM_UP <= this.line) to++;
       return this.go(to, now);
     }
     return this.level;
@@ -82,12 +96,12 @@ export class LadderChooser {
   coming(p: Coming, ahead: number, now: number): number | null {
     if (this.level === 0 || p.forSec < LOOK_SEC) return null;
     const bps = (p.loaded * 8) / p.forSec;
-    const size = p.total || (p.sec * this.rates[this.level]!) / 8;
+    const size = p.total || (p.sec * this.takes(this.level)) / 8;
     const left = (Math.max(0, size - p.loaded) * 8) / Math.max(bps, 1);
     // in time, or nearly here anyway
     if (left < ahead - 0.5) return null;
     const to = Math.min(this.level - 1, this.fitting(bps));
-    if (left < CHANGE_SEC + (p.sec * this.rates[to]!) / Math.max(bps, 1)) return null;
+    if (left < CHANGE_SEC + (p.sec * this.takes(to)) / Math.max(bps, 1)) return null;
     this.fast = bps;
     this.slow = this.slow ? Math.min(this.slow, (this.slow + bps) / 2) : bps;
     return this.go(to, now);
@@ -154,7 +168,7 @@ export function climbLadder(h: LadderHls, events: Record<'MANIFEST_PARSED' | 'FR
     const s = d.frag.stats;
     const from = pick.level;
     // (not at once: until the piece is in the buffer hls.js would load it a second time in the other quality)
-    const to = pick.loaded(s.loaded, ((s.loading.end || performance.now()) - s.loading.first) / 1000, Math.max(aheadOf(v), d.frag.duration), clock());
+    const to = pick.loaded(s.loaded, ((s.loading.end || performance.now()) - s.loading.first) / 1000, Math.max(aheadOf(v), d.frag.duration), clock(), d.frag.duration);
     if (to !== from) next = { after: d.frag, from, to };
   };
   const onBuffered = (_e: string, d: { frag?: Frag }) => {

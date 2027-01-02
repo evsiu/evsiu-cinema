@@ -24,15 +24,20 @@ const setParam = (url: string, name: string, value: number): string => {
   return re.test(url) ? url.replace(re, `$1${value}`) : `${url}&${name}=${value}`;
 };
 
-/** Jellyfin's list of one converted picture with lower qualities after it; any other list comes back as it is */
-export function withLadder(master: string): string {
+/** Jellyfin's list of one converted picture with lower qualities after it; any other list comes back as it is.
+ *  `sentMbps`: what the play really sends (convertedMbps). Without a limit from the player Jellyfin's address says 130 to 200 Mbps, far over
+ *  that, and the lower qualities were shares of it: the lowest was still 20 Mbps (2 Jan 2027, a 4K episode on the live server). */
+export function withLadder(master: string, sentMbps?: number): string {
   const lines = master.split(/\r?\n/);
   const at = lines.flatMap((l, i) => (l.startsWith('#EXT-X-STREAM-INF:') ? [i] : []));
   const inf = lines[at[0] ?? -1];
   const uri = lines[(at[0] ?? -2) + 1];
-  const top = Number(/[?&]VideoBitrate=(\d+)/i.exec(uri ?? '')?.[1]);
-  if (at.length !== 1 || !inf || !uri || uri.startsWith('#') || !SESSION.test(uri) || !(top > 0)) return master;
-  const total = Number(/[:,]BANDWIDTH=(\d+)/.exec(inf)?.[1]) || top;
+  const asked = Number(/[?&]VideoBitrate=(\d+)/i.exec(uri ?? '')?.[1]);
+  if (at.length !== 1 || !inf || !uri || uri.startsWith('#') || !SESSION.test(uri) || !(asked > 0)) return master;
+  const top = sentMbps && sentMbps > 0 ? Math.min(asked, Math.round(sentMbps * 1e6)) : asked;
+  /** the sound and the wrapping around the picture */
+  const rest = Math.max(1, (Number(/[:,]BANDWIDTH=(\d+)/.exec(inf)?.[1]) || asked) - asked);
+  const says = (l: string, rate: number) => l.replace(/([:,])BANDWIDTH=\d+/, `$1BANDWIDTH=${rate}`).replace(/AVERAGE-BANDWIDTH=\d+/, `AVERAGE-BANDWIDTH=${rate}`);
   const [w, h] = (/RESOLUTION=(\d+)x(\d+)/.exec(inf)?.slice(1) ?? []).map(Number);
   const out: string[] = [];
   STEPS.forEach((share, i) => {
@@ -45,11 +50,11 @@ export function withLadder(master: string): string {
     u = setParam(u, 'MaxWidth', width);
     if (height) u = setParam(u, 'MaxHeight', height);
     u = u.replace(SESSION, `$1$2-q${i + 1}`);
-    const rate = Math.max(1, total - top) + bps;
-    let l = inf.replace(/([:,])BANDWIDTH=\d+/, `$1BANDWIDTH=${rate}`).replace(/AVERAGE-BANDWIDTH=\d+/, `AVERAGE-BANDWIDTH=${rate}`);
+    let l = says(inf, rest + bps);
     if (height) l = l.replace(/RESOLUTION=\d+x\d+/, `RESOLUTION=${width}x${height}`);
     out.push(l, u);
   });
+  lines[at[0]!] = top < asked ? says(inf, rest + top) : inf;
   lines.splice(at[0]! + 2, 0, ...out);
   return lines.join('\n');
 }
