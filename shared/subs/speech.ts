@@ -95,7 +95,8 @@ export function speechCues(heard: Heard[]): Cue[] {
   }).filter((c) => c.end - c.start > 0.05);
 }
 
-/** the windows one listening pass covers: the first ask alone (its lines are waited for), the ones after it four at a time (fewer cut words) */
+/** the windows one listening pass covers: the first ask alone (its lines are waited for), then one, two, and from there four at a
+ *  time (fewer cut words; speechsubs.ts prepareAhead) */
 export const SPEECH_BLOCK = 4;
 /** read a little past both ends, so a word on the edge is heard whole */
 export const SPEECH_PAD = 1;

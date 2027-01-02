@@ -72,11 +72,22 @@ it('listens to the asked window first, then ahead of the viewer, and never twice
   const { s, read } = made();
   expect((await s.window('f', 'a:0', 'en', 10, 1000))!.map((c) => [c.start, c.text])).toEqual([[301, 'line 299']]);
   await new Promise((r) => setTimeout(r, 20));
-  expect(read).toEqual([[299, 32], [329, 122]]);
+  expect(read).toEqual([[299, 32], [329, 32]]);
   expect(await s.window('f', 'a:0', 'en', 11, 1000)).toHaveLength(1);
   expect(await s.window('f', 'a:0', 'en', 10, 1000)).toHaveLength(1);
   await new Promise((r) => setTimeout(r, 20));
   expect(read.filter(([f]) => f === 299 || f === 329)).toHaveLength(2);
+  s.close();
+});
+
+// four windows in one pass right after the first left the viewer 20 s without lines on a real server (2 Jan 2027)
+it('after a start or a jump it prepares a little at a time, so the next lines are there in time', async () => {
+  const { s, read } = made();
+  for (let w = 10; w <= 17; w++) {
+    expect(await s.window('f', 'a:0', 'en', w, 1000)).not.toBeNull();
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  expect(read).toEqual([[299, 32], [329, 32], [359, 62], [419, 122], [539, 122]]);
   s.close();
 });
 
